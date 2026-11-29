@@ -11,6 +11,7 @@ import (
 
 	cliCmd "github.com/windsorcli/cli/cmd"
 
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/runtime/env"
@@ -658,7 +659,7 @@ func TestEnvCmd_ErrorScenarios(t *testing.T) {
 
 	t.Run("SwallowsExecutePostEnvHooksErrorWithHook", func(t *testing.T) {
 		// Given mocks with PostEnvHook that fails and hook flag
-		_, stderr := setupOutputCapture(t)
+		stdout, stderr := setupOutputCapture(t)
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetBoolFunc = func(key string, defaultValue ...bool) bool {
 			if key == "secrets.sops.enabled" || key == "secrets.onepassword.enabled" {
@@ -676,18 +677,24 @@ func TestEnvCmd_ErrorScenarios(t *testing.T) {
 			}
 		}
 		setupTestContext(t, mocks)
+		t.Cleanup(func() { resetEnvFlags(t) })
 
 		// When executing the command with hook flag
 		cliCmd.RootCmd().SetArgs([]string{"env", "--hook", "--verbose"})
 		err := cliCmd.Execute()
 
-		// Then no error should be returned
+		// Then no error is returned and stdout stays empty
 		if err != nil {
 			t.Errorf("Expected no error when hook is true (even with verbose), got: %v", err)
 		}
-		// And stderr should be empty
-		if stderr.String() != "" {
-			t.Error("Expected empty stderr")
+		if stdout.String() != "" {
+			t.Errorf("Expected empty stdout, got: %q", stdout.String())
+		}
+		// And stderr holds one line that names the failure and the command for details
+		line := strings.TrimSuffix(stderr.String(), "\n")
+		if strings.Contains(line, "\n") || !strings.HasPrefix(line, "windsor: environment not loaded: ") ||
+			!strings.HasSuffix(line, "Run 'windsor env --verbose' for details.") {
+			t.Errorf("Expected one failure line, got: %q", stderr.String())
 		}
 	})
 
@@ -977,6 +984,207 @@ func TestEnvCmd_ErrorScenarios(t *testing.T) {
 		// And stderr should be empty
 		if stderr.String() != "" {
 			t.Error("Expected empty stderr")
+		}
+	})
+}
+
+// =============================================================================
+// Test Secret Errors
+// =============================================================================
+
+func TestEnvCmd_SecretErrors(t *testing.T) {
+	const realSecret = "real-secret-value-1234"
+
+	setup := func(t *testing.T, vars map[string]string) (*bytes.Buffer, *bytes.Buffer, *Mocks) {
+		t.Helper()
+		resetEnvFlags(t)
+		stdout, stderr := setupOutputCapture(t)
+		mocks := setupMocks(t)
+		mockWindsorEnv, ok := mocks.Runtime.EnvPrinters.WindsorEnv.(*env.MockEnvPrinter)
+		if !ok {
+			t.Fatal("Expected WindsorEnv to be a MockEnvPrinter")
+		}
+		mockWindsorEnv.GetEnvVarsFunc = func() (map[string]string, error) { return vars, nil }
+		mocks.Shell.RenderEnvVarsFunc = func(envVars map[string]string, export bool) string {
+			var sb strings.Builder
+			for name, value := range envVars {
+				fmt.Fprintf(&sb, "%s=%s\n", name, value)
+			}
+			return sb.String()
+		}
+		mocks.Shell.ScrubSecretsFunc = func(value string) string {
+			return strings.ReplaceAll(value, realSecret, "********")
+		}
+		setupTestContext(t, mocks)
+		t.Cleanup(func() { resetEnvFlags(t) })
+		return stdout, stderr, mocks
+	}
+
+	t.Run("VerboseMasksAResolvedSecret", func(t *testing.T) {
+		// Given a variable that holds a resolved secret and one that holds plain text
+		stdout, _, _ := setup(t, map[string]string{"API_KEY": realSecret, "REGION": "us-east-1"})
+
+		// When running env --verbose without --decrypt
+		cliCmd.RootCmd().SetArgs([]string{"env", "--verbose"})
+		err := cliCmd.Execute()
+
+		// Then the secret prints as asterisks and the plain value prints in full
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if !strings.Contains(stdout.String(), "API_KEY=********\n") {
+			t.Errorf("Expected a masked API_KEY, got: %q", stdout.String())
+		}
+		if !strings.Contains(stdout.String(), "us-east-1") {
+			t.Errorf("Expected the plain value, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("VerboseKeepsTextAroundASecret", func(t *testing.T) {
+		// Given a value that holds a secret inside other text
+		stdout, _, _ := setup(t, map[string]string{"DB_URL": "postgres://app:" + realSecret + "@db:5432"})
+
+		// When running env --verbose without --decrypt
+		cliCmd.RootCmd().SetArgs([]string{"env", "--verbose"})
+		err := cliCmd.Execute()
+
+		// Then only the secret is masked
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if !strings.Contains(stdout.String(), "DB_URL=postgres://app:********@db:5432\n") {
+			t.Errorf("Expected only the secret masked, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("VerbosePrintsAFailedValueInFull", func(t *testing.T) {
+		// Given a variable whose secret failed to resolve
+		marker := "<ERROR: The SOPS secrets files have no value at db.password.>"
+		stdout, _, _ := setup(t, map[string]string{"DB_PASSWORD": marker})
+
+		// When running env --verbose without --decrypt
+		cliCmd.RootCmd().SetArgs([]string{"env", "--verbose"})
+		err := cliCmd.Execute()
+
+		// Then the error marker prints in full
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if !strings.Contains(stdout.String(), marker) {
+			t.Errorf("Expected the full error marker, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("VerboseNeverPrintsARealValueWithoutDecrypt", func(t *testing.T) {
+		// Given a secret in a variable and in a failed marker
+		stdout, stderr, _ := setup(t, map[string]string{
+			"API_KEY": realSecret,
+			"BROKEN":  "<ERROR: bad value " + realSecret + ">",
+		})
+
+		// When running env --verbose without --decrypt
+		cliCmd.RootCmd().SetArgs([]string{"env", "--verbose"})
+		_ = cliCmd.Execute()
+
+		// Then no output holds the real value
+		if strings.Contains(stdout.String(), realSecret) || strings.Contains(stderr.String(), realSecret) {
+			t.Errorf("Expected no real value, got stdout %q and stderr %q", stdout.String(), stderr.String())
+		}
+	})
+
+	t.Run("DecryptVerbosePrintsRealValues", func(t *testing.T) {
+		// Given a secret in a variable
+		stdout, _, _ := setup(t, map[string]string{"API_KEY": realSecret})
+
+		// When running env --decrypt --verbose
+		cliCmd.RootCmd().SetArgs([]string{"env", "--decrypt", "--verbose"})
+		err := cliCmd.Execute()
+
+		// Then the real value prints
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if !strings.Contains(stdout.String(), realSecret) {
+			t.Errorf("Expected the real value, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("VerboseReturnsAFatalError", func(t *testing.T) {
+		// Given a printer that fails with a hint
+		_, _, mocks := setup(t, nil)
+		mockWindsorEnv := mocks.Runtime.EnvPrinters.WindsorEnv.(*env.MockEnvPrinter)
+		mockWindsorEnv.GetEnvVarsFunc = func() (map[string]string, error) {
+			return nil, werror.New("The secrets file is not encrypted.", "Encrypt secrets.yaml with SOPS.", nil)
+		}
+
+		// When running env --verbose without --decrypt
+		cliCmd.RootCmd().SetArgs([]string{"env", "--verbose"})
+		err := cliCmd.Execute()
+
+		// Then the command returns the error with its remediation
+		if err == nil {
+			t.Fatal("Expected an error")
+		}
+		we := werror.Find(err)
+		if we == nil || we.Remediation != "Encrypt secrets.yaml with SOPS." {
+			t.Errorf("Expected the remediation, got: %v", err)
+		}
+	})
+
+	t.Run("HookNamesVariablesWithErrorMarkers", func(t *testing.T) {
+		// Given a variable with an error marker
+		stdout, stderr, _ := setup(t, map[string]string{"DB_PASSWORD": "<ERROR: no value>"})
+
+		// When running env --hook
+		cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+		err := cliCmd.Execute()
+
+		// Then stderr names the variable and not its value
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		want := "windsor: environment loaded with errors in DB_PASSWORD. Run 'windsor env --verbose' for details.\n"
+		if stderr.String() != want {
+			t.Errorf("Expected %q, got: %q", want, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "DB_PASSWORD") {
+			t.Errorf("Expected the hook to still print the variables, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("HookIsSilentInAnUntrustedDirectory", func(t *testing.T) {
+		// Given an untrusted directory
+		_, stderr, mocks := setup(t, nil)
+		mocks.Shell.CheckTrustedDirectoryFunc = func() error { return fmt.Errorf("not trusted") }
+
+		// When running env --hook
+		cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+		err := cliCmd.Execute()
+
+		// Then the hook prints nothing to stderr
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if stderr.String() != "" {
+			t.Errorf("Expected empty stderr, got: %q", stderr.String())
+		}
+	})
+
+	t.Run("HookIsSilentInAGlobalContext", func(t *testing.T) {
+		// Given a global runtime
+		_, stderr, mocks := setup(t, nil)
+		mocks.Runtime.Global = true
+
+		// When running env --hook
+		cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+		err := cliCmd.Execute()
+
+		// Then the hook prints nothing to stderr
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if stderr.String() != "" {
+			t.Errorf("Expected empty stderr, got: %q", stderr.String())
 		}
 	})
 }

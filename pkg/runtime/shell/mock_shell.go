@@ -43,6 +43,7 @@ type MockShell struct {
 	ResetFunc                           func(...bool)
 	RegisterSecretFunc                  func(value string)
 	RegisterResolvedSecretFunc          func(value string)
+	ScrubSecretsFunc                    func(value string) string
 }
 
 // =============================================================================
@@ -282,6 +283,14 @@ func (s *MockShell) RegisterResolvedSecret(value string) {
 	if s.RegisterResolvedSecretFunc != nil {
 		s.RegisterResolvedSecretFunc(value)
 	}
+}
+
+// ScrubSecrets calls the custom ScrubSecretsFunc if provided. Otherwise it returns value unchanged.
+func (s *MockShell) ScrubSecrets(value string) string {
+	if s.ScrubSecretsFunc != nil {
+		return s.ScrubSecretsFunc(value)
+	}
+	return value
 }
 
 // =============================================================================

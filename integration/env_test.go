@@ -438,9 +438,10 @@ func TestEnv_IgnoresBackendOverrideInProjectTerraformModule(t *testing.T) {
 	}
 }
 
-// TestEnv_SurfacesErrorWithoutHookAndStaysSilentWithHook verifies that a failing environment load
-// returns an error from `windsor env` without needing --verbose, while `windsor env --hook` stays silent.
-func TestEnv_SurfacesErrorWithoutHookAndStaysSilentWithHook(t *testing.T) {
+// TestEnv_SurfacesErrorWithoutHookAndPrintsOneLineWithHook verifies that a failing environment load
+// returns an error from `windsor env` and from `windsor env --verbose`, and that `windsor env --hook`
+// prints one line to stderr, exits 0, and prints no variables.
+func TestEnv_SurfacesErrorWithoutHookAndPrintsOneLineWithHook(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.PrepareFixture(t, "default")
 	contextDir := filepath.Join(dir, "contexts", "default")
@@ -470,8 +471,24 @@ func TestEnv_SurfacesErrorWithoutHookAndStaysSilentWithHook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("env --decrypt --hook: %v\nstderr: %s", err, stderr)
 	}
-	if len(stdout) != 0 || len(stderr) != 0 {
-		t.Errorf("expected --hook to stay silent, got stdout %q stderr %q", stdout, stderr)
+	if len(stdout) != 0 {
+		t.Errorf("expected --hook to print no variables, got stdout %q", stdout)
+	}
+	line := strings.TrimSuffix(string(stderr), "\n")
+	if strings.Contains(line, "\n") || !strings.HasPrefix(line, "windsor: environment not loaded: ") ||
+		!strings.Contains(line, "unencrypted secrets file") || !strings.HasSuffix(line, "Run 'windsor env --verbose' for details.") {
+		t.Errorf("expected one failure line on stderr, got %q", stderr)
+	}
+
+	_, stderr, err = helpers.RunCLI(dir, []string{"env", "--verbose"}, env)
+	if err == nil {
+		t.Fatalf("expected env --verbose to fail on an unencrypted secrets file, got success\nstderr: %s", stderr)
+	}
+	if !strings.Contains(string(stderr), "error:") || !strings.Contains(string(stderr), "unencrypted secrets file") {
+		t.Errorf("expected the error on stderr, got:\n%s", stderr)
+	}
+	if strings.Contains(string(stderr), "hunter2") {
+		t.Errorf("expected no secret value in the output, got:\n%s", stderr)
 	}
 }
 
