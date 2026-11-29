@@ -440,7 +440,7 @@ func TestEnv_IgnoresBackendOverrideInProjectTerraformModule(t *testing.T) {
 
 // TestEnv_SurfacesErrorWithoutHookAndPrintsOneLineWithHook verifies that a failing environment load
 // returns an error from `windsor env` and from `windsor env --verbose`, and that `windsor env --hook`
-// prints one line to stderr, exits 0, and prints no variables.
+// prints one line to stderr once, exits 0, and prints only the export of the error hash.
 func TestEnv_SurfacesErrorWithoutHookAndPrintsOneLineWithHook(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.PrepareFixture(t, "default")
@@ -471,13 +471,24 @@ func TestEnv_SurfacesErrorWithoutHookAndPrintsOneLineWithHook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("env --decrypt --hook: %v\nstderr: %s", err, stderr)
 	}
-	if len(stdout) != 0 {
-		t.Errorf("expected --hook to print no variables, got stdout %q", stdout)
+	hash, ok := strings.CutPrefix(strings.TrimSpace(string(stdout)), "export WINDSOR_HOOK_LAST_ERROR=")
+	if !ok || strings.Contains(hash, "\n") || strings.Contains(hash, "unencrypted") {
+		t.Errorf("expected --hook to print only the export of the error hash, got stdout %q", stdout)
 	}
 	line := strings.TrimSuffix(string(stderr), "\n")
 	if strings.Contains(line, "\n") || !strings.HasPrefix(line, "windsor: environment not loaded: ") ||
 		!strings.Contains(line, "unencrypted secrets file") || !strings.HasSuffix(line, "Run 'windsor env --verbose' for details.") {
 		t.Errorf("expected one failure line on stderr, got %q", stderr)
+	}
+
+	hash = strings.Trim(hash, `"`)
+	repeatEnv := append(append([]string{}, env...), "WINDSOR_HOOK_LAST_ERROR="+hash)
+	stdout, stderr, err = helpers.RunCLI(dir, []string{"env", "--decrypt", "--hook"}, repeatEnv)
+	if err != nil {
+		t.Fatalf("env --decrypt --hook, second run: %v\nstderr: %s", err, stderr)
+	}
+	if len(stdout) != 0 || len(stderr) != 0 {
+		t.Errorf("expected the second hook run to print nothing, got stdout %q and stderr %q", stdout, stderr)
 	}
 
 	_, stderr, err = helpers.RunCLI(dir, []string{"env", "--verbose"}, env)

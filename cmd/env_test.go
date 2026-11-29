@@ -1152,6 +1152,110 @@ func TestEnvCmd_SecretErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("HookPrintsTheSameErrorOnce", func(t *testing.T) {
+		// Given a variable with an error marker and a shell that keeps the exported hash
+		vars := map[string]string{"DB_PASSWORD": "<ERROR: no value>"}
+		stdout, stderr, _ := setup(t, vars)
+		runHook := func() (string, string) {
+			stdout.Reset()
+			stderr.Reset()
+			resetEnvFlags(t)
+			cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+			if err := cliCmd.Execute(); err != nil {
+				t.Fatalf("Expected success, got error: %v", err)
+			}
+			for line := range strings.SplitSeq(stdout.String(), "\n") {
+				if value, ok := strings.CutPrefix(line, "WINDSOR_HOOK_LAST_ERROR="); ok {
+					t.Setenv("WINDSOR_HOOK_LAST_ERROR", value)
+				}
+			}
+			return stdout.String(), stderr.String()
+		}
+
+		// When the hook runs twice with the same error
+		_, first := runHook()
+		_, second := runHook()
+
+		// Then the first run prints the notice, the second run does not, and no value leaks
+		if !strings.Contains(first, "DB_PASSWORD") {
+			t.Errorf("Expected a notice on the first run, got: %q", first)
+		}
+		if second != "" {
+			t.Errorf("Expected no notice on the second run, got: %q", second)
+		}
+		if got := os.Getenv("WINDSOR_HOOK_LAST_ERROR"); len(got) != 64 || strings.Contains(got, "DB_PASSWORD") {
+			t.Errorf("Expected a SHA-256 hash, got: %q", got)
+		}
+
+		// When the set of errors changes
+		vars["API_KEY"] = "<ERROR: no value>"
+		_, third := runHook()
+
+		// Then the new notice prints
+		if !strings.Contains(third, "API_KEY, DB_PASSWORD") {
+			t.Errorf("Expected a notice for the new error set, got: %q", third)
+		}
+
+		// When the error clears
+		delete(vars, "API_KEY")
+		delete(vars, "DB_PASSWORD")
+		out, fourth := runHook()
+
+		// Then the hook prints no notice and unsets the variable
+		if fourth != "" {
+			t.Errorf("Expected no notice, got: %q", fourth)
+		}
+		if !strings.Contains(out, "WINDSOR_HOOK_LAST_ERROR=\n") {
+			t.Errorf("Expected the hook to clear the variable, got: %q", out)
+		}
+		t.Setenv("WINDSOR_HOOK_LAST_ERROR", "")
+
+		// When the same error returns
+		vars["DB_PASSWORD"] = "<ERROR: no value>"
+		_, fifth := runHook()
+
+		// Then the notice prints again
+		if !strings.Contains(fifth, "DB_PASSWORD") {
+			t.Errorf("Expected the notice to print again, got: %q", fifth)
+		}
+	})
+
+	t.Run("HookPrintsTheSameErrorAgainInAnotherProject", func(t *testing.T) {
+		// Given a notice that this shell printed for another project
+		_, stderr, mocks := setup(t, map[string]string{"DB_PASSWORD": "<ERROR: no value>"})
+		t.Setenv("WINDSOR_HOOK_LAST_ERROR", "hash-of-another-project")
+		mocks.Runtime.ProjectRoot = t.TempDir()
+
+		// When running env --hook
+		cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+		if err := cliCmd.Execute(); err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+
+		// Then the notice prints
+		if !strings.Contains(stderr.String(), "DB_PASSWORD") {
+			t.Errorf("Expected the notice, got: %q", stderr.String())
+		}
+	})
+
+	t.Run("HookUnsetsTheRecordOutsideATrustedProject", func(t *testing.T) {
+		// Given a shell that holds a record and an untrusted directory
+		stdout, _, mocks := setup(t, nil)
+		t.Setenv("WINDSOR_HOOK_LAST_ERROR", "somehash")
+		mocks.Shell.CheckTrustedDirectoryFunc = func() error { return fmt.Errorf("not trusted") }
+
+		// When running env --hook
+		cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+		if err := cliCmd.Execute(); err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+
+		// Then the hook unsets the record
+		if !strings.Contains(stdout.String(), "WINDSOR_HOOK_LAST_ERROR=\n") {
+			t.Errorf("Expected an unset of the record, got: %q", stdout.String())
+		}
+	})
+
 	t.Run("HookIsSilentInAnUntrustedDirectory", func(t *testing.T) {
 		// Given an untrusted directory
 		_, stderr, mocks := setup(t, nil)

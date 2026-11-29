@@ -19,7 +19,7 @@ and config paths derived from the current context.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--decrypt` | `false` | Decrypt secrets before exporting env vars. |
-| `--hook` | `false` | Non-fatal mode: exit 0 on errors so a misconfigured project never breaks the prompt. On an error, print one line to stderr that names the error. Print nothing in an untrusted directory or a global context. The shell hook installed by 'windsor hook' invokes 'windsor env --decrypt --hook' automatically. |
+| `--hook` | `false` | Non-fatal mode: exit 0 on errors so a misconfigured project never breaks the prompt. On an error, print one line to stderr that names the error. Print the line again only when it changes. Print nothing in an untrusted directory or a global context. The shell hook installed by 'windsor hook' invokes 'windsor env --decrypt --hook' automatically. |
 | `--shell` | `""` | Print setenv commands for the given shell instead of POSIX export commands. Only tcsh is supported. |
 
 ## Examples
