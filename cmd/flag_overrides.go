@@ -65,6 +65,22 @@ func defaultTerraformBackendType(overrides map[string]any) {
 	}
 }
 
+// defaultResolvedTerraformBackendType sets terraform.backend.type from the platform that config
+// resolution settled on, when the key is still unset. defaultTerraformBackendType only sees the
+// platform flags, so a bare init in dev mode, where the dev defaults pick platform docker, would
+// otherwise leave the backend unset and Terraform state on the local backend. A backend set by a
+// flag, --set, or the context config is never changed.
+func defaultResolvedTerraformBackendType(handler config.ConfigHandler) error {
+	if handler.GetString("terraform.backend.type") != "" {
+		return nil
+	}
+	def := config.DefaultTerraformBackendTypeForPlatform(handler.GetString("platform"))
+	if def == "" {
+		return nil
+	}
+	return handler.Set("terraform.backend.type", def)
+}
+
 // resolveBlueprintURL returns the blueprint URL that init or up passes to Project.Initialize.
 // An explicit --blueprint wins. With allowLocalBootstrap (init), --platform or the "local" context uses
 // the default OCI URL only when templateRoot does not exist, because a local template is authoritative.

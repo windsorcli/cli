@@ -362,7 +362,7 @@ func TestBundle_WritesTheSameArtifactsAsShowArtifactsAll(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
