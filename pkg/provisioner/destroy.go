@@ -366,13 +366,13 @@ func (i *Provisioner) PrepareLocalTeardown(ctx context.Context, blueprint *bluep
 	return true, nil
 }
 
-// PivotToLocalIfClusterGone pivots terraform.backend.type to local, without migrating, when the
-// kubernetes backend's cluster is gone or unreachable — the targeted-destroy counterpart to
-// PrepareLocalTeardown, reading state a prior full teardown already migrated to local. No-op
-// otherwise.
+// PivotToLocalIfClusterGone sets terraform.backend.type to local, without a migration, when the
+// backend type is kubernetes and its cluster is gone or unreachable. It is the targeted-destroy
+// counterpart to PrepareLocalTeardown: it reads the state that an earlier full teardown moved to
+// local. It does nothing for a remote backend such as s3, azurerm, or gcs. That state stays in the
+// cloud and does not need the cluster, so a targeted destroy MUST read it there.
 func (i *Provisioner) PivotToLocalIfClusterGone() (bool, error) {
-	backendType := i.configHandler.GetTerraformBackendType()
-	if backendType == "" || backendType == "local" {
+	if i.configHandler.GetTerraformBackendType() != "kubernetes" {
 		return false, nil
 	}
 	if i.clusterReachable() {
