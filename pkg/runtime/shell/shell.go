@@ -72,6 +72,7 @@ type Shell interface {
 	Reset(quiet ...bool)
 	RegisterSecret(value string)
 	RegisterResolvedSecret(value string)
+	ScrubSecrets(value string) string
 }
 
 // =============================================================================

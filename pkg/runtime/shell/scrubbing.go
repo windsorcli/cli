@@ -45,6 +45,12 @@ func (s *DefaultShell) RegisterResolvedSecret(value string) {
 	s.addSecret(value)
 }
 
+// ScrubSecrets returns value with each registered secret replaced by "********".
+// The match is exact and best-effort, as for scrubbed command output.
+func (s *DefaultShell) ScrubSecrets(value string) string {
+	return s.scrubString(value)
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================

@@ -444,3 +444,33 @@ func TestShell_scrubStringWithMaxLen(t *testing.T) {
 		}
 	})
 }
+
+func TestDefaultShell_ScrubSecrets(t *testing.T) {
+	t.Run("ReplacesARegisteredSecret", func(t *testing.T) {
+		// Given a shell with a registered secret
+		sh := NewDefaultShell()
+		sh.RegisterSecret("super-secret-value")
+
+		// When scrubbing a string that holds the secret
+		got := sh.ScrubSecrets("token=super-secret-value")
+
+		// Then the secret becomes asterisks
+		if got != "token=********" {
+			t.Errorf("Expected a masked value, got: %q", got)
+		}
+	})
+
+	t.Run("LeavesOtherTextAlone", func(t *testing.T) {
+		// Given a shell with a registered secret
+		sh := NewDefaultShell()
+		sh.RegisterSecret("super-secret-value")
+
+		// When scrubbing a string without the secret
+		got := sh.ScrubSecrets("region=us-east-1")
+
+		// Then the string does not change
+		if got != "region=us-east-1" {
+			t.Errorf("Expected an unchanged value, got: %q", got)
+		}
+	})
+}
