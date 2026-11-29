@@ -243,9 +243,9 @@ const windsorMarkerContent = "*\n"
 
 // contextIgnoreContent is written to contexts/<ctx>/.gitignore to keep
 // per-context credential and state directories out of version control. The
-// unencrypted secrets.yaml/secrets.yml variants are excluded; the encrypted
-// secrets.enc.yaml/secrets.enc.yml variants are safe to commit and stay tracked.
-const contextIgnoreContent = ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\nsecrets.yaml\nsecrets.yml\n"
+// secrets.yaml, secrets.yml, secrets.enc.yaml, and secrets.enc.yml files stay
+// tracked. Windsor loads only SOPS-encrypted secrets files, so each one is safe to commit.
+const contextIgnoreContent = ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\n"
 
 // writeLocalGitignores writes a .gitignore file in each Windsor folder, so Windsor does not change the project .gitignore.
 // It creates .windsor/ if necessary. It skips .volumes/ and the current context folder if they do not exist.
@@ -284,7 +284,7 @@ func (r *Composer) writeLocalGitignores() error {
 // writeOrMergeContextIgnore writes desired's content fresh when target is
 // missing, or appends any of desired's lines that a pre-existing target lacks
 // (preserving the file's other content) so a contextIgnoreContent addition
-// still reaches contexts created by an earlier CLI version.
+// still reaches contexts created by an earlier CLI version. It removes no line.
 func (r *Composer) writeOrMergeContextIgnore(target, desired string) error {
 	if err := r.writeIfMissing(target, desired); err != nil {
 		return err

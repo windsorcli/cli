@@ -1163,7 +1163,7 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 		}
 
 		// And the current context should have a .gitignore with cred dirs
-		expected := ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\nsecrets.yaml\nsecrets.yml\n"
+		expected := ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\n"
 		content, readErr := os.ReadFile(filepath.Join(mocks.Runtime.ConfigRoot, ".gitignore"))
 		if readErr != nil {
 			t.Fatalf("Expected current context .gitignore, got error: %v", readErr)
@@ -1208,7 +1208,7 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 		if readErr != nil {
 			t.Fatalf("Failed to read .gitignore: %v", readErr)
 		}
-		if string(content) != staleContent+".env\nsecrets.yaml\nsecrets.yml\n" {
+		if string(content) != staleContent+".env\n" {
 			t.Errorf("Expected missing lines to be backfilled, got: %q", string(content))
 		}
 	})
@@ -1237,7 +1237,7 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 		if readErr != nil {
 			t.Fatalf("Failed to read .gitignore: %v", readErr)
 		}
-		if string(content) != staleContent+".env\nsecrets.yaml\nsecrets.yml\n" {
+		if string(content) != staleContent+".env\n" {
 			t.Errorf("Expected user line preserved and missing lines appended, got: %q", string(content))
 		}
 	})
@@ -1249,7 +1249,7 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 		if err := os.MkdirAll(contextDir, 0750); err != nil {
 			t.Fatalf("Failed to create context dir: %v", err)
 		}
-		staleContent := ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.env\nsecrets.yaml\nsecrets.yml\n"
+		staleContent := ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.env\n"
 		path := filepath.Join(contextDir, ".gitignore")
 		if err := os.WriteFile(path, []byte(staleContent), 0644); err != nil {
 			t.Fatalf("Failed to seed stale .gitignore: %v", err)
@@ -1268,6 +1268,88 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 		}
 		if string(content) != staleContent+".vsphere/\n" {
 			t.Errorf("Expected .vsphere/ to be backfilled, got: %q", string(content))
+		}
+	})
+
+	t.Run("LeavesSecretsLinesInExistingContextGitignore", func(t *testing.T) {
+		// Given a context .gitignore that an earlier version wrote with the secrets lines
+		mocks := setupComposerMocks(t)
+		contextDir := mocks.Runtime.ConfigRoot
+		if err := os.MkdirAll(contextDir, 0750); err != nil {
+			t.Fatalf("Failed to create context dir: %v", err)
+		}
+		oldContent := ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\nsecrets.yaml\nsecrets.yml\n"
+		path := filepath.Join(contextDir, ".gitignore")
+		if err := os.WriteFile(path, []byte(oldContent), 0644); err != nil {
+			t.Fatalf("Failed to seed .gitignore: %v", err)
+		}
+		composer := createComposerWithMocks(mocks)
+
+		// When writing local gitignores
+		if err := composer.writeLocalGitignores(); err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+
+		// Then the file should be unchanged
+		content, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatalf("Failed to read .gitignore: %v", readErr)
+		}
+		if string(content) != oldContent {
+			t.Errorf("Expected .gitignore unchanged, got: %q", string(content))
+		}
+	})
+
+	t.Run("KeepsUserLinesWhenSecretsLinesArePresent", func(t *testing.T) {
+		// Given a context .gitignore with the secrets lines, user lines, and a missing default line
+		mocks := setupComposerMocks(t)
+		contextDir := mocks.Runtime.ConfigRoot
+		if err := os.MkdirAll(contextDir, 0750); err != nil {
+			t.Fatalf("Failed to create context dir: %v", err)
+		}
+		oldContent := ".kube/\n*.bak\nsecrets.yaml\nsecrets.yml\nnotes/\n"
+		path := filepath.Join(contextDir, ".gitignore")
+		if err := os.WriteFile(path, []byte(oldContent), 0644); err != nil {
+			t.Fatalf("Failed to seed .gitignore: %v", err)
+		}
+		composer := createComposerWithMocks(mocks)
+
+		// When writing local gitignores
+		if err := composer.writeLocalGitignores(); err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+
+		// Then every existing line should stay and the missing default lines should be appended
+		content, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatalf("Failed to read .gitignore: %v", readErr)
+		}
+		expected := oldContent + ".talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\n"
+		if string(content) != expected {
+			t.Errorf("Expected user lines kept and defaults appended, got: %q", string(content))
+		}
+	})
+
+	t.Run("DoesNotIgnoreSecretsFilesInNewContextGitignore", func(t *testing.T) {
+		// Given a composer with a context directory and no .gitignore
+		mocks := setupComposerMocks(t)
+		if err := os.MkdirAll(mocks.Runtime.ConfigRoot, 0750); err != nil {
+			t.Fatalf("Failed to create context dir: %v", err)
+		}
+		composer := createComposerWithMocks(mocks)
+
+		// When writing local gitignores
+		if err := composer.writeLocalGitignores(); err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+
+		// Then no secrets file should appear in the .gitignore
+		content, readErr := os.ReadFile(filepath.Join(mocks.Runtime.ConfigRoot, ".gitignore"))
+		if readErr != nil {
+			t.Fatalf("Failed to read .gitignore: %v", readErr)
+		}
+		if strings.Contains(string(content), "secrets") {
+			t.Errorf("Expected no secrets entry, got: %q", string(content))
 		}
 	})
 

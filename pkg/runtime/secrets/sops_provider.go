@@ -61,7 +61,8 @@ func NewSopsProvider(configPath string) *SopsProvider {
 // SOPS-encrypted, not its name, since an operator's own SOPS file can be named either way. A
 // secrets.yaml/secrets.yml that fails to decrypt is refused with a clear error naming the path
 // rather than the raw sops failure, since the far more likely cause is a genuinely plaintext file
-// that was never encrypted (and, without a matching .gitignore entry, at risk of being committed).
+// that was never encrypted. Windsor does not ignore these names in the context .gitignore, so an
+// unencrypted file stays visible to git until the operator encrypts it.
 func (s *SopsProvider) LoadSecrets() error {
 	if s.unlocked {
 		return nil
