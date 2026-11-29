@@ -10,8 +10,25 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/windsorcli/cli/internal/werror"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
 )
+
+// =============================================================================
+// Public Methods
+// =============================================================================
+
+// KubernetesNamespaceChange returns the namespace in the backend pointer of the component when it
+// differs from the configured kubernetes backend namespace, as kubernetesNamespaceChange describes.
+// It reads files only and runs no terraform command. It does not need the component directory.
+func (s *TerraformStack) KubernetesNamespaceChange(componentID string) (string, bool, error) {
+	terraformArgs, err := s.runtime.TerraformProvider.GenerateTerraformArgs(componentID, false)
+	if err != nil {
+		return "", false, werror.Wrap(err, "error generating terraform args for %s", componentID)
+	}
+	previous, changed := s.kubernetesNamespaceChange(map[string]string{"TF_DATA_DIR": terraformArgs.TFDataDir}, terraformArgs)
+	return previous, changed, nil
+}
 
 // =============================================================================
 // Private Methods

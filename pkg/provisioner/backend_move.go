@@ -32,6 +32,13 @@ type ComponentMove struct {
 	From string
 }
 
+// namespaceMove names one component whose state is in another kubernetes backend namespace than the
+// configured one. From is the namespace that holds the state.
+type namespaceMove struct {
+	id   string
+	from string
+}
+
 // =============================================================================
 // Public Methods
 // =============================================================================
@@ -198,6 +205,85 @@ func (i *Provisioner) moveBackendState(ctx context.Context, blueprint *blueprint
 		presenter.Message(ctx, "The terraform state Secrets stay in the cluster. Windsor does not delete them.")
 	}
 	return nil
+}
+
+// namespaceMoves returns the enabled components outside the backend tier whose state is in another
+// kubernetes backend namespace than the configured one, in blueprint order. It returns nothing when
+// the backend type is not kubernetes or the blueprint declares no backend. It reads files only.
+func (i *Provisioner) namespaceMoves(blueprint *blueprintv1alpha1.Blueprint) ([]namespaceMove, error) {
+	if i.configuredBackendType() != "kubernetes" {
+		return nil, nil
+	}
+	tier := i.backendTierIDs(blueprint)
+	if len(tier) == 0 {
+		return nil, nil
+	}
+	var moves []namespaceMove
+	for _, id := range enabledTerraformIDs(blueprint) {
+		if slices.Contains(tier, id) {
+			continue
+		}
+		from, changed, err := i.TerraformStack.KubernetesNamespaceChange(id)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			moves = append(moves, namespaceMove{id: id, from: from})
+		}
+	}
+	return moves, nil
+}
+
+// moveNamespaceStateToLocal moves the state of each component that namespaceMoves returns to local.
+// Up runs it before the backend tier applies. A tier apply can replace the old namespace, and that
+// replacement deletes every terraform state Secret in it. The next write moves each local state to
+// the configured namespace, as moveBackendState describes. Each move reads the old state first and
+// compares the local copy with it, as stateCopyMatches describes. A failed move returns an error
+// before any component applies.
+func (i *Provisioner) moveNamespaceStateToLocal(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint) error {
+	if err := i.ensureTerraformStack(); err != nil {
+		return err
+	}
+	if i.TerraformStack == nil {
+		return nil
+	}
+	moves, err := i.namespaceMoves(blueprint)
+	if err != nil || len(moves) == 0 {
+		return err
+	}
+	to := i.configHandler.GetString("terraform.backend.kubernetes.namespace")
+	return i.withBackendOverride(ctx, "namespace move", func() error {
+		for _, m := range moves {
+			if err := i.moveNamespaceComponentToLocal(ctx, blueprint, m.id, m.from); err != nil {
+				return werror.New(
+					fmt.Sprintf("could not move the terraform state of %s from namespace %s to local before the namespace changes to %s: %v", m.id, m.from, to, err),
+					fmt.Sprintf("Windsor applied no component, and namespace %s keeps the state. Correct the cause, then run windsor apply again. To stop the change, set terraform.backend.kubernetes.namespace back to %s.", m.from, m.from),
+					err,
+				)
+			}
+		}
+		return nil
+	})
+}
+
+// moveNamespaceComponentToLocal moves the state of one component from the kubernetes backend
+// namespace from to local with terraform init -migrate-state -force-copy. The caller sets the local
+// backend type. It returns an error when the local copy does not match the old state.
+func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, from string) error {
+	message := fmt.Sprintf("Moving terraform state of %s from namespace %s to local", componentID, from)
+	return presenter.Track(ctx, "terraform:"+componentID, message, func(ctx context.Context) error {
+		source, err := i.stateSnapshotIn(ctx, blueprint, componentID, "kubernetes")
+		if err != nil {
+			return werror.Wrap(err, "error reading the kubernetes state of %s", componentID)
+		}
+		if err := i.TerraformStack.MigrateComponentState(blueprint, componentID); err != nil {
+			return err
+		}
+		if source == nil {
+			return nil
+		}
+		return i.verifyStateCopy(ctx, blueprint, componentID, source, "kubernetes", "local")
+	})
 }
 
 // moveComponentState moves the state of one component from the from backend to the to backend with

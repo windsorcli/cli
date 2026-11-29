@@ -601,3 +601,162 @@ func TestProvisioner_Plan_BackendMove(t *testing.T) {
 		}
 	})
 }
+
+// setupNamespaceFixture returns a moveFixture on a kubernetes backend whose configured namespace
+// differs from the namespace that holds the state of every component. The blueprint declares the
+// backend tier cluster and backend, then gitops and hello. The tier apply at local deletes the old
+// namespace, so it removes the kubernetes state of each component that is still in it.
+func setupNamespaceFixture(t *testing.T) (*moveFixture, *blueprintv1alpha1.Blueprint) {
+	t.Helper()
+	f := setupMoveFixture(t, "kubernetes")
+	ids := []string{"cluster", "backend", "gitops", "hello"}
+	oldNamespace := map[string]bool{}
+	for _, id := range ids {
+		f.pointers[id], f.remote[id] = "kubernetes", snapshot(id)
+		oldNamespace[id] = true
+	}
+	f.stack.KubernetesNamespaceChangeFunc = func(id string) (string, bool, error) {
+		if f.pointers[id] == "kubernetes" && oldNamespace[id] {
+			return "system-terraform", true, nil
+		}
+		return "", false, nil
+	}
+	f.stack.HasRemoteStateFunc = func(*blueprintv1alpha1.Blueprint, string) (bool, error) {
+		return false, fmt.Errorf(`namespaces "tfstate-moved" not found`)
+	}
+	baseMigrate := f.stack.MigrateComponentStateFunc
+	f.stack.MigrateComponentStateFunc = func(bp *blueprintv1alpha1.Blueprint, id string) error {
+		if f.backend == "kubernetes" {
+			oldNamespace[id] = false
+		}
+		return baseMigrate(bp, id)
+	}
+	f.stack.UpFunc = func(bp *blueprintv1alpha1.Blueprint, _ ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
+		var applied []string
+		for _, c := range bp.TerraformComponents {
+			applied = append(applied, c.GetID())
+		}
+		f.ops = append(f.ops, fmt.Sprintf("up:%s@%s", strings.Join(applied, ","), f.backend))
+		if slices.Contains(applied, "backend") && f.backend == "local" {
+			for _, id := range ids {
+				if f.pointers[id] == "kubernetes" && oldNamespace[id] {
+					delete(f.remote, id)
+				}
+			}
+		}
+		return false, nil
+	}
+	bp := componentsBlueprint("cluster", "backend", "gitops", "hello")
+	bp.Backend = "backend"
+	return f, bp
+}
+
+func TestProvisioner_Up_KubernetesNamespaceChange(t *testing.T) {
+	t.Run("KeepsTheStateOfComponentsOutsideTheBackendTier", func(t *testing.T) {
+		// Given a changed namespace and a tier apply that deletes the old namespace
+		f, bp := setupNamespaceFixture(t)
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then each component outside the tier has its state in the configured namespace
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		for _, id := range []string{"gitops", "hello"} {
+			if f.remote[id] == nil || f.remote[id].Lineage != id {
+				t.Errorf("Expected the state of %s in the kubernetes backend, got %v (ops: %v)", id, f.remote[id], f.ops)
+			}
+			if f.local[id] != nil {
+				t.Errorf("Expected no local state for %s after the move, got %v", id, f.local[id])
+			}
+		}
+		wantPrefix := []string{"migrate:gitops@local", "migrate:hello@local"}
+		if len(f.ops) < 2 || !slices.Equal(f.ops[:2], wantPrefix) {
+			t.Errorf("Expected the moves to local %v before any apply, got %v", wantPrefix, f.ops)
+		}
+	})
+
+	t.Run("AppliesNothingWhenAMoveToLocalFails", func(t *testing.T) {
+		// Given a changed namespace and a local copy that does not match the old state
+		f, bp := setupNamespaceFixture(t)
+		f.copyFn = func(s *terraforminfra.StateSnapshot) *terraforminfra.StateSnapshot {
+			return &terraforminfra.StateSnapshot{Lineage: "other", Serial: 1, Resources: s.Resources - 1}
+		}
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up names both namespaces and applies no component
+		if err == nil || !strings.Contains(err.Error(), "system-terraform") {
+			t.Fatalf("Expected an error that names the old namespace, got %v", err)
+		}
+		for _, op := range f.ops {
+			if strings.HasPrefix(op, "up:") {
+				t.Errorf("Expected no apply, got %v", f.ops)
+			}
+		}
+		if f.backend != "kubernetes" {
+			t.Errorf("Expected the backend type restored to kubernetes, got %q", f.backend)
+		}
+	})
+
+	t.Run("MovesNothingWhenTheNamespaceIsUnchanged", func(t *testing.T) {
+		// Given state in the configured namespace
+		f, bp := setupNamespaceFixture(t)
+		f.stack.KubernetesNamespaceChangeFunc = func(string) (string, bool, error) { return "", false, nil }
+
+		// When Up runs
+		if _, err := f.prov.Up(context.Background(), bp); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then Up moves no component outside the tier to local
+		for _, op := range f.ops {
+			if op == "migrate:gitops@local" || op == "migrate:hello@local" {
+				t.Errorf("Expected no move to local, got %v", f.ops)
+			}
+		}
+	})
+}
+
+func TestProvisioner_Apply_KubernetesNamespaceChange(t *testing.T) {
+	t.Run("RefusesABackendTierComponent", func(t *testing.T) {
+		// Given a changed namespace for components outside the backend tier
+		f, bp := setupNamespaceFixture(t)
+		applied := false
+		f.stack.ApplyFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+			applied = true
+			return nil
+		}
+
+		// When Apply is called for the backend component
+		err := f.prov.Apply(context.Background(), bp, "backend")
+
+		// Then Apply refuses, names the old namespace, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "namespace system-terraform") {
+			t.Fatalf("Expected a namespace move error, got %v", err)
+		}
+		if applied {
+			t.Error("Expected no terraform apply")
+		}
+	})
+
+	t.Run("AppliesAComponentOutsideTheBackendTier", func(t *testing.T) {
+		// Given a changed namespace
+		f, bp := setupNamespaceFixture(t)
+		applied := false
+		f.stack.ApplyFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+			applied = true
+			return nil
+		}
+
+		// When Apply is called for a component outside the tier
+		err := f.prov.Apply(context.Background(), bp, "hello")
+
+		// Then Apply runs terraform apply
+		if err != nil || !applied {
+			t.Fatalf("Expected the apply to run, got applied=%v err=%v", applied, err)
+		}
+	})
+}
