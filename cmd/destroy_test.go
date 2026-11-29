@@ -992,6 +992,98 @@ func TestDestroyTerraformCmd(t *testing.T) {
 		}
 	})
 
+	t.Run("ReadsBackendStateWithoutCluster", func(t *testing.T) {
+		for _, tc := range []struct {
+			backendType     string
+			componentID     string
+			wantRefusal     bool
+			wantPlanBackend string
+		}{
+			{backendType: "s3", componentID: "backend", wantRefusal: true},
+			{backendType: "azurerm", componentID: "backend", wantRefusal: true},
+			{backendType: "s3", componentID: "cluster", wantPlanBackend: "s3"},
+			{backendType: "kubernetes", componentID: "backend", wantPlanBackend: "local"},
+		} {
+			t.Run(tc.backendType+"/"+tc.componentID, func(t *testing.T) {
+				// Given a backend type, a blueprint with a backend component, and no kubeconfig
+				mocks := setupDestroyTest(t)
+				configRoot, err := mocks.ConfigHandler.GetConfigRoot()
+				if err != nil {
+					t.Fatalf("failed to resolve config root: %v", err)
+				}
+				if err := os.Remove(filepath.Join(configRoot, ".kube", "config")); err != nil {
+					t.Fatalf("failed to remove seeded kubeconfig: %v", err)
+				}
+				backendType := tc.backendType
+				mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
+				mockCH.GetStringFunc = func(key string, defaultValue ...string) string {
+					if key == "terraform.backend.type" {
+						return backendType
+					}
+					if len(defaultValue) > 0 {
+						return defaultValue[0]
+					}
+					return ""
+				}
+				mockCH.SetFunc = func(key string, value any) error {
+					if key == "terraform.backend.type" {
+						backendType = value.(string)
+					}
+					return nil
+				}
+				mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+					return &blueprintv1alpha1.Blueprint{
+						Metadata: blueprintv1alpha1.Metadata{Name: "test"},
+						Backend:  "backend",
+						TerraformComponents: []blueprintv1alpha1.TerraformComponent{
+							{Path: "backend"},
+							{Path: "cluster"},
+						},
+					}
+				}
+				planBackend := ""
+				mocks.TerraformStack.PlanDestroyComponentSummaryFunc = func(_ *blueprintv1alpha1.Blueprint, componentID string) terraforminfra.TerraformComponentPlan {
+					planBackend = backendType
+					return terraforminfra.TerraformComponentPlan{ComponentID: componentID}
+				}
+				destroyed := false
+				mocks.TerraformStack.DestroyFunc = func(*blueprintv1alpha1.Blueprint, string) (bool, error) {
+					destroyed = true
+					return false, nil
+				}
+				proj := newDestroyProject(mocks)
+
+				// When the component is destroyed on its own
+				cmd := createTestDestroyTerraformCmd()
+				ctx := context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj)
+				cmd.SetArgs([]string{"--confirm=" + tc.componentID, tc.componentID})
+				cmd.SetContext(ctx)
+				err = cmd.Execute()
+
+				// Then a backend component on a remote backend is refused before the plan
+				if tc.wantRefusal {
+					if err == nil || !strings.Contains(err.Error(), "in isolation") {
+						t.Fatalf("Expected the isolation refusal, got: %v", err)
+					}
+					if planBackend != "" || destroyed {
+						t.Errorf("Expected no plan and no destroy, planBackend=%q destroyed=%v", planBackend, destroyed)
+					}
+					return
+				}
+				// And any other destroy plans against the expected backend
+				if err != nil {
+					t.Fatalf("Expected no error, got: %v", err)
+				}
+				if planBackend != tc.wantPlanBackend {
+					t.Errorf("Expected the plan to read the %s backend, got %q", tc.wantPlanBackend, planBackend)
+				}
+				if !destroyed {
+					t.Error("Expected the component to be destroyed")
+				}
+			})
+		}
+	})
+
 	t.Run("SuccessSpecificWithConfirmFlag", func(t *testing.T) {
 		mocks := setupDestroyTest(t)
 		proj := newDestroyProject(mocks)

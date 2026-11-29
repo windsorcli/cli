@@ -1034,6 +1034,45 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 		}
 	})
 
+	t.Run("NoOpOnRemoteBackendWithoutCluster", func(t *testing.T) {
+		for _, backendType := range []string{"s3", "azurerm", "gcs"} {
+			t.Run(backendType, func(t *testing.T) {
+				// Given a remote backend and no kubeconfig
+				mocks := setupProvisionerMocks(t)
+				set := false
+				mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
+				mockCH.GetStringFunc = func(key string, dv ...string) string {
+					if key == "terraform.backend.type" {
+						return backendType
+					}
+					if len(dv) > 0 {
+						return dv[0]
+					}
+					return ""
+				}
+				mockCH.SetFunc = func(key string, _ any) error {
+					if key == "terraform.backend.type" {
+						set = true
+					}
+					return nil
+				}
+				mocks.Runtime.ConfigRoot = t.TempDir()
+				prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{})
+
+				// When PivotToLocalIfClusterGone is called
+				pivoted, err := prov.PivotToLocalIfClusterGone()
+
+				// Then the backend stays on its remote state
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if pivoted || set {
+					t.Errorf("expected no pivot on the %s backend, pivoted=%v set=%v", backendType, pivoted, set)
+				}
+			})
+		}
+	})
+
 	t.Run("NoOpOnLocalBackend", func(t *testing.T) {
 		// Given the default local backend
 		mocks := setupProvisionerMocks(t)
