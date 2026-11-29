@@ -21,7 +21,7 @@ func TestDestroyTerraform_SucceedsWithMinimalLocalConfig(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -40,7 +40,7 @@ func TestDestroyTerraform_SucceedsAllWithMinimalLocalConfig(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -59,7 +59,7 @@ func TestDestroyTerraform_ContinueFlagSucceedsAndPrintsSummary(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -84,7 +84,7 @@ func TestDestroy_ContinueFlagRefusedWithComponentArgument(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -102,7 +102,7 @@ func TestDestroy_ContinueFlagAcceptedWithoutConfirmMatch(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -132,7 +132,7 @@ func TestDestroy_FailsWhenConfirmFlagDoesNotMatch(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -150,7 +150,7 @@ func TestDestroyTerraform_FailsForNonexistentComponent(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -176,7 +176,7 @@ func TestDestroyTerraform_SkipsComponentWithEmptyState(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -212,7 +212,7 @@ func TestDestroyTerraform_LocalBackendSkipsMigrationDance(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "backend-first")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -250,7 +250,7 @@ func TestDestroy_TolerantOfReorderedBackend(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "backend-first")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -289,7 +289,7 @@ func TestDestroy_ShowsDestroyPlanBeforePromptOrConfirm(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -320,7 +320,7 @@ func TestDestroyTerraform_WarnsWhenPreventDestroySet(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "prevent-destroy")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -357,7 +357,7 @@ func TestDestroyTerraform_IgnoresStaleKubeconfigWhenNoComponentNeedsCluster(t *t
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "destroy-no-kube-preflight")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -390,7 +390,7 @@ func TestDestroy_SkipsUnreachableFluxInventoryQuery(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "destroy-flux-inventory-unreachable")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -427,7 +427,7 @@ func TestDestroy_SkipsKustomizeExecutionWhenKubeconfigAbsent(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "destroy-flux-inventory-unreachable")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}

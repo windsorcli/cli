@@ -88,7 +88,7 @@ func TestFormat_JSONReportsTerraformProgress(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
