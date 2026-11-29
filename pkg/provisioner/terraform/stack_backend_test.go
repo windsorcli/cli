@@ -13,6 +13,61 @@ import (
 )
 
 // =============================================================================
+// Test Public Methods
+// =============================================================================
+
+func TestTerraformStack_KubernetesNamespaceChange(t *testing.T) {
+	// setup returns a stack on the kubernetes backend with namespace tfstate-moved, whose backend
+	// pointer holds pointerJSON.
+	setup := func(t *testing.T, pointerJSON string) *TerraformStack {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: kubernetes
+        kubernetes:
+          namespace: tfstate-moved`})
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if !strings.HasSuffix(path, "terraform.tfstate") {
+				return nil, os.ErrNotExist
+			}
+			return []byte(pointerJSON), nil
+		}
+		return stack
+	}
+
+	t.Run("ReturnsThePointerNamespaceWhenItDiffers", func(t *testing.T) {
+		// Given a pointer in namespace system-terraform
+		stack := setup(t, `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform"}}}`)
+
+		// When KubernetesNamespaceChange is called
+		from, changed, err := stack.KubernetesNamespaceChange("hello")
+
+		// Then it returns the pointer namespace
+		if err != nil || !changed || from != "system-terraform" {
+			t.Errorf("Expected system-terraform and a change, got %q, %v, %v", from, changed, err)
+		}
+	})
+
+	t.Run("ReturnsNoChangeWhenThePointerNamesTheConfiguredNamespace", func(t *testing.T) {
+		// Given a pointer in the configured namespace
+		stack := setup(t, `{"backend":{"type":"kubernetes","config":{"namespace":"tfstate-moved"}}}`)
+
+		// When KubernetesNamespaceChange is called
+		_, changed, err := stack.KubernetesNamespaceChange("hello")
+
+		// Then it returns no change
+		if err != nil || changed {
+			t.Errorf("Expected no change, got %v, %v", changed, err)
+		}
+	})
+}
+
+// =============================================================================
 // Test Private Methods
 // =============================================================================
 
