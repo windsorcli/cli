@@ -3,6 +3,8 @@
 package cmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +20,9 @@ import (
 
 // envErrorMarker is the prefix of the value that an env var gets when its expression fails.
 const envErrorMarker = "<ERROR"
+
+// hookLastErrorVar is the shell variable that holds the hash of the last notice that the hook printed.
+const hookLastErrorVar = "WINDSOR_HOOK_LAST_ERROR"
 
 // hookDetailsHint ends each notice that the hook prints.
 const hookDetailsHint = "Run 'windsor env --verbose' for details."
@@ -69,11 +74,11 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 		}
 
 		rt := runtime.NewRuntime(rtOpts...)
+		hookErr := cmd.ErrOrStderr()
 		if hook && rt.Global {
 			printManagedRemovals(cmd, rt, shellName == "tcsh")
 			return nil
 		}
-		hookErr := cmd.ErrOrStderr()
 		if hook {
 			stderrNullFile, stderrNullErr := os.OpenFile(os.DevNull, os.O_WRONLY, 0600)
 			if stderrNullErr == nil {
@@ -96,7 +101,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 		staleEnvs, staleAliases := rt.ManagedNames()
 		if err := rt.HandleSessionReset(shellName == "tcsh"); err != nil {
 			if hook {
-				printHookFailure(hookErr, rt, err)
+				printHookFailure(cmd, hookErr, rt, err, shellName == "tcsh")
 				return nil
 			}
 			return err
@@ -104,7 +109,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 
 		if err := rt.ConfigHandler.LoadConfig(); err != nil {
 			if hook {
-				printHookFailure(hookErr, rt, err)
+				printHookFailure(cmd, hookErr, rt, err, shellName == "tcsh")
 				return nil
 			}
 			return err
@@ -112,7 +117,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 
 		if err := rt.InitializeComponents(); err != nil {
 			if hook {
-				printHookFailure(hookErr, rt, err)
+				printHookFailure(cmd, hookErr, rt, err, shellName == "tcsh")
 				return nil
 			}
 			return werror.Wrap(err, "failed to initialize components")
@@ -120,7 +125,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 
 		if err := composer.LoadBlueprintIfTerraformProject(rt, true); err != nil {
 			if hook {
-				printHookFailure(hookErr, rt, err)
+				printHookFailure(cmd, hookErr, rt, err, shellName == "tcsh")
 				return nil
 			}
 			return werror.Wrap(err, "failed to load blueprint")
@@ -129,13 +134,13 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 		maskValues := verbose && !decrypt && !hook
 		if err := rt.LoadEnvironment(decrypt || maskValues); err != nil {
 			if hook {
-				printHookFailure(hookErr, rt, err)
+				printHookFailure(cmd, hookErr, rt, err, shellName == "tcsh")
 				return nil
 			}
 			return werror.Wrap(err, "failed to load environment")
 		}
 		if hook {
-			printHookMarkers(hookErr, rt.GetEnvVars())
+			printHookMarkers(cmd, hookErr, rt, rt.GetEnvVars(), shellName == "tcsh")
 		}
 
 		outputFunc := func(output string) {
@@ -175,7 +180,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 func init() {
 	envCmd.Flags().Bool("decrypt", false, "Decrypt secrets before exporting env vars.")
 	envCmd.Flags().String("shell", "", "Print setenv commands for the given shell instead of POSIX export commands. Only tcsh is supported.")
-	envCmd.Flags().Bool("hook", false, "Non-fatal mode: exit 0 on errors so a misconfigured project never breaks the prompt. On an error, print one line to stderr that names the error. Print nothing in an untrusted directory or a global context. The shell hook installed by 'windsor hook' invokes 'windsor env --decrypt --hook' automatically.")
+	envCmd.Flags().Bool("hook", false, "Non-fatal mode: exit 0 on errors so a misconfigured project never breaks the prompt. On an error, print one line to stderr that names the error. Print the line again only when it changes. Print nothing in an untrusted directory or a global context. The shell hook installed by 'windsor hook' invokes 'windsor env --decrypt --hook' automatically.")
 	rootCmd.AddCommand(envCmd)
 }
 
@@ -195,9 +200,10 @@ func maskEnvVars(rt *runtime.Runtime, envVars map[string]string) map[string]stri
 	return masked
 }
 
-// printHookFailure writes the one-line failure notice of the hook to w.
+// printHookFailure writes the one-line failure notice of the hook to stderr.
 // It names the summary of err, on one line and with secrets scrubbed, and points to 'windsor env --verbose'.
-func printHookFailure(w io.Writer, rt *runtime.Runtime, err error) {
+// It prints the notice only when it differs from the last notice of this shell.
+func printHookFailure(cmd *cobra.Command, hookErr io.Writer, rt *runtime.Runtime, err error, tcsh bool) {
 	summary := err.Error()
 	if we := werror.Find(err); we != nil && we.Message != "" {
 		summary = we.Message
@@ -208,12 +214,14 @@ func printHookFailure(w io.Writer, rt *runtime.Runtime, err error) {
 	if rt.Shell != nil {
 		summary = rt.Shell.ScrubSecrets(summary)
 	}
-	fmt.Fprintf(w, "windsor: environment not loaded: %s. %s\n", strings.TrimRight(summary, "."), hookDetailsHint)
+	notice := fmt.Sprintf("windsor: environment not loaded: %s. %s\n", strings.TrimRight(summary, "."), hookDetailsHint)
+	printHookNotice(cmd, hookErr, rt, notice, tcsh)
 }
 
-// printHookMarkers writes a one-line notice to w that names each env var with an error marker as its value.
-// It prints nothing when no value holds a marker. It never prints a value.
-func printHookMarkers(w io.Writer, envVars map[string]string) {
+// printHookMarkers writes a one-line notice to stderr that names each env var with an error marker as its value.
+// It never prints a value. It prints the notice only when it differs from the last notice of this shell.
+// When no value holds a marker, it clears the record of the last notice, so a later error prints again.
+func printHookMarkers(cmd *cobra.Command, hookErr io.Writer, rt *runtime.Runtime, envVars map[string]string, tcsh bool) {
 	var names []string
 	for name, value := range envVars {
 		if strings.HasPrefix(value, envErrorMarker) {
@@ -221,16 +229,54 @@ func printHookMarkers(w io.Writer, envVars map[string]string) {
 		}
 	}
 	if len(names) == 0 {
+		printHookNotice(cmd, hookErr, rt, "", tcsh)
 		return
 	}
 	sort.Strings(names)
-	fmt.Fprintf(w, "windsor: environment loaded with errors in %s. %s\n", strings.Join(names, ", "), hookDetailsHint)
+	printHookNotice(cmd, hookErr, rt, fmt.Sprintf("windsor: environment loaded with errors in %s. %s\n", strings.Join(names, ", "), hookDetailsHint), tcsh)
 }
 
-// printManagedRemovals prints unset commands for the env vars and aliases that the last hook run set.
+// printHookNotice writes notice to hookErr when it differs from the last notice that the hook printed in this shell.
+// The shell keeps a SHA-256 hash of the project root and the notice in WINDSOR_HOOK_LAST_ERROR.
+// The variable never holds the notice, so it cannot hold a secret. A different project gives a different hash.
+// An empty notice means the hook has no error. It then unsets the variable when the variable is set.
+func printHookNotice(cmd *cobra.Command, hookErr io.Writer, rt *runtime.Runtime, notice string, tcsh bool) {
+	last := rt.Shims.Getenv(hookLastErrorVar)
+	if notice == "" {
+		if last != "" {
+			renderHookVar(cmd, rt, "", tcsh)
+		}
+		return
+	}
+	sum := sha256.Sum256([]byte(rt.ProjectRoot + "\n" + notice))
+	hash := hex.EncodeToString(sum[:])
+	if hash == last {
+		return
+	}
+	fmt.Fprint(hookErr, notice)
+	renderHookVar(cmd, rt, hash, tcsh)
+}
+
+// renderHookVar writes the command that sets WINDSOR_HOOK_LAST_ERROR to value in the shell.
+// An empty value renders as an unset command.
+func renderHookVar(cmd *cobra.Command, rt *runtime.Runtime, value string, tcsh bool) {
+	vars := map[string]string{hookLastErrorVar: value}
+	if tcsh {
+		fmt.Fprint(cmd.OutOrStdout(), shell.RenderCsh(vars, nil))
+		return
+	}
+	if rt.Shell != nil {
+		fmt.Fprint(cmd.OutOrStdout(), rt.Shell.RenderEnvVars(vars, true))
+	}
+}
+
+// printManagedRemovals prints unset commands for the env vars and aliases that the last hook run set, and for WINDSOR_HOOK_LAST_ERROR.
 // The hook calls it outside a trusted project, so the shell does not keep the previous project's values.
 func printManagedRemovals(cmd *cobra.Command, rt *runtime.Runtime, tcsh bool) {
 	envVars, aliases := rt.ManagedRemovals()
+	if rt.Shims.Getenv(hookLastErrorVar) != "" {
+		envVars[hookLastErrorVar] = ""
+	}
 	if len(envVars) == 0 && len(aliases) == 0 {
 		return
 	}
