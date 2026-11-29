@@ -69,6 +69,10 @@ func NewTerraformEnvPrinter(shell shell.Shell, configHandler config.ConfigHandle
 // component, its inputs, or the .env file have since changed.
 const terraformScopedEnvKeysVar = "WINDSOR_MANAGED_TERRAFORM_ENV"
 
+// TerraformScopedEnvKeysVar is the exported name of terraformScopedEnvKeysVar. The terraform stack
+// reads it to find the TF_VAR_* inputs of other components that the process environment holds.
+const TerraformScopedEnvKeysVar = terraformScopedEnvKeysVar
+
 // GetEnvVars returns the Terraform environment variables of the current project directory.
 // It merges the contexts/<context>/terraform/.env content into the generated arguments.
 // Outside a Terraform project, it unsets the managed variables.

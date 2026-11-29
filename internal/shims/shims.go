@@ -33,6 +33,7 @@ type Shims struct {
 	UserHomeDir   func() (string, error)
 	Getenv        func(key string) string
 	Setenv        func(key, value string) error
+	Unsetenv      func(key string) error
 	LookupEnv     func(key string) (string, bool)
 	Goos          func() string
 	YamlMarshal   func(v any) ([]byte, error)
@@ -61,6 +62,7 @@ func NewShims() *Shims {
 		UserHomeDir:   os.UserHomeDir,
 		Getenv:        os.Getenv,
 		Setenv:        os.Setenv,
+		Unsetenv:      os.Unsetenv,
 		LookupEnv:     os.LookupEnv,
 		Goos:          func() string { return runtime.GOOS },
 		YamlMarshal:   func(v any) ([]byte, error) { return yaml.MarshalWithOptions(v, yaml.UseLiteralStyleIfMultiline(true)) },

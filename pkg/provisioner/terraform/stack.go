@@ -23,6 +23,7 @@ import (
 	"github.com/windsorcli/cli/pkg/debug"
 	"github.com/windsorcli/cli/pkg/runtime"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
+	"github.com/windsorcli/cli/pkg/runtime/shell"
 	"github.com/windsorcli/cli/pkg/tui"
 )
 
@@ -749,7 +750,31 @@ func (s *TerraformStack) setupTerraformEnvironment(component blueprintv1alpha1.T
 		return nil, nil, nil, werror.Wrap(err, "error creating backend override file for %s", component.Path)
 	}
 
+	for _, key := range s.inheritedInputKeys(terraformVars, scopedKeys) {
+		terraformVars[key] = shell.UnsetEnvValue
+	}
+
 	return terraformVars, scopedKeys, terraformArgs, nil
+}
+
+// inheritedInputKeys returns the TF_VAR_* keys that the process environment holds as inputs of
+// other components. The shell hook and LoadEnvironment export the inputs of the current directory
+// component. They list those keys in WINDSOR_MANAGED_TERRAFORM_ENV.
+// The result excludes the keys of this component, the contexts/<context>/terraform/.env keys,
+// and TF_VAR_operation. Other TF_VAR_* values, from the shell, environment:, or a .env file, stay.
+func (s *TerraformStack) inheritedInputKeys(terraformVars map[string]string, scopedKeys []string) []string {
+	var keys []string
+	for _, key := range strings.Split(s.shims.Getenv(envvars.TerraformScopedEnvKeysVar), ",") {
+		key = strings.TrimSpace(key)
+		if !strings.HasPrefix(key, "TF_VAR_") || key == "TF_VAR_operation" {
+			continue
+		}
+		if _, own := terraformVars[key]; own || slices.Contains(scopedKeys, key) {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // getTerraformEnv returns the terraform environment printer, checking the runtime if not set on the stack.
@@ -854,7 +879,8 @@ func noColorArgs() []string {
 // through unconditionally (the contexts/<context>/terraform/.env keys that
 // TerraformProvider.GetEnvVars returns): provider credentials are needed on every terraform
 // invocation regardless of includeTFVars. Any other key in terraformVars is dropped, preserving
-// isolation from unrelated process state.
+// isolation from unrelated process state. A key with the value shell.UnsetEnvValue passes through
+// unconditionally, so the command does not inherit the input of another component.
 func selectTerraformCommandEnv(terraformVars map[string]string, includeTFVars bool, scopedKeys []string) map[string]string {
 	selected := make(map[string]string)
 	for _, key := range []string{
@@ -869,6 +895,10 @@ func selectTerraformCommandEnv(terraformVars map[string]string, includeTFVars bo
 		selected[key] = ""
 	}
 	for key, value := range terraformVars {
+		if value == shell.UnsetEnvValue {
+			selected[key] = value
+			continue
+		}
 		if key == "TF_DATA_DIR" {
 			selected[key] = value
 		}
