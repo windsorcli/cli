@@ -346,6 +346,37 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 		}
 	})
 
+	t.Run("UnsetsEmptyTFVarInsteadOfSettingEmpty", func(t *testing.T) {
+		// Given a printer that clears TF_VAR_api_token and an unrelated value
+		mocks := setupRuntimeMocks(t)
+		rt := mocks.Runtime
+		mockEnvPrinter := env.NewMockEnvPrinter()
+		mockEnvPrinter.GetEnvVarsFunc = func() (map[string]string, error) {
+			return map[string]string{"TF_VAR_api_token": "", "OTHER": "kept"}, nil
+		}
+		rt.EnvPrinters.WindsorEnv = mockEnvPrinter
+		var unset []string
+		set := map[string]string{}
+		rt.Shims.Unsetenv = func(key string) error { unset = append(unset, key); return nil }
+		rt.Shims.Setenv = func(key, value string) error { set[key] = value; return nil }
+
+		// When LoadEnvironment is called
+		if err := rt.LoadEnvironment(false); err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+
+		// Then the variable is unset, not set to an empty string, so Terraform keeps the default
+		if len(unset) != 1 || unset[0] != "TF_VAR_api_token" {
+			t.Errorf("Expected TF_VAR_api_token to be unset, got %v", unset)
+		}
+		if _, ok := set["TF_VAR_api_token"]; ok {
+			t.Error("Expected TF_VAR_api_token not to be set")
+		}
+		if set["OTHER"] != "kept" {
+			t.Errorf("Expected OTHER to be set, got %q", set["OTHER"])
+		}
+	})
+
 	t.Run("ErrorWhenGetEnvVarsFails", func(t *testing.T) {
 		// Given a runtime with an env printer that fails to get env vars
 		mocks := setupRuntimeMocks(t)
