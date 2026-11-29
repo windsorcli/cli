@@ -243,9 +243,17 @@ const windsorMarkerContent = "*\n"
 
 // contextIgnoreContent is written to contexts/<ctx>/.gitignore to keep
 // per-context credential and state directories out of version control. The
-// unencrypted secrets.yaml/secrets.yml variants are excluded; the encrypted
-// secrets.enc.yaml/secrets.enc.yml variants are safe to commit and stay tracked.
-const contextIgnoreContent = ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\nsecrets.yaml\nsecrets.yml\n"
+// secrets.yaml, secrets.yml, secrets.enc.yaml, and secrets.enc.yml files stay
+// tracked. Windsor loads only SOPS-encrypted secrets files, so each one is safe to commit.
+const contextIgnoreContent = ".kube/\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\n"
+
+// obsoleteContextIgnoreLines lists lines that earlier CLI versions wrote to
+// contexts/<ctx>/.gitignore. They made git ignore the secrets files that Windsor
+// loads. writeOrMergeContextIgnore removes them from an existing file.
+var obsoleteContextIgnoreLines = map[string]bool{
+	"secrets.yaml": true,
+	"secrets.yml":  true,
+}
 
 // writeLocalGitignores writes a .gitignore file in each Windsor folder, so Windsor does not change the project .gitignore.
 // It creates .windsor/ if necessary. It skips .volumes/ and the current context folder if they do not exist.
@@ -281,10 +289,11 @@ func (r *Composer) writeLocalGitignores() error {
 	return nil
 }
 
-// writeOrMergeContextIgnore writes desired's content fresh when target is
-// missing, or appends any of desired's lines that a pre-existing target lacks
-// (preserving the file's other content) so a contextIgnoreContent addition
-// still reaches contexts created by an earlier CLI version.
+// writeOrMergeContextIgnore writes desired's content when target is missing.
+// For an existing target, it removes the lines in obsoleteContextIgnoreLines and
+// appends any of desired's lines that the target lacks. It keeps all other lines,
+// so a change to contextIgnoreContent reaches contexts that an earlier CLI version created.
+// It writes the file only when the content changes.
 func (r *Composer) writeOrMergeContextIgnore(target, desired string) error {
 	if err := r.writeIfMissing(target, desired); err != nil {
 		return err
@@ -296,10 +305,17 @@ func (r *Composer) writeOrMergeContextIgnore(target, desired string) error {
 		return err
 	}
 
+	var kept []string
 	present := make(map[string]bool)
 	for _, line := range strings.Split(string(existing), "\n") {
-		present[strings.TrimSpace(line)] = true
+		trimmed := strings.TrimSpace(line)
+		if obsoleteContextIgnoreLines[trimmed] {
+			continue
+		}
+		kept = append(kept, line)
+		present[trimmed] = true
 	}
+	content := strings.Join(kept, "\n")
 
 	var missing strings.Builder
 	for _, line := range strings.Split(strings.TrimRight(desired, "\n"), "\n") {
@@ -308,15 +324,15 @@ func (r *Composer) writeOrMergeContextIgnore(target, desired string) error {
 			missing.WriteString("\n")
 		}
 	}
-	if missing.Len() == 0 {
+	if missing.Len() > 0 {
+		if content != "" && !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+		content += missing.String()
+	}
+	if content == string(existing) {
 		return nil
 	}
-
-	content := string(existing)
-	if content != "" && !strings.HasSuffix(content, "\n") {
-		content += "\n"
-	}
-	content += missing.String()
 
 	// #nosec G306 G703 - .gitignore files use standard 0644 permissions; target is
 	// the current context folder, not user-supplied
