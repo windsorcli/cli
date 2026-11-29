@@ -1271,7 +1271,7 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 		}
 	})
 
-	t.Run("RemovesObsoleteSecretsLinesFromExistingContextGitignore", func(t *testing.T) {
+	t.Run("LeavesSecretsLinesInExistingContextGitignore", func(t *testing.T) {
 		// Given a context .gitignore that an earlier version wrote with the secrets lines
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1290,24 +1290,24 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
 
-		// Then the secrets lines should be gone and the other lines kept
+		// Then the file should be unchanged
 		content, readErr := os.ReadFile(path)
 		if readErr != nil {
 			t.Fatalf("Failed to read .gitignore: %v", readErr)
 		}
-		if string(content) != contextIgnoreContent {
-			t.Errorf("Expected secrets lines removed, got: %q", string(content))
+		if string(content) != oldContent {
+			t.Errorf("Expected .gitignore unchanged, got: %q", string(content))
 		}
 	})
 
-	t.Run("KeepsUserLinesWhenRemovingObsoleteSecretsLines", func(t *testing.T) {
-		// Given a context .gitignore with the secrets lines and user lines around them
+	t.Run("KeepsUserLinesWhenSecretsLinesArePresent", func(t *testing.T) {
+		// Given a context .gitignore with the secrets lines, user lines, and a missing default line
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
 		if err := os.MkdirAll(contextDir, 0750); err != nil {
 			t.Fatalf("Failed to create context dir: %v", err)
 		}
-		oldContent := ".kube/\n*.bak\nsecrets.yaml\nsecrets.yml\nsecrets.enc.yaml\nsecrets-old.yaml\n.env\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\nnotes/\n"
+		oldContent := ".kube/\n*.bak\nsecrets.yaml\nsecrets.yml\nnotes/\n"
 		path := filepath.Join(contextDir, ".gitignore")
 		if err := os.WriteFile(path, []byte(oldContent), 0644); err != nil {
 			t.Fatalf("Failed to seed .gitignore: %v", err)
@@ -1319,14 +1319,14 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
 
-		// Then only the two exact secrets lines should be removed
+		// Then every existing line should stay and the missing default lines should be appended
 		content, readErr := os.ReadFile(path)
 		if readErr != nil {
 			t.Fatalf("Failed to read .gitignore: %v", readErr)
 		}
-		expected := ".kube/\n*.bak\nsecrets.enc.yaml\nsecrets-old.yaml\n.env\n.talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\nnotes/\n"
+		expected := oldContent + ".talos/\n.omni/\n.aws/\n.azure/\n.gcp/\n.vsphere/\n.env\n"
 		if string(content) != expected {
-			t.Errorf("Expected user lines kept, got: %q", string(content))
+			t.Errorf("Expected user lines kept and defaults appended, got: %q", string(content))
 		}
 	})
 
