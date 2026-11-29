@@ -19,9 +19,6 @@ import (
 // envErrorMarker is the prefix of the value that an env var gets when its expression fails.
 const envErrorMarker = "<ERROR"
 
-// envMask replaces a secret value in the output of 'windsor env --verbose'.
-const envMask = "********"
-
 // hookDetailsHint ends each notice that the hook prints.
 const hookDetailsHint = "Run 'windsor env --verbose' for details."
 
@@ -187,16 +184,13 @@ func init() {
 // =============================================================================
 
 // maskEnvVars returns a copy of envVars for 'windsor env --verbose' without '--decrypt'.
-// A value that holds a resolved secret becomes "********". An error marker prints in full, with any secret in it hidden.
+// Each registered secret in a value becomes "********", so a value that is a secret prints as "********".
+// Text around a secret stays, and an error marker prints in full with any secret in it hidden.
 // The scrub list is the set of values that the secret providers and the .env file registered with the shell.
 func maskEnvVars(rt *runtime.Runtime, envVars map[string]string) map[string]string {
 	masked := make(map[string]string, len(envVars))
 	for name, value := range envVars {
-		scrubbed := rt.Shell.ScrubSecrets(value)
-		if scrubbed != value && !strings.HasPrefix(value, envErrorMarker) {
-			scrubbed = envMask
-		}
-		masked[name] = scrubbed
+		masked[name] = rt.Shell.ScrubSecrets(value)
 	}
 	return masked
 }

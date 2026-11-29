@@ -1040,6 +1040,23 @@ func TestEnvCmd_SecretErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("VerboseKeepsTextAroundASecret", func(t *testing.T) {
+		// Given a value that holds a secret inside other text
+		stdout, _, _ := setup(t, map[string]string{"DB_URL": "postgres://app:" + realSecret + "@db:5432"})
+
+		// When running env --verbose without --decrypt
+		cliCmd.RootCmd().SetArgs([]string{"env", "--verbose"})
+		err := cliCmd.Execute()
+
+		// Then only the secret is masked
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if !strings.Contains(stdout.String(), "DB_URL=postgres://app:********@db:5432\n") {
+			t.Errorf("Expected only the secret masked, got: %q", stdout.String())
+		}
+	})
+
 	t.Run("VerbosePrintsAFailedValueInFull", func(t *testing.T) {
 		// Given a variable whose secret failed to resolve
 		marker := "<ERROR: The SOPS secrets files have no value at db.password.>"
