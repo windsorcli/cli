@@ -175,9 +175,10 @@ func (i *Provisioner) OnTerraformPostApply(fn func(ctx context.Context, id strin
 // Up applies the terraform components and returns true when an onApply hook halts the apply. When the
 // blueprint declares a backend, Up applies the backend components with a local backend first, as
 // applyWithBackendPivot describes. Up refuses a kubernetes backend with no declared backend and no
-// kubeconfig, and a declared backend that names no component. Before any apply, Up moves to local the
-// state that is in another kubernetes backend namespace, as moveNamespaceStateToLocal describes. Each
-// component shows as a step under one "Applying terraform" operation. Up does not ask for confirmation; the commands do that.
+// kubeconfig, and a declared backend that names no component. When the run applies the backend tier,
+// Up first moves to local the state that is in another kubernetes backend namespace, as
+// moveNamespaceStateToLocal describes. It checks every component of blueprint, also the components
+// that a kept plan skips. Each component shows as a step under one "Applying terraform" operation. Up does not ask for confirmation; the commands do that.
 // When PlanRun kept a plan, Up applies only the components of the plan and runs the hooks of the
 // skipped components again first, as replayFinished describes. The plan applies to one call.
 func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, onApply ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
@@ -202,8 +203,10 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 	}
 	var halted bool
 	err := presenter.Track(ctx, "terraform", "Applying terraform", func(ctx context.Context) error {
-		if err := i.moveNamespaceStateToLocal(ctx, blueprint); err != nil {
-			return err
+		if len(i.backendTierIDs(applyBlueprint)) > 0 {
+			if err := i.moveNamespaceStateToLocal(ctx, blueprint); err != nil {
+				return err
+			}
 		}
 		var err error
 		halted, err = i.up(ctx, applyBlueprint, onApply...)

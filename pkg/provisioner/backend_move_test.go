@@ -720,6 +720,44 @@ func TestProvisioner_Up_KubernetesNamespaceChange(t *testing.T) {
 	})
 }
 
+func TestProvisioner_Up_KubernetesNamespaceChangeContinue(t *testing.T) {
+	t.Run("MovesNothingWhenTheContinuedRunSkipsTheBackendTier", func(t *testing.T) {
+		// Given a stopped run that finished the tier and gitops, then a changed namespace for gitops
+		f, bp := setupNamespaceFixture(t)
+		f.mocks.Runtime.WindsorScratchPath = t.TempDir()
+		drift := false
+		f.stack.KubernetesNamespaceChangeFunc = func(id string) (string, bool, error) {
+			return "system-terraform", drift && id == "gitops", nil
+		}
+		f.stack.HasRemoteStateFunc = func(*blueprintv1alpha1.Blueprint, string) (bool, error) { return true, nil }
+		plan, err := f.prov.PlanRun(bp, "up", "gitops", false)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if _, err := f.prov.Up(context.Background(), bp); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if err := f.prov.RecordPartialRun(bp, plan); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		drift = true
+		f.ops = nil
+
+		// When the run continues with hello only
+		if _, err := f.prov.PlanRun(bp, "up", "", true); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if _, err := f.prov.Up(context.Background(), bp); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then Up leaves the state of gitops in the kubernetes backend
+		if slices.Contains(f.ops, "migrate:gitops@local") || f.pointers["gitops"] != "kubernetes" {
+			t.Errorf("Expected no move of gitops to local, got %v", f.ops)
+		}
+	})
+}
+
 func TestProvisioner_Apply_KubernetesNamespaceChange(t *testing.T) {
 	t.Run("RefusesABackendTierComponent", func(t *testing.T) {
 		// Given a changed namespace for components outside the backend tier
