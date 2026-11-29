@@ -86,6 +86,12 @@ func (rt *Runtime) LoadEnvironment(decrypt bool) error {
 	rt.aliases = allAliases
 
 	for key, value := range allEnvVars {
+		if value == "" && strings.HasPrefix(key, "TF_VAR_") {
+			if err := rt.Shims.Unsetenv(key); err != nil {
+				return werror.Wrap(err, "error unsetting environment variable %s", key)
+			}
+			continue
+		}
 		if err := rt.Shims.Setenv(key, value); err != nil {
 			return werror.Wrap(err, "error setting environment variable %s", key)
 		}

@@ -340,7 +340,12 @@ func execError(err error, stderr string) error {
 	return werror.Wrap(errors.Join(err, errors.New(stderr)), "command execution failed")
 }
 
+// UnsetEnvValue is the override value that removes a key from the merged environment.
+// An empty string does not remove a key, because Terraform treats an empty TF_VAR_ variable as set.
+const UnsetEnvValue = "\x00windsor-unset"
+
 // mergeEnvVars merges env overrides onto a base env slice in KEY=VALUE form.
+// An override with the value UnsetEnvValue removes the key from the result.
 func mergeEnvVars(base []string, overrides map[string]string) []string {
 	if len(overrides) == 0 {
 		return base
@@ -356,6 +361,11 @@ func mergeEnvVars(base []string, overrides map[string]string) []string {
 		merged[key] = val
 	}
 	maps.Copy(merged, overrides)
+	for key, value := range merged {
+		if value == UnsetEnvValue {
+			delete(merged, key)
+		}
+	}
 	result := make([]string, 0, len(merged))
 	for key, value := range merged {
 		result = append(result, key+"="+value)
