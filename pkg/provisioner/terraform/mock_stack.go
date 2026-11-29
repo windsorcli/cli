@@ -28,6 +28,7 @@ type MockStack struct {
 	LocalStateSnapshotFunc          func(componentID string) (*StateSnapshot, error)
 	StateSnapshotFunc               func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerTypeFunc          func(componentID string) (string, error)
+	KubernetesNamespaceChangeFunc   func(componentID string) (string, bool, error)
 	PostApplyFunc                   func(fns ...func(ctx context.Context, id string) error)
 	DestroyAllFunc                  func(blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	PlanFunc                        func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
@@ -143,6 +144,14 @@ func (m *MockStack) BackendPointerType(componentID string) (string, error) {
 		return m.BackendPointerTypeFunc(componentID)
 	}
 	return "", nil
+}
+
+// KubernetesNamespaceChange is a mock implementation of the KubernetesNamespaceChange method.
+func (m *MockStack) KubernetesNamespaceChange(componentID string) (string, bool, error) {
+	if m.KubernetesNamespaceChangeFunc != nil {
+		return m.KubernetesNamespaceChangeFunc(componentID)
+	}
+	return "", false, nil
 }
 
 // PostApply is a mock implementation of the PostApply method.
