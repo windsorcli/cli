@@ -189,6 +189,10 @@ windsor init staging --platform=aws --aws-profile=staging`,
 			return err
 		}
 
+		if err := defaultResolvedTerraformBackendType(proj.Runtime.ConfigHandler); err != nil {
+			return err
+		}
+
 		if err := proj.Runtime.ConfigHandler.ValidateContextValues(); err != nil {
 			return werror.Wrap(err, "invalid configuration")
 		}
