@@ -47,7 +47,7 @@ func TestUpgrade_RunsBlueprintFlowInLocalContext(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -70,7 +70,7 @@ func TestUpgrade_StopsWhenContextHasNoKubeconfig(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -93,7 +93,7 @@ func TestUpgrade_RefusesWithoutYes(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -114,7 +114,7 @@ func TestUpgrade_SourceRejectsUndeclaredSource(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -135,7 +135,7 @@ func TestUpgrade_RefusesDowngrade(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "upgrade-source")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -157,7 +157,7 @@ func TestUpgrade_AllowsDowngradeWithFlag(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "upgrade-source")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -181,7 +181,7 @@ func TestUpgrade_RetargetRegeneratesTerraformModules(t *testing.T) {
 	helpers.MarkAsGitRepo(t, dir)
 	seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
 	seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -215,7 +215,7 @@ func TestUpgrade_SourceReportsChangelogOfNewVersion(t *testing.T) {
 	seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
 	seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
 	seedCoreMetadata(t, dir, "v0.2.0", "name: core\nversion: v0.2.0\nchangelogUrl: https://github.com/windsorcli/core/releases\n")
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -235,7 +235,7 @@ func TestUpgrade_SourceReportsNoChangelogWhenMetadataSetsNone(t *testing.T) {
 	seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
 	seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
 	seedCoreMetadata(t, dir, "v0.2.0", "name: core\nversion: v0.2.0\n")
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -255,7 +255,7 @@ func TestUpgrade_AcceptsYesFlag(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")

@@ -21,7 +21,7 @@ func TestShowArtifacts_PrintsEachOutputFormat(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -76,7 +76,7 @@ func TestShowArtifacts_TellsWhichSourcePullsEachArtifactInTheCycloneDXBOM(t *tes
 		"metadata.yaml":              "name: core\nversion: v0.1.0\n",
 		"kustomize/etcd/values.yaml": "image: quay.io/coreos/etcd:v3.7.2 # artifact: type=image\n",
 	})
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -110,7 +110,7 @@ func TestShowArtifacts_ListsTheArtifactTagsOfTheProject(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -158,7 +158,7 @@ func TestShowArtifacts_ScopesTheListToTheBlueprintUnlessAll(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	env = append(env, "WINDSOR_CONTEXT=local")
@@ -243,7 +243,7 @@ func TestShowArtifacts_ReadsDockerRegistriesWithAWarning(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	appendValues(t, dir, "docker:\n  registries:\n    ghcr.io:\n      endpoint: mirror.test:5000\n")
@@ -265,7 +265,7 @@ func TestShowArtifacts_FailsWhenBothRegistriesKeysAreSet(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	appendValues(t, dir, "registries:\n  ghcr.io:\n    endpoint: mirror.test:5000\ndocker:\n  registries:\n    quay.io:\n      endpoint: mirror.test:5000\n")
@@ -297,7 +297,7 @@ func TestShowValues_GivesFacetsOneRegistriesMap(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
 	helpers.MarkAsGitRepo(t, dir)
-	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env); err != nil {
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
 	appendValues(t, dir, "docker:\n  registries:\n    ghcr.io:\n      endpoint: mirror.test:5000\n")

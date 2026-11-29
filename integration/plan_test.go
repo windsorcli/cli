@@ -65,7 +65,7 @@ func TestPlanTerraform_SucceedsWithMinimalLocalConfig(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -111,7 +111,7 @@ func TestPlanKustomize_SucceedsWithEmptyKustomizations(t *testing.T) {
 	skipIfFluxNotInstalled(t)
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -138,7 +138,7 @@ func TestPlan_SucceedsWithEmptyBlueprint(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -156,7 +156,7 @@ func TestPlanTerraform_SummaryFlagShowsSummaryTable(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -174,7 +174,7 @@ func TestPlanTerraform_JSONFlagOutputsJSON(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -192,7 +192,7 @@ func TestPlanTerraform_OutputJSONPlanFlagForComponent(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -213,7 +213,7 @@ func TestPlanTerraform_OutputJSONPlanFlagForAllComponents(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -237,7 +237,7 @@ func TestPlanTerraform_OutputFlagRejectsUnsupportedValue(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -255,7 +255,7 @@ func TestPlanTerraform_SummaryFlagWithComponent(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -273,7 +273,7 @@ func TestPlanKustomize_SummaryFlagShowsSummaryTable(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -331,7 +331,7 @@ func TestPlan_FooterHintAppearsForNewComponents(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "plan")
 	helpers.MarkAsGitRepo(t, dir)
-	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local"}, env)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
 	if err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}

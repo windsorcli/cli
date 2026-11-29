@@ -13,6 +13,7 @@ import (
 	"github.com/windsorcli/cli/internal/logging"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/constants"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -280,6 +281,72 @@ func TestDefaultTerraformBackendType(t *testing.T) {
 		// canonical state store on GCP.
 		if overrides["terraform.backend.type"] != "gcs" {
 			t.Errorf("Expected terraform.backend.type=gcs, got %v", overrides["terraform.backend.type"])
+		}
+	})
+}
+
+func TestDefaultResolvedTerraformBackendType(t *testing.T) {
+	setup := func(values map[string]string) *config.MockConfigHandler {
+		h := config.NewMockConfigHandler()
+		h.GetStringFunc = func(key string, _ ...string) string { return values[key] }
+		h.SetFunc = func(key string, value any) error {
+			values[key] = value.(string)
+			return nil
+		}
+		return h
+	}
+
+	t.Run("WritesKubernetesForDevModeDockerPlatform", func(t *testing.T) {
+		values := map[string]string{"platform": "docker"}
+		if err := defaultResolvedTerraformBackendType(setup(values)); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := values["terraform.backend.type"]; got != "kubernetes" {
+			t.Errorf("Expected kubernetes, got %q", got)
+		}
+	})
+
+	t.Run("KeepsKubernetesWrittenByVmDriverOverride", func(t *testing.T) {
+		values := map[string]string{"platform": "docker", "terraform.backend.type": "kubernetes"}
+		if err := defaultResolvedTerraformBackendType(setup(values)); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := values["terraform.backend.type"]; got != "kubernetes" {
+			t.Errorf("Expected kubernetes, got %q", got)
+		}
+	})
+
+	t.Run("KeepsExistingBackend", func(t *testing.T) {
+		values := map[string]string{"platform": "docker", "terraform.backend.type": "local"}
+		if err := defaultResolvedTerraformBackendType(setup(values)); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := values["terraform.backend.type"]; got != "local" {
+			t.Errorf("Expected local to stay, got %q", got)
+		}
+	})
+
+	t.Run("LeavesBackendUnsetWithoutPlatformDefault", func(t *testing.T) {
+		values := map[string]string{}
+		if err := defaultResolvedTerraformBackendType(setup(values)); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got, ok := values["terraform.backend.type"]; ok {
+			t.Errorf("Expected no backend, got %q", got)
+		}
+	})
+
+	t.Run("ReturnsSetError", func(t *testing.T) {
+		h := config.NewMockConfigHandler()
+		h.GetStringFunc = func(key string, _ ...string) string {
+			if key == "platform" {
+				return "docker"
+			}
+			return ""
+		}
+		h.SetFunc = func(string, any) error { return fmt.Errorf("boom") }
+		if err := defaultResolvedTerraformBackendType(h); err == nil {
+			t.Error("Expected an error")
 		}
 	})
 }
