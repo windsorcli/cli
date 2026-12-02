@@ -15,7 +15,7 @@ packages:
 - name: siderolabs/omni/omnictl@v1.14.1
 - name: siderolabs/omni/omni@v1.14.1
 - name: kubernetes/kubectl@v1.34.3 # renovate: ignore
-- name: go-task/task@v3.54.0
+- name: go-task/task@v3.55.0
 - name: golang/go@go1.27.4
 - name: getsops/sops@v3.11.0
 - name: docker/cli@v27.4.1
