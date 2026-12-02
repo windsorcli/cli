@@ -3,7 +3,7 @@ module github.com/windsorcli/cli
 go 1.27.0
 
 require (
-	github.com/1password/onepassword-sdk-go v0.4.1
+	github.com/1password/onepassword-sdk-go v0.5.0
 	github.com/CycloneDX/cyclonedx-go v0.12.0
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/abiosoft/colima v0.10.3
