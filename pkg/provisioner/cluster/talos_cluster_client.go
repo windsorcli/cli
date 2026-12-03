@@ -566,7 +566,7 @@ func isConnectionError(err error) bool {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
-	for _, marker := range []string{"connection refused", "connection reset", "i/o timeout", "unavailable"} {
+	for _, marker := range []string{"connection refused", "connection reset", "i/o timeout"} {
 		if strings.Contains(msg, marker) {
 			return true
 		}
