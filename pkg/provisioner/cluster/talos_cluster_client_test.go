@@ -1421,6 +1421,80 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 		}
 	})
 
+	t.Run("RetriesRefusedConnectionWhileNodeReboots", func(t *testing.T) {
+		// Given a worker whose Talos API refuses connections twice and then answers
+		client := setup(t)
+		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		defer os.Unsetenv("TALOSCONFIG")
+
+		calls := 0
+		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
+			calls++
+			if calls <= 2 {
+				return nil, fmt.Errorf("dial tcp 10.0.0.1:50000: connect: connection refused")
+			}
+			return &machine.ServiceListResponse{}, nil
+		}
+
+		// When calling WaitForControlPlaneAPIReady with enough time
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", nil)
+
+		// Then it retries and returns nil
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+		if calls != 3 {
+			t.Errorf("Expected 3 service list calls, got %d", calls)
+		}
+	})
+
+	t.Run("FailsWhenConnectionRefusedPastTimeout", func(t *testing.T) {
+		// Given a node whose Talos API keeps refusing connections
+		client := setup(t)
+		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		defer os.Unsetenv("TALOSCONFIG")
+
+		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
+			return nil, fmt.Errorf("dial tcp 10.0.0.1:50000: connect: connection refused")
+		}
+
+		// When the deadline passes
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", nil)
+
+		// Then it returns the role error with the last connection error
+		if err == nil || !strings.Contains(err.Error(), "failed to determine node role") || !strings.Contains(err.Error(), "connection refused") {
+			t.Errorf("Expected node role error with connection refused, got %v", err)
+		}
+	})
+
+	t.Run("DoesNotRetryOtherErrors", func(t *testing.T) {
+		// Given a Talos API that returns a non-connection error
+		client := setup(t)
+		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		defer os.Unsetenv("TALOSCONFIG")
+
+		calls := 0
+		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
+			calls++
+			return nil, fmt.Errorf("permission denied")
+		}
+
+		// When calling WaitForControlPlaneAPIReady
+		err := client.WaitForControlPlaneAPIReady(context.Background(), "10.0.0.1", nil)
+
+		// Then it fails after one call
+		if err == nil {
+			t.Error("Expected an error")
+		}
+		if calls != 1 {
+			t.Errorf("Expected 1 service list call, got %d", calls)
+		}
+	})
+
 	t.Run("SuccessForControlPlane", func(t *testing.T) {
 		// Given a node whose service list includes etcd and dial succeeds
 		client := setup(t)
