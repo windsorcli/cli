@@ -7,16 +7,20 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // =============================================================================
@@ -321,8 +325,10 @@ func (c *TalosClusterClient) IsControlPlaneNode(ctx context.Context, nodeAddress
 
 // WaitForControlPlaneAPIReady waits for the kube-apiserver on a control-plane node
 // to accept TCP connections on port 6443. It first queries the Talos ServiceList to
-// determine the node's role: nodes that do not run the etcd service are treated as
-// workers and the method returns nil immediately. For control-plane nodes, it polls
+// determine the node's role. The query retries connection errors (refused, reset,
+// timeout, unavailable) until the deadline, because the node can still be rebooting.
+// Nodes that do not run the etcd service are treated as workers and the method returns
+// nil immediately. For control-plane nodes, it polls
 // a TCP dial to the apiserver port until a connection succeeds or the context deadline
 // is reached. The per-dial timeout is half the health check poll interval so a slow
 // dial does not starve polling. outputFunc, when non-nil, receives a status message
@@ -333,17 +339,17 @@ func (c *TalosClusterClient) WaitForControlPlaneAPIReady(ctx context.Context, no
 		return werror.Wrap(err, "failed to initialize Talos client")
 	}
 
-	isControlPlane, err := c.isControlPlaneNode(ctx, nodeAddress)
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(constants.DefaultAPIServerReadyTimeout)
+	}
+
+	isControlPlane, err := c.waitForNodeRole(ctx, nodeAddress, deadline)
 	if err != nil {
 		return werror.Wrap(err, "failed to determine node role for %s", nodeAddress)
 	}
 	if !isControlPlane {
 		return nil
-	}
-
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(constants.DefaultAPIServerReadyTimeout)
 	}
 
 	dialTimeout := c.healthCheckPollInterval / 2
@@ -524,6 +530,48 @@ func (c *TalosClusterClient) isControlPlaneNode(ctx context.Context, nodeAddress
 		}
 	}
 	return false, nil
+}
+
+// waitForNodeRole reads the node role with isControlPlaneNode and retries connection
+// errors every health check poll interval until the deadline. Other errors return at once.
+// After the deadline it returns the last connection error.
+func (c *TalosClusterClient) waitForNodeRole(ctx context.Context, nodeAddress string, deadline time.Time) (bool, error) {
+	for {
+		isControlPlane, err := c.isControlPlaneNode(ctx, nodeAddress)
+		if err == nil {
+			return isControlPlane, nil
+		}
+		if !isConnectionError(err) || !time.Now().Add(c.healthCheckPollInterval).Before(deadline) {
+			return false, err
+		}
+		select {
+		case <-ctx.Done():
+			return false, err
+		case <-time.After(c.healthCheckPollInterval):
+		}
+	}
+}
+
+// isConnectionError reports whether err comes from a node that is not reachable yet:
+// connection refused, connection reset, timeout, or a gRPC Unavailable status.
+func isConnectionError(err error) bool {
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	if status.Code(err) == codes.Unavailable {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{"connection refused", "connection reset", "i/o timeout"} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // getNodeVersion gets the Talos version of one node. It connects through the talosconfig
