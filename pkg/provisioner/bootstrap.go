@@ -86,13 +86,24 @@ func BuildBootstrapSummary(blueprint *blueprintv1alpha1.Blueprint, contextName, 
 // it. It removes the local state file of a backend component only after the copy matches, as
 // verifyStateCopy describes. It gives the same result whether the backend exists or not. When a
 // hook halts the backend apply, it stops before the migration. It calls applyDirect, not Up, so it
-// does not recurse.
+// does not recurse. Before the first migration, it resets each pointer that strandedPointers returns
+// to local.
 func (i *Provisioner) applyWithBackendPivot(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, backendComponents []*blueprintv1alpha1.TerraformComponent, onApply ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
 	backendComponentsBP := blueprintWithComponents(blueprint, backendComponents)
 	nonBackendBP := blueprintWithoutComponents(blueprint, backendComponents)
 
+	stranded, err := i.strandedPointers(blueprint, backendComponents)
+	if err != nil {
+		return false, err
+	}
+
 	var backendHalted bool
 	if err := i.withBackendOverride(ctx, "backend-pivot", func() error {
+		for _, componentID := range stranded {
+			if err := i.InitComponent(backendComponentsBP, componentID); err != nil {
+				return werror.Wrap(err, "error resetting backend pointer of %s", componentID)
+			}
+		}
 		if _, err := i.MigrateState(ctx, backendComponentsBP); err != nil {
 			return err
 		}
@@ -161,6 +172,42 @@ func (i *Provisioner) backendHoldsState(blueprint *blueprintv1alpha1.Blueprint, 
 		}
 	}
 	return true
+}
+
+// strandedPointers returns the enabled backend components whose state did not leave the local file.
+// The backend pointer of such a component names the configured backend, and its local state file
+// has resources. A successful probe also finds no state in the configured backend. A failed probe
+// keeps the pointer, because the configured backend can hold state that Windsor cannot read.
+// Call it before any backend override.
+func (i *Provisioner) strandedPointers(blueprint *blueprintv1alpha1.Blueprint, backendComponents []*blueprintv1alpha1.TerraformComponent) ([]string, error) {
+	to := i.configuredBackendType()
+	var stranded []string
+	for _, c := range backendComponents {
+		if c.Enabled != nil && !c.Enabled.IsEnabled() {
+			continue
+		}
+		componentID := c.GetID()
+		pointer, err := i.TerraformStack.BackendPointerType(componentID)
+		if err != nil {
+			return nil, err
+		}
+		if pointer != to {
+			continue
+		}
+		hasLocal, err := i.HasLocalStateWithResources(componentID)
+		if err != nil {
+			return nil, werror.Wrap(err, "error inspecting local state for %s", componentID)
+		}
+		if !hasLocal {
+			continue
+		}
+		hasRemote, err := i.HasRemoteState(blueprint, componentID)
+		if err != nil || hasRemote {
+			continue
+		}
+		stranded = append(stranded, componentID)
+	}
+	return stranded, nil
 }
 
 // withBackendOverride sets terraform.backend.type to "local" while fn runs, as withBackendType describes.

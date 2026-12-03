@@ -827,6 +827,96 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 		}
 	})
 
+	// runStrandedPivot runs Up on the kubernetes backend with local state on both backend components.
+	// The backend pointer of network names kubernetes and the one of backend names local, as a failed
+	// pivot leaves them. probe answers the remote probe. It returns the recorded operations.
+	runStrandedPivot := func(t *testing.T, probe func(id string) (bool, error)) []string {
+		t.Helper()
+		mocks := setupProvisionerMocks(t)
+		bp := &blueprintv1alpha1.Blueprint{
+			Backend: "backend",
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
+				{Name: "network", Path: "network"},
+				{Name: "backend", Path: "backend"},
+				{Path: "cluster"},
+			},
+		}
+		backendType := "kubernetes"
+		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
+		mockCH.GetStringFunc = func(key string, defaultValue ...string) string {
+			if key == "terraform.backend.type" {
+				return backendType
+			}
+			if len(defaultValue) > 0 {
+				return defaultValue[0]
+			}
+			return ""
+		}
+		var ops []string
+		mockCH.SetFunc = func(key string, value any) error {
+			if key == "terraform.backend.type" {
+				backendType = fmt.Sprint(value)
+				ops = append(ops, "set:"+backendType)
+			}
+			return nil
+		}
+		mockStack := terraforminfra.NewMockStack()
+		mockStack.HasRemoteStateFunc = func(_ *blueprintv1alpha1.Blueprint, id string) (bool, error) {
+			return probe(id)
+		}
+		mockStack.BackendPointerTypeFunc = func(id string) (string, error) {
+			if id == "network" {
+				return "kubernetes", nil
+			}
+			return "local", nil
+		}
+		mockStack.HasLocalStateWithResourcesFunc = func(id string) (bool, error) {
+			return id != "cluster", nil
+		}
+		mockStack.InitComponentFunc = func(_ *blueprintv1alpha1.Blueprint, id string) error {
+			ops = append(ops, fmt.Sprintf("init:%s:%s", id, backendType))
+			return nil
+		}
+		mockStack.MigrateStateFunc = func(_ *blueprintv1alpha1.Blueprint) ([]string, error) {
+			ops = append(ops, "migrate:"+backendType)
+			return nil, nil
+		}
+		mockStack.UpFunc = func(b *blueprintv1alpha1.Blueprint, _ ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
+			ops = append(ops, fmt.Sprintf("up:%d", len(b.TerraformComponents)))
+			return false, nil
+		}
+		mocks.Runtime.ConfigRoot = t.TempDir()
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+		if _, err := prov.Up(context.Background(), bp); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		return ops
+	}
+
+	t.Run("ResetsAKubernetesPointerThatHoldsNoState", func(t *testing.T) {
+		// Given a kubernetes backend with no namespace yet, so the probe finds no state
+		// When Up runs
+		ops := runStrandedPivot(t, func(string) (bool, error) { return false, nil })
+
+		// Then Up resets the network pointer to local before the pivot migrates and applies
+		terraformOps := slices.DeleteFunc(ops, func(op string) bool { return strings.HasPrefix(op, "set:") })
+		want := []string{"init:network:local", "migrate:local", "up:2", "migrate:kubernetes", "up:1"}
+		if !slices.Equal(terraformOps, want) {
+			t.Errorf("Expected %v, got %v", want, ops)
+		}
+	})
+
+	t.Run("KeepsAKubernetesPointerWhenTheProbeFails", func(t *testing.T) {
+		// Given a probe that cannot read the kubernetes backend
+		// When Up runs
+		ops := runStrandedPivot(t, func(string) (bool, error) { return false, fmt.Errorf("cluster unreachable") })
+
+		// Then Up keeps the network pointer, because the backend can hold state that Windsor cannot read
+		if slices.Contains(ops, "init:network:local") {
+			t.Errorf("Expected no pointer reset, got %v", ops)
+		}
+	})
+
 	t.Run("NoBackendDeclaredStillAppliesDirectlyOnceClusterExists", func(t *testing.T) {
 		// Given a kubernetes backend, no declared backend, and an existing kubeconfig
 		mocks := setupProvisionerMocks(t)

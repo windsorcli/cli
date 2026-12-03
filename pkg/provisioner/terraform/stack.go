@@ -6,6 +6,7 @@
 package terraform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -359,12 +360,14 @@ func (s *TerraformStack) InitComponent(blueprint *blueprintv1alpha1.Blueprint, c
 // HasRemoteState reports whether the named component has non-empty terraform
 // state in the currently-configured backend. Runs init + `terraform show
 // -json`; callers must invoke before any in-memory backend override.
+// It puts the backend pointer back as it found it, as keepBackendPointer describes.
 func (s *TerraformStack) HasRemoteState(blueprint *blueprintv1alpha1.Blueprint, componentID string) (bool, error) {
 	component, terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentOp(blueprint, componentID)
 	if err != nil {
 		return false, err
 	}
 	defer cleanup()
+	defer s.keepBackendPointer(componentID, terraformVars)()
 
 	if err := s.runTerraformInit(presenter.Background(), component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return false, err
@@ -427,6 +430,45 @@ func (s *TerraformStack) clearBackendPointer(terraformVars map[string]string) {
 		return
 	}
 	_ = s.shims.Remove(pointerPath)
+}
+
+// keepBackendPointer reads the backend pointer of the component and returns a func that puts it back.
+// The func writes the saved pointer again, or removes a pointer that did not exist before. When the
+// pointer changed, the func also removes the cached inits of the component, so the next init runs.
+// The func does nothing when the pointer did not change or when the first read failed.
+func (s *TerraformStack) keepBackendPointer(componentID string, terraformVars map[string]string) func() {
+	pointerPath := s.backendPointerPath(terraformVars)
+	if pointerPath == "" {
+		return func() {}
+	}
+	saved, err := s.shims.ReadFile(pointerPath)
+	existed := err == nil
+	if err != nil && !os.IsNotExist(err) {
+		return func() {}
+	}
+	return func() {
+		current, err := s.shims.ReadFile(pointerPath)
+		if (err == nil) == existed && bytes.Equal(current, saved) {
+			return
+		}
+		if existed {
+			_ = s.shims.WriteFile(pointerPath, saved, 0o600)
+		} else {
+			_ = s.shims.Remove(pointerPath)
+		}
+		s.forgetInits(componentID)
+	}
+}
+
+// forgetInits removes every cached init of the component.
+func (s *TerraformStack) forgetInits(componentID string) {
+	s.initCacheMu.Lock()
+	defer s.initCacheMu.Unlock()
+	for key := range s.initCache {
+		if key.componentID == componentID {
+			delete(s.initCache, key)
+		}
+	}
 }
 
 // resolveTerraformComponents resolves terraform components from the blueprint by resolving sources and paths.
