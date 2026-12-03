@@ -174,7 +174,7 @@ func TestOnePasswordCLIProvider_PrintsApprovalHintWhenSlow(t *testing.T) {
 	p.shims.HintWriter = out
 	p.shims.CmdOutput = func(context.Context, *exec.Cmd) ([]byte, []byte, error) {
 		time.Sleep(100 * time.Millisecond)
-		return []byte("value"), nil, nil
+		return []byte(`{"value":"value"}`), nil, nil
 	}
 	value, _, err := p.Resolve(testRef)
 	if err != nil || value != "value" {
@@ -190,7 +190,7 @@ func TestOnePasswordCLIProvider_NoHintWhenFast(t *testing.T) {
 	out := &syncBuffer{}
 	p.shims.HintWriter = out
 	p.shims.CmdOutput = func(context.Context, *exec.Cmd) ([]byte, []byte, error) {
-		return []byte("value"), nil, nil
+		return []byte(`{"value":"value"}`), nil, nil
 	}
 	if _, _, err := p.Resolve(testRef); err != nil {
 		t.Fatalf("unexpected error: %v", err)
