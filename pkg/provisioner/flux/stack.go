@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
@@ -228,6 +229,9 @@ func (s *FluxStack) gitopsMode() constants.GitopsMode {
 
 // planOne runs flux diff for a single kustomization. It checks whether the kustomization
 // already exists in the cluster and dispatches to the appropriate diff strategy.
+// For an existing kustomization it also compares the Kustomization object in the cluster
+// with the one apply would write, because flux diff renders with the cluster copy and
+// cannot show changes to the object itself.
 // If the cluster is not reachable, the kustomization is treated as new and planned
 // via kustomize build instead of flux diff.
 func (s *FluxStack) planOne(blueprint *blueprintv1alpha1.Blueprint, k blueprintv1alpha1.Kustomization, namespace string) error {
@@ -242,7 +246,11 @@ func (s *FluxStack) planOne(blueprint *blueprintv1alpha1.Blueprint, k blueprintv
 	localPath := filepath.Join(sourceRoot, fluxK.Spec.Path)
 
 	if exists {
-		return s.runFluxDiff(k.Name, "diff", "kustomization", k.Name, "--namespace", namespace, "--path", localPath)
+		var specDiff string
+		if live, getErr := s.kubernetesManager.GetKustomization(k.Name, namespace); getErr == nil && live != nil {
+			specDiff = kustomizationSpecDiff(live, &fluxK)
+		}
+		return s.runFluxDiffWithSpec(k.Name, specDiff, "diff", "kustomization", k.Name, "--namespace", namespace, "--path", localPath)
 	}
 
 	return s.runFromScratch(k, fluxK.Spec.Components, localPath, sourceRoot)
@@ -393,7 +401,16 @@ func (s *FluxStack) runKustomizeBuild(name, path string) error {
 // On exit 0 "No changes." is printed. On exit 1 the diff (stdout) is printed.
 // Any other exit code is returned as an error with stderr details.
 func (s *FluxStack) runFluxDiff(name string, args ...string) error {
+	return s.runFluxDiffWithSpec(name, "", args...)
+}
+
+// runFluxDiffWithSpec runs flux diff like runFluxDiff and prints specDiff before the
+// flux output. "No changes." is printed only when both specDiff and the flux diff are empty.
+func (s *FluxStack) runFluxDiffWithSpec(name, specDiff string, args ...string) error {
 	fmt.Fprintf(os.Stderr, "\n%s\n", tui.SectionHeader("Kustomize: "+name))
+	if specDiff != "" {
+		fmt.Print(specDiff)
+	}
 	stdout, err := s.runtime.Shell.ExecCaptureWithEnv("flux", map[string]string{"NO_COLOR": "1"}, args...)
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -405,7 +422,9 @@ func (s *FluxStack) runFluxDiff(name string, args ...string) error {
 		}
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "No changes.")
+	if specDiff == "" {
+		fmt.Fprintln(os.Stderr, "No changes.")
+	}
 	return nil
 }
 
@@ -538,4 +557,72 @@ func findKustomization(blueprint *blueprintv1alpha1.Blueprint, name string) (blu
 		}
 	}
 	return blueprintv1alpha1.Kustomization{}, false
+}
+
+// kustomizationSpecView holds the Kustomization spec fields that a blueprint sets.
+// Fields that the cluster defaults are left out so they do not show as changes.
+type kustomizationSpecView struct {
+	Path       string                                    `json:"path"`
+	Components []string                                  `json:"components,omitempty"`
+	DependsOn  any                                       `json:"dependsOn,omitempty"`
+	PostBuild  any                                       `json:"postBuild,omitempty"`
+	Patches    any                                       `json:"patches,omitempty"`
+	SourceRef  kustomizev1.CrossNamespaceSourceReference `json:"sourceRef"`
+}
+
+// kustomizationSpecDiff returns a diff of the blueprint-set spec fields between the live
+// Kustomization and the desired one. It returns an empty string when they are equal.
+// Lines that only the live object has start with "-". Lines that only the desired object has start with "+".
+func kustomizationSpecDiff(live, desired *kustomizev1.Kustomization) string {
+	oldLines := specLines(live)
+	newLines := specLines(desired)
+	start := 0
+	for start < len(oldLines) && start < len(newLines) && oldLines[start] == newLines[start] {
+		start++
+	}
+	oldEnd, newEnd := len(oldLines), len(newLines)
+	for oldEnd > start && newEnd > start && oldLines[oldEnd-1] == newLines[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	if start == oldEnd && start == newEnd {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Kustomization/%s spec changes:\n", desired.Name))
+	for _, l := range oldLines[start:oldEnd] {
+		sb.WriteString("- " + l + "\n")
+	}
+	for _, l := range newLines[start:newEnd] {
+		sb.WriteString("+ " + l + "\n")
+	}
+	return sb.String()
+}
+
+// specLines renders the blueprint-set spec fields of a Kustomization as YAML lines.
+// An empty sourceRef namespace becomes the namespace of the Kustomization, which is the
+// cluster default, so the two forms compare as equal.
+func specLines(k *kustomizev1.Kustomization) []string {
+	view := kustomizationSpecView{
+		Path:       k.Spec.Path,
+		Components: k.Spec.Components,
+		SourceRef:  k.Spec.SourceRef,
+	}
+	if view.SourceRef.Namespace == "" {
+		view.SourceRef.Namespace = k.Namespace
+	}
+	if len(k.Spec.DependsOn) > 0 {
+		view.DependsOn = k.Spec.DependsOn
+	}
+	if k.Spec.PostBuild != nil {
+		view.PostBuild = k.Spec.PostBuild
+	}
+	if len(k.Spec.Patches) > 0 {
+		view.Patches = k.Spec.Patches
+	}
+	data, err := sigsyaml.Marshal(view)
+	if err != nil {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 }

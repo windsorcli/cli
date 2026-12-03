@@ -451,6 +451,20 @@ func (k *BaseKubernetesManager) KustomizationExists(name, namespace string) (boo
 	return true, nil
 }
 
+// GetKustomization returns the Kustomization with the given name from the given namespace.
+// It returns an error when the resource is absent or cannot be read.
+func (k *BaseKubernetesManager) GetKustomization(name, namespace string) (*kustomizev1.Kustomization, error) {
+	obj, err := k.client.GetResource(kustomizationsGVR, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	var kustomization kustomizev1.Kustomization
+	if err := k.Shims.FromUnstructured(obj.UnstructuredContent(), &kustomization); err != nil {
+		return nil, werror.Wrap(err, "failed to convert kustomization %q", name)
+	}
+	return &kustomization, nil
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
