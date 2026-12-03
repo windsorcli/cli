@@ -600,11 +600,16 @@ func kustomizationSpecDiff(live, desired *kustomizev1.Kustomization) string {
 }
 
 // specLines renders the blueprint-set spec fields of a Kustomization as YAML lines.
+// An empty sourceRef namespace becomes the namespace of the Kustomization, which is the
+// cluster default, so the two forms compare as equal.
 func specLines(k *kustomizev1.Kustomization) []string {
 	view := kustomizationSpecView{
 		Path:       k.Spec.Path,
 		Components: k.Spec.Components,
 		SourceRef:  k.Spec.SourceRef,
+	}
+	if view.SourceRef.Namespace == "" {
+		view.SourceRef.Namespace = k.Namespace
 	}
 	if len(k.Spec.DependsOn) > 0 {
 		view.DependsOn = k.Spec.DependsOn
