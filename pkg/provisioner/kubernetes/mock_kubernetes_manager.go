@@ -8,6 +8,7 @@ import (
 	"context"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
+	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 )
 
@@ -27,6 +28,7 @@ type MockKubernetesManager struct {
 	GetVersionMarkerFunc                func(namespace string) (VersionMarker, bool, error)
 	GetHelmReleasesForKustomizationFunc func(name, namespace string) ([]helmv2.HelmRelease, error)
 	KustomizationExistsFunc             func(name, namespace string) (bool, error)
+	GetKustomizationFunc                func(name, namespace string) (*kustomizev1.Kustomization, error)
 	NamespaceExistsFunc                 func(name string) (bool, error)
 	GetKustomizationInventoryFunc       func(name, namespace string) ([]InventoryEntry, error)
 	WaitForKubernetesHealthyFunc        func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error
@@ -138,6 +140,14 @@ func (m *MockKubernetesManager) KustomizationExists(name, namespace string) (boo
 		return m.KustomizationExistsFunc(name, namespace)
 	}
 	return false, nil
+}
+
+// GetKustomization implements KubernetesManager interface
+func (m *MockKubernetesManager) GetKustomization(name, namespace string) (*kustomizev1.Kustomization, error) {
+	if m.GetKustomizationFunc != nil {
+		return m.GetKustomizationFunc(name, namespace)
+	}
+	return nil, nil
 }
 
 // NamespaceExists implements KubernetesManager interface

@@ -2366,3 +2366,47 @@ func TestBaseKubernetesManager_KustomizationExists(t *testing.T) {
 		}
 	})
 }
+
+func TestBaseKubernetesManager_GetKustomization(t *testing.T) {
+	t.Run("ReturnsDecodedKustomization", func(t *testing.T) {
+		// Given a client that returns a Kustomization with components
+		m := setupKubernetesMocks(t)
+		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return &unstructured.Unstructured{Object: map[string]any{
+				"spec": map[string]any{
+					"path":       "kustomize/csi",
+					"components": []any{"openebs", "openebs/mayastor"},
+				},
+			}}, nil
+		}
+		manager := kubernetes.NewKubernetesManager(m.KubernetesClient, m.ConfigHandler)
+
+		// When GetKustomization is called
+		k, err := manager.GetKustomization("csi-install", "flux-system")
+
+		// Then the spec is decoded
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if k.Spec.Path != "kustomize/csi" || len(k.Spec.Components) != 2 {
+			t.Errorf("unexpected spec: %+v", k.Spec)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenClientFails", func(t *testing.T) {
+		// Given a client that fails
+		m := setupKubernetesMocks(t)
+		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("connection refused")
+		}
+		manager := kubernetes.NewKubernetesManager(m.KubernetesClient, m.ConfigHandler)
+
+		// When GetKustomization is called
+		k, err := manager.GetKustomization("csi-install", "flux-system")
+
+		// Then it returns the error
+		if err == nil || k != nil {
+			t.Fatalf("expected error and nil result, got %v, %v", k, err)
+		}
+	})
+}

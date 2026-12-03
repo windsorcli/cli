@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // =============================================================================
@@ -607,6 +609,76 @@ func TestFluxStack_PlanAll(t *testing.T) {
 		// Then an error is returned
 		if err == nil {
 			t.Fatal("expected error for nil blueprint, got nil")
+		}
+	})
+}
+
+func TestKustomizationSpecDiff(t *testing.T) {
+	newK := func(components ...string) *kustomizev1.Kustomization {
+		return &kustomizev1.Kustomization{
+			ObjectMeta: metav1.ObjectMeta{Name: "csi-install"},
+			Spec: kustomizev1.KustomizationSpec{
+				Path:       "kustomize/csi",
+				Components: components,
+			},
+		}
+	}
+
+	t.Run("ComponentsOnlyChange", func(t *testing.T) {
+		// Given a live Kustomization and a desired one that differ only in components
+		live := newK("openebs", "openebs/dynamic-localpv")
+		desired := newK("openebs", "openebs/mayastor")
+
+		// When the spec diff is computed
+		diff := kustomizationSpecDiff(live, desired)
+
+		// Then it removes the old component and adds the new one
+		if !strings.Contains(diff, "- - openebs/dynamic-localpv") {
+			t.Errorf("expected removed component in diff, got %q", diff)
+		}
+		if !strings.Contains(diff, "+ - openebs/mayastor") {
+			t.Errorf("expected added component in diff, got %q", diff)
+		}
+		if strings.Contains(diff, "path:") {
+			t.Errorf("expected unchanged path to stay out of diff, got %q", diff)
+		}
+	})
+
+	t.Run("NoChange", func(t *testing.T) {
+		// Given a live Kustomization equal to the desired one
+		live := newK("openebs")
+		desired := newK("openebs")
+
+		// When the spec diff is computed
+		diff := kustomizationSpecDiff(live, desired)
+
+		// Then the diff is empty
+		if diff != "" {
+			t.Errorf("expected empty diff, got %q", diff)
+		}
+	})
+}
+
+func TestFluxStack_Plan_SpecDiff(t *testing.T) {
+	t.Run("ReadsLiveKustomizationForExistingKustomization", func(t *testing.T) {
+		// Given an existing kustomization whose live components differ from the blueprint
+		m := setupFluxMocks(t)
+		called := false
+		m.kubernetesManager.GetKustomizationFunc = func(name, namespace string) (*kustomizev1.Kustomization, error) {
+			called = true
+			return &kustomizev1.Kustomization{Spec: kustomizev1.KustomizationSpec{Components: []string{"old"}}}, nil
+		}
+		s := newTestFluxStack(m)
+
+		// When Plan is called
+		err := s.Plan(testBlueprint(), "my-app")
+
+		// Then the live object is read and no error is returned
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if !called {
+			t.Error("expected GetKustomization to be called")
 		}
 	})
 }
