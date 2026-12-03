@@ -2,18 +2,21 @@ package flux
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // =============================================================================
@@ -607,6 +610,134 @@ func TestFluxStack_PlanAll(t *testing.T) {
 		// Then an error is returned
 		if err == nil {
 			t.Fatal("expected error for nil blueprint, got nil")
+		}
+	})
+}
+
+func TestKustomizationSpecDiff(t *testing.T) {
+	newK := func(components ...string) *kustomizev1.Kustomization {
+		return &kustomizev1.Kustomization{
+			ObjectMeta: metav1.ObjectMeta{Name: "csi-install"},
+			Spec: kustomizev1.KustomizationSpec{
+				Path:       "kustomize/csi",
+				Components: components,
+			},
+		}
+	}
+
+	t.Run("ComponentsOnlyChange", func(t *testing.T) {
+		// Given a live Kustomization and a desired one that differ only in components
+		live := newK("openebs", "openebs/dynamic-localpv")
+		desired := newK("openebs", "openebs/mayastor")
+
+		// When the spec diff is computed
+		diff := kustomizationSpecDiff(live, desired)
+
+		// Then it removes the old component and adds the new one
+		if !strings.Contains(diff, "- - openebs/dynamic-localpv") {
+			t.Errorf("expected removed component in diff, got %q", diff)
+		}
+		if !strings.Contains(diff, "+ - openebs/mayastor") {
+			t.Errorf("expected added component in diff, got %q", diff)
+		}
+		if strings.Contains(diff, "path:") {
+			t.Errorf("expected unchanged path to stay out of diff, got %q", diff)
+		}
+	})
+
+	t.Run("SourceRefNamespaceDefaultIsNotAChange", func(t *testing.T) {
+		// Given a live sourceRef with the default namespace and a desired one without it
+		live := newK("openebs")
+		live.Namespace = "system-gitops"
+		live.Spec.SourceRef = kustomizev1.CrossNamespaceSourceReference{Kind: "GitRepository", Name: "src", Namespace: "system-gitops"}
+		desired := newK("openebs")
+		desired.Namespace = "system-gitops"
+		desired.Spec.SourceRef = kustomizev1.CrossNamespaceSourceReference{Kind: "GitRepository", Name: "src"}
+
+		// When the spec diff is computed
+		diff := kustomizationSpecDiff(live, desired)
+
+		// Then the diff is empty
+		if diff != "" {
+			t.Errorf("expected empty diff, got %q", diff)
+		}
+	})
+
+	t.Run("NoChange", func(t *testing.T) {
+		// Given a live Kustomization equal to the desired one
+		live := newK("openebs")
+		desired := newK("openebs")
+
+		// When the spec diff is computed
+		diff := kustomizationSpecDiff(live, desired)
+
+		// Then the diff is empty
+		if diff != "" {
+			t.Errorf("expected empty diff, got %q", diff)
+		}
+	})
+}
+
+// captureOutput runs fn and returns what it wrote to os.Stdout and os.Stderr.
+func captureOutput(t *testing.T, fn func()) (string, string) {
+	t.Helper()
+	outR, outW, _ := os.Pipe()
+	errR, errW, _ := os.Pipe()
+	origOut, origErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outW, errW
+	fn()
+	os.Stdout, os.Stderr = origOut, origErr
+	outW.Close()
+	errW.Close()
+	outB, _ := io.ReadAll(outR)
+	errB, _ := io.ReadAll(errR)
+	return string(outB), string(errB)
+}
+
+func TestFluxStack_Plan_SpecDiff(t *testing.T) {
+	t.Run("PrintsSpecDiffAndSuppressesNoChanges", func(t *testing.T) {
+		// Given an existing kustomization whose live components differ and an empty flux diff
+		m := setupFluxMocks(t)
+		m.kubernetesManager.GetKustomizationFunc = func(name, namespace string) (*kustomizev1.Kustomization, error) {
+			return &kustomizev1.Kustomization{Spec: kustomizev1.KustomizationSpec{Components: []string{"old"}}}, nil
+		}
+		s := newTestFluxStack(m)
+
+		// When Plan is called
+		var err error
+		stdout, stderr := captureOutput(t, func() { err = s.Plan(testBlueprint(), "my-app") })
+
+		// Then the spec diff is printed and "No changes." is not
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if !strings.Contains(stdout, "- - old") {
+			t.Errorf("expected spec diff on stdout, got %q", stdout)
+		}
+		if strings.Contains(stderr, "No changes.") {
+			t.Errorf("expected no \"No changes.\" line, got %q", stderr)
+		}
+	})
+
+	t.Run("PrintsNoChangesWhenSpecMatches", func(t *testing.T) {
+		// Given a live Kustomization equal to the desired one and an empty flux diff
+		m := setupFluxMocks(t)
+		s := newTestFluxStack(m)
+		m.kubernetesManager.GetKustomizationFunc = func(name, namespace string) (*kustomizev1.Kustomization, error) {
+			fluxK := kubernetes.FluxKustomization(&blueprintv1alpha1.Kustomization{Name: "my-app"}, s.runtime.BaseRel(), namespace, "test-blueprint", testBlueprint().Sources, s.gitopsMode())
+			return &fluxK, nil
+		}
+
+		// When Plan is called
+		var err error
+		stdout, stderr := captureOutput(t, func() { err = s.Plan(testBlueprint(), "my-app") })
+
+		// Then only "No changes." is printed
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if stdout != "" || !strings.Contains(stderr, "No changes.") {
+			t.Errorf("expected No changes only, got stdout %q stderr %q", stdout, stderr)
 		}
 	})
 }
