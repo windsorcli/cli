@@ -7,6 +7,7 @@ package secrets
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -49,6 +50,8 @@ func (s *OnePasswordCLIProvider) LoadSecrets() error {
 // Resolve fetches a secret from 1Password CLI. ref.Item is config-controlled and positional;
 // it's placed after "--" (end-of-options) in the op argv so an item name beginning with "-"
 // is parsed as the operand op expects, not as an op flag.
+// Resolve reads the field as JSON because op prints plain --fields output as CSV, which quotes
+// a value that contains a newline or a double quote.
 // Returns handled=true only if the vault ID matches.
 func (s *OnePasswordCLIProvider) Resolve(ref SecretRef) (string, bool, error) {
 	if ref.Vault != s.vault.ID {
@@ -62,14 +65,17 @@ func (s *OnePasswordCLIProvider) Resolve(ref SecretRef) (string, bool, error) {
 	}
 
 	secretRef := fmt.Sprintf("op://%s/%s/%s", s.vault.Name, ref.Item, ref.Field)
-	args := []string{"item", "get", "--vault", s.vault.Name, "--fields", ref.Field, "--reveal", "--account", s.vault.URL, "--", ref.Item}
+	args := []string{"item", "get", "--vault", s.vault.Name, "--fields", ref.Field, "--reveal", "--format", "json", "--account", s.vault.URL, "--", ref.Item}
 	output, err := s.runOp(fmt.Sprintf("secret %q", secretRef), args)
 	if err != nil {
 		return "", true, err
 	}
 
-	value := strings.TrimSpace(string(output))
-	return value, true, nil
+	value, err := parseOpFieldValue(output)
+	if err != nil {
+		return "", true, werror.Wrap(err, "failed to read secret %q from the op output", secretRef)
+	}
+	return strings.TrimSpace(value), true, nil
 }
 
 // Account returns the 1Password account this provider reads.
@@ -104,6 +110,31 @@ func (s *OnePasswordCLIProvider) runOp(what string, args []string) ([]byte, erro
 		return nil, err
 	}
 	return nil, classifyOpError(err, stderr, s.vault.URL, what)
+}
+
+// parseOpFieldValue returns the value of the field in the JSON output of op item get --fields.
+// op prints one field as a JSON object and more than one field as a JSON array.
+// An array must hold exactly one field.
+func parseOpFieldValue(output []byte) (string, error) {
+	type opField struct {
+		Value string `json:"value"`
+	}
+	trimmed := strings.TrimSpace(string(output))
+	if strings.HasPrefix(trimmed, "[") {
+		var fields []opField
+		if err := json.Unmarshal([]byte(trimmed), &fields); err != nil {
+			return "", err
+		}
+		if len(fields) != 1 {
+			return "", fmt.Errorf("op returned %d fields, expected 1", len(fields))
+		}
+		return fields[0].Value, nil
+	}
+	var field opField
+	if err := json.Unmarshal([]byte(trimmed), &field); err != nil {
+		return "", err
+	}
+	return field.Value, nil
 }
 
 // =============================================================================
