@@ -1321,6 +1321,116 @@ func TestStack_Apply(t *testing.T) {
 	})
 }
 
+func TestStack_HasRemoteState(t *testing.T) {
+	// setup returns a stack on the kubernetes backend whose backend pointer for remote/path holds
+	// pointer, or no pointer when pointer is empty. A terraform init writes a kubernetes pointer, as
+	// terraform does. The returned funcs read the pointer and count the inits.
+	setup := func(t *testing.T, pointer string) (*TerraformStack, func() (string, bool), func() int) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: kubernetes`})
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		tfDataDir, err := mocks.Runtime.TerraformProvider.GetTFDataDir("remote/path")
+		if err != nil {
+			t.Fatalf("GetTFDataDir: %v", err)
+		}
+		pointerPath := filepath.Join(filepath.FromSlash(tfDataDir), "terraform.tfstate")
+		files := map[string][]byte{}
+		if pointer != "" {
+			files[pointerPath] = []byte(pointer)
+		}
+		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if data, ok := files[path]; ok {
+				return data, nil
+			}
+			if path == pointerPath {
+				return nil, os.ErrNotExist
+			}
+			return os.ReadFile(path)
+		}
+		mocks.Shims.WriteFile = func(path string, data []byte, _ os.FileMode) error {
+			files[path] = data
+			return nil
+		}
+		mocks.Shims.Remove = func(path string) error {
+			delete(files, path)
+			return nil
+		}
+		var inits int
+		mocks.Shell.ExecSilentWithEnvFunc = func(_ string, _ map[string]string, args ...string) (string, error) {
+			if len(args) >= 2 && args[1] == "init" {
+				inits++
+				files[pointerPath] = []byte(`{"backend":{"type":"kubernetes"}}`)
+			}
+			if len(args) >= 2 && args[1] == "show" {
+				return `{"values":{"root_module":{"resources":[]}}}`, nil
+			}
+			return "", nil
+		}
+		read := func() (string, bool) {
+			data, ok := files[pointerPath]
+			return string(data), ok
+		}
+		return stack, read, func() int { return inits }
+	}
+	const localPointer = `{"backend":{"type":"local","config":{"path":"/state/backend.tfstate"}}}`
+
+	t.Run("KeepsALocalPointer", func(t *testing.T) {
+		// Given a component with a local pointer and the kubernetes backend configured
+		stack, read, _ := setup(t, localPointer)
+
+		// When the probe runs
+		hasRemote, err := stack.HasRemoteState(createTestBlueprint(), "remote/path")
+
+		// Then it finds no remote state and keeps the local pointer
+		if err != nil || hasRemote {
+			t.Fatalf("Expected no remote state and no error, got %v, %v", hasRemote, err)
+		}
+		if got, ok := read(); !ok || got != localPointer {
+			t.Errorf("Expected the local pointer, got %q (exists %v)", got, ok)
+		}
+	})
+
+	t.Run("LeavesNoPointerWhenNoneExisted", func(t *testing.T) {
+		// Given a component with no pointer
+		stack, read, _ := setup(t, "")
+
+		// When the probe runs
+		if _, err := stack.HasRemoteState(createTestBlueprint(), "remote/path"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the component still has no pointer
+		if got, ok := read(); ok {
+			t.Errorf("Expected no pointer, got %q", got)
+		}
+	})
+
+	t.Run("InitsAgainAfterItPutsThePointerBack", func(t *testing.T) {
+		// Given a probe that put back a local pointer
+		stack, _, inits := setup(t, localPointer)
+		bp := createTestBlueprint()
+		if _, err := stack.HasRemoteState(bp, "remote/path"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When an init runs on the same backend
+		if err := stack.InitComponent(bp, "remote/path"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then terraform init runs again, because the cached init no longer matches the pointer
+		if got := inits(); got != 2 {
+			t.Errorf("Expected 2 inits, got %d", got)
+		}
+	})
+}
+
 func TestStack_InitCache(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformStack, *TerraformTestMocks) {
 		t.Helper()
