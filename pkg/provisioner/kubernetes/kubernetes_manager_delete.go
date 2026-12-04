@@ -43,6 +43,12 @@ var fluxReconcileAnnotationGroups = map[string]bool{
 const (
 	fluxReconcileAnnotation    = "reconcile.fluxcd.io/requestedAt"
 	windsorReconcileAnnotation = "windsorcli.dev/reconcile-requested-at"
+
+	kustomizeOwnerNameLabel      = "kustomize.toolkit.fluxcd.io/name"
+	kustomizeOwnerNamespaceLabel = "kustomize.toolkit.fluxcd.io/namespace"
+	helmOwnerNameLabel           = "helm.toolkit.fluxcd.io/name"
+	fluxPruneKey                 = "kustomize.toolkit.fluxcd.io/prune"
+	fluxPruneDisabled            = "disabled"
 )
 
 // =============================================================================
@@ -87,6 +93,7 @@ func (k *BaseKubernetesManager) deleteKustomization(ctx context.Context, name, n
 		Resource: "kustomizations",
 	}
 
+	owner := types.NamespacedName{Namespace: namespace, Name: name}
 	helmInventory := helmReleaseInventory{}
 	if preObj, err := k.client.GetResource(gvr, namespace, name); err == nil {
 		k.snapshotHelmReleaseInventories(preObj, helmInventory)
@@ -166,7 +173,7 @@ func (k *BaseKubernetesManager) deleteKustomization(ctx context.Context, name, n
 
 	if waitForTermination, ok := kustomizationDeletionPolicy(lastObj, expectWaitForTermination); !ok || waitForTermination {
 		if preEntries, _, _ := inventoryEntriesFromObject(lastObj); len(preEntries) > 0 {
-			if live, _, checkErr := k.firstLiveInventoryEntry(preEntries, helmInventory, destroying); checkErr == nil && live != nil {
+			if live, _, checkErr := k.firstLiveInventoryEntry(preEntries, helmInventory, destroying, owner); checkErr == nil && live != nil {
 				k.triggerReconcile(live)
 				presenter.Progress(ctx, fmt.Sprintf("kustomization %s/%s timed out with %s/%s still live; asked it to reconcile again", namespace, name, live.Kind, live.Name))
 				recheckDeadline := k.Shims.TimeNow().Add(time.Duration(abandonedInventoryGraceChecks) * k.Timing.KustomizationWaitPollInterval)
@@ -189,7 +196,7 @@ func (k *BaseKubernetesManager) deleteKustomization(ctx context.Context, name, n
 	const terminatingCmd = "`kubectl get pvc,svc,ingress,certificate -A | grep Terminating`"
 
 	entries, inventoryFound, dropped := inventoryEntriesFromObject(lastObj)
-	live, surviving, checkErr := k.firstLiveInventoryEntry(entries, helmInventory, destroying)
+	live, surviving, checkErr := k.firstLiveInventoryEntry(entries, helmInventory, destroying, owner)
 	if inventoryFound && checkErr == nil && dropped == 0 && live == nil {
 		if len(surviving) == 0 {
 			return fmt.Errorf("kustomization %s/%s is fully drained. Every inventory item is confirmed gone, but its own finalizer is stuck. This is Flux bookkeeping, not leaked infrastructure. Clear it with `kubectl patch kustomization %s -n %s --type=merge -p '{\"metadata\":{\"finalizers\":null}}'`", namespace, name, name, namespace)
@@ -217,7 +224,7 @@ func (k *BaseKubernetesManager) handleKustomizationDisappeared(ctx context.Conte
 	if lastObj == nil && readFailures > 0 {
 		return werror.New(fmt.Sprintf("kustomization %s/%s disappeared before windsor could read its inventory, so windsor cannot confirm that its resources are gone: %v", namespace, name, lastReadErr), "Find leftovers with `kubectl get pvc,svc,ingress,certificate -A | grep Terminating`, then retry.", lastReadErr)
 	}
-	entry, _, checkErr := k.describeAbandonedInventory(lastObj, expectWaitForTermination, helmInventory, destroying)
+	entry, _, checkErr := k.describeAbandonedInventory(lastObj, expectWaitForTermination, helmInventory, destroying, types.NamespacedName{Namespace: namespace, Name: name})
 	graceDeadline := k.Shims.TimeNow().Add(k.abandonedInventoryGraceWindow(inventorySize(lastObj)))
 	for (entry != nil || checkErr != nil) && k.Shims.TimeNow().Before(graceDeadline) {
 		if errors.Is(checkErr, errUnverifiableInventory) {
@@ -228,7 +235,7 @@ func (k *BaseKubernetesManager) handleKustomizationDisappeared(ctx context.Conte
 			presenter.Progress(ctx, fmt.Sprintf("kustomization %s/%s disappeared with %s/%s still live; asked it to reconcile again", namespace, name, entry.Kind, entry.Name))
 		}
 		k.Shims.TimeSleep(k.Timing.KustomizationWaitPollInterval)
-		entry, _, checkErr = k.describeAbandonedInventory(lastObj, expectWaitForTermination, helmInventory, destroying)
+		entry, _, checkErr = k.describeAbandonedInventory(lastObj, expectWaitForTermination, helmInventory, destroying, types.NamespacedName{Namespace: namespace, Name: name})
 	}
 	if checkErr != nil {
 		return werror.New(fmt.Sprintf("kustomization %s/%s disappeared and windsor could not confirm its resources are gone: %v", namespace, name, checkErr), "Inspect the namespace, then retry.", checkErr)
@@ -351,8 +358,9 @@ func (k *BaseKubernetesManager) triggerReconcile(entry *liveInventoryEntry) {
 // An entry whose API type does not exist counts as gone. An inconclusive lookup returns an error,
 // because a false "gone" could clear a finalizer or report a false clean delete. destroying MUST
 // be true only just before terraform destroy: then an object without a finalizer is residue that
-// the cluster removes, and it goes in the surviving list instead.
-func (k *BaseKubernetesManager) firstLiveInventoryEntry(entries []InventoryEntry, helmInventory helmReleaseInventory, destroying bool) (*liveInventoryEntry, []InventoryEntry, error) {
+// the cluster removes, and it goes in the surviving list instead. An object that Flux keeps on
+// purpose never blocks, and it goes in the surviving list; see keptByOtherOwner. owner is the Kustomization being deleted.
+func (k *BaseKubernetesManager) firstLiveInventoryEntry(entries []InventoryEntry, helmInventory helmReleaseInventory, destroying bool, owner types.NamespacedName) (*liveInventoryEntry, []InventoryEntry, error) {
 	var surviving []InventoryEntry
 	for _, entry := range entries {
 		gvk := schema.GroupVersionKind{Group: entry.Group, Kind: entry.Kind}
@@ -379,6 +387,10 @@ func (k *BaseKubernetesManager) firstLiveInventoryEntry(entries []InventoryEntry
 			if blocking != nil {
 				return blocking, surviving, nil
 			}
+			continue
+		}
+		if keptByOtherOwner(obj, owner) {
+			surviving = append(surviving, entry)
 			continue
 		}
 		if destroying && !blocksClusterTeardown(obj) {
@@ -436,8 +448,8 @@ func (k *BaseKubernetesManager) firstLiveChartResource(entry InventoryEntry, hel
 // see kustomizationDeletionPolicy. A MirrorPrune one is expected to leave live entries behind.
 // It returns nil when there is no inventory to check. It returns an error when the answer is
 // inconclusive. An inventory windsor cannot read is not one it can call empty. destroying is
-// forwarded to firstLiveInventoryEntry unchanged.
-func (k *BaseKubernetesManager) describeAbandonedInventory(lastObj *unstructured.Unstructured, expectWaitForTermination *bool, helmInventory helmReleaseInventory, destroying bool) (*liveInventoryEntry, []InventoryEntry, error) {
+// forwarded to firstLiveInventoryEntry unchanged, with owner, the Kustomization that disappeared.
+func (k *BaseKubernetesManager) describeAbandonedInventory(lastObj *unstructured.Unstructured, expectWaitForTermination *bool, helmInventory helmReleaseInventory, destroying bool, owner types.NamespacedName) (*liveInventoryEntry, []InventoryEntry, error) {
 	waitForTermination, ok := kustomizationDeletionPolicy(lastObj, expectWaitForTermination)
 	if !ok || !waitForTermination {
 		return nil, nil, nil
@@ -449,7 +461,7 @@ func (k *BaseKubernetesManager) describeAbandonedInventory(lastObj *unstructured
 	if dropped > 0 {
 		return nil, nil, werror.Wrap(errUnverifiableInventory, "%d of %d inventory entries could not be decoded", dropped, dropped+len(entries))
 	}
-	return k.firstLiveInventoryEntry(entries, helmInventory, destroying)
+	return k.firstLiveInventoryEntry(entries, helmInventory, destroying, owner)
 }
 
 // =============================================================================
@@ -559,6 +571,28 @@ func blocksClusterTeardown(obj *unstructured.Unstructured) bool {
 	}
 	deletionTimestamp, found, err := unstructured.NestedString(obj.Object, "metadata", "deletionTimestamp")
 	return err == nil && found && deletionTimestamp != ""
+}
+
+// keptByOtherOwner reports whether Flux keeps obj on purpose after owner is deleted. That is true
+// when obj has the label or annotation kustomize.toolkit.fluxcd.io/prune set to disabled, when
+// its kustomize.toolkit.fluxcd.io/name and namespace labels name another Kustomization, or when
+// it has a helm.toolkit.fluxcd.io/name label, which marks a HelmRelease as its owner.
+func keptByOtherOwner(obj *unstructured.Unstructured, owner types.NamespacedName) bool {
+	if obj == nil {
+		return false
+	}
+	labels := obj.GetLabels()
+	if labels[fluxPruneKey] == fluxPruneDisabled || obj.GetAnnotations()[fluxPruneKey] == fluxPruneDisabled {
+		return true
+	}
+	if labels[helmOwnerNameLabel] != "" {
+		return true
+	}
+	name := labels[kustomizeOwnerNameLabel]
+	if name == "" {
+		return false
+	}
+	return name != owner.Name || labels[kustomizeOwnerNamespaceLabel] != owner.Namespace
 }
 
 // describeInventoryVerdict renders what the inventory check found, for a timeout error. It names

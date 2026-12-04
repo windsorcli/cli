@@ -1109,6 +1109,117 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 		}
 	})
 
+	withMeta := func(labels, annotations map[string]any) *unstructured.Unstructured {
+		obj := blockingObject()
+		meta := obj.Object["metadata"].(map[string]any)
+		if labels != nil {
+			meta["labels"] = labels
+		}
+		if annotations != nil {
+			meta["annotations"] = annotations
+		}
+		return obj
+	}
+
+	otherOwnerCases := []struct {
+		name    string
+		obj     *unstructured.Unstructured
+		blocked bool
+	}{
+		{"CRDOwnedByAHelmRelease", withMeta(map[string]any{"helm.toolkit.fluxcd.io/name": "cert-manager", "helm.toolkit.fluxcd.io/namespace": "system-pki"}, nil), false},
+		{"ObjectOwnedByAnotherKustomization", withMeta(map[string]any{"kustomize.toolkit.fluxcd.io/name": "other", "kustomize.toolkit.fluxcd.io/namespace": "test-namespace"}, nil), false},
+		{"ObjectWithPruneDisabledLabel", withMeta(map[string]any{"kustomize.toolkit.fluxcd.io/prune": "disabled"}, nil), false},
+		{"ObjectWithPruneDisabledAnnotation", withMeta(nil, map[string]any{"kustomize.toolkit.fluxcd.io/prune": "disabled"}), false},
+		{"ObjectOwnedByThisKustomization", withMeta(map[string]any{"kustomize.toolkit.fluxcd.io/name": "test-kustomization", "kustomize.toolkit.fluxcd.io/namespace": "test-namespace"}, nil), true},
+		{"ObjectWithNoOtherOwner", blockingObject(), true},
+	}
+	for _, tc := range otherOwnerCases {
+		t.Run("Disappeared/"+tc.name, func(t *testing.T) {
+			// Given a WaitForTermination kustomization that disappears while entry-one stays live
+			kubernetesClient := withGVRs(client.NewMockKubernetesClient())
+			kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
+				return nil
+			}
+			calls := 0
+			kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+				if name == "test-kustomization" {
+					calls++
+					if calls <= 2 {
+						return waitForTerminationKustomization(), nil
+					}
+					return nil, fmt.Errorf("the server could not find the requested resource")
+				}
+				if name == "entry-one" {
+					return tc.obj.DeepCopy(), nil
+				}
+				return nil, fmt.Errorf("the server could not find the requested resource")
+			}
+			var patched int
+			kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+				patched++
+				return nil, nil
+			}
+			manager := setup(t, kubernetesClient)
+
+			// When DeleteKustomization sees the kustomization disappear
+			err := manager.DeleteKustomization(context.Background(), "test-kustomization", "test-namespace")
+
+			// Then it fails only for an object that no other owner keeps
+			if tc.blocked {
+				if err == nil || !strings.Contains(err.Error(), "entry-one") {
+					t.Fatalf("Expected an error naming entry-one, got: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("Expected no error for an object another owner keeps, got: %v", err)
+			}
+			if patched != 0 {
+				t.Errorf("Expected no reconcile request for a skipped object, got %d", patched)
+			}
+		})
+	}
+
+	t.Run("TimeoutSkipsAnObjectThatAHelmReleaseOwns", func(t *testing.T) {
+		// Given a stuck kustomization whose only live entry is a CRD that a HelmRelease owns
+		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
+		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
+			return nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			if name == "test-kustomization" {
+				return drainedKustomization(), nil
+			}
+			if name == "entry-one" {
+				return withMeta(map[string]any{"helm.toolkit.fluxcd.io/name": "cert-manager"}, nil), nil
+			}
+			return nil, fmt.Errorf("the server could not find the requested resource")
+		}
+		var patched int
+		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			patched++
+			return nil, nil
+		}
+		manager := setup(t, kubernetesClient)
+
+		// When DeleteKustomization times out
+		err := manager.DeleteKustomization(context.Background(), "test-kustomization", "test-namespace")
+
+		// Then it neither names the skipped object nor asks it to reconcile
+		if err == nil {
+			t.Fatal("Expected the stuck-finalizer timeout error, got nil")
+		}
+		if strings.Contains(err.Error(), "entry-one") || strings.Contains(err.Error(), "fully drained") {
+			t.Errorf("Expected the skipped object to stay out of the error and not count as gone, got: %v", err)
+		}
+		if !strings.Contains(err.Error(), "left 1 resource(s) behind") {
+			t.Errorf("Expected the skipped object to count as left behind, got: %v", err)
+		}
+		if patched != 0 {
+			t.Errorf("Expected no reconcile request for a skipped object, got %d", patched)
+		}
+	})
+
 	t.Run("DisappearedIsCleanWhenPolicyIsMirrorPrune", func(t *testing.T) {
 		// Given a MirrorPrune kustomization that disappears while an entry stays live
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
