@@ -8,6 +8,7 @@ package blueprint
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -167,6 +168,15 @@ func (h *BaseBlueprintHandler) checkInitialized() error {
 	)
 }
 
+// configRootIsTemplate reports whether the config root is the local template directory. The
+// loader skips the user blueprint in this case, so the template is the top blueprint.
+func (h *BaseBlueprintHandler) configRootIsTemplate() bool {
+	if h.runtime == nil || h.runtime.ConfigRoot == "" || h.runtime.TemplateRoot == "" {
+		return false
+	}
+	return filepath.Clean(h.runtime.ConfigRoot) == filepath.Clean(h.runtime.TemplateRoot)
+}
+
 // loadUser initializes and loads the user blueprint from the config root directory. The user
 // blueprint (blueprint.yaml in the context folder) acts as the final override layer in composition,
 // allowing users to select specific components, override values, and add custom configurations.
@@ -180,11 +190,19 @@ func (h *BaseBlueprintHandler) loadUser() error {
 // init-with-URLs flow, loadInitBlueprints owns the template name and this load skips it. Sources
 // named "template" load from the local _template directory, and sources with OCI URLs load from the
 // registry, in parallel. A source that fails to load, the local template included, returns an error.
-// After the direct sources load, it loads the sources that those blueprints reference.
+// After the direct sources load, it loads the sources that those blueprints reference. With no
+// user blueprint, it loads only the local template. When the config root is the template directory,
+// as in windsor test, it also loads the OCI sources that the template lists.
 func (h *BaseBlueprintHandler) loadSources() error {
 	userBp := h.userBlueprintLoader.GetBlueprint()
 	if userBp == nil {
-		return h.loadLocalTemplate()
+		if err := h.loadLocalTemplate(); err != nil {
+			return err
+		}
+		if !h.configRootIsTemplate() {
+			return nil
+		}
+		return h.loadNestedSources()
 	}
 
 	if len(h.initBlueprintURLs) == 0 {
