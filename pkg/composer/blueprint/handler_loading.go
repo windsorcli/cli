@@ -180,11 +180,15 @@ func (h *BaseBlueprintHandler) loadUser() error {
 // init-with-URLs flow, loadInitBlueprints owns the template name and this load skips it. Sources
 // named "template" load from the local _template directory, and sources with OCI URLs load from the
 // registry, in parallel. A source that fails to load, the local template included, returns an error.
-// After the direct sources load, it loads the sources that those blueprints reference.
+// After the direct sources load, it loads the sources that those blueprints reference. With no
+// user blueprint, it loads the local template and then the OCI sources that the template lists.
 func (h *BaseBlueprintHandler) loadSources() error {
 	userBp := h.userBlueprintLoader.GetBlueprint()
 	if userBp == nil {
-		return h.loadLocalTemplate()
+		if err := h.loadLocalTemplate(); err != nil {
+			return err
+		}
+		return h.loadNestedSources()
 	}
 
 	if len(h.initBlueprintURLs) == 0 {
