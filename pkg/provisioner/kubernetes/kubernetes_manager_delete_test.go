@@ -1209,8 +1209,11 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected the stuck-finalizer timeout error, got nil")
 		}
-		if strings.Contains(err.Error(), "entry-one") {
-			t.Errorf("Expected the skipped object to stay out of the error, got: %v", err)
+		if strings.Contains(err.Error(), "entry-one") || strings.Contains(err.Error(), "fully drained") {
+			t.Errorf("Expected the skipped object to stay out of the error and not count as gone, got: %v", err)
+		}
+		if !strings.Contains(err.Error(), "left 1 resource(s) behind") {
+			t.Errorf("Expected the skipped object to count as left behind, got: %v", err)
 		}
 		if patched != 0 {
 			t.Errorf("Expected no reconcile request for a skipped object, got %d", patched)

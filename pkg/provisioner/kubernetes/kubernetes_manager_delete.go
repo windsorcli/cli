@@ -359,7 +359,7 @@ func (k *BaseKubernetesManager) triggerReconcile(entry *liveInventoryEntry) {
 // because a false "gone" could clear a finalizer or report a false clean delete. destroying MUST
 // be true only just before terraform destroy: then an object without a finalizer is residue that
 // the cluster removes, and it goes in the surviving list instead. An object that Flux keeps on
-// purpose is skipped; see keptByOtherOwner. owner is the Kustomization being deleted.
+// purpose never blocks, and it goes in the surviving list; see keptByOtherOwner. owner is the Kustomization being deleted.
 func (k *BaseKubernetesManager) firstLiveInventoryEntry(entries []InventoryEntry, helmInventory helmReleaseInventory, destroying bool, owner types.NamespacedName) (*liveInventoryEntry, []InventoryEntry, error) {
 	var surviving []InventoryEntry
 	for _, entry := range entries {
@@ -390,6 +390,7 @@ func (k *BaseKubernetesManager) firstLiveInventoryEntry(entries []InventoryEntry
 			continue
 		}
 		if keptByOtherOwner(obj, owner) {
+			surviving = append(surviving, entry)
 			continue
 		}
 		if destroying && !blocksClusterTeardown(obj) {
