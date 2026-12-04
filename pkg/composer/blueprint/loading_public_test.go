@@ -413,10 +413,11 @@ func TestLoadBlueprint(t *testing.T) {
 		}
 	})
 
-	t.Run("LoadsAnOCISourceThatTheTemplateListsWithoutAUserBlueprint", func(t *testing.T) {
-		// Given a template that declares a published OCI source and no user blueprint
+	t.Run("LoadsAnOCISourceThatTheTemplateListsWhenTheConfigRootIsTheTemplate", func(t *testing.T) {
+		// Given a template that declares a published OCI source, loaded with the template as config root
 		f := newFixture(t)
 		f.project(t)
+		f.runtime.ConfigRoot = f.runtime.TemplateRoot
 		f.publish(t, "oci://ghcr.io/acme/core:v1.0.0", map[string]string{
 			"_template/blueprint.yaml":   blueprintHeader + "metadata:\n  name: core\n",
 			"_template/facets/core.yaml": facetHeader + "metadata:\n  name: core\nkustomize:\n- name: from-core\n  path: core\n",
@@ -429,6 +430,21 @@ func TestLoadBlueprint(t *testing.T) {
 		// Then the source's kustomization is composed and names its source
 		if got := kustomization(bp, "from-core"); got == nil || got.Source != "core" {
 			t.Errorf("expected from-core with source core, got %+v", got)
+		}
+	})
+
+	t.Run("SkipsTheSourcesThatTheTemplateListsWithoutAUserBlueprint", func(t *testing.T) {
+		// Given a template that declares an OCI source nobody published, and no user blueprint
+		f := newFixture(t)
+		f.project(t)
+		f.write(t, "contexts/_template/blueprint.yaml", blueprintHeader+"metadata:\n  name: template\nsources:\n- name: core\n  url: oci://ghcr.io/acme/core:v1.0.0\n")
+
+		// When the blueprint is loaded
+		_, err := f.load(t)
+
+		// Then the load succeeds without pulling the source
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
 		}
 	})
 
