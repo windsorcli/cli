@@ -836,6 +836,30 @@ func TestSetupGlobalContext_ContextOverride(t *testing.T) {
 		}
 	})
 
+	t.Run("LogsAnOverrideFromTheEnvironmentUnderVerbose", func(t *testing.T) {
+		// Given an override in the environment, no flag, and --verbose
+		setup(t)
+		t.Setenv(contextOverrideEnvVar, "home")
+		verbose = true
+		t.Cleanup(func() { verbose = false })
+		var buf bytes.Buffer
+		rootCmd.SetContext(context.Background())
+		cmd := &cobra.Command{Use: "test"}
+		cmd.SetErr(&buf)
+		rootCmd.AddCommand(cmd)
+		t.Cleanup(func() { rootCmd.RemoveCommand(cmd) })
+
+		// When the preflight runs
+		if err := setupGlobalContext(cmd); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Then a debug line names the variable and the context
+		if out := buf.String(); !strings.Contains(out, contextOverrideEnvVar) || !strings.Contains(out, "home") {
+			t.Errorf("expected a debug line for the override, got %q", out)
+		}
+	})
+
 	t.Run("NoOverrideKeepsTheActiveContext", func(t *testing.T) {
 		// Given no flag and no override in the environment
 		setup(t)

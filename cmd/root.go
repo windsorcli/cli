@@ -273,8 +273,9 @@ func silenceErrorsOnAncestors(cmd *cobra.Command) {
 // --no-cache sets NO_CACHE for ArtifactBuilder.Pull, and a NO_CACHE already in the environment stays
 // when the flag is not set. --debug or WINDSOR_DEBUG=true enables debug.Log output for the run.
 // --context builds a runtime through NewRuntime and injects it under both override keys.
-// Without --context, WINDSOR_CONTEXT_OVERRIDE gives the override. Windsor exports the override
-// to its environment, so every subprocess and nested windsor call uses the same context.
+// Without --context, WINDSOR_CONTEXT_OVERRIDE gives the override, and a debug log line records it.
+// Windsor exports the override to its environment, so every subprocess and nested windsor call uses
+// the same context.
 func setupGlobalContext(cmd *cobra.Command) error {
 	ctx := cmd.Root().Context()
 	if ctx == nil {
@@ -293,6 +294,9 @@ func setupGlobalContext(cmd *cobra.Command) error {
 	contextOverride := contextFlag
 	if contextOverride == "" {
 		contextOverride = os.Getenv(contextOverrideEnvVar)
+		if contextOverride != "" {
+			logging.FromContext(ctx).Debug("using context from "+contextOverrideEnvVar, "context", contextOverride)
+		}
 	}
 	if contextOverride != "" {
 		if err := os.Setenv(contextOverrideEnvVar, contextOverride); err != nil {
