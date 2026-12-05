@@ -501,6 +501,153 @@ func TestProvisioner_Up_BackendMoveLowerSerial(t *testing.T) {
 	})
 }
 
+func TestProvisioner_Up_BackendMoveDestinationState(t *testing.T) {
+	t.Run("KeepsANewerRemoteStateWithTheSameLineage", func(t *testing.T) {
+		// Given a stale local pointer and a remote state with the same lineage and a higher serial
+		f := setupMoveFixture(t, "s3")
+		f.pointers["network"], f.local["network"] = "local", snapshot("a")
+		remote := snapshot("a")
+		remote.Serial, remote.Digest = 7, "d-newer"
+		f.remote["network"] = remote
+
+		// When Up is called
+		var err error
+		_, warn := captureMessages(t, func(ctx context.Context) {
+			_, err = f.prov.Up(ctx, componentsBlueprint("network"))
+		})
+
+		// Then Up copies nothing, keeps both states, and warns about the local state
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if slices.Contains(f.ops, "migrate:network@s3") {
+			t.Errorf("Expected no migrate, got %v", f.ops)
+		}
+		if f.remote["network"] != remote {
+			t.Errorf("Expected the remote state to stay, got %+v", f.remote["network"])
+		}
+		if f.local["network"] == nil {
+			t.Error("Expected the local state to stay")
+		}
+		if !strings.Contains(warn, "does not copy the local state") {
+			t.Errorf("Expected a warning about the local state, got %q", warn)
+		}
+	})
+
+	t.Run("KeepsARemoteStateWithTheSameLineageAndSerial", func(t *testing.T) {
+		// Given a stale local pointer and a remote state with the same lineage and serial
+		f := setupMoveFixture(t, "s3")
+		f.pointers["network"], f.local["network"] = "local", snapshot("a")
+		f.remote["network"] = snapshot("a")
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies nothing and keeps the local state
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if slices.Contains(f.ops, "migrate:network@s3") || f.local["network"] == nil {
+			t.Errorf("Expected no migrate and the local state kept, got %v", f.ops)
+		}
+	})
+
+	t.Run("CopiesOverAnOlderRemoteStateWithTheSameLineage", func(t *testing.T) {
+		// Given a local pointer and a remote state with the same lineage and a lower serial
+		f := setupMoveFixture(t, "s3")
+		f.pointers["network"], f.local["network"] = "local", snapshot("a")
+		remote := snapshot("a")
+		remote.Serial = 2
+		f.remote["network"] = remote
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies the local state and removes the local file
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if f.remote["network"].Serial != 5 || f.local["network"] != nil {
+			t.Errorf("Expected the local state copied and removed, got remote %+v, ops %v", f.remote["network"], f.ops)
+		}
+	})
+
+	t.Run("StopsWhenTheRemoteStateHasAnotherLineage", func(t *testing.T) {
+		// Given a local pointer and a remote state with resources and another lineage
+		f := setupMoveFixture(t, "s3")
+		f.pointers["network"], f.local["network"] = "local", snapshot("a")
+		remote := snapshot("b")
+		f.remote["network"] = remote
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up stops, copies nothing, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "another lineage") {
+			t.Fatalf("Expected a lineage error, got %v", err)
+		}
+		if len(f.ops) != 0 {
+			t.Errorf("Expected no migrate and no apply, got %v", f.ops)
+		}
+		if f.remote["network"] != remote || f.local["network"] == nil {
+			t.Error("Expected both states to stay")
+		}
+	})
+
+	t.Run("MovesWhenTheRemoteStateIsEmpty", func(t *testing.T) {
+		// Given a local pointer and a remote state with no resources and another lineage
+		f := setupMoveFixture(t, "s3")
+		f.pointers["network"], f.local["network"] = "local", snapshot("a")
+		f.remote["network"] = &terraforminfra.StateSnapshot{Lineage: "empty", Serial: 1}
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies the local state and removes the local file
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if f.remote["network"].Lineage != "a" || f.local["network"] != nil {
+			t.Errorf("Expected the local state copied and removed, got remote %+v, ops %v", f.remote["network"], f.ops)
+		}
+	})
+
+	t.Run("SkipsLocalStateWithNoPointerWhenTheRemoteHoldsState", func(t *testing.T) {
+		// Given local state with no backend pointer and a remote state with another lineage
+		f := setupMoveFixture(t, "s3")
+		f.local["network"] = snapshot("a")
+		f.remote["network"] = snapshot("b")
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies nothing and keeps the remote state
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if slices.Contains(f.ops, "migrate:network@s3") || f.remote["network"].Lineage != "b" {
+			t.Errorf("Expected no migrate, got remote %+v, ops %v", f.remote["network"], f.ops)
+		}
+	})
+
+	t.Run("MovesLocalStateWithNoPointerWhenTheRemoteIsEmpty", func(t *testing.T) {
+		// Given local state with no backend pointer and no remote state
+		f := setupMoveFixture(t, "s3")
+		f.local["network"] = snapshot("a")
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies the local state and removes the local file
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if f.remote["network"] == nil || f.remote["network"].Lineage != "a" || f.local["network"] != nil {
+			t.Errorf("Expected the local state copied and removed, got remote %+v, ops %v", f.remote["network"], f.ops)
+		}
+	})
+}
+
 func TestProvisioner_Apply_BackendMove(t *testing.T) {
 	t.Run("RefusesAComponentWithAPendingMove", func(t *testing.T) {
 		// Given a component whose state is still local on a kubernetes backend
@@ -605,7 +752,8 @@ func TestProvisioner_Plan_BackendMove(t *testing.T) {
 // setupNamespaceFixture returns a moveFixture on a kubernetes backend whose configured namespace
 // differs from the namespace that holds the state of every component. The blueprint declares the
 // backend tier cluster and backend, then gitops and hello. The tier apply at local deletes the old
-// namespace, so it removes the kubernetes state of each component that is still in it.
+// namespace, so it removes the kubernetes state of each component that is still in it. A state read
+// finds nothing in the configured namespace until a move copies the component there.
 func setupNamespaceFixture(t *testing.T) (*moveFixture, *blueprintv1alpha1.Blueprint) {
 	t.Helper()
 	f := setupMoveFixture(t, "kubernetes")
@@ -623,6 +771,12 @@ func setupNamespaceFixture(t *testing.T) (*moveFixture, *blueprintv1alpha1.Bluep
 	}
 	f.stack.HasRemoteStateFunc = func(*blueprintv1alpha1.Blueprint, string) (bool, error) {
 		return false, fmt.Errorf(`namespaces "tfstate-moved" not found`)
+	}
+	f.stack.StateSnapshotFunc = func(_ *blueprintv1alpha1.Blueprint, id string) (*terraforminfra.StateSnapshot, error) {
+		if oldNamespace[id] && f.pointers[id] != "kubernetes" {
+			return nil, nil
+		}
+		return f.remote[id], nil
 	}
 	baseMigrate := f.stack.MigrateComponentStateFunc
 	f.stack.MigrateComponentStateFunc = func(bp *blueprintv1alpha1.Blueprint, id string) error {

@@ -111,13 +111,15 @@ func (s *TerraformStack) LocalStateSnapshot(componentID string) (*StateSnapshot,
 
 // StateSnapshot reads the state of the component from the configured backend with terraform state
 // pull. It runs a read-only init first, so it moves no state. It returns nil and no error when the
-// backend holds no state for the component.
+// backend holds no state for the component. It puts the backend pointer back as it found it, as
+// keepBackendPointer describes, so a later -migrate-state still copies from the backend in the pointer.
 func (s *TerraformStack) StateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error) {
 	component, terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentOp(blueprint, componentID)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
+	defer s.keepBackendPointer(componentID, terraformVars)()
 
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return nil, err

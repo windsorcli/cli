@@ -1121,8 +1121,12 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 			return false, nil
 		}
 		snapshot := &terraforminfra.StateSnapshot{Lineage: "l", Serial: 3, Resources: 2}
+		migrated := map[string]bool{}
 		mockStack.LocalStateSnapshotFunc = func(string) (*terraforminfra.StateSnapshot, error) { return snapshot, nil }
-		mockStack.StateSnapshotFunc = func(*blueprintv1alpha1.Blueprint, string) (*terraforminfra.StateSnapshot, error) {
+		mockStack.StateSnapshotFunc = func(_ *blueprintv1alpha1.Blueprint, componentID string) (*terraforminfra.StateSnapshot, error) {
+			if !migrated[componentID] {
+				return nil, nil
+			}
 			return snapshot, nil
 		}
 		mockStack.InitComponentFunc = func(_ *blueprintv1alpha1.Blueprint, componentID string) error {
@@ -1131,6 +1135,7 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 		}
 		mockStack.MigrateComponentStateFunc = func(_ *blueprintv1alpha1.Blueprint, componentID string) error {
 			ops = append(ops, fmt.Sprintf("migrate-component:%s", componentID))
+			migrated[componentID] = true
 			return nil
 		}
 		mockStack.RemoveLocalStateFunc = func(componentID string) error {
@@ -1148,9 +1153,11 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
-		// Then each component inits locally, migrates, and drops local state before Up
+		// Then each component reads the destination, inits locally, migrates, and drops local state before Up
 		expected := []string{
 			"probe-remote:network",
+			"set:azurerm",
+			"set:azurerm",
 			"set:local",
 			"init-component:network",
 			"set:azurerm",
@@ -1159,6 +1166,8 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 			"set:azurerm",
 			"remove-local:network",
 			"probe-remote:cluster",
+			"set:azurerm",
+			"set:azurerm",
 			"set:local",
 			"init-component:cluster",
 			"set:azurerm",

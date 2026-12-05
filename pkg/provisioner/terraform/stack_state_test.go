@@ -614,6 +614,73 @@ func TestStack_StateSnapshot(t *testing.T) {
 	})
 }
 
+func TestStack_StateSnapshotBackendPointer(t *testing.T) {
+	// setup returns a stack on the kubernetes backend whose backend pointer for remote/path holds
+	// pointer. A terraform init writes a kubernetes pointer, as terraform does. The returned func
+	// reads the pointer.
+	setup := func(t *testing.T, pointer string) (*TerraformStack, func() string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: kubernetes`})
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		tfDataDir, err := mocks.Runtime.TerraformProvider.GetTFDataDir("remote/path")
+		if err != nil {
+			t.Fatalf("GetTFDataDir: %v", err)
+		}
+		pointerPath := filepath.Join(filepath.FromSlash(tfDataDir), "terraform.tfstate")
+		files := map[string][]byte{pointerPath: []byte(pointer)}
+		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if data, ok := files[path]; ok {
+				return data, nil
+			}
+			if path == pointerPath {
+				return nil, os.ErrNotExist
+			}
+			return os.ReadFile(path)
+		}
+		mocks.Shims.WriteFile = func(path string, data []byte, _ os.FileMode) error {
+			files[path] = data
+			return nil
+		}
+		mocks.Shims.Remove = func(path string) error {
+			delete(files, path)
+			return nil
+		}
+		mocks.Shell.ExecSilentWithEnvFunc = func(_ string, _ map[string]string, args ...string) (string, error) {
+			if len(args) >= 2 && args[1] == "init" {
+				files[pointerPath] = []byte(`{"backend":{"type":"kubernetes"}}`)
+			}
+			return "", nil
+		}
+		mocks.Shell.ExecCaptureWithEnvFunc = func(_ string, _ map[string]string, _ ...string) (string, error) {
+			return `{"lineage":"abc","serial":3,"resources":[{}]}`, nil
+		}
+		return stack, func() string { return string(files[pointerPath]) }
+	}
+
+	t.Run("KeepsALocalPointer", func(t *testing.T) {
+		// Given a component with a local pointer and the kubernetes backend configured
+		const localPointer = `{"backend":{"type":"local","config":{"path":"/state/backend.tfstate"}}}`
+		stack, read := setup(t, localPointer)
+
+		// When StateSnapshot reads the kubernetes state
+		snapshot, err := stack.StateSnapshot(createTestBlueprint(), "remote/path")
+
+		// Then it returns the state and keeps the local pointer for a later -migrate-state
+		if err != nil || snapshot == nil || snapshot.Lineage != "abc" {
+			t.Fatalf("Expected lineage abc, got %+v, %v", snapshot, err)
+		}
+		if got := read(); got != localPointer {
+			t.Errorf("Expected the local pointer, got %q", got)
+		}
+	})
+}
+
 func TestStack_BackendPointerType(t *testing.T) {
 	setup := func(t *testing.T, readFile func(string) ([]byte, error)) *TerraformStack {
 		t.Helper()
