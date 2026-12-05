@@ -268,11 +268,8 @@ func (i *Provisioner) nodeIsCurrent(ctx context.Context, node string, image stri
 	return true
 }
 
-// rollNode sends one upgrade request to node and waits for it to finish. On a control plane it first
-// checks etcd and refuses the upgrade when etcd is not healthy. It records the boot ID, sends the
-// request, and waits for the boot ID to change within offlineTimeout. Then it waits for the node and,
-// on a control plane, for the kube-apiserver and for etcd with the member count seen before.
-// outputFunc receives status messages.
+// rollNode upgrades one node and waits for it to return. On a control plane it requires healthy etcd
+// before the upgrade, and the same etcd member count after it.
 func (i *Provisioner) rollNode(ctx context.Context, node string, image string, offlineTimeout time.Duration, powercycle bool, outputFunc func(string)) error {
 	isControlPlane, err := i.ClusterClient.IsControlPlaneNode(ctx, node)
 	if err != nil {

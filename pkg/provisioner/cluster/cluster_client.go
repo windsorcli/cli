@@ -37,20 +37,13 @@ type ClusterClient interface {
 	// a full ACPI reboot instead of the default kexec.
 	UpgradeNodes(ctx context.Context, nodeAddresses []string, image string, powercycle bool) error
 
-	// WaitForControlPlaneAPIReady waits until the kube-apiserver on a control-plane node answers
-	// GET /readyz with 200 over verified TLS. It returns nil at once for a node without etcd.
-	// outputFunc, when not nil, receives status messages. It returns an error if the node role
-	// cannot be read or the apiserver is not ready before the deadline.
+	// WaitForControlPlaneAPIReady waits for /readyz on a control-plane node. Workers return nil.
 	WaitForControlPlaneAPIReady(ctx context.Context, nodeAddress string, outputFunc func(string)) error
 
-	// CheckEtcdHealth checks the etcd cluster once through a control-plane node and returns the
-	// member count. It fails on a learner, a member that has not started, a member with a status
-	// error or no leader, or an active alarm. When expectedMembers is more than 0, it also fails
-	// if the member count differs.
+	// CheckEtcdHealth checks etcd once through a node and returns the member count.
 	CheckEtcdHealth(ctx context.Context, nodeAddress string, expectedMembers int) (int, error)
 
-	// WaitForEtcdHealthy polls CheckEtcdHealth through a control-plane node until it passes or
-	// the deadline passes. outputFunc, when not nil, receives status messages.
+	// WaitForEtcdHealthy polls CheckEtcdHealth until it passes or the deadline passes.
 	WaitForEtcdHealthy(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error
 
 	// IsControlPlaneNode reports whether a node runs the etcd service, which only control plane
@@ -128,14 +121,12 @@ func (c *BaseClusterClient) UpgradeNodes(ctx context.Context, nodeAddresses []st
 	return fmt.Errorf("UpgradeNodes not implemented")
 }
 
-// CheckEtcdHealth is a stub that returns an error indicating the method is not implemented.
-// Provider-specific implementations should override this.
+// CheckEtcdHealth is a stub that returns a not-implemented error.
 func (c *BaseClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress string, expectedMembers int) (int, error) {
 	return 0, fmt.Errorf("CheckEtcdHealth not implemented")
 }
 
-// WaitForEtcdHealthy is a stub that returns an error indicating the method is not implemented.
-// Provider-specific implementations should override this.
+// WaitForEtcdHealthy is a stub that returns a not-implemented error.
 func (c *BaseClusterClient) WaitForEtcdHealthy(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error {
 	return fmt.Errorf("WaitForEtcdHealthy not implemented")
 }

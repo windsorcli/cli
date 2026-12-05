@@ -1468,7 +1468,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 		// When UpgradeNodes runs
 		err := prov.UpgradeNodes(context.Background(), []string{"cp1", "cp2", "cp3"}, "img", 0, time.Minute, false, false, nil)
 
-		// Then it returns a Windsor error with remediation and sends no upgrade to cp2 or later nodes
+		// Then it returns a Windsor error and upgrades no later node
 		if err == nil || !strings.Contains(err.Error(), "no leader") {
 			t.Fatalf("Expected the etcd error, got: %v", err)
 		}

@@ -329,12 +329,7 @@ func (c *TalosClusterClient) IsControlPlaneNode(ctx context.Context, nodeAddress
 	return c.isControlPlaneNode(ctx, nodeAddress)
 }
 
-// WaitForControlPlaneAPIReady waits until the kube-apiserver on a control-plane node answers
-// GET /readyz with 200. It reads the node role first and retries connection errors while the node
-// reboots. A node without the etcd service is a worker, and the method returns nil. The poll uses
-// the admin kubeconfig from Talos and verifies the apiserver certificate against the cluster CA.
-// The deadline is the context deadline, or DefaultAPIServerReadyTimeout when the context has none.
-// outputFunc, when not nil, receives a message on each failed poll.
+// WaitForControlPlaneAPIReady polls /readyz on a control-plane node over TLS verified by the cluster CA.
 func (c *TalosClusterClient) WaitForControlPlaneAPIReady(ctx context.Context, nodeAddress string, outputFunc func(string)) error {
 	if err := c.ensureClient(); err != nil {
 		return werror.Wrap(err, "failed to initialize Talos client")
@@ -385,11 +380,7 @@ func (c *TalosClusterClient) WaitForControlPlaneAPIReady(ctx context.Context, no
 	return nil
 }
 
-// CheckEtcdHealth checks the etcd cluster once through the given control-plane node. It lists the
-// members and fails on a learner or a member that has not started. It reads the status of each
-// member through its client URL host and fails on a status error or a member with no leader. It
-// fails on any active etcd alarm. When expectedMembers is more than 0, it fails if the member count
-// differs. It returns the member count.
+// CheckEtcdHealth fails on a learner, an unstarted or leaderless member, an alarm, or a count mismatch.
 func (c *TalosClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress string, expectedMembers int) (int, error) {
 	if err := c.ensureClient(); err != nil {
 		return 0, werror.Wrap(err, "failed to initialize Talos client")
@@ -437,10 +428,7 @@ func (c *TalosClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress st
 	return len(members), nil
 }
 
-// WaitForEtcdHealthy polls CheckEtcdHealth through the given control-plane node until it passes.
-// The deadline is the context deadline, or DefaultEtcdHealthyTimeout when the context has none.
-// outputFunc, when not nil, receives a message on each failed poll. It returns the last check error
-// on timeout.
+// WaitForEtcdHealthy polls CheckEtcdHealth and returns the last check error on timeout.
 func (c *TalosClusterClient) WaitForEtcdHealthy(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error {
 	deadline := pollDeadline(ctx, constants.DefaultEtcdHealthyTimeout)
 	probe := func(ctx context.Context) error {
@@ -580,9 +568,7 @@ func (c *TalosClusterClient) getNodeHealthDetails(ctx context.Context, nodeAddre
 	return overallHealthy, healthyServices, unhealthyServices, nil
 }
 
-// apiServerHTTPClient builds an HTTP client for the kube-apiserver on a control-plane node. It reads
-// the admin kubeconfig through Talos and trusts only the cluster CA. It presents the kubeconfig
-// client certificate and verifies the server name "kubernetes", which every apiserver certificate has.
+// apiServerHTTPClient builds an HTTP client from the admin kubeconfig that Talos returns.
 func (c *TalosClusterClient) apiServerHTTPClient(ctx context.Context, nodeAddress string, timeout time.Duration) (*http.Client, error) {
 	raw, err := c.shims.TalosKubeconfig(c.shims.TalosWithNode(ctx, nodeAddress), c.client)
 	if err != nil {
@@ -598,7 +584,7 @@ func (c *TalosClusterClient) apiServerHTTPClient(ctx context.Context, nodeAddres
 	}, nil
 }
 
-// probeReadyz sends one GET request to readyzURL. It returns nil only for a 200 response.
+// probeReadyz returns nil only when readyzURL answers 200.
 func (c *TalosClusterClient) probeReadyz(ctx context.Context, httpClient *http.Client, readyzURL string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, readyzURL, nil)
 	if err != nil {
@@ -616,8 +602,7 @@ func (c *TalosClusterClient) probeReadyz(ctx context.Context, httpClient *http.C
 	return nil
 }
 
-// checkEtcdMember fails when an etcd member is a learner or has not started. Otherwise it reads the
-// member status through the host of its first client URL and fails on a status error or no leader.
+// checkEtcdMember reads one member's status through its first client URL host.
 func (c *TalosClusterClient) checkEtcdMember(ctx context.Context, nodeClient *client.Client, member *machine.EtcdMember) error {
 	if member.GetIsLearner() {
 		return fmt.Errorf("etcd member %s is a learner", member.GetHostname())
@@ -739,8 +724,7 @@ func (c *TalosClusterClient) getNodeVersion(ctx context.Context, nodeAddress str
 // Helpers
 // =============================================================================
 
-// pollDeadline returns the context deadline when the context has one. Otherwise it returns now plus
-// limit.
+// pollDeadline returns the context deadline, or now plus limit when there is none.
 func pollDeadline(ctx context.Context, limit time.Duration) time.Time {
 	if deadline, ok := ctx.Deadline(); ok {
 		return deadline
@@ -748,10 +732,7 @@ func pollDeadline(ctx context.Context, limit time.Duration) time.Time {
 	return time.Now().Add(limit)
 }
 
-// pollUntil calls probe until probe returns nil, the deadline passes, or ctx ends. Each probe gets a
-// context that ends at the deadline. pollUntil waits interval between calls and gives each error to
-// onFail when onFail is not nil. On failure it returns the last error from a probe that the context
-// did not cancel. When no such error exists, it returns the context error.
+// pollUntil retries probe until it passes or the deadline passes, and returns the last real error.
 func pollUntil(ctx context.Context, deadline time.Time, interval time.Duration, probe func(context.Context) error, onFail func(error)) error {
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -780,9 +761,7 @@ func pollUntil(ctx context.Context, deadline time.Time, interval time.Duration, 
 	return lastErr
 }
 
-// apiServerTLSConfig builds a TLS configuration from the current context of a kubeconfig. It trusts
-// only the cluster CA, presents the client certificate, and verifies the server name "kubernetes".
-// It returns an error when the kubeconfig has no current context or no embedded CA or certificate.
+// apiServerTLSConfig trusts only the kubeconfig CA and verifies the server name "kubernetes".
 func apiServerTLSConfig(raw []byte) (*tls.Config, error) {
 	kubeconfig, err := clientcmd.Load(raw)
 	if err != nil {

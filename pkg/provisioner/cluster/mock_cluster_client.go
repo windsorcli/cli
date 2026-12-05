@@ -90,7 +90,7 @@ func (m *MockClusterClient) IsControlPlaneNode(ctx context.Context, nodeAddress 
 	return false, nil
 }
 
-// CheckEtcdHealth calls the mock CheckEtcdHealthFunc if set, otherwise returns 0 and nil
+// CheckEtcdHealth calls CheckEtcdHealthFunc when set. Otherwise it returns 0 and nil.
 func (m *MockClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress string, expectedMembers int) (int, error) {
 	if m.CheckEtcdHealthFunc != nil {
 		return m.CheckEtcdHealthFunc(ctx, nodeAddress, expectedMembers)
@@ -98,7 +98,7 @@ func (m *MockClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress str
 	return 0, nil
 }
 
-// WaitForEtcdHealthy calls the mock WaitForEtcdHealthyFunc if set, otherwise returns nil
+// WaitForEtcdHealthy calls WaitForEtcdHealthyFunc when set. Otherwise it returns nil.
 func (m *MockClusterClient) WaitForEtcdHealthy(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error {
 	if m.WaitForEtcdHealthyFunc != nil {
 		return m.WaitForEtcdHealthyFunc(ctx, nodeAddress, expectedMembers, outputFunc)

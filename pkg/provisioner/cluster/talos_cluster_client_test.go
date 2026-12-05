@@ -126,8 +126,7 @@ type testPKI struct {
 	kubeconfig []byte
 }
 
-// newTestPKI creates a CA, a server certificate with the DNS name "kubernetes", and a kubeconfig
-// with an embedded client certificate. The CA signs both certificates.
+// newTestPKI creates a CA-signed apiserver certificate and a kubeconfig with a client certificate.
 func newTestPKI(t *testing.T) *testPKI {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
