@@ -44,6 +44,11 @@ var lockTimeout time.Duration
 // contextFlag overrides the windsor context for this invocation. See setupGlobalContext.
 var contextFlag string
 
+// contextOverrideEnvVar carries the --context override to child processes. Windsor sets it when
+// --context is set, so a nested windsor call from Terraform or a hook resolves the same context.
+// It wins over .windsor/context, unlike WINDSOR_CONTEXT, which the shell hook exports.
+const contextOverrideEnvVar = "WINDSOR_CONTEXT_OVERRIDE"
+
 // formatFlag selects the output format for progress, logs, and errors: text or json.
 var formatFlag string
 
@@ -268,6 +273,8 @@ func silenceErrorsOnAncestors(cmd *cobra.Command) {
 // --no-cache sets NO_CACHE for ArtifactBuilder.Pull, and a NO_CACHE already in the environment stays
 // when the flag is not set. --debug or WINDSOR_DEBUG=true enables debug.Log output for the run.
 // --context builds a runtime through NewRuntime and injects it under both override keys.
+// Without --context, WINDSOR_CONTEXT_OVERRIDE gives the override. Windsor exports the override
+// to its environment, so every subprocess and nested windsor call uses the same context.
 func setupGlobalContext(cmd *cobra.Command) error {
 	ctx := cmd.Root().Context()
 	if ctx == nil {
@@ -283,12 +290,19 @@ func setupGlobalContext(cmd *cobra.Command) error {
 			return werror.Wrap(err, "failed to set NO_CACHE environment variable")
 		}
 	}
-	if contextFlag != "" {
+	contextOverride := contextFlag
+	if contextOverride == "" {
+		contextOverride = os.Getenv(contextOverrideEnvVar)
+	}
+	if contextOverride != "" {
+		if err := os.Setenv(contextOverrideEnvVar, contextOverride); err != nil {
+			return werror.Wrap(err, "failed to set "+contextOverrideEnvVar+" environment variable")
+		}
 		sh := shell.NewDefaultShell()
 		rtOverride := runtime.NewRuntime(&runtime.Runtime{
 			Shell:         sh,
-			ConfigHandler: config.NewConfigHandler(sh).WithContext(contextFlag),
-			ContextName:   contextFlag,
+			ConfigHandler: config.NewConfigHandler(sh).WithContext(contextOverride),
+			ContextName:   contextOverride,
 		})
 		if ctx.Value(runtimeOverridesKey) == nil {
 			ctx = context.WithValue(ctx, runtimeOverridesKey, rtOverride)
