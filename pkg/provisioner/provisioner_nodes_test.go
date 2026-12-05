@@ -220,6 +220,64 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 		}
 	})
 
+	t.Run("RoleReadFails", func(t *testing.T) {
+		// Given a cluster client that cannot read the node role
+		mocks := setupProvisionerMocks(t)
+		mocks.ClusterClient.IsControlPlaneNodeFunc = func(ctx context.Context, nodeAddress string) (bool, error) {
+			return false, fmt.Errorf("unreachable")
+		}
+		upgraded := false
+		mocks.ClusterClient.UpgradeNodesFunc = func(ctx context.Context, nodeAddresses []string, image string, powercycle bool) error {
+			upgraded = true
+			return nil
+		}
+
+		opts := &provisioner.Provisioner{ClusterClient: mocks.ClusterClient}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, opts)
+
+		// When UpgradeNode runs
+		err := prov.UpgradeNode(context.Background(), "10.0.0.1", "img", 0, false, false, nil)
+
+		// Then a role error is returned and no upgrade request is sent
+		if err == nil || !strings.Contains(err.Error(), "failed to read the role of node 10.0.0.1") {
+			t.Errorf("Expected role error, got: %v", err)
+		}
+		if upgraded {
+			t.Error("Expected no upgrade request")
+		}
+	})
+
+	t.Run("WorkerSkipsEtcdChecks", func(t *testing.T) {
+		// Given a worker node
+		mocks := setupProvisionerMocks(t)
+		mocks.ClusterClient.IsControlPlaneNodeFunc = func(ctx context.Context, nodeAddress string) (bool, error) {
+			return false, nil
+		}
+		etcdCalls := 0
+		mocks.ClusterClient.CheckEtcdHealthFunc = func(ctx context.Context, nodeAddress string, expected int) (int, error) {
+			etcdCalls++
+			return 0, nil
+		}
+		mocks.ClusterClient.WaitForEtcdHealthyFunc = func(ctx context.Context, nodeAddress string, expected int, out func(string)) error {
+			etcdCalls++
+			return nil
+		}
+
+		opts := &provisioner.Provisioner{ClusterClient: mocks.ClusterClient}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, opts)
+
+		// When UpgradeNode runs
+		err := prov.UpgradeNode(context.Background(), "10.0.0.1", "img", 0, false, false, nil)
+
+		// Then it upgrades the node without etcd calls
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if etcdCalls != 0 {
+			t.Errorf("Expected no etcd calls for a worker, got %d", etcdCalls)
+		}
+	})
+
 	t.Run("NoClusterClient", func(t *testing.T) {
 		// Given a provisioner with no cluster driver and no cluster client
 		mocks := setupProvisionerMocks(t)
@@ -1287,6 +1345,14 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 			*calls = append(*calls, call{"api", []string{node}})
 			return nil
 		}
+		mocks.ClusterClient.CheckEtcdHealthFunc = func(ctx context.Context, node string, expected int) (int, error) {
+			*calls = append(*calls, call{"precheck", []string{node}})
+			return len(controlPlanes), nil
+		}
+		mocks.ClusterClient.WaitForEtcdHealthyFunc = func(ctx context.Context, node string, expected int, out func(string)) error {
+			*calls = append(*calls, call{"etcd", []string{node}})
+			return nil
+		}
 		opts := &provisioner.Provisioner{ClusterClient: mocks.ClusterClient}
 		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, opts), calls
 	}
@@ -1310,7 +1376,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
-		want := "upgrade:cp1 reboot:cp1 api:cp1 upgrade:cp2 reboot:cp2 api:cp2 upgrade:cp3 reboot:cp3 api:cp3 upgrade:w1 reboot:w1 api:w1"
+		want := "precheck:cp1 upgrade:cp1 reboot:cp1 api:cp1 etcd:cp1 precheck:cp2 upgrade:cp2 reboot:cp2 api:cp2 etcd:cp2 precheck:cp3 upgrade:cp3 reboot:cp3 api:cp3 etcd:cp3 upgrade:w1 reboot:w1 api:w1"
 		if got := format(*calls); got != want {
 			t.Errorf("Expected calls %q, got %q", want, got)
 		}
@@ -1352,7 +1418,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
-		want := "upgrade:cp1 reboot:cp1 api:cp1 upgrade:w1 reboot:w1 api:w1 upgrade:w2 reboot:w2 api:w2"
+		want := "precheck:cp1 upgrade:cp1 reboot:cp1 api:cp1 etcd:cp1 upgrade:w1 reboot:w1 api:w1 upgrade:w2 reboot:w2 api:w2"
 		if got := format(*calls); got != want {
 			t.Errorf("Expected calls %q, got %q", want, got)
 		}
@@ -1384,6 +1450,82 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 		}
 		if !strings.Contains(strings.Join(output, "\n"), "Node w1 is already at version 1.7.0") {
 			t.Errorf("Expected a skip message, got %v", output)
+		}
+	})
+
+	t.Run("EtcdPreflightFailureBlocksTheRoll", func(t *testing.T) {
+		// Given a second control plane whose etcd check fails before the upgrade
+		prov, calls := setup(t, "cp1", "cp2", "cp3")
+		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
+		mocks.CheckEtcdHealthFunc = func(ctx context.Context, node string, expected int) (int, error) {
+			*calls = append(*calls, call{"precheck", []string{node}})
+			if node == "cp2" {
+				return 0, fmt.Errorf("etcd member 2 has no leader")
+			}
+			return 3, nil
+		}
+
+		// When UpgradeNodes runs
+		err := prov.UpgradeNodes(context.Background(), []string{"cp1", "cp2", "cp3"}, "img", 0, time.Minute, false, false, nil)
+
+		// Then it returns a Windsor error with remediation and sends no upgrade to cp2 or later nodes
+		if err == nil || !strings.Contains(err.Error(), "no leader") {
+			t.Fatalf("Expected the etcd error, got: %v", err)
+		}
+		if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "talosctl etcd status") {
+			t.Errorf("Expected a Windsor error with talosctl remediation, got %v", err)
+		}
+		want := "precheck:cp1 upgrade:cp1 reboot:cp1 api:cp1 etcd:cp1 precheck:cp2"
+		if got := format(*calls); got != want {
+			t.Errorf("Expected calls %q, got %q", want, got)
+		}
+	})
+
+	t.Run("EtcdWaitFailureStopsBeforeNextNode", func(t *testing.T) {
+		// Given a first control plane whose etcd does not recover after the upgrade
+		prov, calls := setup(t, "cp1", "cp2", "cp3")
+		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
+		mocks.WaitForEtcdHealthyFunc = func(ctx context.Context, node string, expected int, out func(string)) error {
+			*calls = append(*calls, call{"etcd", []string{node}})
+			return fmt.Errorf("timeout waiting for etcd")
+		}
+
+		// When UpgradeNodes runs
+		err := prov.UpgradeNodes(context.Background(), []string{"cp1", "cp2", "cp3", "w1"}, "img", 0, time.Minute, false, false, nil)
+
+		// Then it fails and no later node gets a request
+		if err == nil || !strings.Contains(err.Error(), "etcd health check failed") {
+			t.Fatalf("Expected an etcd health error, got: %v", err)
+		}
+		want := "precheck:cp1 upgrade:cp1 reboot:cp1 api:cp1 etcd:cp1"
+		if got := format(*calls); got != want {
+			t.Errorf("Expected calls %q, got %q", want, got)
+		}
+	})
+
+	t.Run("WaitsForThePreflightMemberCount", func(t *testing.T) {
+		// Given an etcd cluster that reports three members before the upgrade
+		prov, _ := setup(t, "cp1", "cp2", "cp3")
+		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
+		var preflightExpected, waitExpected []int
+		mocks.CheckEtcdHealthFunc = func(ctx context.Context, node string, expected int) (int, error) {
+			preflightExpected = append(preflightExpected, expected)
+			return 3, nil
+		}
+		mocks.WaitForEtcdHealthyFunc = func(ctx context.Context, node string, expected int, out func(string)) error {
+			waitExpected = append(waitExpected, expected)
+			return nil
+		}
+
+		// When UpgradeNodes runs for one control plane
+		err := prov.UpgradeNodes(context.Background(), []string{"cp1"}, "img", 0, time.Minute, false, false, nil)
+
+		// Then the pre-flight check accepts any count and the wait requires three members
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if fmt.Sprint(preflightExpected) != "[0]" || fmt.Sprint(waitExpected) != "[3]" {
+			t.Errorf("Expected pre-flight [0] and wait [3], got %v and %v", preflightExpected, waitExpected)
 		}
 	})
 
@@ -1426,12 +1568,12 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 		// When UpgradeNodes runs for two nodes
 		err := prov.UpgradeNodes(context.Background(), []string{"w1", "w2"}, "img", time.Minute, time.Second, false, false, nil)
 
-		// Then every role read runs under a deadline
+		// Then the sort read and the roll read of each node run under a deadline
 		if err != nil {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
-		if deadlines != 2 {
-			t.Errorf("Expected 2 role reads with a deadline, got %d", deadlines)
+		if deadlines != 4 {
+			t.Errorf("Expected 4 role reads with a deadline, got %d", deadlines)
 		}
 	})
 

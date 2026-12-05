@@ -144,6 +144,9 @@ const DefaultAPIServerReadyTimeout = 5 * time.Minute
 
 const DefaultAPIServerPort = 6443
 
+// DefaultEtcdHealthyTimeout is the time limit for etcd to become healthy after a control-plane node reboots.
+const DefaultEtcdHealthyTimeout = 5 * time.Minute
+
 const DefaultOCIBlueprintURL = "oci://ghcr.io/windsorcli/core:latest"
 
 // =============================================================================
