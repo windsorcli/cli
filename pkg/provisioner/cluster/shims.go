@@ -1,5 +1,5 @@
 // The Shims are the system call and Talos client abstractions of the cluster clients.
-// It provides the shared shims of internal/shims, the Talos client operations, and the network dial.
+// It provides the shared shims of internal/shims, the Talos client operations, and the HTTP client.
 // Tests replace the shims to simulate Talos nodes and the environment.
 // NewShims returns the shims with the real implementations.
 
@@ -9,8 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
-	"time"
+	"net/http"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
@@ -37,8 +36,14 @@ type Shims struct {
 	TalosRead        func(ctx context.Context, client *client.Client, path string) (io.ReadCloser, error)
 	TalosClose       func(client *client.Client)
 
-	// Network operations
-	NetDialTimeout func(network, address string, timeout time.Duration) (net.Conn, error)
+	// Talos kubeconfig and etcd operations
+	TalosKubeconfig     func(ctx context.Context, client *client.Client) ([]byte, error)
+	TalosEtcdMemberList func(ctx context.Context, client *client.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error)
+	TalosEtcdStatus     func(ctx context.Context, client *client.Client) (*machine.EtcdStatusResponse, error)
+	TalosEtcdAlarmList  func(ctx context.Context, client *client.Client) (*machine.EtcdAlarmListResponse, error)
+
+	// HTTP operations
+	HTTPDo func(client *http.Client, req *http.Request) (*http.Response, error)
 }
 
 // =============================================================================
@@ -82,6 +87,20 @@ func NewShims() *Shims {
 		TalosClose: func(c *client.Client) {
 			_ = c.Close()
 		},
-		NetDialTimeout: net.DialTimeout,
+		TalosKubeconfig: func(ctx context.Context, c *client.Client) ([]byte, error) {
+			return c.Kubeconfig(ctx)
+		},
+		TalosEtcdMemberList: func(ctx context.Context, c *client.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+			return c.EtcdMemberList(ctx, req)
+		},
+		TalosEtcdStatus: func(ctx context.Context, c *client.Client) (*machine.EtcdStatusResponse, error) {
+			return c.EtcdStatus(ctx)
+		},
+		TalosEtcdAlarmList: func(ctx context.Context, c *client.Client) (*machine.EtcdAlarmListResponse, error) {
+			return c.EtcdAlarmList(ctx)
+		},
+		HTTPDo: func(c *http.Client, req *http.Request) (*http.Response, error) {
+			return c.Do(req)
+		},
 	}
 }

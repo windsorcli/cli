@@ -2,10 +2,19 @@ package cluster
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
-	"net"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -16,6 +25,8 @@ import (
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 
 	"github.com/windsorcli/cli/internal/werror"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 // =============================================================================
@@ -105,6 +116,132 @@ func endpointRecordingClient(t *testing.T, endpoints *[]string) func(context.Con
 		}
 		*endpoints = c.GetEndpoints()
 		return c, nil
+	}
+}
+
+// testPKI holds a CA, an apiserver certificate, and an admin kubeconfig for readyz tests.
+type testPKI struct {
+	caPool     *x509.CertPool
+	serverCert tls.Certificate
+	kubeconfig []byte
+}
+
+// newTestPKI creates a CA-signed apiserver certificate and a kubeconfig with a client certificate.
+func newTestPKI(t *testing.T) *testPKI {
+	t.Helper()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("Failed to create CA key: %v", err)
+	}
+	caTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatalf("Failed to create CA certificate: %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("Failed to parse CA certificate: %v", err)
+	}
+
+	issue := func(serial int64, template *x509.Certificate) ([]byte, []byte) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatalf("Failed to create key: %v", err)
+		}
+		template.SerialNumber = big.NewInt(serial)
+		template.NotBefore = time.Now().Add(-time.Hour)
+		template.NotAfter = time.Now().Add(time.Hour)
+		der, err := x509.CreateCertificate(rand.Reader, template, caCert, &key.PublicKey, caKey)
+		if err != nil {
+			t.Fatalf("Failed to create certificate: %v", err)
+		}
+		keyDER, err := x509.MarshalECPrivateKey(key)
+		if err != nil {
+			t.Fatalf("Failed to marshal key: %v", err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+			pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	}
+
+	serverCertPEM, serverKeyPEM := issue(2, &x509.Certificate{
+		Subject:     pkix.Name{CommonName: "kube-apiserver"},
+		DNSNames:    []string{"kubernetes"},
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	})
+	serverCert, err := tls.X509KeyPair(serverCertPEM, serverKeyPEM)
+	if err != nil {
+		t.Fatalf("Failed to load server certificate: %v", err)
+	}
+	clientCertPEM, clientKeyPEM := issue(3, &x509.Certificate{
+		Subject:     pkix.Name{CommonName: "admin", Organization: []string{"system:masters"}},
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+
+	kubeconfig := clientcmdapi.NewConfig()
+	kubeconfig.Clusters["test"] = &clientcmdapi.Cluster{
+		Server:                   "https://10.0.0.100:6443",
+		CertificateAuthorityData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}),
+	}
+	kubeconfig.AuthInfos["admin@test"] = &clientcmdapi.AuthInfo{
+		ClientCertificateData: clientCertPEM,
+		ClientKeyData:         clientKeyPEM,
+	}
+	kubeconfig.Contexts["admin@test"] = &clientcmdapi.Context{Cluster: "test", AuthInfo: "admin@test"}
+	kubeconfig.CurrentContext = "admin@test"
+	raw, err := clientcmd.Write(*kubeconfig)
+	if err != nil {
+		t.Fatalf("Failed to write kubeconfig: %v", err)
+	}
+
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	return &testPKI{caPool: pool, serverCert: serverCert, kubeconfig: raw}
+}
+
+// controlPlaneServiceList returns a service list with the etcd service, which marks a control plane.
+func controlPlaneServiceList(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
+	return &machine.ServiceListResponse{
+		Messages: []*machine.ServiceList{
+			{Services: []*machine.ServiceInfo{{Id: "etcd"}}},
+		},
+	}, nil
+}
+
+// statusResponse returns an HTTP response with the given status code and an empty body.
+func statusResponse(code int) *http.Response {
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(""))}
+}
+
+// healthyEtcdShims sets the etcd shims to report three started members with a leader and no alarms.
+func healthyEtcdShims(shims *Shims) {
+	shims.TalosEtcdMemberList = func(ctx context.Context, c *talosclient.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+		return &machine.EtcdMemberListResponse{
+			Messages: []*machine.EtcdMembers{{
+				Members: []*machine.EtcdMember{
+					{Id: 1, Hostname: "cp1", ClientUrls: []string{"https://10.0.0.1:2379"}},
+					{Id: 2, Hostname: "cp2", ClientUrls: []string{"https://10.0.0.2:2379"}},
+					{Id: 3, Hostname: "cp3", ClientUrls: []string{"https://[fd00::3]:2379"}},
+				},
+			}},
+		}, nil
+	}
+	shims.TalosEtcdStatus = func(ctx context.Context, c *talosclient.Client) (*machine.EtcdStatusResponse, error) {
+		return &machine.EtcdStatusResponse{
+			Messages: []*machine.EtcdStatus{{MemberStatus: &machine.EtcdMemberStatus{Leader: 1}}},
+		}, nil
+	}
+	shims.TalosEtcdAlarmList = func(ctx context.Context, c *talosclient.Client) (*machine.EtcdAlarmListResponse, error) {
+		return &machine.EtcdAlarmListResponse{Messages: []*machine.EtcdAlarm{{}}}, nil
 	}
 }
 
@@ -1388,45 +1525,44 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 // =============================================================================
 
 func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
-	setup := func(t *testing.T) *TalosClusterClient {
+	setup := func(t *testing.T) (*TalosClusterClient, *testPKI) {
 		t.Helper()
+		pki := newTestPKI(t)
 		client := NewTalosClusterClient()
 		client.shims = setupDefaultShims()
+		client.shims.TalosKubeconfig = func(ctx context.Context, c *talosclient.Client) ([]byte, error) {
+			return pki.kubeconfig, nil
+		}
 		client.healthCheckTimeout = 200 * time.Millisecond
 		client.healthCheckPollInterval = 10 * time.Millisecond
-		return client
+		t.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		return client, pki
 	}
 
 	t.Run("SkipsWhenNotControlPlane", func(t *testing.T) {
 		// Given a node whose service list has no etcd service
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
-		dialCalled := false
-		client.shims.NetDialTimeout = func(network, address string, timeout time.Duration) (net.Conn, error) {
-			dialCalled = true
-			return nil, fmt.Errorf("should not dial")
+		client, _ := setup(t)
+		requested := false
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			requested = true
+			return nil, fmt.Errorf("should not request")
 		}
 
 		// When calling WaitForControlPlaneAPIReady
 		err := client.WaitForControlPlaneAPIReady(context.Background(), "10.0.0.1", nil)
 
-		// Then it returns nil without probing port 6443
+		// Then it returns nil without a readyz request
 		if err != nil {
 			t.Errorf("Expected no error for worker node, got %v", err)
 		}
-		if dialCalled {
-			t.Error("Expected NetDialTimeout not to be called for workers")
+		if requested {
+			t.Error("Expected no readyz request for workers")
 		}
 	})
 
 	t.Run("RetriesRefusedConnectionWhileNodeReboots", func(t *testing.T) {
 		// Given a worker whose Talos API refuses connections twice and then answers
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
+		client, _ := setup(t)
 		calls := 0
 		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
 			calls++
@@ -1452,10 +1588,7 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 
 	t.Run("FailsWhenConnectionRefusedPastTimeout", func(t *testing.T) {
 		// Given a node whose Talos API keeps refusing connections
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
+		client, _ := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return nil, fmt.Errorf("dial tcp 10.0.0.1:50000: connect: connection refused")
 		}
@@ -1473,10 +1606,7 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 
 	t.Run("DoesNotRetryOtherErrors", func(t *testing.T) {
 		// Given a Talos API that returns a non-connection error
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
+		client, _ := setup(t)
 		calls := 0
 		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
 			calls++
@@ -1487,8 +1617,8 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 		err := client.WaitForControlPlaneAPIReady(context.Background(), "10.0.0.1", nil)
 
 		// Then it fails after one call
-		if err == nil {
-			t.Error("Expected an error")
+		if err == nil || !strings.Contains(err.Error(), "determine node role") {
+			t.Errorf("Expected role error, got %v", err)
 		}
 		if calls != 1 {
 			t.Errorf("Expected 1 service list call, got %d", calls)
@@ -1496,52 +1626,191 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 	})
 
 	t.Run("SuccessForControlPlane", func(t *testing.T) {
-		// Given a node whose service list includes etcd and dial succeeds
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
-		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
-			return &machine.ServiceListResponse{
-				Messages: []*machine.ServiceList{
-					{Services: []*machine.ServiceInfo{{Id: "etcd"}}},
-				},
-			}, nil
-		}
-		var dialedAddress string
-		client.shims.NetDialTimeout = func(network, address string, timeout time.Duration) (net.Conn, error) {
-			dialedAddress = address
-			srv, cli := net.Pipe()
-			srv.Close()
-			return cli, nil
+		// Given a control plane whose readyz returns 200
+		client, _ := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		var requestedURL string
+		var tlsConfig *tls.Config
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			requestedURL = req.URL.String()
+			tlsConfig = c.Transport.(*http.Transport).TLSClientConfig
+			return statusResponse(http.StatusOK), nil
 		}
 
 		// When calling WaitForControlPlaneAPIReady
 		err := client.WaitForControlPlaneAPIReady(context.Background(), "10.0.0.1", nil)
 
-		// Then it probes the apiserver port and returns nil
+		// Then it requests readyz on the node with a verifying TLS configuration
 		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-		if dialedAddress != "10.0.0.1:6443" {
-			t.Errorf("Expected dial to 10.0.0.1:6443, got %q", dialedAddress)
+		if requestedURL != "https://10.0.0.1:6443/readyz" {
+			t.Errorf("Expected readyz URL on 10.0.0.1:6443, got %q", requestedURL)
+		}
+		if tlsConfig.InsecureSkipVerify {
+			t.Error("Expected certificate verification to stay on")
+		}
+		if tlsConfig.ServerName != "kubernetes" || tlsConfig.RootCAs == nil || len(tlsConfig.Certificates) != 1 {
+			t.Errorf("Expected server name kubernetes, a CA pool, and a client certificate, got %+v", tlsConfig)
+		}
+		if tlsConfig.MinVersion != tls.VersionTLS12 {
+			t.Errorf("Expected TLS 1.2 minimum, got %x", tlsConfig.MinVersion)
 		}
 	})
 
-	t.Run("TimeoutWhenAPIServerUnreachable", func(t *testing.T) {
-		// Given a control-plane node whose apiserver port keeps refusing connections
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
-		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
-			return &machine.ServiceListResponse{
-				Messages: []*machine.ServiceList{
-					{Services: []*machine.ServiceInfo{{Id: "etcd"}}},
-				},
-			}, nil
+	t.Run("BracketsIPv6Address", func(t *testing.T) {
+		// Given a control plane with an IPv6 address
+		client, _ := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		var requestedURL string
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			requestedURL = req.URL.String()
+			return statusResponse(http.StatusOK), nil
 		}
-		client.shims.NetDialTimeout = func(network, address string, timeout time.Duration) (net.Conn, error) {
+
+		// When calling WaitForControlPlaneAPIReady
+		err := client.WaitForControlPlaneAPIReady(context.Background(), "fd00::1", nil)
+
+		// Then the URL puts the address in brackets
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if requestedURL != "https://[fd00::1]:6443/readyz" {
+			t.Errorf("Expected bracketed IPv6 URL, got %q", requestedURL)
+		}
+	})
+
+	t.Run("CompletesTLSHandshakeWithClientCertificate", func(t *testing.T) {
+		// Given an apiserver that requires a client certificate from the cluster CA
+		client, pki := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/readyz" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		server.TLS = &tls.Config{
+			Certificates: []tls.Certificate{pki.serverCert},
+			ClientCAs:    pki.caPool,
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+		}
+		server.StartTLS()
+		defer server.Close()
+		serverHost := strings.TrimPrefix(server.URL, "https://")
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			req.URL.Host = serverHost
+			return c.Do(req)
+		}
+
+		// When calling WaitForControlPlaneAPIReady
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", nil)
+
+		// Then the handshake verifies both sides and readyz succeeds
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+	})
+
+	t.Run("RejectsServerFromAnotherCA", func(t *testing.T) {
+		// Given an apiserver whose certificate comes from a CA the kubeconfig does not trust
+		client, _ := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		other := newTestPKI(t)
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		server.TLS = &tls.Config{Certificates: []tls.Certificate{other.serverCert}}
+		server.StartTLS()
+		defer server.Close()
+		serverHost := strings.TrimPrefix(server.URL, "https://")
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			req.URL.Host = serverHost
+			return c.Do(req)
+		}
+
+		// When calling WaitForControlPlaneAPIReady with a short deadline
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", nil)
+
+		// Then it fails with a certificate error
+		if err == nil || !strings.Contains(err.Error(), "certificate") {
+			t.Errorf("Expected a certificate error, got %v", err)
+		}
+	})
+
+	t.Run("RetriesUntilReadyzReturnsOK", func(t *testing.T) {
+		// Given a control plane whose readyz returns 503 twice and then 200
+		client, _ := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		calls := 0
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			calls++
+			if calls <= 2 {
+				return statusResponse(http.StatusServiceUnavailable), nil
+			}
+			return statusResponse(http.StatusOK), nil
+		}
+
+		// When calling WaitForControlPlaneAPIReady
+		var output []string
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", func(msg string) {
+			output = append(output, msg)
+		})
+
+		// Then it retries and returns nil
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+		if calls != 3 {
+			t.Errorf("Expected 3 readyz requests, got %d", calls)
+		}
+		if len(output) != 2 || !strings.Contains(output[0], "kube-apiserver on 10.0.0.1:6443 not ready") {
+			t.Errorf("Expected 2 retry messages, got %v", output)
+		}
+	})
+
+	t.Run("RetriesKubeconfigFetch", func(t *testing.T) {
+		// Given a Talos API that fails the first kubeconfig fetch
+		client, pki := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		fetches := 0
+		client.shims.TalosKubeconfig = func(ctx context.Context, c *talosclient.Client) ([]byte, error) {
+			fetches++
+			if fetches == 1 {
+				return nil, fmt.Errorf("apid not ready")
+			}
+			return pki.kubeconfig, nil
+		}
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			return statusResponse(http.StatusOK), nil
+		}
+
+		// When calling WaitForControlPlaneAPIReady
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", nil)
+
+		// Then it fetches the kubeconfig again and succeeds
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+		if fetches != 2 {
+			t.Errorf("Expected 2 kubeconfig fetches, got %d", fetches)
+		}
+	})
+
+	t.Run("TimeoutWhenAPIServerNotReady", func(t *testing.T) {
+		// Given a control plane whose readyz keeps failing
+		client, _ := setup(t)
+		client.shims.TalosServiceList = controlPlaneServiceList
+		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
 			return nil, fmt.Errorf("connection refused")
 		}
 
@@ -1553,32 +1822,21 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 			output = append(output, msg)
 		})
 
-		// Then it returns a timeout error mentioning the apiserver address
+		// Then it returns a timeout error that names the node and port
 		if err == nil {
 			t.Fatal("Expected timeout error, got nil")
 		}
-		if !strings.Contains(err.Error(), "kube-apiserver") {
-			t.Errorf("Expected kube-apiserver error, got %v", err)
-		}
-		if !strings.Contains(err.Error(), "10.0.0.1:6443") {
-			t.Errorf("Expected error to reference node:port, got %v", err)
+		if !strings.Contains(err.Error(), "kube-apiserver") || !strings.Contains(err.Error(), "10.0.0.1:6443") {
+			t.Errorf("Expected kube-apiserver error for 10.0.0.1:6443, got %v", err)
 		}
 		if len(output) == 0 {
-			t.Error("Expected outputFunc to be called at least once during retry loop")
-		}
-		for _, msg := range output {
-			if !strings.Contains(msg, "10.0.0.1:6443") {
-				t.Errorf("Expected output message to contain address, got %q", msg)
-			}
+			t.Error("Expected outputFunc to be called at least once")
 		}
 	})
 
 	t.Run("ServiceListError", func(t *testing.T) {
 		// Given a node whose role cannot be determined
-		client := setup(t)
-		os.Setenv("TALOSCONFIG", "/tmp/talosconfig")
-		defer os.Unsetenv("TALOSCONFIG")
-
+		client, _ := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, c *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return nil, fmt.Errorf("api unreachable")
 		}
@@ -1587,27 +1845,252 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 		err := client.WaitForControlPlaneAPIReady(context.Background(), "10.0.0.1", nil)
 
 		// Then it returns an error explaining the role check failed
-		if err == nil {
-			t.Fatal("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "determine node role") {
+		if err == nil || !strings.Contains(err.Error(), "determine node role") {
 			t.Errorf("Expected role error, got %v", err)
 		}
 	})
 
 	t.Run("EnsureClientError", func(t *testing.T) {
 		// Given TALOSCONFIG is unset
-		client := setup(t)
+		client, _ := setup(t)
+		t.Setenv("TALOSCONFIG", "")
 
 		// When calling WaitForControlPlaneAPIReady
 		err := client.WaitForControlPlaneAPIReady(context.Background(), "10.0.0.1", nil)
 
 		// Then it returns a client initialization error
-		if err == nil {
-			t.Fatal("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "TALOSCONFIG") {
+		if err == nil || !strings.Contains(err.Error(), "TALOSCONFIG") {
 			t.Errorf("Expected TALOSCONFIG error, got %v", err)
+		}
+	})
+}
+
+func TestTalosClusterClient_CheckEtcdHealth(t *testing.T) {
+	setup := func(t *testing.T) *TalosClusterClient {
+		t.Helper()
+		client := NewTalosClusterClient()
+		client.shims = setupDefaultShims()
+		healthyEtcdShims(client.shims)
+		t.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		return client
+	}
+
+	withMembers := func(client *TalosClusterClient, members ...*machine.EtcdMember) {
+		client.shims.TalosEtcdMemberList = func(ctx context.Context, c *talosclient.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+			return &machine.EtcdMemberListResponse{Messages: []*machine.EtcdMembers{{Members: members}}}, nil
+		}
+	}
+
+	t.Run("HealthyReturnsMemberCount", func(t *testing.T) {
+		// Given three healthy members
+		client := setup(t)
+		var targets []string
+		client.shims.TalosWithNode = func(ctx context.Context, node string) context.Context {
+			targets = append(targets, node)
+			return ctx
+		}
+		var queryLocal = true
+		client.shims.TalosEtcdMemberList = func(ctx context.Context, c *talosclient.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+			queryLocal = req.GetQueryLocal()
+			return &machine.EtcdMemberListResponse{Messages: []*machine.EtcdMembers{{Members: []*machine.EtcdMember{
+				{Id: 1, Hostname: "cp1", ClientUrls: []string{"https://10.0.0.1:2379"}},
+				{Id: 2, Hostname: "cp2", ClientUrls: []string{"https://10.0.0.2:2379"}},
+				{Id: 3, Hostname: "cp3", ClientUrls: []string{"https://[fd00::3]:2379"}},
+			}}}}, nil
+		}
+
+		// When checking etcd health through cp1 with an expected count of 3
+		count, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 3)
+
+		// Then it returns 3 and reads the status of each member through its client URL host
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if count != 3 {
+			t.Errorf("Expected 3 members, got %d", count)
+		}
+		if queryLocal {
+			t.Error("Expected the member list to query the cluster, not the local member")
+		}
+		want := "10.0.0.1 10.0.0.1 10.0.0.2 fd00::3 10.0.0.1"
+		if got := strings.Join(targets, " "); got != want {
+			t.Errorf("Expected targets %q, got %q", want, got)
+		}
+	})
+
+	failures := []struct {
+		name    string
+		arrange func(client *TalosClusterClient)
+		want    string
+	}{
+		{"MemberNotStarted", func(c *TalosClusterClient) {
+			withMembers(c, &machine.EtcdMember{Id: 7, PeerUrls: []string{"https://10.0.0.4:2380"}})
+		}, "has not started"},
+		{"MemberWithoutClientURLs", func(c *TalosClusterClient) {
+			withMembers(c, &machine.EtcdMember{Id: 7, Hostname: "cp4"})
+		}, "has not started"},
+		{"Learner", func(c *TalosClusterClient) {
+			withMembers(c, &machine.EtcdMember{Id: 7, Hostname: "cp4", ClientUrls: []string{"https://10.0.0.4:2379"}, IsLearner: true})
+		}, "is a learner"},
+		{"InvalidClientURL", func(c *TalosClusterClient) {
+			withMembers(c, &machine.EtcdMember{Id: 7, Hostname: "cp4", ClientUrls: []string{"not a url"}})
+		}, "invalid client URL"},
+		{"NoMembers", func(c *TalosClusterClient) {
+			withMembers(c)
+		}, "no members"},
+		{"MemberListError", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdMemberList = func(ctx context.Context, cl *talosclient.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+				return nil, fmt.Errorf("etcd unavailable")
+			}
+		}, "etcd unavailable"},
+		{"StatusCallError", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdStatus = func(ctx context.Context, cl *talosclient.Client) (*machine.EtcdStatusResponse, error) {
+				return nil, fmt.Errorf("status unavailable")
+			}
+		}, "status unavailable"},
+		{"EmptyStatus", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdStatus = func(ctx context.Context, cl *talosclient.Client) (*machine.EtcdStatusResponse, error) {
+				return &machine.EtcdStatusResponse{}, nil
+			}
+		}, "returned no status"},
+		{"StatusErrors", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdStatus = func(ctx context.Context, cl *talosclient.Client) (*machine.EtcdStatusResponse, error) {
+				return &machine.EtcdStatusResponse{Messages: []*machine.EtcdStatus{{MemberStatus: &machine.EtcdMemberStatus{Leader: 1, Errors: []string{"raft lagging"}}}}}, nil
+			}
+		}, "raft lagging"},
+		{"NoLeader", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdStatus = func(ctx context.Context, cl *talosclient.Client) (*machine.EtcdStatusResponse, error) {
+				return &machine.EtcdStatusResponse{Messages: []*machine.EtcdStatus{{MemberStatus: &machine.EtcdMemberStatus{}}}}, nil
+			}
+		}, "has no leader"},
+		{"ActiveAlarm", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdAlarmList = func(ctx context.Context, cl *talosclient.Client) (*machine.EtcdAlarmListResponse, error) {
+				return &machine.EtcdAlarmListResponse{Messages: []*machine.EtcdAlarm{{MemberAlarms: []*machine.EtcdMemberAlarm{
+					{MemberId: 1, Alarm: machine.EtcdMemberAlarm_NONE},
+					{MemberId: 2, Alarm: machine.EtcdMemberAlarm_NOSPACE},
+				}}}}, nil
+			}
+		}, "NOSPACE alarm"},
+		{"AlarmListError", func(c *TalosClusterClient) {
+			c.shims.TalosEtcdAlarmList = func(ctx context.Context, cl *talosclient.Client) (*machine.EtcdAlarmListResponse, error) {
+				return nil, fmt.Errorf("alarms unavailable")
+			}
+		}, "alarms unavailable"},
+		{"NewClientError", func(c *TalosClusterClient) {
+			c.shims.TalosNewClient = func(ctx context.Context, opts ...talosclient.OptionFunc) (*talosclient.Client, error) {
+				if c.client == nil {
+					return &talosclient.Client{}, nil
+				}
+				return nil, fmt.Errorf("dial failed")
+			}
+		}, "dial failed"},
+	}
+	for _, tc := range failures {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given an etcd cluster with one fault
+			client := setup(t)
+			tc.arrange(client)
+
+			// When checking etcd health
+			count, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 0)
+
+			// Then it returns the fault and no count
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Expected error containing %q, got %v", tc.want, err)
+			}
+			if count != 0 {
+				t.Errorf("Expected count 0, got %d", count)
+			}
+		})
+	}
+
+	t.Run("MemberCountMismatch", func(t *testing.T) {
+		// Given three healthy members
+		client := setup(t)
+
+		// When checking etcd health with an expected count of 2
+		_, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 2)
+
+		// Then it reports the mismatch
+		if err == nil || !strings.Contains(err.Error(), "etcd has 3 members, expected 2") {
+			t.Errorf("Expected count mismatch error, got %v", err)
+		}
+	})
+
+	t.Run("EnsureClientError", func(t *testing.T) {
+		// Given TALOSCONFIG is unset
+		client := setup(t)
+		t.Setenv("TALOSCONFIG", "")
+
+		// When checking etcd health
+		_, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 0)
+
+		// Then it returns a client initialization error
+		if err == nil || !strings.Contains(err.Error(), "TALOSCONFIG") {
+			t.Errorf("Expected TALOSCONFIG error, got %v", err)
+		}
+	})
+}
+
+func TestTalosClusterClient_WaitForEtcdHealthy(t *testing.T) {
+	setup := func(t *testing.T) *TalosClusterClient {
+		t.Helper()
+		client := NewTalosClusterClient()
+		client.shims = setupDefaultShims()
+		healthyEtcdShims(client.shims)
+		client.healthCheckPollInterval = 10 * time.Millisecond
+		t.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		return client
+	}
+
+	t.Run("RetriesUntilHealthy", func(t *testing.T) {
+		// Given a cluster with no leader for the first two checks
+		client := setup(t)
+		calls := 0
+		client.shims.TalosEtcdStatus = func(ctx context.Context, c *talosclient.Client) (*machine.EtcdStatusResponse, error) {
+			calls++
+			leader := uint64(1)
+			if calls <= 2 {
+				leader = 0
+			}
+			return &machine.EtcdStatusResponse{Messages: []*machine.EtcdStatus{{MemberStatus: &machine.EtcdMemberStatus{Leader: leader}}}}, nil
+		}
+
+		// When waiting for etcd with an expected count of 3
+		var output []string
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := client.WaitForEtcdHealthy(ctx, "10.0.0.1", 3, func(msg string) {
+			output = append(output, msg)
+		})
+
+		// Then it retries and returns nil
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+		if len(output) != 2 || !strings.Contains(output[0], "has no leader") {
+			t.Errorf("Expected 2 retry messages, got %v", output)
+		}
+	})
+
+	t.Run("TimesOutWithLastError", func(t *testing.T) {
+		// Given a cluster that keeps two members when three are expected
+		client := setup(t)
+		client.shims.TalosEtcdMemberList = func(ctx context.Context, c *talosclient.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error) {
+			return &machine.EtcdMemberListResponse{Messages: []*machine.EtcdMembers{{Members: []*machine.EtcdMember{
+				{Id: 1, Hostname: "cp1", ClientUrls: []string{"https://10.0.0.1:2379"}},
+				{Id: 2, Hostname: "cp2", ClientUrls: []string{"https://10.0.0.2:2379"}},
+			}}}}, nil
+		}
+
+		// When the deadline passes
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		err := client.WaitForEtcdHealthy(ctx, "10.0.0.1", 3, nil)
+
+		// Then it returns a timeout error with the last check error
+		if err == nil || !strings.Contains(err.Error(), "timeout waiting for etcd") || !strings.Contains(err.Error(), "expected 3") {
+			t.Errorf("Expected timeout with count error, got %v", err)
 		}
 	})
 }
@@ -1648,8 +2131,12 @@ func TestNewShims(t *testing.T) {
 			t.Error("Expected TalosClose to be initialized")
 		}
 
-		if shims.NetDialTimeout == nil {
-			t.Error("Expected NetDialTimeout to be initialized")
+		if shims.TalosKubeconfig == nil || shims.TalosEtcdMemberList == nil || shims.TalosEtcdStatus == nil || shims.TalosEtcdAlarmList == nil {
+			t.Error("Expected the Talos kubeconfig and etcd shims to be initialized")
+		}
+
+		if shims.HTTPDo == nil {
+			t.Error("Expected HTTPDo to be initialized")
 		}
 	})
 }
@@ -1761,6 +2248,74 @@ func TestTalosClusterClient_IsControlPlaneNode(t *testing.T) {
 
 		if _, err := client.IsControlPlaneNode(context.Background(), "10.0.0.1"); err == nil {
 			t.Error("Expected error, got nil")
+		}
+	})
+}
+
+func TestPollDeadline(t *testing.T) {
+	t.Run("UsesContextDeadlineLongerThanLimit", func(t *testing.T) {
+		// Given a context deadline later than the limit
+		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+		defer cancel()
+		want, _ := ctx.Deadline()
+
+		// When the poll deadline is computed
+		got := pollDeadline(ctx, time.Minute)
+
+		// Then the context deadline wins
+		if !got.Equal(want) {
+			t.Errorf("Expected %v, got %v", want, got)
+		}
+	})
+
+	t.Run("UsesLimitWithoutContextDeadline", func(t *testing.T) {
+		// Given a context without a deadline
+		before := time.Now()
+
+		// When the poll deadline is computed
+		got := pollDeadline(context.Background(), time.Minute)
+
+		// Then the deadline is now plus the limit
+		if got.Before(before.Add(time.Minute)) || got.After(time.Now().Add(time.Minute)) {
+			t.Errorf("Expected about now plus 1m, got %v", got)
+		}
+	})
+}
+
+func TestPollUntil(t *testing.T) {
+	t.Run("GivesProbeAContextThatEndsAtTheDeadline", func(t *testing.T) {
+		// Given a deadline and a probe that records its context deadline
+		deadline := time.Now().Add(time.Second)
+		var probeDeadline time.Time
+
+		// When pollUntil runs a probe that passes
+		err := pollUntil(context.Background(), deadline, time.Millisecond, func(ctx context.Context) error {
+			probeDeadline, _ = ctx.Deadline()
+			return nil
+		}, nil)
+
+		// Then it returns nil and the probe context ends at the deadline
+		if err != nil {
+			t.Fatalf("Expected nil, got %v", err)
+		}
+		if !probeDeadline.Equal(deadline) {
+			t.Errorf("Expected probe deadline %v, got %v", deadline, probeDeadline)
+		}
+	})
+
+	t.Run("ReturnsContextErrorWhenNoProbeRan", func(t *testing.T) {
+		// Given a deadline in the past
+		deadline := time.Now().Add(-time.Second)
+
+		// When pollUntil runs
+		err := pollUntil(context.Background(), deadline, time.Millisecond, func(context.Context) error {
+			t.Fatal("Expected no probe call")
+			return nil
+		}, nil)
+
+		// Then it returns the context error
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Expected context.DeadlineExceeded, got %v", err)
 		}
 	})
 }

@@ -125,3 +125,36 @@ func TestBaseClusterClient_WaitForNodesHealthy(t *testing.T) {
 		}
 	})
 }
+
+func TestBaseClusterClient_CheckEtcdHealth(t *testing.T) {
+	t.Run("NotImplementedError", func(t *testing.T) {
+		// Given a base cluster client
+		client := NewBaseClusterClient()
+
+		// When calling CheckEtcdHealth
+		count, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 3)
+
+		// Then it returns a not implemented error and no count
+		if err == nil || err.Error() != "CheckEtcdHealth not implemented" {
+			t.Errorf("Expected not implemented error, got %v", err)
+		}
+		if count != 0 {
+			t.Errorf("Expected count 0, got %d", count)
+		}
+	})
+}
+
+func TestBaseClusterClient_WaitForEtcdHealthy(t *testing.T) {
+	t.Run("NotImplementedError", func(t *testing.T) {
+		// Given a base cluster client
+		client := NewBaseClusterClient()
+
+		// When calling WaitForEtcdHealthy
+		err := client.WaitForEtcdHealthy(context.Background(), "10.0.0.1", 3, nil)
+
+		// Then it returns a not implemented error
+		if err == nil || err.Error() != "WaitForEtcdHealthy not implemented" {
+			t.Errorf("Expected not implemented error, got %v", err)
+		}
+	})
+}

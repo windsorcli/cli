@@ -268,10 +268,29 @@ func (i *Provisioner) nodeIsCurrent(ctx context.Context, node string, image stri
 	return true
 }
 
-// rollNode sends one upgrade request to node and waits for it to finish. It records the boot ID,
-// sends the request, waits for the boot ID to change within offlineTimeout, and then waits for
-// the node and, on a control plane, its kube-apiserver. outputFunc receives status messages.
+// rollNode upgrades one node and waits for it to return. On a control plane it requires healthy etcd
+// before the upgrade, and the same etcd member count after it.
 func (i *Provisioner) rollNode(ctx context.Context, node string, image string, offlineTimeout time.Duration, powercycle bool, outputFunc func(string)) error {
+	isControlPlane, err := i.ClusterClient.IsControlPlaneNode(ctx, node)
+	if err != nil {
+		return werror.Wrap(err, "failed to read the role of node %s", node)
+	}
+
+	etcdMembers := 0
+	if isControlPlane {
+		if outputFunc != nil {
+			outputFunc(fmt.Sprintf("Checking etcd health through %s before the upgrade...", node))
+		}
+		etcdMembers, err = i.ClusterClient.CheckEtcdHealth(ctx, node, 0)
+		if err != nil {
+			return werror.New(
+				fmt.Sprintf("etcd is not healthy through %s, so the upgrade did not start: %v", node, err),
+				"Run talosctl etcd status and talosctl etcd members to find the fault. Fix etcd, then run the upgrade again.",
+				err,
+			)
+		}
+	}
+
 	previousNodeNames := i.previousNodeNames(ctx, node)
 
 	nodes := []string{node}
@@ -296,6 +315,15 @@ func (i *Provisioner) rollNode(ctx context.Context, node string, image string, o
 	}
 	if err := i.ClusterClient.WaitForControlPlaneAPIReady(ctx, node, outputFunc); err != nil {
 		return werror.Wrap(err, "kube-apiserver readiness check failed")
+	}
+
+	if isControlPlane {
+		if outputFunc != nil {
+			outputFunc(fmt.Sprintf("Waiting for etcd to become healthy with %d members through %s...", etcdMembers, node))
+		}
+		if err := i.ClusterClient.WaitForEtcdHealthy(ctx, node, etcdMembers, outputFunc); err != nil {
+			return werror.Wrap(err, "etcd health check failed")
+		}
 	}
 
 	i.removeStaleNodes(ctx, node, previousNodeNames, outputFunc)

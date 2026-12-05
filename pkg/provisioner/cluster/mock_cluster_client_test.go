@@ -138,6 +138,70 @@ func TestMockClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 	})
 }
 
+func TestMockClusterClient_CheckEtcdHealth(t *testing.T) {
+	t.Run("FuncSet", func(t *testing.T) {
+		// Given a mock with configured function
+		client := NewMockClusterClient()
+		errVal := fmt.Errorf("no leader")
+		client.CheckEtcdHealthFunc = func(ctx context.Context, nodeAddress string, expectedMembers int) (int, error) {
+			return expectedMembers + 1, errVal
+		}
+
+		// When calling CheckEtcdHealth
+		count, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 2)
+
+		// Then it returns the configured values
+		if err != errVal || count != 3 {
+			t.Errorf("Expected 3 and the configured error, got %d and %v", count, err)
+		}
+	})
+
+	t.Run("FuncNotSet", func(t *testing.T) {
+		// Given a mock without configured function
+		client := NewMockClusterClient()
+
+		// When calling CheckEtcdHealth
+		count, err := client.CheckEtcdHealth(context.Background(), "10.0.0.1", 3)
+
+		// Then it returns 0 and nil
+		if err != nil || count != 0 {
+			t.Errorf("Expected 0 and nil, got %d and %v", count, err)
+		}
+	})
+}
+
+func TestMockClusterClient_WaitForEtcdHealthy(t *testing.T) {
+	t.Run("FuncSet", func(t *testing.T) {
+		// Given a mock with configured function
+		client := NewMockClusterClient()
+		errVal := fmt.Errorf("etcd timeout")
+		client.WaitForEtcdHealthyFunc = func(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error {
+			return errVal
+		}
+
+		// When calling WaitForEtcdHealthy
+		err := client.WaitForEtcdHealthy(context.Background(), "10.0.0.1", 3, nil)
+
+		// Then it returns the configured error
+		if err != errVal {
+			t.Errorf("Expected the configured error, got %v", err)
+		}
+	})
+
+	t.Run("FuncNotSet", func(t *testing.T) {
+		// Given a mock without configured function
+		client := NewMockClusterClient()
+
+		// When calling WaitForEtcdHealthy
+		err := client.WaitForEtcdHealthy(context.Background(), "10.0.0.1", 3, nil)
+
+		// Then it returns nil
+		if err != nil {
+			t.Errorf("Expected nil, got %v", err)
+		}
+	})
+}
+
 func TestMockClusterClient_Close(t *testing.T) {
 	t.Run("FuncSet", func(t *testing.T) {
 		// Given a mock with configured function
