@@ -501,6 +501,52 @@ func TestProvisioner_Up_BackendMoveLowerSerial(t *testing.T) {
 	})
 }
 
+func TestProvisioner_StateCommands_BackendMove(t *testing.T) {
+	t.Run("ImportRefusesAComponentWithAPendingMove", func(t *testing.T) {
+		// Given a component whose state is still local on a kubernetes backend
+		f := setupMoveFixture(t, "kubernetes")
+		f.pointers["cni"], f.local["cni"] = "local", snapshot("a")
+		imported := false
+		f.stack.ImportFunc = func(*blueprintv1alpha1.Blueprint, string, string, string) error {
+			imported = true
+			return nil
+		}
+
+		// When Import is called for that component
+		err := f.prov.Import(context.Background(), componentsBlueprint("cni"), "cni", "a", "b")
+
+		// Then Import refuses and points to windsor apply
+		if err == nil || !strings.Contains(err.Error(), "in the local backend") {
+			t.Fatalf("Expected a pending move error, got %v", err)
+		}
+		if imported {
+			t.Error("Expected no terraform import")
+		}
+	})
+
+	t.Run("UntaintRefusesAComponentWithAPendingMove", func(t *testing.T) {
+		// Given a component whose state is still local on a kubernetes backend
+		f := setupMoveFixture(t, "kubernetes")
+		f.pointers["cni"], f.local["cni"] = "local", snapshot("a")
+		untainted := false
+		f.stack.UntaintFunc = func(*blueprintv1alpha1.Blueprint, string, string) error {
+			untainted = true
+			return nil
+		}
+
+		// When Untaint is called for that component
+		err := f.prov.Untaint(context.Background(), componentsBlueprint("cni"), "cni", "a")
+
+		// Then Untaint refuses and points to windsor apply
+		if err == nil || !strings.Contains(err.Error(), "in the local backend") {
+			t.Fatalf("Expected a pending move error, got %v", err)
+		}
+		if untainted {
+			t.Error("Expected no terraform untaint")
+		}
+	})
+}
+
 func TestProvisioner_Apply_BackendMove(t *testing.T) {
 	t.Run("RefusesAComponentWithAPendingMove", func(t *testing.T) {
 		// Given a component whose state is still local on a kubernetes backend

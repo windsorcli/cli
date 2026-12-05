@@ -17,6 +17,252 @@ import (
 // Test Public Methods
 // =============================================================================
 
+func TestStack_Import(t *testing.T) {
+	setup := func(t *testing.T) (*TerraformStack, *TerraformTestMocks, *[][]string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t)
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		var calls [][]string
+		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			calls = append(calls, args)
+			return "", nil
+		}
+		return stack, mocks, &calls
+	}
+
+	t.Run("RunsInitThenImportWithVarFilesAndLockTimeout", func(t *testing.T) {
+		// Given a stack and a blueprint with a local component
+		stack, _, calls := setup(t)
+		blueprint := createTestBlueprint()
+
+		// When importing a resource into the component
+		err := stack.Import(context.Background(), blueprint, "local/path", "module.main.null_resource.x", "abc-123")
+
+		// Then terraform init runs before terraform import with the address and the ID last
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		var subcommands []string
+		var importArgs []string
+		for _, args := range *calls {
+			if len(args) > 1 {
+				subcommands = append(subcommands, args[1])
+			}
+			if len(args) > 1 && args[1] == "import" {
+				importArgs = args
+			}
+		}
+		if !slices.Equal(subcommands, []string{"init", "import"}) {
+			t.Fatalf("Expected init then import, got %v", subcommands)
+		}
+		n := len(importArgs)
+		if importArgs[n-2] != "module.main.null_resource.x" || importArgs[n-1] != "abc-123" {
+			t.Errorf("Expected address and ID as the last args, got %v", importArgs)
+		}
+		if !slices.Contains(importArgs, "-input=false") || !slices.ContainsFunc(importArgs, func(a string) bool { return strings.HasPrefix(a, "-lock-timeout=") }) {
+			t.Errorf("Expected -input=false and -lock-timeout in import args, got %v", importArgs)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenAddressOrIDIsEmpty", func(t *testing.T) {
+		// Given a stack and a blueprint with a local component
+		stack, _, _ := setup(t)
+		blueprint := createTestBlueprint()
+
+		// When importing without an ID
+		err := stack.Import(context.Background(), blueprint, "local/path", "module.main.null_resource.x", "")
+
+		// Then an error is returned
+		if err == nil || !strings.Contains(err.Error(), "resource address and import ID are required") {
+			t.Errorf("Expected a missing-argument error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		// Given a stack
+		stack, _, _ := setup(t)
+
+		// When importing with a nil blueprint
+		err := stack.Import(context.Background(), nil, "local/path", "a", "b")
+
+		// Then an error is returned
+		if err == nil || !strings.Contains(err.Error(), "blueprint not provided") {
+			t.Errorf("Expected blueprint not provided error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorForEmptyComponentID", func(t *testing.T) {
+		// Given a stack and a blueprint
+		stack, _, _ := setup(t)
+		blueprint := createTestBlueprint()
+
+		// When importing with an empty component ID
+		err := stack.Import(context.Background(), blueprint, "", "a", "b")
+
+		// Then an error is returned
+		if err == nil || !strings.Contains(err.Error(), "component ID not provided") {
+			t.Errorf("Expected component ID error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorForUnknownComponent", func(t *testing.T) {
+		// Given a stack and a blueprint
+		stack, _, _ := setup(t)
+		blueprint := createTestBlueprint()
+
+		// When importing into a component that is not in the blueprint
+		err := stack.Import(context.Background(), blueprint, "does/not/exist", "a", "b")
+
+		// Then a not-found error is returned
+		if err == nil || !strings.Contains(err.Error(), `"does/not/exist" not found`) {
+			t.Errorf("Expected not found error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenInitFails", func(t *testing.T) {
+		// Given terraform init fails
+		stack, mocks, _ := setup(t)
+		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if len(args) > 1 && args[1] == "init" {
+				return "", fmt.Errorf("init failed")
+			}
+			return "", nil
+		}
+		blueprint := createTestBlueprint()
+
+		// When importing a resource
+		err := stack.Import(context.Background(), blueprint, "local/path", "a", "b")
+
+		// Then the init error is returned
+		if err == nil || !strings.Contains(err.Error(), "init failed") {
+			t.Errorf("Expected init error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenImportFails", func(t *testing.T) {
+		// Given terraform import fails
+		stack, mocks, _ := setup(t)
+		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if len(args) > 1 && args[1] == "import" {
+				return "", fmt.Errorf("resource not found")
+			}
+			return "", nil
+		}
+		blueprint := createTestBlueprint()
+
+		// When importing a resource
+		err := stack.Import(context.Background(), blueprint, "local/path", "a", "b")
+
+		// Then the error names the import command
+		if err == nil || !strings.Contains(err.Error(), "error running terraform import") {
+			t.Errorf("Expected terraform import error, got %v", err)
+		}
+	})
+}
+
+func TestStack_Untaint(t *testing.T) {
+	setup := func(t *testing.T) (*TerraformStack, *TerraformTestMocks, *[][]string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t)
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		var calls [][]string
+		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			calls = append(calls, args)
+			return "", nil
+		}
+		return stack, mocks, &calls
+	}
+
+	t.Run("RunsInitThenUntaintWithoutVarFiles", func(t *testing.T) {
+		// Given a stack and a blueprint with a local component
+		stack, _, calls := setup(t)
+		blueprint := createTestBlueprint()
+
+		// When untainting a resource in the component
+		err := stack.Untaint(context.Background(), blueprint, "local/path", "module.main.null_resource.x")
+
+		// Then terraform untaint runs after init with the address last and no var files
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		var untaintArgs []string
+		for _, args := range *calls {
+			if len(args) > 1 && args[1] == "untaint" {
+				untaintArgs = args
+			}
+		}
+		if untaintArgs == nil {
+			t.Fatalf("Expected terraform untaint to run, got %v", *calls)
+		}
+		if untaintArgs[len(untaintArgs)-1] != "module.main.null_resource.x" {
+			t.Errorf("Expected address as the last arg, got %v", untaintArgs)
+		}
+		if slices.ContainsFunc(untaintArgs, func(a string) bool { return strings.HasPrefix(a, "-var-file") }) {
+			t.Errorf("Expected no var files in untaint args, got %v", untaintArgs)
+		}
+	})
+
+	t.Run("BlanksAmbientUntaintCLIArgs", func(t *testing.T) {
+		// Given TF_CLI_ARGS_untaint is set in the process environment
+		stack, mocks, _ := setup(t)
+		t.Setenv("TF_CLI_ARGS_untaint", "-lock=false")
+		var untaintEnv map[string]string
+		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if len(args) > 1 && args[1] == "untaint" {
+				untaintEnv = env
+			}
+			return "", nil
+		}
+
+		// When untainting a resource in the component
+		err := stack.Untaint(context.Background(), createTestBlueprint(), "local/path", "module.main.null_resource.x")
+
+		// Then terraform untaint runs with TF_CLI_ARGS_untaint blanked
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if value, ok := untaintEnv["TF_CLI_ARGS_untaint"]; !ok || value != "" {
+			t.Errorf("Expected TF_CLI_ARGS_untaint to be blank, got %q (set=%v)", value, ok)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenAddressIsEmpty", func(t *testing.T) {
+		// Given a stack and a blueprint
+		stack, _, _ := setup(t)
+		blueprint := createTestBlueprint()
+
+		// When untainting without an address
+		err := stack.Untaint(context.Background(), blueprint, "local/path", "")
+
+		// Then an error is returned
+		if err == nil || !strings.Contains(err.Error(), "resource address is required") {
+			t.Errorf("Expected a missing-address error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenUntaintFails", func(t *testing.T) {
+		// Given terraform untaint fails
+		stack, mocks, _ := setup(t)
+		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if len(args) > 1 && args[1] == "untaint" {
+				return "", fmt.Errorf("no such resource")
+			}
+			return "", nil
+		}
+		blueprint := createTestBlueprint()
+
+		// When untainting a resource
+		err := stack.Untaint(context.Background(), blueprint, "local/path", "a")
+
+		// Then the error names the untaint command
+		if err == nil || !strings.Contains(err.Error(), "error running terraform untaint") {
+			t.Errorf("Expected terraform untaint error, got %v", err)
+		}
+	})
+}
+
 func TestStack_MigrateState(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformStack, *TerraformTestMocks) {
 		t.Helper()

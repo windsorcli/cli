@@ -127,6 +127,8 @@ type Stack interface {
 	PlanResourceChangesJSON(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PlanAllResourceChangesJSON(blueprint *blueprintv1alpha1.Blueprint) error
 	Apply(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error
+	Import(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address, id string) error
+	Untaint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address string) error
 	Destroy(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) (bool, error)
 	PlanSummary(blueprint *blueprintv1alpha1.Blueprint) []TerraformComponentPlan
 	PlanComponentSummary(blueprint *blueprintv1alpha1.Blueprint, componentID string) TerraformComponentPlan
@@ -934,6 +936,7 @@ func selectTerraformCommandEnv(terraformVars map[string]string, includeTFVars bo
 		"TF_CLI_ARGS_destroy",
 		"TF_CLI_ARGS_import",
 		"TF_CLI_ARGS_refresh",
+		"TF_CLI_ARGS_untaint",
 	} {
 		selected[key] = ""
 	}

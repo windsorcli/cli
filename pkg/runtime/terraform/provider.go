@@ -50,6 +50,7 @@ type TerraformArgs struct {
 	ApplyArgs           []string
 	RefreshArgs         []string
 	ImportArgs          []string
+	UntaintArgs         []string
 	DestroyArgs         []string
 	PlanDestroyArgs     []string
 	BackendConfig       string

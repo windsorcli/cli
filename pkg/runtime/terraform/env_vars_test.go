@@ -762,6 +762,7 @@ func TestTerraformProvider_GenerateTerraformArgs_LockTimeout(t *testing.T) {
 			{"DestroyArgs", args.DestroyArgs},
 			{"PlanDestroyArgs", args.PlanDestroyArgs},
 			{"ImportArgs", args.ImportArgs},
+			{"UntaintArgs", args.UntaintArgs},
 		} {
 			if !containsLockTimeout(set.args, want) {
 				t.Errorf("expected %s to contain %q, got %v", set.name, want, set.args)
@@ -792,6 +793,7 @@ func TestTerraformProvider_GenerateTerraformArgs_LockTimeout(t *testing.T) {
 			{"DestroyArgs", args.DestroyArgs},
 			{"PlanDestroyArgs", args.PlanDestroyArgs},
 			{"ImportArgs", args.ImportArgs},
+			{"UntaintArgs", args.UntaintArgs},
 		} {
 			if !containsLockTimeout(set.args, want) {
 				t.Errorf("expected %s to contain %q, got %v", set.name, want, set.args)

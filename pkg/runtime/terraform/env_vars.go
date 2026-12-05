@@ -118,6 +118,7 @@ func (p *DefaultTerraformProvider) GenerateTerraformArgs(componentID string, int
 	destroyArgs = append(destroyArgs, lockArg)
 	importArgs := append([]string{}, varFileArgs...)
 	importArgs = append(importArgs, lockArg)
+	untaintArgs := []string{lockArg}
 
 	applyArgs = append(applyArgs, tfPlanPath)
 
@@ -128,6 +129,7 @@ func (p *DefaultTerraformProvider) GenerateTerraformArgs(componentID string, int
 		ApplyArgs:           applyArgs,
 		RefreshArgs:         refreshArgs,
 		ImportArgs:          importArgs,
+		UntaintArgs:         untaintArgs,
 		DestroyArgs:         destroyArgs,
 		PlanDestroyArgs:     planDestroyArgs,
 		BackendConfig:       strings.Join(backendConfigArgs, " "),
