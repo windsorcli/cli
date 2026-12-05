@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -754,6 +755,124 @@ func TestSetupGlobalContext_Format(t *testing.T) {
 		}
 		if presenter.FromContext(cmd.Context()) != presenter.Default() {
 			t.Error("expected the command context to carry the default presenter")
+		}
+	})
+}
+
+func TestSetupGlobalContext_ContextOverride(t *testing.T) {
+	setup := func(t *testing.T) {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "windsor.yaml"), []byte("version: v1alpha1\n"), 0o600); err != nil {
+			t.Fatalf("write windsor.yaml: %v", err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, ".windsor"), 0o755); err != nil {
+			t.Fatalf("mkdir .windsor: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".windsor", "context"), []byte("manager"), 0o600); err != nil {
+			t.Fatalf("write .windsor/context: %v", err)
+		}
+		t.Chdir(dir)
+		t.Setenv(contextOverrideEnvVar, "")
+		os.Unsetenv(contextOverrideEnvVar)
+		rootCmd.SetContext(context.Background())
+		t.Cleanup(func() {
+			contextFlag = ""
+			rootCmd.SetContext(context.Background())
+		})
+	}
+
+	runPreflight := func(t *testing.T) context.Context {
+		t.Helper()
+		rootCmd.SetContext(context.Background())
+		cmd := &cobra.Command{Use: "test"}
+		rootCmd.AddCommand(cmd)
+		t.Cleanup(func() { rootCmd.RemoveCommand(cmd) })
+		if err := setupGlobalContext(cmd); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		return cmd.Context()
+	}
+
+	t.Run("ChildProcessResolvesTheFlagContext", func(t *testing.T) {
+		// Given an active context of manager and a parent run with --context home
+		setup(t)
+		if got := config.NewConfigHandler(shell.NewDefaultShell()).GetContext(); got != "manager" {
+			t.Fatalf("expected active context manager, got %q", got)
+		}
+		contextFlag = "home"
+		runPreflight(t)
+
+		// When a child windsor process runs without --context in the same environment
+		contextFlag = ""
+		ctx := runPreflight(t)
+
+		// Then the child resolves home, not the active context
+		rt, ok := ctx.Value(runtimeOverridesKey).(*runtime.Runtime)
+		if !ok {
+			t.Fatal("expected a runtime override in the child context")
+		}
+		if got := rt.ConfigHandler.GetContext(); got != "home" {
+			t.Errorf("expected child context home, got %q", got)
+		}
+	})
+
+	t.Run("FlagWinsOverTheEnvironment", func(t *testing.T) {
+		// Given an override in the environment and an explicit --context flag
+		setup(t)
+		t.Setenv(contextOverrideEnvVar, "home")
+		contextFlag = "staging"
+
+		// When the preflight runs
+		ctx := runPreflight(t)
+
+		// Then the flag wins, and child processes inherit the flag context
+		rt := ctx.Value(runtimeOverridesKey).(*runtime.Runtime)
+		if got := rt.ConfigHandler.GetContext(); got != "staging" {
+			t.Errorf("expected context staging, got %q", got)
+		}
+		if got := os.Getenv(contextOverrideEnvVar); got != "staging" {
+			t.Errorf("expected %s=staging, got %q", contextOverrideEnvVar, got)
+		}
+	})
+
+	t.Run("LogsAnOverrideFromTheEnvironmentUnderVerbose", func(t *testing.T) {
+		// Given an override in the environment, no flag, and --verbose
+		setup(t)
+		t.Setenv(contextOverrideEnvVar, "home")
+		verbose = true
+		t.Cleanup(func() { verbose = false })
+		var buf bytes.Buffer
+		rootCmd.SetContext(context.Background())
+		cmd := &cobra.Command{Use: "test"}
+		cmd.SetErr(&buf)
+		rootCmd.AddCommand(cmd)
+		t.Cleanup(func() { rootCmd.RemoveCommand(cmd) })
+
+		// When the preflight runs
+		if err := setupGlobalContext(cmd); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Then a debug line names the variable and the context
+		if out := buf.String(); !strings.Contains(out, contextOverrideEnvVar) || !strings.Contains(out, "home") {
+			t.Errorf("expected a debug line for the override, got %q", out)
+		}
+	})
+
+	t.Run("NoOverrideKeepsTheActiveContext", func(t *testing.T) {
+		// Given no flag and no override in the environment
+		setup(t)
+
+		// When the preflight runs
+		ctx := runPreflight(t)
+
+		// Then no runtime override exists and the environment stays clear
+		if ctx.Value(runtimeOverridesKey) != nil {
+			t.Error("expected no runtime override")
+		}
+		if got, ok := os.LookupEnv(contextOverrideEnvVar); ok {
+			t.Errorf("expected %s unset, got %q", contextOverrideEnvVar, got)
 		}
 	})
 }
