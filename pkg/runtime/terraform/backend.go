@@ -7,10 +7,12 @@ package terraform
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 )
 
@@ -29,6 +31,14 @@ const autoPrefixRemediation = "Run windsor init to generate the context ID, or s
 
 // kubernetesSecretSuffixLimit is the longest secret_suffix that the kubernetes backend accepts.
 const kubernetesSecretSuffixLimit = 63
+
+// backendPathKeys lists the fields of each backend block that hold a file path.
+// The gcs credentials field is not in the list, because it can hold the key JSON and not a path.
+var backendPathKeys = map[string]map[string]bool{
+	"kubernetes": {"config_path": true, "config_paths": true},
+	"s3":         {"shared_config_files": true, "shared_credentials_files": true, "custom_ca_bundle": true},
+	"azurerm":    {"client_certificate_path": true, "oidc_token_file_path": true},
+}
 
 // =============================================================================
 // Public Methods
@@ -130,6 +140,7 @@ func (p *DefaultTerraformProvider) ensureBackendOverrideIgnored(directory string
 // generateBackendConfigArgs returns the -backend-config arguments for the configured backend.
 // For a remote backend, it adds backend.tfvars from the context root or its terraform/ subdirectory, if the file exists.
 // It adds one argument for each field of the backend config block. The arguments have no shell quoting.
+// A relative value in a path field of the block is a path from the project root. See rebaseBackendPath.
 // An unsupported backend type returns an error with the valid types as the hint.
 func (p *DefaultTerraformProvider) generateBackendConfigArgs(projectPath, configRoot string) ([]string, error) {
 	var backendConfigArgs []string
@@ -159,6 +170,19 @@ func (p *DefaultTerraformProvider) generateBackendConfigArgs(projectPath, config
 		backendConfigArgs = append(backendConfigArgs, fmt.Sprintf("-backend-config=%s", filepath.ToSlash(absBackendTfvarsPath)))
 	}
 
+	var pathErr error
+	addBlockArg := func(key, value string) {
+		if backendPathKeys[backend][key] {
+			rebased, err := p.rebaseBackendPath(projectPath, value)
+			if err != nil {
+				pathErr = err
+				return
+			}
+			value = rebased
+		}
+		addBackendConfigArg(key, value)
+	}
+
 	segment, err := p.autoPrefixSegment()
 	if err != nil {
 		return nil, err
@@ -181,7 +205,7 @@ func (p *DefaultTerraformProvider) generateBackendConfigArgs(projectPath, config
 		appendBackendTfvars()
 		addBackendConfigArg(keyField, keyValue)
 		if backend, ok := p.configHandler.Get("terraform.backend.s3").(map[string]any); ok {
-			if err := p.processBackendConfig(backend, addBackendConfigArg); err != nil {
+			if err := p.processBackendConfig(backend, addBlockArg); err != nil {
 				return nil, werror.Wrap(err, "error processing S3 backend config")
 			}
 		}
@@ -189,7 +213,7 @@ func (p *DefaultTerraformProvider) generateBackendConfigArgs(projectPath, config
 		appendBackendTfvars()
 		addBackendConfigArg(keyField, keyValue)
 		if backend, ok := p.configHandler.Get("terraform.backend.kubernetes").(map[string]any); ok {
-			if err := p.processBackendConfig(backend, addBackendConfigArg); err != nil {
+			if err := p.processBackendConfig(backend, addBlockArg); err != nil {
 				return nil, werror.Wrap(err, "error processing Kubernetes backend config")
 			}
 		}
@@ -197,7 +221,7 @@ func (p *DefaultTerraformProvider) generateBackendConfigArgs(projectPath, config
 		appendBackendTfvars()
 		addBackendConfigArg(keyField, keyValue)
 		if backend, ok := p.configHandler.Get("terraform.backend.azurerm").(map[string]any); ok {
-			if err := p.processBackendConfig(backend, addBackendConfigArg); err != nil {
+			if err := p.processBackendConfig(backend, addBlockArg); err != nil {
 				return nil, werror.Wrap(err, "error processing AzureRM backend config")
 			}
 		}
@@ -205,15 +229,45 @@ func (p *DefaultTerraformProvider) generateBackendConfigArgs(projectPath, config
 		appendBackendTfvars()
 		addBackendConfigArg(keyField, keyValue)
 		if backend, ok := p.configHandler.Get("terraform.backend.gcs").(map[string]any); ok {
-			if err := p.processBackendConfig(backend, addBackendConfigArg); err != nil {
+			if err := p.processBackendConfig(backend, addBlockArg); err != nil {
 				return nil, werror.Wrap(err, "error processing GCS backend config")
 			}
 		}
 	default:
 		return nil, werror.New(fmt.Sprintf("unsupported backend: %s", backend), unsupportedBackendRemediation, nil)
 	}
+	if pathErr != nil {
+		return nil, werror.Wrap(pathErr, "error resolving backend config path")
+	}
 
 	return backendConfigArgs, nil
+}
+
+// rebaseBackendPath converts value from a path relative to the project root into a path relative to
+// the module directory of componentID. Terraform runs with -chdir set to that directory and resolves a
+// relative backend path from it. The result stays relative, so the backend config that terraform
+// records is the same in every checkout. It returns an empty, absolute, or ~ value unchanged.
+func (p *DefaultTerraformProvider) rebaseBackendPath(componentID, value string) (string, error) {
+	if value == "" || strings.HasPrefix(value, "~") || filepath.IsAbs(value) || path.IsAbs(filepath.ToSlash(value)) {
+		return value, nil
+	}
+	projectRoot, err := p.shell.GetProjectRoot()
+	if err != nil {
+		return "", werror.Wrap(err, "error getting project root")
+	}
+	component := p.GetTerraformComponent(componentID)
+	if component == nil {
+		component = &blueprintv1alpha1.TerraformComponent{Path: componentID}
+	}
+	moduleDir, err := p.resolveModulePath(component)
+	if err != nil {
+		return "", werror.Wrap(err, "error resolving module path")
+	}
+	rel, err := filepath.Rel(moduleDir, filepath.Join(projectRoot, filepath.FromSlash(value)))
+	if err != nil {
+		return "", werror.Wrap(err, "error computing path from module directory")
+	}
+	return filepath.ToSlash(rel), nil
 }
 
 // autoPrefixSegment returns the context segment that terraform.backend.auto_prefix adds to a remote
