@@ -357,7 +357,7 @@ func (e *DefaultExpressionEvaluator) evaluateExpression(expression string, facet
 	} else {
 		merged = e.enrichConfig(e.getConfig())
 	}
-	env := e.buildExprEnvironment(facetPath, evaluateDeferred)
+	env := e.buildExprEnvironment(facetPath, evaluateDeferred, scope)
 	program, err := expr.Compile(expression, env...)
 	if err != nil {
 		return nil, werror.New(fmt.Sprintf("Windsor cannot parse the expression ${%s}: %v", expression, err),
@@ -413,7 +413,8 @@ func injectRuntimeKeys(m map[string]any, e *DefaultExpressionEvaluator) {
 // buildExprEnvironment returns the expr options for one evaluation: AsAny mode, optional member
 // chains, the built-in functions, and the helpers that Register added. The facetPath goes to
 // the functions that load files, so that relative paths resolve from the facet file.
-func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, deferred bool) []expr.Option {
+// The scope goes to jsonString, which resolves nested expressions with the same scope as the caller.
+func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, deferred bool, scope map[string]any) []expr.Option {
 	opts := []expr.Option{
 		expr.AsAny(),
 		expr.Patch(&optionalChainPatcher{}),
@@ -422,7 +423,7 @@ func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, defe
 		e.envFunction(),
 		e.yamlFunction(facetPath),
 		e.yamlStringFunction(facetPath),
-		e.jsonStringFunction(),
+		e.jsonStringFunction(facetPath, deferred, scope),
 		e.splitFunction(),
 		e.cidrHostFunction(),
 		e.cidrSubnetFunction(),

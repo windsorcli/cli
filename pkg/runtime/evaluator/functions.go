@@ -136,14 +136,31 @@ func (e *DefaultExpressionEvaluator) yamlStringFunction(facetPath string) expr.O
 }
 
 // jsonStringFunction returns the jsonString(value) helper, which marshals value to JSON.
-func (e *DefaultExpressionEvaluator) jsonStringFunction() expr.Option {
+// A map or list argument has its nested ${...} strings resolved first, so the JSON holds the resolved
+// values and not escaped expression text. When a nested expression stays unresolved and deferred is
+// false, the helper returns a DeferredError. Windsor then keeps the whole expression for later.
+func (e *DefaultExpressionEvaluator) jsonStringFunction(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
 		"jsonString",
 		func(params ...any) (any, error) {
 			if len(params) != 1 {
 				return nil, fmt.Errorf("jsonString() requires exactly 1 argument, got %d", len(params))
 			}
-			jsonBytes, err := e.Shims.JsonMarshal(normalizeYamlResult(params[0]))
+			value := params[0]
+			if isStructuredValue(value) && ContainsExpression(value) {
+				resolved, err := e.evaluateValue(value, facetPath, deferred, scope)
+				if err != nil {
+					return nil, err
+				}
+				if ContainsExpression(resolved) {
+					if !deferred {
+						return nil, &DeferredError{Message: "jsonString() argument holds an unresolved expression"}
+					}
+					return nil, fmt.Errorf("jsonString() argument still holds an unresolved expression after evaluation")
+				}
+				value = resolved
+			}
+			jsonBytes, err := e.Shims.JsonMarshal(normalizeYamlResult(value))
 			if err != nil {
 				return nil, werror.Wrap(err, "jsonString() failed to marshal")
 			}

@@ -903,3 +903,52 @@ func TestCidrNetmaskHelper(t *testing.T) {
 		}
 	})
 }
+
+func TestJsonStringNestedExpressions(t *testing.T) {
+	newSubject := func() evaluator.ExpressionEvaluator {
+		mockConfigHandler := config.NewMockConfigHandler()
+		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{
+				"devices": []any{
+					map[string]any{"id": "abc", "key": `${secret("vault", "item", "field-a")}`},
+					map[string]any{"id": "def", "key": `${secret("vault", "item", "field-b")}`},
+				},
+				"pendingList": []any{map[string]any{"k": "${pending()}"}},
+			}, nil
+		}
+		subject := evaluator.NewExpressionEvaluator(mockConfigHandler, "/project", "/template")
+		subject.Register("secret", func(params []any, deferred bool) (any, error) {
+			return "value-of-" + params[2].(string), nil
+		}, new(func(string, string, string) any))
+		return subject
+	}
+
+	t.Run("ResolvesNestedSecretsInListBeforeMarshaling", func(t *testing.T) {
+		subject := newSubject()
+
+		result, err := subject.Evaluate(`${jsonString(devices)}`, "", nil, true)
+
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		want := `[{"id":"abc","key":"value-of-field-a"},{"id":"def","key":"value-of-field-b"}]`
+		if result != want {
+			t.Errorf("Expected %s, got %v", want, result)
+		}
+	})
+
+	t.Run("DefersWhenNestedExpressionCannotResolveYet", func(t *testing.T) {
+		subject := newSubject()
+		subject.Register("pending", func(params []any, deferred bool) (any, error) {
+			if !deferred {
+				return nil, &evaluator.DeferredError{}
+			}
+			return "ok", nil
+		}, new(func() any))
+		input := `${jsonString(pendingList)}`
+
+		result, err := subject.Evaluate(input, "", nil, false)
+
+		assertDeferredExpression(t, result, err, input)
+	})
+}
