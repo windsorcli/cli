@@ -182,7 +182,7 @@ func (i *Provisioner) moveBackendState(ctx context.Context, blueprint *blueprint
 		case from != "" && pointer == "":
 			hasRemote, err := i.HasRemoteState(blueprint, componentID)
 			if err != nil {
-				return werror.New(fmt.Sprintf("could not read the %s backend for %q: %v", to, componentID, err), "Check the credentials, the network connection, and the backend storage, then run the command again. Windsor stops because a state move can overwrite valid state.", err)
+				return backendReadError(to, componentID, err)
 			}
 			if hasRemote {
 				continue
@@ -287,19 +287,32 @@ func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, bluepri
 }
 
 // moveComponentState moves the state of one component from the from backend to the to backend with
-// terraform init -migrate-state -force-copy. It reads the source state first and the copy after, and
-// returns an error when the copy does not match, as stateCopyMatches describes. It removes the local
-// state file only after the copy matches. It does nothing when the source backend holds no state.
+// terraform init -migrate-state -force-copy. It reads the source state and the destination state
+// first, and copies only when moveDestinationCheck allows it. It reads the copy after, and returns
+// an error when the copy does not match, as stateCopyMatches describes. It removes the local state
+// file only after the copy matches. It does nothing when the source backend holds no state.
 func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, from, to string) error {
+	source, err := i.stateSnapshotIn(ctx, blueprint, componentID, from)
+	if err != nil {
+		return werror.Wrap(err, "error reading the %s state of %s", from, componentID)
+	}
+	if source == nil {
+		return nil
+	}
+	destination, err := i.stateSnapshotIn(ctx, blueprint, componentID, to)
+	if err != nil {
+		return backendReadError(to, componentID, err)
+	}
+	copyState, err := moveDestinationCheck(componentID, from, to, source, destination)
+	if err != nil {
+		return err
+	}
+	if !copyState {
+		presenter.Warn(ctx, fmt.Sprintf("the %s state of %q is the same as or newer than its %s state (%s; %s). Windsor does not copy the %s state. Remove the %s state when the %s state is correct.", to, componentID, from, describeState(from, source), describeState(to, destination), from, from, to))
+		return nil
+	}
 	message := fmt.Sprintf("Moving terraform state of %s from %s to %s", componentID, from, to)
 	return presenter.Track(ctx, "terraform:"+componentID, message, func(ctx context.Context) error {
-		source, err := i.stateSnapshotIn(ctx, blueprint, componentID, from)
-		if err != nil {
-			return werror.Wrap(err, "error reading the %s state of %s", from, componentID)
-		}
-		if source == nil {
-			return nil
-		}
 		if from == "local" {
 			if err := i.withBackendOverride(ctx, "local-move-init", func() error {
 				return i.InitComponent(blueprint, componentID)
@@ -478,6 +491,37 @@ func describeState(backendType string, snapshot *terraforminfra.StateSnapshot) s
 		return fmt.Sprintf("%s: read back empty", backendType)
 	}
 	return fmt.Sprintf("%s: lineage %s, serial %d, %d resources, content %.8s", backendType, snapshot.Lineage, snapshot.Serial, snapshot.Resources, snapshot.Digest)
+}
+
+// moveDestinationCheck reports whether a move with -force-copy can write source over destination.
+// It returns true when one of these conditions is true for the destination:
+//   - It holds no state.
+//   - It has the source lineage and a lower serial.
+//   - It has another lineage and no resources.
+//   - It has the content of the source.
+//
+// It returns false when the destination has the source lineage and the same or a higher serial. It
+// returns an error for any other destination, because the operator must choose one of the two states.
+func moveDestinationCheck(componentID, from, to string, source, destination *terraforminfra.StateSnapshot) (bool, error) {
+	if destination == nil {
+		return true, nil
+	}
+	if destination.Lineage == source.Lineage {
+		return destination.Serial < source.Serial, nil
+	}
+	if destination.Resources == 0 || (source.Digest != "" && destination.Digest == source.Digest) {
+		return true, nil
+	}
+	return false, werror.New(
+		fmt.Sprintf("the %s state of %s has another lineage than its %s state (%s; %s)", to, componentID, from, describeState(from, source), describeState(to, destination)),
+		fmt.Sprintf("Windsor copied nothing. Choose the state to keep and remove the other one. Then run the command again. To keep the %s state, set terraform.backend.type to %s.", from, from),
+		nil,
+	)
+}
+
+// backendReadError returns the error for a failed read of the to backend before a state move.
+func backendReadError(to, componentID string, err error) error {
+	return werror.New(fmt.Sprintf("could not read the %s backend for %q: %v", to, componentID, err), "Check the credentials, the network connection, and the backend storage, then run the command again. Windsor stops because a state move can overwrite valid state.", err)
 }
 
 // unreachableMoveError returns the error for a move from the from backend to the to backend that
