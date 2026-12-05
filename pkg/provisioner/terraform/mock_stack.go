@@ -38,6 +38,8 @@ type MockStack struct {
 	PlanResourceChangesJSONFunc     func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PlanAllResourceChangesJSONFunc  func(blueprint *blueprintv1alpha1.Blueprint) error
 	ApplyFunc                       func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
+	ImportFunc                      func(blueprint *blueprintv1alpha1.Blueprint, componentID, address, id string) error
+	UntaintFunc                     func(blueprint *blueprintv1alpha1.Blueprint, componentID, address string) error
 	DestroyFunc                     func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (bool, error)
 	PlanSummaryFunc                 func(blueprint *blueprintv1alpha1.Blueprint) []TerraformComponentPlan
 	PlanComponentSummaryFunc        func(blueprint *blueprintv1alpha1.Blueprint, componentID string) TerraformComponentPlan
@@ -221,6 +223,22 @@ func (m *MockStack) PlanAllResourceChangesJSON(blueprint *blueprintv1alpha1.Blue
 func (m *MockStack) Apply(_ context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if m.ApplyFunc != nil {
 		return m.ApplyFunc(blueprint, componentID)
+	}
+	return nil
+}
+
+// Import is a mock implementation of the Import method.
+func (m *MockStack) Import(_ context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address, id string) error {
+	if m.ImportFunc != nil {
+		return m.ImportFunc(blueprint, componentID, address, id)
+	}
+	return nil
+}
+
+// Untaint is a mock implementation of the Untaint method.
+func (m *MockStack) Untaint(_ context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address string) error {
+	if m.UntaintFunc != nil {
+		return m.UntaintFunc(blueprint, componentID, address)
 	}
 	return nil
 }

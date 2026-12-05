@@ -1,0 +1,7 @@
+kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: terraform-state
+  description: Fixture for the terraform import and untaint commands
+terraform:
+  - path: "state"

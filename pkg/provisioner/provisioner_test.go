@@ -595,6 +595,130 @@ func TestProvisioner_UpProgress(t *testing.T) {
 	})
 }
 
+func TestProvisioner_Import(t *testing.T) {
+	t.Run("PassesArgumentsToTheStack", func(t *testing.T) {
+		// Given a terraform stack that records the Import call
+		mocks := setupProvisionerMocks(t)
+		mockStack := terraforminfra.NewMockStack()
+		var got []string
+		mockStack.ImportFunc = func(bp *blueprintv1alpha1.Blueprint, componentID, address, id string) error {
+			got = []string{componentID, address, id}
+			return nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+
+		// When Import is called
+		err := prov.Import(context.Background(), createTestBlueprint(), "remote/path", "module.main.x.y", "id-1")
+
+		// Then the stack receives the component, the address, and the ID
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if !slices.Equal(got, []string{"remote/path", "module.main.x.y", "id-1"}) {
+			t.Errorf("Expected stack Import arguments, got %v", got)
+		}
+	})
+
+	t.Run("WrapsStackError", func(t *testing.T) {
+		// Given a terraform stack whose Import fails
+		mocks := setupProvisionerMocks(t)
+		mockStack := terraforminfra.NewMockStack()
+		mockStack.ImportFunc = func(*blueprintv1alpha1.Blueprint, string, string, string) error {
+			return fmt.Errorf("import failed")
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+
+		// When Import is called
+		err := prov.Import(context.Background(), createTestBlueprint(), "remote/path", "a", "b")
+
+		// Then the error names the import and keeps the cause
+		if err == nil || !strings.Contains(err.Error(), "failed to run terraform import for remote/path") || !strings.Contains(err.Error(), "import failed") {
+			t.Errorf("Expected wrapped import error, got: %v", err)
+		}
+	})
+
+	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		// Given a provisioner with default mocks
+		mocks := setupProvisionerMocks(t)
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
+
+		// When Import is called with a nil blueprint
+		err := prov.Import(context.Background(), nil, "remote/path", "a", "b")
+
+		// Then a blueprint not provided error is returned
+		if err == nil || !strings.Contains(err.Error(), "blueprint not provided") {
+			t.Errorf("Expected blueprint not provided error, got: %v", err)
+		}
+	})
+
+	t.Run("ErrorWhenTerraformDisabled", func(t *testing.T) {
+		// Given terraform is disabled in config
+		mocks := setupProvisionerMocks(t)
+		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
+		mockConfigHandler.GetBoolFunc = func(key string, defaultValue ...bool) bool {
+			if key == "terraform.enabled" {
+				return false
+			}
+			if len(defaultValue) > 0 {
+				return defaultValue[0]
+			}
+			return false
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
+
+		// When Import is called
+		err := prov.Import(context.Background(), createTestBlueprint(), "remote/path", "a", "b")
+
+		// Then a terraform disabled error is returned
+		if err == nil || !strings.Contains(err.Error(), "terraform is disabled") {
+			t.Errorf("Expected 'terraform is disabled' error, got: %v", err)
+		}
+	})
+}
+
+func TestProvisioner_Untaint(t *testing.T) {
+	t.Run("PassesArgumentsToTheStack", func(t *testing.T) {
+		// Given a terraform stack that records the Untaint call
+		mocks := setupProvisionerMocks(t)
+		mockStack := terraforminfra.NewMockStack()
+		var got []string
+		mockStack.UntaintFunc = func(bp *blueprintv1alpha1.Blueprint, componentID, address string) error {
+			got = []string{componentID, address}
+			return nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+
+		// When Untaint is called
+		err := prov.Untaint(context.Background(), createTestBlueprint(), "remote/path", "module.main.x.y")
+
+		// Then the stack receives the component and the address
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if !slices.Equal(got, []string{"remote/path", "module.main.x.y"}) {
+			t.Errorf("Expected stack Untaint arguments, got %v", got)
+		}
+	})
+
+	t.Run("WrapsStackError", func(t *testing.T) {
+		// Given a terraform stack whose Untaint fails
+		mocks := setupProvisionerMocks(t)
+		mockStack := terraforminfra.NewMockStack()
+		mockStack.UntaintFunc = func(*blueprintv1alpha1.Blueprint, string, string) error {
+			return fmt.Errorf("untaint failed")
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+
+		// When Untaint is called
+		err := prov.Untaint(context.Background(), createTestBlueprint(), "remote/path", "a")
+
+		// Then the error names the untaint and keeps the cause
+		if err == nil || !strings.Contains(err.Error(), "failed to run terraform untaint for remote/path") || !strings.Contains(err.Error(), "untaint failed") {
+			t.Errorf("Expected wrapped untaint error, got: %v", err)
+		}
+	})
+}
+
 func TestProvisioner_Apply(t *testing.T) {
 	t.Run("AppliesComponentWithoutError", func(t *testing.T) {
 		// Given a terraform stack whose Apply succeeds

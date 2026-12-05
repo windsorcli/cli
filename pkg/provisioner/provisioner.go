@@ -221,25 +221,8 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 // returns an error for a backend tier component when the state of another component is in another
 // kubernetes backend namespace, because the tier apply can delete that namespace.
 func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
-	if blueprint == nil {
-		return fmt.Errorf("blueprint not provided")
-	}
-	if err := i.ensureTerraformStack(); err != nil {
+	if err := i.checkComponentReady(ctx, blueprint, componentID); err != nil {
 		return err
-	}
-	if i.TerraformStack == nil {
-		return fmt.Errorf("terraform is disabled")
-	}
-	if err := i.checkOrphanedLocalState(ctx, blueprint); err != nil {
-		return err
-	}
-	to := i.configuredBackendType()
-	from, err := i.pendingMoveSource(componentID, to)
-	if err != nil {
-		return err
-	}
-	if from != "" {
-		return werror.New(fmt.Sprintf("the terraform state of %s is in the %s backend, not the configured %s backend", componentID, from, to), "Run windsor apply to move the state of every component.", nil)
 	}
 	if slices.Contains(i.backendTierIDs(blueprint), componentID) {
 		moves, err := i.namespaceMoves(blueprint)
@@ -253,6 +236,32 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 	}
 	if err := i.TerraformStack.Apply(ctx, blueprint, componentID); err != nil {
 		return werror.Wrap(err, "failed to run terraform apply for %s", componentID)
+	}
+	return nil
+}
+
+// Import runs terraform import for one resource of the component identified by componentID.
+// It returns an error if terraform is disabled, the stack cannot be initialized, the state of the
+// component is still in another backend, or a terraform operation fails.
+func (i *Provisioner) Import(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address, id string) error {
+	if err := i.checkComponentReady(ctx, blueprint, componentID); err != nil {
+		return err
+	}
+	if err := i.TerraformStack.Import(ctx, blueprint, componentID, address, id); err != nil {
+		return werror.Wrap(err, "failed to run terraform import for %s", componentID)
+	}
+	return nil
+}
+
+// Untaint runs terraform untaint for one resource of the component identified by componentID.
+// It returns an error if terraform is disabled, the stack cannot be initialized, the state of the
+// component is still in another backend, or a terraform operation fails.
+func (i *Provisioner) Untaint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address string) error {
+	if err := i.checkComponentReady(ctx, blueprint, componentID); err != nil {
+		return err
+	}
+	if err := i.TerraformStack.Untaint(ctx, blueprint, componentID, address); err != nil {
+		return werror.Wrap(err, "failed to run terraform untaint for %s", componentID)
 	}
 	return nil
 }
@@ -391,6 +400,33 @@ func (i *Provisioner) Close() {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// checkComponentReady returns an error when a terraform command cannot run for the component.
+// It initializes the stack, and it refuses when terraform is disabled, local state is orphaned,
+// or the state of the component is still in another backend.
+func (i *Provisioner) checkComponentReady(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
+	if blueprint == nil {
+		return fmt.Errorf("blueprint not provided")
+	}
+	if err := i.ensureTerraformStack(); err != nil {
+		return err
+	}
+	if i.TerraformStack == nil {
+		return fmt.Errorf("terraform is disabled")
+	}
+	if err := i.checkOrphanedLocalState(ctx, blueprint); err != nil {
+		return err
+	}
+	to := i.configuredBackendType()
+	from, err := i.pendingMoveSource(componentID, to)
+	if err != nil {
+		return err
+	}
+	if from != "" {
+		return werror.New(fmt.Sprintf("the terraform state of %s is in the %s backend, not the configured %s backend", componentID, from, to), "Run windsor apply to move the state of every component.", nil)
+	}
+	return nil
+}
 
 // up applies the blueprint directly, or through the backend pivot when the blueprint declares a
 // backend on a remote backend type and the remote backend does not yet hold the state of every backend

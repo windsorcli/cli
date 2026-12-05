@@ -296,9 +296,69 @@ func (s *TerraformStack) MigrateComponentState(blueprint *blueprintv1alpha1.Blue
 	return nil
 }
 
+// Import runs terraform import for one resource of the component with the given ID.
+// It sets up the backend, TF_DATA_DIR, variables, and var files as Apply does.
+// It prints the terraform output to stdout and returns an error if a terraform command fails.
+func (s *TerraformStack) Import(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address, id string) error {
+	if address == "" || id == "" {
+		return fmt.Errorf("resource address and import ID are required")
+	}
+	return s.runStateCommand(ctx, blueprint, componentID, "import", func(terraformArgs *envvars.TerraformArgs) []string {
+		args := append([]string{"-input=false"}, terraformArgs.ImportArgs...)
+		return append(args, address, id)
+	})
+}
+
+// Untaint runs terraform untaint for one resource of the component with the given ID.
+// It sets up the backend, TF_DATA_DIR, and variables as Apply does.
+// It prints the terraform output to stdout and returns an error if a terraform command fails.
+func (s *TerraformStack) Untaint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, address string) error {
+	if address == "" {
+		return fmt.Errorf("resource address is required")
+	}
+	return s.runStateCommand(ctx, blueprint, componentID, "untaint", func(terraformArgs *envvars.TerraformArgs) []string {
+		return append(append([]string{}, terraformArgs.UntaintArgs...), address)
+	})
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// runStateCommand prepares the component as Apply does, runs terraform init, and then runs the
+// terraform subcommand with the arguments that buildArgs returns. It prints the command output to
+// stdout. The backend override file is removed when the command returns.
+func (s *TerraformStack) runStateCommand(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, subcommand string, buildArgs func(*envvars.TerraformArgs) []string) error {
+	if blueprint == nil {
+		return fmt.Errorf("blueprint not provided")
+	}
+	if componentID == "" {
+		return fmt.Errorf("component ID not provided")
+	}
+
+	component, terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentOp(blueprint, componentID)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	terraformVars["TF_VAR_operation"] = "apply"
+
+	if err := s.runTerraformInit(ctx, component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
+		return err
+	}
+
+	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
+	args := append([]string{fmt.Sprintf("-chdir=%s", component.FullPath), subcommand}, buildArgs(terraformArgs)...)
+	env := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
+	output, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, env, args...)
+	if err != nil {
+		return werror.Wrap(err, "error running terraform %s for %s", subcommand, component.Path)
+	}
+	if output != "" {
+		fmt.Fprint(os.Stdout, output)
+	}
+	return nil
+}
 
 // migrateOneComponent runs `terraform init -migrate-state -force-copy` for a single
 // component, registering any generated backend_override.tf for cleanup via

@@ -20,6 +20,8 @@ var (
 	ApplyKustomizeCmd         = applyKustomizeCmd
 	ApplyPruneFlag            = &applyPruneFlag
 	ApplyTerraformCmd         = applyTerraformCmd
+	TerraformImportCmd        = terraformImportCmd
+	TerraformUntaintCmd       = terraformUntaintCmd
 	BootstrapBlueprint        = &bootstrapBlueprint
 	BootstrapCmd              = bootstrapCmd
 	BootstrapPlatform         = &bootstrapPlatform
