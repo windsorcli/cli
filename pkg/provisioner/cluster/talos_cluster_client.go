@@ -7,20 +7,26 @@ package cluster
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/url"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"k8s.io/client-go/tools/clientcmd"
 )
 
 // =============================================================================
@@ -323,26 +329,13 @@ func (c *TalosClusterClient) IsControlPlaneNode(ctx context.Context, nodeAddress
 	return c.isControlPlaneNode(ctx, nodeAddress)
 }
 
-// WaitForControlPlaneAPIReady waits for the kube-apiserver on a control-plane node
-// to accept TCP connections on port 6443. It first queries the Talos ServiceList to
-// determine the node's role. The query retries connection errors (refused, reset,
-// timeout, unavailable) until the deadline, because the node can still be rebooting.
-// Nodes that do not run the etcd service are treated as workers and the method returns
-// nil immediately. For control-plane nodes, it polls
-// a TCP dial to the apiserver port until a connection succeeds or the context deadline
-// is reached. The per-dial timeout is half the health check poll interval so a slow
-// dial does not starve polling. outputFunc, when non-nil, receives a status message
-// on each failed poll attempt. Returns an error if the role cannot be determined or
-// the apiserver does not become reachable in time.
+// WaitForControlPlaneAPIReady polls /readyz on a control-plane node over TLS verified by the cluster CA.
 func (c *TalosClusterClient) WaitForControlPlaneAPIReady(ctx context.Context, nodeAddress string, outputFunc func(string)) error {
 	if err := c.ensureClient(); err != nil {
 		return werror.Wrap(err, "failed to initialize Talos client")
 	}
 
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(constants.DefaultAPIServerReadyTimeout)
-	}
+	deadline := pollDeadline(ctx, constants.DefaultAPIServerReadyTimeout)
 
 	isControlPlane, err := c.waitForNodeRole(ctx, nodeAddress, deadline)
 	if err != nil {
@@ -352,42 +345,105 @@ func (c *TalosClusterClient) WaitForControlPlaneAPIReady(ctx context.Context, no
 		return nil
 	}
 
-	dialTimeout := c.healthCheckPollInterval / 2
-	if dialTimeout <= 0 {
-		dialTimeout = 5 * time.Second
+	requestTimeout := c.healthCheckPollInterval / 2
+	if requestTimeout <= 0 {
+		requestTimeout = 5 * time.Second
 	}
 
 	address := net.JoinHostPort(nodeAddress, fmt.Sprintf("%d", constants.DefaultAPIServerPort))
+	readyzURL := "https://" + address + "/readyz"
 
-	var lastErr error
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return werror.Wrap(ctx.Err(), "timeout waiting for kube-apiserver on %s", address)
-		default:
+	var httpClient *http.Client
+	defer func() {
+		if httpClient != nil {
+			httpClient.CloseIdleConnections()
 		}
-
-		conn, dialErr := c.shims.NetDialTimeout("tcp", address, dialTimeout)
-		if dialErr == nil {
-			_ = conn.Close()
-			return nil
+	}()
+	probe := func(ctx context.Context) error {
+		if httpClient == nil {
+			client, err := c.apiServerHTTPClient(ctx, nodeAddress, requestTimeout)
+			if err != nil {
+				return err
+			}
+			httpClient = client
 		}
-		lastErr = dialErr
+		return c.probeReadyz(ctx, httpClient, readyzURL)
+	}
+	onFail := func(error) {
 		if outputFunc != nil {
 			outputFunc(fmt.Sprintf("kube-apiserver on %s not ready, retrying...", address))
 		}
+	}
+	if err := pollUntil(ctx, deadline, c.healthCheckPollInterval, probe, onFail); err != nil {
+		return werror.Wrap(err, "timeout waiting for kube-apiserver on %s", address)
+	}
+	return nil
+}
 
-		select {
-		case <-ctx.Done():
-			return werror.Wrap(ctx.Err(), "timeout waiting for kube-apiserver on %s", address)
-		case <-time.After(c.healthCheckPollInterval):
+// CheckEtcdHealth fails on a learner, an unstarted or leaderless member, an alarm, or a count mismatch.
+func (c *TalosClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress string, expectedMembers int) (int, error) {
+	if err := c.ensureClient(); err != nil {
+		return 0, werror.Wrap(err, "failed to initialize Talos client")
+	}
+
+	nodeClient, err := c.shims.TalosNewClient(ctx, client.WithConfig(c.config))
+	if err != nil {
+		return 0, werror.Wrap(err, "failed to create Talos client")
+	}
+	defer c.shims.TalosClose(nodeClient)
+
+	listResp, err := c.shims.TalosEtcdMemberList(c.shims.TalosWithNode(ctx, nodeAddress), nodeClient, &machine.EtcdMemberListRequest{QueryLocal: false})
+	if err != nil {
+		return 0, werror.Wrap(err, "failed to list etcd members through %s", nodeAddress)
+	}
+	var members []*machine.EtcdMember
+	for _, msg := range listResp.GetMessages() {
+		members = append(members, msg.GetMembers()...)
+	}
+	if len(members) == 0 {
+		return 0, fmt.Errorf("etcd on %s reported no members", nodeAddress)
+	}
+
+	for _, member := range members {
+		if err := c.checkEtcdMember(ctx, nodeClient, member); err != nil {
+			return 0, err
 		}
 	}
 
-	if lastErr != nil {
-		return werror.Wrap(lastErr, "timeout waiting for kube-apiserver on %s", address)
+	alarmResp, err := c.shims.TalosEtcdAlarmList(c.shims.TalosWithNode(ctx, nodeAddress), nodeClient)
+	if err != nil {
+		return 0, werror.Wrap(err, "failed to list etcd alarms through %s", nodeAddress)
 	}
-	return fmt.Errorf("timeout waiting for kube-apiserver on %s", address)
+	for _, msg := range alarmResp.GetMessages() {
+		for _, alarm := range msg.GetMemberAlarms() {
+			if alarm.GetAlarm() != machine.EtcdMemberAlarm_NONE {
+				return 0, fmt.Errorf("etcd member %x has an active %s alarm", alarm.GetMemberId(), alarm.GetAlarm())
+			}
+		}
+	}
+
+	if expectedMembers > 0 && len(members) != expectedMembers {
+		return 0, fmt.Errorf("etcd has %d members, expected %d", len(members), expectedMembers)
+	}
+	return len(members), nil
+}
+
+// WaitForEtcdHealthy polls CheckEtcdHealth and returns the last check error on timeout.
+func (c *TalosClusterClient) WaitForEtcdHealthy(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error {
+	deadline := pollDeadline(ctx, constants.DefaultEtcdHealthyTimeout)
+	probe := func(ctx context.Context) error {
+		_, err := c.CheckEtcdHealth(ctx, nodeAddress, expectedMembers)
+		return err
+	}
+	onFail := func(err error) {
+		if outputFunc != nil {
+			outputFunc(fmt.Sprintf("etcd is not healthy through %s, retrying: %v", nodeAddress, err))
+		}
+	}
+	if err := pollUntil(ctx, deadline, c.healthCheckPollInterval, probe, onFail); err != nil {
+		return werror.Wrap(err, "timeout waiting for etcd to become healthy through %s", nodeAddress)
+	}
+	return nil
 }
 
 // GetNodeVersion returns the Talos version of one node, without the leading "v".
@@ -512,6 +568,73 @@ func (c *TalosClusterClient) getNodeHealthDetails(ctx context.Context, nodeAddre
 	return overallHealthy, healthyServices, unhealthyServices, nil
 }
 
+// apiServerHTTPClient builds an HTTP client from the admin kubeconfig that Talos returns.
+func (c *TalosClusterClient) apiServerHTTPClient(ctx context.Context, nodeAddress string, timeout time.Duration) (*http.Client, error) {
+	raw, err := c.shims.TalosKubeconfig(c.shims.TalosWithNode(ctx, nodeAddress), c.client)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to read kubeconfig through %s", nodeAddress)
+	}
+	tlsConfig, err := apiServerTLSConfig(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: &http.Transport{TLSClientConfig: tlsConfig},
+	}, nil
+}
+
+// probeReadyz returns nil only when readyzURL answers 200.
+func (c *TalosClusterClient) probeReadyz(ctx context.Context, httpClient *http.Client, readyzURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, readyzURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.shims.HTTPDo(httpClient, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("readyz returned status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// checkEtcdMember reads one member's status through its first client URL host.
+func (c *TalosClusterClient) checkEtcdMember(ctx context.Context, nodeClient *client.Client, member *machine.EtcdMember) error {
+	if member.GetIsLearner() {
+		return fmt.Errorf("etcd member %s is a learner", member.GetHostname())
+	}
+	if member.GetHostname() == "" || len(member.GetClientUrls()) == 0 {
+		return fmt.Errorf("etcd member %x has not started", member.GetId())
+	}
+
+	clientURL, err := url.Parse(member.GetClientUrls()[0])
+	if err != nil || clientURL.Hostname() == "" {
+		return fmt.Errorf("etcd member %s has an invalid client URL %q", member.GetHostname(), member.GetClientUrls()[0])
+	}
+	host := clientURL.Hostname()
+
+	statusResp, err := c.shims.TalosEtcdStatus(c.shims.TalosWithNode(ctx, host), nodeClient)
+	if err != nil {
+		return werror.Wrap(err, "failed to read etcd status of member %s", member.GetHostname())
+	}
+	messages := statusResp.GetMessages()
+	if len(messages) == 0 || messages[0].GetMemberStatus() == nil {
+		return fmt.Errorf("etcd member %s returned no status", member.GetHostname())
+	}
+	memberStatus := messages[0].GetMemberStatus()
+	if len(memberStatus.GetErrors()) > 0 {
+		return fmt.Errorf("etcd member %s reports errors: %s", member.GetHostname(), strings.Join(memberStatus.GetErrors(), "; "))
+	}
+	if memberStatus.GetLeader() == 0 {
+		return fmt.Errorf("etcd member %s has no leader", member.GetHostname())
+	}
+	return nil
+}
+
 // isControlPlaneNode determines whether a node is a control-plane node by checking
 // whether the Talos ServiceList reports an etcd service. etcd runs only on control-plane
 // nodes, so its presence is a reliable role signal. Returns an error only if the
@@ -595,6 +718,83 @@ func (c *TalosClusterClient) getNodeVersion(ctx context.Context, nodeAddress str
 
 	versionTag := version.Messages[0].Version.Tag
 	return strings.TrimPrefix(versionTag, "v"), nil
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// pollDeadline returns the context deadline, or now plus limit when there is none.
+func pollDeadline(ctx context.Context, limit time.Duration) time.Time {
+	if deadline, ok := ctx.Deadline(); ok {
+		return deadline
+	}
+	return time.Now().Add(limit)
+}
+
+// pollUntil retries probe until it passes or the deadline passes, and returns the last real error.
+func pollUntil(ctx context.Context, deadline time.Time, interval time.Duration, probe func(context.Context) error, onFail func(error)) error {
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+
+	var lastErr error
+	for ctx.Err() == nil {
+		err := probe(ctx)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		lastErr = err
+		if onFail != nil {
+			onFail(err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(interval):
+		}
+	}
+	if lastErr == nil {
+		lastErr = ctx.Err()
+	}
+	return lastErr
+}
+
+// apiServerTLSConfig trusts only the kubeconfig CA and verifies the server name "kubernetes".
+func apiServerTLSConfig(raw []byte) (*tls.Config, error) {
+	kubeconfig, err := clientcmd.Load(raw)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to parse kubeconfig")
+	}
+	kubeContext, ok := kubeconfig.Contexts[kubeconfig.CurrentContext]
+	if !ok {
+		return nil, fmt.Errorf("kubeconfig has no current context")
+	}
+	cluster, ok := kubeconfig.Clusters[kubeContext.Cluster]
+	if !ok || len(cluster.CertificateAuthorityData) == 0 {
+		return nil, fmt.Errorf("kubeconfig has no cluster CA for context %s", kubeconfig.CurrentContext)
+	}
+	authInfo, ok := kubeconfig.AuthInfos[kubeContext.AuthInfo]
+	if !ok || len(authInfo.ClientCertificateData) == 0 || len(authInfo.ClientKeyData) == 0 {
+		return nil, fmt.Errorf("kubeconfig has no client certificate for context %s", kubeconfig.CurrentContext)
+	}
+
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(cluster.CertificateAuthorityData) {
+		return nil, fmt.Errorf("kubeconfig cluster CA is not valid PEM")
+	}
+	clientCert, err := tls.X509KeyPair(authInfo.ClientCertificateData, authInfo.ClientKeyData)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to load kubeconfig client certificate")
+	}
+
+	return &tls.Config{
+		RootCAs:      roots,
+		Certificates: []tls.Certificate{clientCert},
+		ServerName:   "kubernetes",
+		MinVersion:   tls.VersionTLS12,
+	}, nil
 }
 
 // =============================================================================

@@ -23,6 +23,8 @@ type MockClusterClient struct {
 	UpgradeNodesFunc                func(ctx context.Context, nodeAddresses []string, image string, powercycle bool) error
 	WaitForControlPlaneAPIReadyFunc func(ctx context.Context, nodeAddress string, outputFunc func(string)) error
 	IsControlPlaneNodeFunc          func(ctx context.Context, nodeAddress string) (bool, error)
+	CheckEtcdHealthFunc             func(ctx context.Context, nodeAddress string, expectedMembers int) (int, error)
+	WaitForEtcdHealthyFunc          func(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error
 	GetNodeVersionFunc              func(ctx context.Context, nodeAddress string) (string, error)
 	CloseFunc                       func()
 }
@@ -86,6 +88,22 @@ func (m *MockClusterClient) IsControlPlaneNode(ctx context.Context, nodeAddress 
 		return m.IsControlPlaneNodeFunc(ctx, nodeAddress)
 	}
 	return false, nil
+}
+
+// CheckEtcdHealth calls CheckEtcdHealthFunc when set. Otherwise it returns 0 and nil.
+func (m *MockClusterClient) CheckEtcdHealth(ctx context.Context, nodeAddress string, expectedMembers int) (int, error) {
+	if m.CheckEtcdHealthFunc != nil {
+		return m.CheckEtcdHealthFunc(ctx, nodeAddress, expectedMembers)
+	}
+	return 0, nil
+}
+
+// WaitForEtcdHealthy calls WaitForEtcdHealthyFunc when set. Otherwise it returns nil.
+func (m *MockClusterClient) WaitForEtcdHealthy(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error {
+	if m.WaitForEtcdHealthyFunc != nil {
+		return m.WaitForEtcdHealthyFunc(ctx, nodeAddress, expectedMembers, outputFunc)
+	}
+	return nil
 }
 
 // GetNodeVersion calls the mock GetNodeVersionFunc if set, otherwise returns an empty version and nil
