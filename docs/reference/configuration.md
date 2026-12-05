@@ -169,7 +169,7 @@ environment:
 
 | Field | Type | Description |
 |------|------|-------------|
-| `backend` | `object` | State backend. Windsor passes each field of the selected backend block to terraform init. When the type changes on a context that has state, windsor plan names the move. windsor apply, up, and bootstrap then move the state of each component and verify each copy. |
+| `backend` | `object` | State backend. Windsor passes each field of the selected backend block to terraform init. When the type changes on a context that has state, windsor plan names the move. windsor apply, up, and bootstrap then move the state of each component and verify each copy. Windsor resolves a relative path in a file field from the project root. It passes an absolute path or a path that starts with ~ unchanged. The file fields are config_path and config_paths of kubernetes, shared_config_files, shared_credentials_files, and custom_ca_bundle of s3, and client_certificate_path and oidc_token_file_path of azurerm. |
 | `enabled` | `boolean` | Apply the terraform components of the blueprint for this context. |
 | `lock` | `object` |  |
 
@@ -197,6 +197,12 @@ environment:
 | Field | Type | Description |
 |------|------|-------------|
 | `bucket` | `string` |  |
+
+#### terraform.backend.kubernetes
+
+| Field | Type | Description |
+|------|------|-------------|
+| `config_path` | `string` | Path to the kubeconfig of the cluster that holds the state, such as contexts/home/.kube/config. |
 
 #### terraform.backend.s3
 

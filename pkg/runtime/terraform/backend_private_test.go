@@ -6,12 +6,40 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
+
+// =============================================================================
+// Test Setup
+// =============================================================================
+
+// setupRebaseMocks returns mocks for backendType with block as the backend config block.
+// The project root is /test/project and the blueprint has a named, a nested, and a local component.
+func setupRebaseMocks(t *testing.T, backendType string, block map[string]any) *Mocks {
+	t.Helper()
+	mocks := setupMocks(t, &SetupOptions{BackendType: backendType})
+	mocks.ConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
+		return filepath.Join("/test/project", ".windsor", "contexts", "default"), nil
+	}
+	mocks.ConfigHandler.GetFunc = func(key string) any {
+		if key == "terraform.backend."+backendType && block != nil {
+			return block
+		}
+		return nil
+	}
+	mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{
+		{Name: "backend", Path: "backend/kubernetes"},
+		{Path: "cluster/talos", Source: "core"},
+		{Path: "network"},
+	})
+	return mocks
+}
 
 // =============================================================================
 // Test Public Methods
@@ -1200,6 +1228,158 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 		}
 	})
 
+	t.Run("RebasesRelativeKubernetesConfigPaths", func(t *testing.T) {
+		// Given a kubernetes backend with relative, absolute, and ~ config paths
+		mocks := setupRebaseMocks(t, "kubernetes", map[string]any{
+			"config_path":  "contexts/home/.kube/config",
+			"config_paths": []any{"contexts/manager/.kube/config", "/etc/kube/config", "~/.kube/config"},
+			"namespace":    "contexts/not-a-path",
+		})
+
+		// When generating backend config args for a named component
+		args, err := mocks.Provider.generateBackendConfigArgs("backend", "/test/project/contexts/default")
+
+		// Then each relative path resolves from the component directory
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{
+			"-backend-config=config_path=../../../../../contexts/home/.kube/config",
+			"-backend-config=config_paths=../../../../../contexts/manager/.kube/config",
+			"-backend-config=config_paths=/etc/kube/config",
+			"-backend-config=config_paths=~/.kube/config",
+			"-backend-config=namespace=contexts/not-a-path",
+		}
+		for _, w := range want {
+			if !slices.Contains(args, w) {
+				t.Errorf("Expected args to contain %q, got %v", w, args)
+			}
+		}
+	})
+
+	t.Run("RebasesRelativeS3SharedFiles", func(t *testing.T) {
+		// Given an s3 backend with a relative shared config file
+		mocks := setupRebaseMocks(t, "s3", map[string]any{
+			"bucket":              "state",
+			"shared_config_files": []any{"contexts/default/.aws/config"},
+		})
+
+		// When generating backend config args for a named component
+		args, err := mocks.Provider.generateBackendConfigArgs("backend", "/test/project/contexts/default")
+
+		// Then the shared config file resolves from the component directory
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := "-backend-config=shared_config_files=../../../../../contexts/default/.aws/config"
+		if !slices.Contains(args, want) {
+			t.Errorf("Expected args to contain %q, got %v", want, args)
+		}
+	})
+
+	t.Run("KeepsGcsCredentialsUnchanged", func(t *testing.T) {
+		// Given a gcs backend with a relative credentials value
+		mocks := setupRebaseMocks(t, "gcs", map[string]any{
+			"bucket":      "state",
+			"credentials": "contexts/default/.gcp/key.json",
+		})
+
+		// When generating backend config args
+		args, err := mocks.Provider.generateBackendConfigArgs("backend", "/test/project/contexts/default")
+
+		// Then the credentials value passes through unchanged
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := "-backend-config=credentials=contexts/default/.gcp/key.json"
+		if !slices.Contains(args, want) {
+			t.Errorf("Expected args to contain %q, got %v", want, args)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenPathRebaseFails", func(t *testing.T) {
+		// Given a kubernetes backend with a relative config path and no project root
+		mocks := setupRebaseMocks(t, "kubernetes", map[string]any{"config_path": "contexts/home/.kube/config"})
+		mocks.Shell.GetProjectRootFunc = func() (string, error) {
+			return "", errors.New("no project root")
+		}
+
+		// When generating backend config args
+		_, err := mocks.Provider.generateBackendConfigArgs("backend", "/test/project/contexts/default")
+
+		// Then it returns the path error
+		if err == nil || !strings.Contains(err.Error(), "error resolving backend config path") {
+			t.Errorf("Expected backend config path error, got %v", err)
+		}
+	})
+
+}
+
+func TestTerraformProvider_rebaseBackendPath(t *testing.T) {
+	tests := []struct {
+		name        string
+		componentID string
+		value       string
+		want        string
+	}{
+		{"RebasesForNamedComponent", "backend", "contexts/home/.kube/config", "../../../../../contexts/home/.kube/config"},
+		{"RebasesForNestedComponentPath", "cluster/talos", "contexts/home/.kube/config", "../../../../../../contexts/home/.kube/config"},
+		{"RebasesForLocalComponent", "network", "contexts/home/.kube/config", "../../contexts/home/.kube/config"},
+		{"RebasesForUnknownComponent", "other/module", "contexts/home/.kube/config", "../../../contexts/home/.kube/config"},
+		{"CleansDotSegments", "backend", "./contexts/../contexts/home/.kube/config", "../../../../../contexts/home/.kube/config"},
+		{"KeepsAbsolutePath", "backend", "/etc/kube/config", "/etc/kube/config"},
+		{"KeepsHomePath", "backend", "~/.kube/config", "~/.kube/config"},
+		{"KeepsEmptyValue", "backend", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given components with a name, a nested path and a source, and a local path
+			mocks := setupRebaseMocks(t, "kubernetes", nil)
+
+			// When rebasing the value for the component
+			got, err := mocks.Provider.rebaseBackendPath(tt.componentID, tt.value)
+
+			// Then it returns the path from the component directory
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Expected %q, got %q", tt.want, got)
+			}
+		})
+	}
+
+	t.Run("ReturnsErrorWhenProjectRootFails", func(t *testing.T) {
+		// Given a shell that cannot find the project root
+		mocks := setupRebaseMocks(t, "kubernetes", nil)
+		mocks.Shell.GetProjectRootFunc = func() (string, error) {
+			return "", errors.New("no project root")
+		}
+
+		// When rebasing a relative value
+		_, err := mocks.Provider.rebaseBackendPath("backend", "contexts/home/.kube/config")
+
+		// Then it returns an error
+		if err == nil {
+			t.Error("Expected an error")
+		}
+	})
+
+	t.Run("ReturnsErrorWhenScratchPathFails", func(t *testing.T) {
+		// Given a config handler that cannot find the scratch path
+		mocks := setupRebaseMocks(t, "kubernetes", nil)
+		mocks.ConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
+			return "", errors.New("no scratch path")
+		}
+
+		// When rebasing a relative value for a named component
+		_, err := mocks.Provider.rebaseBackendPath("backend", "contexts/home/.kube/config")
+
+		// Then it returns an error
+		if err == nil {
+			t.Error("Expected an error")
+		}
+	})
 }
 
 // =============================================================================
