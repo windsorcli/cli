@@ -413,7 +413,7 @@ func injectRuntimeKeys(m map[string]any, e *DefaultExpressionEvaluator) {
 // buildExprEnvironment returns the expr options for one evaluation: AsAny mode, optional member
 // chains, the built-in functions, and the helpers that Register added. The facetPath goes to
 // the functions that load files, so that relative paths resolve from the facet file.
-// The scope goes to jsonString, which resolves nested expressions with the same scope as the caller.
+// The scope goes to jsonString and toJSON, which resolve nested expressions with the same scope as the caller.
 func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, deferred bool, scope map[string]any) []expr.Option {
 	opts := []expr.Option{
 		expr.AsAny(),
@@ -424,6 +424,7 @@ func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, defe
 		e.yamlFunction(facetPath),
 		e.yamlStringFunction(facetPath),
 		e.jsonStringFunction(facetPath, deferred, scope),
+		e.toJSONFunction(facetPath, deferred, scope),
 		e.splitFunction(),
 		e.cidrHostFunction(),
 		e.cidrSubnetFunction(),
