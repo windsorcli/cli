@@ -118,6 +118,10 @@ type Stack interface {
 	StateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerType(componentID string) (string, error)
 	KubernetesNamespaceChange(componentID string) (string, bool, error)
+	KubernetesLocationChange(componentID string) (KubernetesLocation, bool, error)
+	ConfiguredStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
+	KubernetesStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error)
+	ReconfigureBackend(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PostApply(fns ...func(ctx context.Context, id string) error)
 	DestroyAll(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	Plan(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
@@ -690,18 +694,8 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 	if !migrateState {
 		s.clearStaleBackendPointer(terraformVars)
 	}
-	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-	initArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "init"}
-	initArgs = append(initArgs, extraFlags...)
-	initArgs = append(initArgs, noColorArgs()...)
-	initArgs = append(initArgs, backendArgs...)
-	initEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
-	_, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, initEnv, initArgs...)
-	if err != nil {
-		if isStaleProviderLockError(err) {
-			return werror.New(fmt.Sprintf("error running terraform init for %s: %v", component.Path, err), staleProviderLockHint(component), err)
-		}
-		return werror.Wrap(err, "error running terraform init for %s", component.Path)
+	if err := s.execTerraformInit(component, terraformVars, scopedKeys, extraFlags, backendArgs); err != nil {
+		return err
 	}
 	if movingState {
 		presenter.Message(ctx, fmt.Sprintf("Moved terraform state of %s from namespace %s to %s", component.Path, previous, namespace))
@@ -716,6 +710,23 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 	}
 	s.initCache[key] = struct{}{}
 	s.initCacheMu.Unlock()
+	return nil
+}
+
+// execTerraformInit runs terraform init for a component with flags, then the no-color args, then
+// backendArgs. A stale provider lock error carries a remediation hint.
+func (s *TerraformStack) execTerraformInit(component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, flags []string, backendArgs []string) error {
+	initArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "init"}
+	initArgs = append(initArgs, flags...)
+	initArgs = append(initArgs, noColorArgs()...)
+	initArgs = append(initArgs, backendArgs...)
+	initEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
+	if _, err := s.runtime.Shell.ExecSilentWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), initEnv, initArgs...); err != nil {
+		if isStaleProviderLockError(err) {
+			return werror.New(fmt.Sprintf("error running terraform init for %s: %v", component.Path, err), staleProviderLockHint(component), err)
+		}
+		return werror.Wrap(err, "error running terraform init for %s", component.Path)
+	}
 	return nil
 }
 

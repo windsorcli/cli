@@ -10,6 +10,7 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/presenter"
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/provisioner"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -612,21 +613,89 @@ func TestProvisioner_Up_BackendMoveDestinationState(t *testing.T) {
 		}
 	})
 
-	t.Run("SkipsLocalStateWithNoPointerWhenTheRemoteHoldsState", func(t *testing.T) {
-		// Given local state with no backend pointer and a remote state with another lineage
+	t.Run("RefusesLocalStateWithNoPointerWhenTheRemoteHasAnotherLineage", func(t *testing.T) {
+		// Given local state with no backend pointer and a remote state with resources and another lineage
 		f := setupMoveFixture(t, "s3")
 		f.local["network"] = snapshot("a")
-		f.remote["network"] = snapshot("b")
+		remote := snapshot("b")
+		f.remote["network"] = remote
 
 		// When Up is called
 		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
 
-		// Then Up copies nothing and keeps the remote state
+		// Then Up stops, copies nothing, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "another lineage") {
+			t.Fatalf("Expected a lineage error, got %v", err)
+		}
+		if len(f.ops) != 0 {
+			t.Errorf("Expected no migrate and no apply, got %v", f.ops)
+		}
+		if f.remote["network"] != remote || f.local["network"] == nil {
+			t.Error("Expected both states to stay")
+		}
+	})
+
+	t.Run("KeepsANewerRemoteStateWithNoPointer", func(t *testing.T) {
+		// Given local state with no backend pointer and a remote state with the same lineage and a higher serial
+		f := setupMoveFixture(t, "s3")
+		f.local["network"] = snapshot("a")
+		remote := snapshot("a")
+		remote.Serial, remote.Digest = 7, "d-newer"
+		f.remote["network"] = remote
+
+		// When Up is called
+		var err error
+		_, warn := captureMessages(t, func(ctx context.Context) {
+			_, err = f.prov.Up(ctx, componentsBlueprint("network"))
+		})
+
+		// Then Up copies nothing, keeps the remote state, and warns about the local state
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		if slices.Contains(f.ops, "migrate:network@s3") || f.remote["network"].Lineage != "b" {
+		if slices.Contains(f.ops, "migrate:network@s3") || f.remote["network"] != remote {
 			t.Errorf("Expected no migrate, got remote %+v, ops %v", f.remote["network"], f.ops)
+		}
+		if !strings.Contains(warn, "does not copy the local state") {
+			t.Errorf("Expected a warning about the local state, got %q", warn)
+		}
+	})
+
+	t.Run("CopiesOverAnOlderRemoteStateWithNoPointer", func(t *testing.T) {
+		// Given local state with no backend pointer and a remote state with the same lineage and a lower serial
+		f := setupMoveFixture(t, "s3")
+		f.local["network"] = snapshot("a")
+		remote := snapshot("a")
+		remote.Serial = 2
+		f.remote["network"] = remote
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies the local state and removes the local file
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if f.remote["network"].Serial != 5 || f.local["network"] != nil {
+			t.Errorf("Expected the local state copied and removed, got remote %+v, ops %v", f.remote["network"], f.ops)
+		}
+	})
+
+	t.Run("MovesLocalStateWithNoPointerWhenTheRemoteHasNoResources", func(t *testing.T) {
+		// Given local state with no backend pointer and a remote state with no resources and another lineage
+		f := setupMoveFixture(t, "s3")
+		f.local["network"] = snapshot("a")
+		f.remote["network"] = &terraforminfra.StateSnapshot{Lineage: "empty", Serial: 1}
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then Up copies the local state and removes the local file
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if f.remote["network"].Lineage != "a" || f.local["network"] != nil {
+			t.Errorf("Expected the local state copied and removed, got remote %+v, ops %v", f.remote["network"], f.ops)
 		}
 	})
 
@@ -870,6 +939,415 @@ func TestProvisioner_Up_KubernetesNamespaceChange(t *testing.T) {
 			if op == "migrate:gitops@local" || op == "migrate:hello@local" {
 				t.Errorf("Expected no move to local, got %v", f.ops)
 			}
+		}
+	})
+}
+
+func TestProvisioner_Up_KubernetesNamespaceChangeLocalDestination(t *testing.T) {
+	t.Run("RefusesAMoveToLocalOntoANewerLocalState", func(t *testing.T) {
+		// Given a changed namespace and a local state of gitops with the same lineage and a higher serial
+		f, bp := setupNamespaceFixture(t)
+		local := snapshot("gitops")
+		local.Serial, local.Digest = 9, "d-newer"
+		f.local["gitops"] = local
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up refuses, keeps the local state, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "newer than its kubernetes state") {
+			t.Fatalf("Expected a newer local state error, got %v", err)
+		}
+		if f.local["gitops"] != local {
+			t.Errorf("Expected the local state to stay, got %+v", f.local["gitops"])
+		}
+		for _, op := range f.ops {
+			if op == "migrate:gitops@local" || strings.HasPrefix(op, "up:") {
+				t.Errorf("Expected no move of gitops and no apply, got %v", f.ops)
+			}
+		}
+	})
+
+	t.Run("RefusesAMoveToLocalOntoALocalStateWithAnotherLineage", func(t *testing.T) {
+		// Given a changed namespace and a local state of gitops with resources and another lineage
+		f, bp := setupNamespaceFixture(t)
+		f.local["gitops"] = snapshot("other")
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up refuses, names the old namespace in the remediation, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "another lineage") {
+			t.Fatalf("Expected a lineage error, got %v", err)
+		}
+		if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "set terraform.backend.kubernetes.namespace back to system-terraform") {
+			t.Errorf("Expected a remediation that names the old namespace, got %v", we)
+		}
+		for _, op := range f.ops {
+			if strings.HasPrefix(op, "up:") {
+				t.Errorf("Expected no apply, got %v", f.ops)
+			}
+		}
+	})
+
+	t.Run("MovesToLocalOverAnOlderLocalState", func(t *testing.T) {
+		// Given a changed namespace and a local state of gitops with the same lineage and a lower serial
+		f, bp := setupNamespaceFixture(t)
+		local := snapshot("gitops")
+		local.Serial = 2
+		f.local["gitops"] = local
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up moves the state of gitops to the configured namespace
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Contains(f.ops, "migrate:gitops@local") {
+			t.Errorf("Expected a move of gitops to local, got %v", f.ops)
+		}
+	})
+}
+
+// tierFixture adds a backend pointer location to the backend component of a namespace fixture. The
+// pointer names the old location while stale is true. configured and old hold the state at the
+// configured location and at the location in the pointer.
+type tierFixture struct {
+	*moveFixture
+	stale      bool
+	configured *terraforminfra.StateSnapshot
+	old        *terraforminfra.StateSnapshot
+	readErr    error
+	oldReadErr error
+}
+
+// setupTierFixture returns a namespace fixture whose backend component has a stale backend pointer.
+// No component outside the tier has a namespace change. ReconfigureBackend and a move of the backend
+// component at the kubernetes backend type point the pointer at the configured location.
+func setupTierFixture(t *testing.T) (*tierFixture, *blueprintv1alpha1.Blueprint) {
+	t.Helper()
+	f, bp := setupNamespaceFixture(t)
+	tf := &tierFixture{moveFixture: f, stale: true}
+	f.stack.KubernetesNamespaceChangeFunc = func(string) (string, bool, error) { return "", false, nil }
+	f.stack.KubernetesLocationChangeFunc = func(id string) (terraforminfra.KubernetesLocation, bool, error) {
+		if id == "backend" && tf.stale {
+			return terraforminfra.KubernetesLocation{Namespace: "system-terraform", SecretSuffix: "backend"}, true, nil
+		}
+		return terraforminfra.KubernetesLocation{}, false, nil
+	}
+	f.stack.ConfiguredStateSnapshotFunc = func(_ *blueprintv1alpha1.Blueprint, id string) (*terraforminfra.StateSnapshot, error) {
+		f.ops = append(f.ops, "read-configured:"+id)
+		return tf.configured, tf.readErr
+	}
+	f.stack.KubernetesStateSnapshotFunc = func(_ *blueprintv1alpha1.Blueprint, id string, location terraforminfra.KubernetesLocation) (*terraforminfra.StateSnapshot, error) {
+		f.ops = append(f.ops, "read-pointer:"+id+"@"+location.Namespace+"/"+location.SecretSuffix)
+		return tf.old, tf.oldReadErr
+	}
+	f.stack.ReconfigureBackendFunc = func(_ *blueprintv1alpha1.Blueprint, id string) error {
+		f.ops = append(f.ops, "reconfigure:"+id)
+		tf.stale = false
+		return nil
+	}
+	baseMigrate := f.stack.MigrateComponentStateFunc
+	f.stack.MigrateComponentStateFunc = func(bp *blueprintv1alpha1.Blueprint, id string) error {
+		if id == "backend" && tf.stale && f.backend == "kubernetes" {
+			f.ops = append(f.ops, "migrate-location:"+id)
+			tf.configured = f.copyFn(tf.old)
+			tf.stale = false
+			return nil
+		}
+		return baseMigrate(bp, id)
+	}
+	return tf, bp
+}
+
+// opIndex returns the index of op in ops, or -1.
+func opIndex(ops []string, op string) int {
+	return slices.Index(ops, op)
+}
+
+// firstApply returns the index of the first apply in ops, or len(ops) when none ran.
+func firstApply(ops []string) int {
+	for i, op := range ops {
+		if strings.HasPrefix(op, "up:") {
+			return i
+		}
+	}
+	return len(ops)
+}
+
+func TestProvisioner_Up_BackendTierLocationChange(t *testing.T) {
+	t.Run("ReconfiguresWhenTheConfiguredLocationHoldsState", func(t *testing.T) {
+		// Given a stale pointer and state at the configured location
+		f, bp := setupTierFixture(t)
+		f.configured = snapshot("backend")
+		f.old = snapshot("old")
+
+		// When Up runs
+		var err error
+		info, _ := captureMessages(t, func(ctx context.Context) {
+			_, err = f.prov.Up(ctx, bp)
+		})
+
+		// Then Up reconfigures before any apply, copies nothing, and reads no old location
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		i := opIndex(f.ops, "reconfigure:backend")
+		if i < 0 || i > firstApply(f.ops) {
+			t.Errorf("Expected a reconfigure before any apply, got %v", f.ops)
+		}
+		if slices.Contains(f.ops, "migrate-location:backend") || slices.Contains(f.ops, "read-pointer:backend@system-terraform/backend") {
+			t.Errorf("Expected no copy and no read of the old location, got %v", f.ops)
+		}
+		if !strings.Contains(info, "namespace system-terraform") {
+			t.Errorf("Expected a message that names the old location, got %q", info)
+		}
+	})
+
+	t.Run("MovesTheStateWhenOnlyTheOldLocationHoldsIt", func(t *testing.T) {
+		// Given a stale pointer, no state at the configured location, and state at the old location
+		f, bp := setupTierFixture(t)
+		f.old = snapshot("backend")
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up reads the old location it detected and moves the state before any apply
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Contains(f.ops, "read-pointer:backend@system-terraform/backend") {
+			t.Errorf("Expected a read of the detected old location, got %v", f.ops)
+		}
+		i := opIndex(f.ops, "migrate-location:backend")
+		if i < 0 || i > firstApply(f.ops) {
+			t.Errorf("Expected a move before any apply, got %v", f.ops)
+		}
+		if slices.Contains(f.ops, "reconfigure:backend") {
+			t.Errorf("Expected no reconfigure, got %v", f.ops)
+		}
+		if f.configured == nil || f.configured.Lineage != "backend" {
+			t.Errorf("Expected the state at the configured location, got %+v", f.configured)
+		}
+	})
+
+	t.Run("MovesOverAnEmptyConfiguredStateWithAnotherLineage", func(t *testing.T) {
+		// Given a stale pointer, an empty state at the configured location, and state at the old location
+		f, bp := setupTierFixture(t)
+		f.configured = &terraforminfra.StateSnapshot{Lineage: "empty", Serial: 1}
+		f.old = snapshot("backend")
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up moves the state to the configured location
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Contains(f.ops, "migrate-location:backend") {
+			t.Errorf("Expected a move, got %v", f.ops)
+		}
+	})
+
+	t.Run("StopsWhenTheCopyDoesNotMatch", func(t *testing.T) {
+		// Given a stale pointer, state at the old location only, and a copy that loses a resource
+		f, bp := setupTierFixture(t)
+		f.old = snapshot("backend")
+		f.copyFn = func(s *terraforminfra.StateSnapshot) *terraforminfra.StateSnapshot {
+			return &terraforminfra.StateSnapshot{Lineage: "other", Serial: 1, Resources: s.Resources - 1}
+		}
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up names the old location and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "does not match") || !strings.Contains(err.Error(), "system-terraform") {
+			t.Fatalf("Expected a mismatch error that names the old location, got %v", err)
+		}
+		if firstApply(f.ops) != len(f.ops) {
+			t.Errorf("Expected no apply, got %v", f.ops)
+		}
+	})
+
+	t.Run("StopsWhenTheConfiguredLocationCannotBeReadOnAReachableCluster", func(t *testing.T) {
+		// Given a stale pointer, a reachable cluster, and a configured location that cannot be read
+		f, bp := setupTierFixture(t)
+		f.readErr = fmt.Errorf("connection refused")
+		f.old = snapshot("backend")
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up returns a read error and neither reconfigures, moves, nor applies
+		if err == nil || !strings.Contains(err.Error(), "could not read the kubernetes backend") {
+			t.Fatalf("Expected a backend read error, got %v", err)
+		}
+		for _, op := range []string{"read-pointer:backend@system-terraform/backend", "reconfigure:backend", "migrate-location:backend"} {
+			if slices.Contains(f.ops, op) {
+				t.Errorf("Expected no %s, got %v", op, f.ops)
+			}
+		}
+		if firstApply(f.ops) != len(f.ops) {
+			t.Errorf("Expected no apply, got %v", f.ops)
+		}
+	})
+
+	t.Run("SkipsWhenTheConfiguredLocationCannotBeReadOnAnUnreachableCluster", func(t *testing.T) {
+		// Given a stale pointer, a cluster that does not answer, and a configured location that cannot be read
+		f, bp := setupTierFixture(t)
+		f.readErr = fmt.Errorf("connection refused")
+		f.old = snapshot("backend")
+		f.mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(context.Context, string, func(string), ...string) error {
+			return fmt.Errorf("connection refused")
+		}
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up reads no old location and neither reconfigures nor moves
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		for _, op := range []string{"read-pointer:backend@system-terraform/backend", "reconfigure:backend", "migrate-location:backend"} {
+			if slices.Contains(f.ops, op) {
+				t.Errorf("Expected no %s, got %v", op, f.ops)
+			}
+		}
+	})
+
+	t.Run("SkipsWhenTheConfiguredNamespaceDoesNotExistYet", func(t *testing.T) {
+		// Given a changed namespace for the backend component that the cluster does not hold yet
+		f, bp := setupTierFixture(t)
+		f.readErr = fmt.Errorf(`namespaces "tfstate-moved" not found`)
+		f.old = snapshot("backend")
+		f.stack.KubernetesNamespaceChangeFunc = func(id string) (string, bool, error) {
+			return "system-terraform", id == "backend", nil
+		}
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up leaves the backend component to the backend pivot
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		for _, op := range []string{"read-pointer:backend@system-terraform/backend", "reconfigure:backend", "migrate-location:backend"} {
+			if slices.Contains(f.ops, op) {
+				t.Errorf("Expected no %s, got %v", op, f.ops)
+			}
+		}
+	})
+
+	t.Run("StopsWhenTheOldLocationCannotBeRead", func(t *testing.T) {
+		// Given a stale pointer, no state at the configured location, and an old namespace that is gone
+		f, bp := setupTierFixture(t)
+		f.oldReadErr = fmt.Errorf(`namespaces "system-terraform" not found`)
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up names the old location, points to the backend pointer, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "namespace system-terraform") {
+			t.Fatalf("Expected an error that names the old location, got %v", err)
+		}
+		if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, ".terraform/backend/terraform.tfstate") {
+			t.Errorf("Expected a remediation that names the backend pointer, got %+v", we)
+		}
+		if firstApply(f.ops) != len(f.ops) {
+			t.Errorf("Expected no apply, got %v", f.ops)
+		}
+	})
+
+	t.Run("ReconfiguresWhenNeitherLocationHoldsState", func(t *testing.T) {
+		// Given a stale pointer and no state at either location
+		f, bp := setupTierFixture(t)
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up reconfigures and copies nothing
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Contains(f.ops, "reconfigure:backend") || slices.Contains(f.ops, "migrate-location:backend") {
+			t.Errorf("Expected a reconfigure and no move, got %v", f.ops)
+		}
+	})
+
+	t.Run("RefusesANewerConfiguredStateWithTheSameLineage", func(t *testing.T) {
+		// Given a stale pointer, an empty configured state, and an old state with the same lineage and a lower serial
+		f, bp := setupTierFixture(t)
+		f.configured = &terraforminfra.StateSnapshot{Lineage: "backend", Serial: 9}
+		f.old = snapshot("backend")
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then Up refuses, moves nothing, and applies nothing
+		if err == nil || !strings.Contains(err.Error(), "same as or newer") {
+			t.Fatalf("Expected a refusal, got %v", err)
+		}
+		if slices.Contains(f.ops, "migrate-location:backend") || firstApply(f.ops) != len(f.ops) {
+			t.Errorf("Expected no move and no apply, got %v", f.ops)
+		}
+	})
+
+	t.Run("ChangesNothingForAMatchingPointer", func(t *testing.T) {
+		// Given a pointer that names the configured location
+		f, bp := setupTierFixture(t)
+		f.stale = false
+
+		// When Up runs
+		if _, err := f.prov.Up(context.Background(), bp); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then Up reads no location
+		if slices.Contains(f.ops, "read-configured:backend") {
+			t.Errorf("Expected no state read, got %v", f.ops)
+		}
+	})
+}
+
+func TestProvisioner_Apply_BackendTierLocationChange(t *testing.T) {
+	t.Run("ReconfiguresTheBackendComponentBeforeTheApply", func(t *testing.T) {
+		// Given a stale pointer and state at the configured location
+		f, bp := setupTierFixture(t)
+		f.configured = snapshot("backend")
+		f.stack.ApplyFunc = func(_ *blueprintv1alpha1.Blueprint, id string) error {
+			f.ops = append(f.ops, "apply:"+id)
+			return nil
+		}
+
+		// When Apply is called for the backend component
+		if err := f.prov.Apply(context.Background(), bp, "backend"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then Apply reconfigures and then applies
+		if !slices.Equal(f.ops, []string{"read-configured:backend", "reconfigure:backend", "apply:backend"}) {
+			t.Errorf("Expected a reconfigure before the apply, got %v", f.ops)
+		}
+	})
+
+	t.Run("DoesNotCheckAComponentOutsideTheBackendTier", func(t *testing.T) {
+		// Given a stale pointer for the backend component
+		f, bp := setupTierFixture(t)
+		f.stack.ApplyFunc = func(_ *blueprintv1alpha1.Blueprint, id string) error {
+			f.ops = append(f.ops, "apply:"+id)
+			return nil
+		}
+
+		// When Apply is called for a component outside the tier
+		if err := f.prov.Apply(context.Background(), bp, "hello"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then Apply reads no location
+		if !slices.Equal(f.ops, []string{"apply:hello"}) {
+			t.Errorf("Expected only the apply, got %v", f.ops)
 		}
 	})
 }

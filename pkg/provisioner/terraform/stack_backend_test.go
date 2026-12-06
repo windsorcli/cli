@@ -3,6 +3,7 @@ package terraform
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +64,216 @@ contexts:
 		// Then it returns no change
 		if err != nil || changed {
 			t.Errorf("Expected no change, got %v, %v", changed, err)
+		}
+	})
+}
+
+func TestTerraformStack_KubernetesLocationChange(t *testing.T) {
+	// setup returns a stack whose backend type is backendType with namespace tfstate-moved, and
+	// whose backend pointer holds pointerJSON.
+	setup := func(t *testing.T, backendType, pointerJSON string) *TerraformStack {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: ` + backendType + `
+        kubernetes:
+          namespace: tfstate-moved`})
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if !strings.HasSuffix(path, "terraform.tfstate") {
+				return nil, os.ErrNotExist
+			}
+			return []byte(pointerJSON), nil
+		}
+		return stack
+	}
+
+	t.Run("ReturnsThePointerLocationWhenTheNamespaceDiffers", func(t *testing.T) {
+		// Given a pointer in namespace system-terraform
+		stack := setup(t, "kubernetes", `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform","secret_suffix":"hello"}}}`)
+
+		// When KubernetesLocationChange is called
+		from, changed, err := stack.KubernetesLocationChange("hello")
+
+		// Then it returns the pointer namespace and suffix
+		want := KubernetesLocation{Namespace: "system-terraform", SecretSuffix: "hello"}
+		if err != nil || !changed || from != want {
+			t.Errorf("Expected %+v and a change, got %+v, %v, %v", want, from, changed, err)
+		}
+		if from.String() != "namespace system-terraform, secret suffix hello" {
+			t.Errorf("Expected the location text, got %q", from.String())
+		}
+	})
+
+	t.Run("ReturnsNoChangeWhenThePointerNamesTheConfiguredNamespace", func(t *testing.T) {
+		// Given a pointer in the configured namespace
+		stack := setup(t, "kubernetes", `{"backend":{"type":"kubernetes","config":{"namespace":"tfstate-moved","secret_suffix":"hello"}}}`)
+
+		// When KubernetesLocationChange is called
+		_, changed, err := stack.KubernetesLocationChange("hello")
+
+		// Then it returns no change
+		if err != nil || changed {
+			t.Errorf("Expected no change, got %v, %v", changed, err)
+		}
+	})
+
+	t.Run("ReturnsNoChangeForALocalPointer", func(t *testing.T) {
+		// Given a pointer to the local backend
+		stack := setup(t, "kubernetes", `{"backend":{"type":"local","config":{"path":"/state/hello.tfstate"}}}`)
+
+		// When KubernetesLocationChange is called
+		_, changed, err := stack.KubernetesLocationChange("hello")
+
+		// Then it returns no change
+		if err != nil || changed {
+			t.Errorf("Expected no change, got %v, %v", changed, err)
+		}
+	})
+
+	t.Run("ReturnsNoChangeWhenTheConfiguredBackendIsNotKubernetes", func(t *testing.T) {
+		// Given the local backend configured and a kubernetes pointer in another namespace
+		stack := setup(t, "local", `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform"}}}`)
+
+		// When KubernetesLocationChange is called
+		_, changed, err := stack.KubernetesLocationChange("hello")
+
+		// Then it returns no change
+		if err != nil || changed {
+			t.Errorf("Expected no change, got %v, %v", changed, err)
+		}
+	})
+}
+
+func TestTerraformStack_ReconfiguredStateSnapshot(t *testing.T) {
+	// setup returns a stack on the kubernetes backend whose backend pointer for remote/path holds
+	// pointer. A terraform init writes a pointer at the configured location, as terraform does. The
+	// returned funcs read the pointer and the args of every init.
+	setup := func(t *testing.T, pointer string) (*TerraformStack, func() string, func() [][]string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: kubernetes
+        kubernetes:
+          namespace: tfstate-moved`})
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		tfDataDir, err := mocks.Runtime.TerraformProvider.GetTFDataDir("remote/path")
+		if err != nil {
+			t.Fatalf("GetTFDataDir: %v", err)
+		}
+		pointerPath := filepath.Join(filepath.FromSlash(tfDataDir), "terraform.tfstate")
+		files := map[string][]byte{pointerPath: []byte(pointer)}
+		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if data, ok := files[path]; ok {
+				return data, nil
+			}
+			if path == pointerPath {
+				return nil, os.ErrNotExist
+			}
+			return os.ReadFile(path)
+		}
+		mocks.Shims.WriteFile = func(path string, data []byte, _ os.FileMode) error {
+			files[path] = data
+			return nil
+		}
+		mocks.Shims.Remove = func(path string) error {
+			delete(files, path)
+			return nil
+		}
+		var inits [][]string
+		mocks.Shell.ExecSilentWithEnvFunc = func(_ string, _ map[string]string, args ...string) (string, error) {
+			if len(args) >= 2 && args[1] == "init" {
+				inits = append(inits, args)
+				files[pointerPath] = []byte(`{"backend":{"type":"kubernetes","config":{"namespace":"tfstate-moved"}}}`)
+			}
+			return "", nil
+		}
+		mocks.Shell.ExecCaptureWithEnvFunc = func(_ string, _ map[string]string, _ ...string) (string, error) {
+			return `{"lineage":"abc","serial":3,"resources":[{}]}`, nil
+		}
+		return stack, func() string { return string(files[pointerPath]) }, func() [][]string { return inits }
+	}
+	const stalePointer = `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform","secret_suffix":"old"}}}`
+
+	t.Run("ConfiguredStateSnapshotReadsTheConfiguredLocation", func(t *testing.T) {
+		// Given a pointer to an old namespace
+		stack, read, inits := setup(t, stalePointer)
+
+		// When ConfiguredStateSnapshot is called
+		snapshot, err := stack.ConfiguredStateSnapshot(createTestBlueprint(), "remote/path")
+
+		// Then it reconfigures against the configured namespace and keeps the old pointer
+		if err != nil || snapshot == nil || snapshot.Lineage != "abc" {
+			t.Fatalf("Expected lineage abc, got %+v, %v", snapshot, err)
+		}
+		got := inits()
+		if len(got) != 1 || !slices.Contains(got[0], "-reconfigure") || !slices.Contains(got[0], "-backend-config=namespace=tfstate-moved") {
+			t.Errorf("Expected one -reconfigure init against tfstate-moved, got %v", got)
+		}
+		if slices.Contains(got[0], "-migrate-state") {
+			t.Errorf("Expected no -migrate-state, got %v", got[0])
+		}
+		if read() != stalePointer {
+			t.Errorf("Expected the old pointer, got %q", read())
+		}
+	})
+
+	t.Run("KubernetesStateSnapshotReadsTheGivenLocation", func(t *testing.T) {
+		// Given a pointer to an old namespace and secret suffix
+		stack, read, inits := setup(t, stalePointer)
+
+		// When KubernetesStateSnapshot is called with the old location
+		location := KubernetesLocation{Namespace: "system-terraform", SecretSuffix: "old"}
+		snapshot, err := stack.KubernetesStateSnapshot(createTestBlueprint(), "remote/path", location)
+
+		// Then it reconfigures against the old location and keeps the old pointer
+		if err != nil || snapshot == nil || snapshot.Lineage != "abc" {
+			t.Fatalf("Expected lineage abc, got %+v, %v", snapshot, err)
+		}
+		got := inits()
+		if len(got) != 1 || !slices.Contains(got[0], "-reconfigure") {
+			t.Fatalf("Expected one -reconfigure init, got %v", got)
+		}
+		for _, arg := range []string{"-backend-config=namespace=system-terraform", "-backend-config=secret_suffix=old"} {
+			if !slices.Contains(got[0], arg) {
+				t.Errorf("Expected init args to contain %q, got %v", arg, got[0])
+			}
+		}
+		if slices.Contains(got[0], "-backend-config=namespace=tfstate-moved") {
+			t.Errorf("Expected no configured namespace, got %v", got[0])
+		}
+		if read() != stalePointer {
+			t.Errorf("Expected the old pointer, got %q", read())
+		}
+	})
+
+	t.Run("ReconfigureBackendPointsThePointerAtTheConfiguredLocation", func(t *testing.T) {
+		// Given a pointer to an old namespace
+		stack, read, inits := setup(t, stalePointer)
+
+		// When ReconfigureBackend is called
+		if err := stack.ReconfigureBackend(createTestBlueprint(), "remote/path"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then it runs init -reconfigure against the configured namespace and does not migrate
+		got := inits()
+		if len(got) != 1 || !slices.Contains(got[0], "-reconfigure") || !slices.Contains(got[0], "-backend-config=namespace=tfstate-moved") {
+			t.Fatalf("Expected one -reconfigure init against tfstate-moved, got %v", got)
+		}
+		if slices.Contains(got[0], "-migrate-state") {
+			t.Errorf("Expected no -migrate-state, got %v", got[0])
+		}
+		if !strings.Contains(read(), "tfstate-moved") {
+			t.Errorf("Expected the pointer at tfstate-moved, got %q", read())
 		}
 	})
 }
@@ -264,6 +475,165 @@ contexts:
 		}
 		if count != 1 || slices.Contains(got, "-reconfigure") {
 			t.Errorf("Expected the caller's flags only, got %v", got)
+		}
+	})
+}
+
+func TestTerraformStack_kubernetesLocationChange(t *testing.T) {
+	// setup returns a stack whose configured backend type is backendType and whose backend pointer
+	// holds pointerJSON.
+	setup := func(t *testing.T, backendType, pointerJSON string) *TerraformStack {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: ` + backendType})
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		stack.shims = mocks.Shims
+		mocks.Shims.ReadFile = func(string) ([]byte, error) {
+			if pointerJSON == "" {
+				return nil, os.ErrNotExist
+			}
+			return []byte(pointerJSON), nil
+		}
+		return stack
+	}
+	vars := map[string]string{"TF_DATA_DIR": "/tmp/scratch/.terraform/dns"}
+	argsFor := func(namespace string, initArgs ...string) *envvars.TerraformArgs {
+		return &envvars.TerraformArgs{InitArgs: initArgs, KubernetesNamespace: namespace}
+	}
+
+	cases := []struct {
+		name        string
+		backendType string
+		pointer     string
+		args        *envvars.TerraformArgs
+		wantChanged bool
+		wantFrom    KubernetesLocation
+	}{
+		{
+			name:        "NamespaceDiffers",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform","secret_suffix":"dns"}}}`,
+			args:        argsFor("tfstate", "-backend-config=secret_suffix=dns"),
+			wantChanged: true,
+			wantFrom:    KubernetesLocation{Namespace: "system-terraform", SecretSuffix: "dns"},
+		},
+		{
+			name:        "SuffixDiffers",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"tfstate","secret_suffix":"old"}}}`,
+			args:        argsFor("tfstate", "-backend-config=secret_suffix=dns"),
+			wantChanged: true,
+			wantFrom:    KubernetesLocation{Namespace: "tfstate", SecretSuffix: "old"},
+		},
+		{
+			name:        "MissingPointerNamespaceMeansDefault",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":null,"secret_suffix":"dns"}}}`,
+			args:        argsFor("", "-backend-config=namespace=tfstate", "-backend-config=secret_suffix=dns"),
+			wantChanged: true,
+			wantFrom:    KubernetesLocation{Namespace: "default", SecretSuffix: "dns"},
+		},
+		{
+			name:        "LocationsMatch",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"tfstate","secret_suffix":"dns"}}}`,
+			args:        argsFor("tfstate", "-backend-config=secret_suffix=dns"),
+		},
+		{
+			name:        "NoNamespaceConfigured",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform","secret_suffix":"dns"}}}`,
+			args:        argsFor("", "-backend-config=secret_suffix=dns"),
+		},
+		{
+			name:        "NoSuffixConfigured",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"tfstate","secret_suffix":"old"}}}`,
+			args:        argsFor("tfstate"),
+		},
+		{
+			name:        "LocalPointer",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"local","config":{"path":"/state/dns.tfstate"}}}`,
+			args:        argsFor("tfstate"),
+		},
+		{
+			name:        "NoPointer",
+			backendType: "kubernetes",
+			args:        argsFor("tfstate"),
+		},
+		{
+			name:        "PointerDoesNotParse",
+			backendType: "kubernetes",
+			pointer:     "{",
+			args:        argsFor("tfstate"),
+		},
+		{
+			name:        "ConfiguredBackendIsLocal",
+			backendType: "local",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform"}}}`,
+			args:        argsFor("tfstate"),
+		},
+		{
+			name:        "NoTerraformArgs",
+			backendType: "kubernetes",
+			pointer:     `{"backend":{"type":"kubernetes","config":{"namespace":"system-terraform"}}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a configured backend, a backend pointer, and the init args
+			stack := setup(t, tc.backendType, tc.pointer)
+
+			// When kubernetesLocationChange is called
+			from, changed := stack.kubernetesLocationChange(vars, tc.args)
+
+			// Then it reports a change only when the locations differ
+			if changed != tc.wantChanged || from != tc.wantFrom {
+				t.Errorf("Expected %+v, %v, got %+v, %v", tc.wantFrom, tc.wantChanged, from, changed)
+			}
+		})
+	}
+}
+
+// =============================================================================
+// Test Helpers
+// =============================================================================
+
+func TestBackendArgValue(t *testing.T) {
+	initArgs := []string{"-backend=true", "-backend-config=secret_suffix=dns", "-backend-config=namespace="}
+
+	t.Run("ReturnsTheValueOfASetField", func(t *testing.T) {
+		// When backendArgValue reads a field that initArgs sets
+		value, ok := backendArgValue(initArgs, "secret_suffix")
+
+		// Then it returns the value
+		if !ok || value != "dns" {
+			t.Errorf("Expected dns, got %q, %v", value, ok)
+		}
+	})
+
+	t.Run("ReturnsAnEmptyValueThatIsSet", func(t *testing.T) {
+		// When backendArgValue reads a field that initArgs sets to an empty value
+		value, ok := backendArgValue(initArgs, "namespace")
+
+		// Then it returns the empty value and true
+		if !ok || value != "" {
+			t.Errorf("Expected an empty value and true, got %q, %v", value, ok)
+		}
+	})
+
+	t.Run("ReturnsFalseForAMissingField", func(t *testing.T) {
+		// When backendArgValue reads a field that initArgs does not set
+		_, ok := backendArgValue(initArgs, "config_path")
+
+		// Then it returns false
+		if ok {
+			t.Error("Expected false for a missing field")
 		}
 	})
 }
