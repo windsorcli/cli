@@ -21,7 +21,7 @@ packages:
 - name: docker/cli@v27.4.1
 - name: docker/compose@v5.8.1
 - name: mikefarah/yq@v4.54.3
-- name: goreleaser/goreleaser@v2.20.4
+- name: goreleaser/goreleaser@v2.20.5
 - name: helm/helm@v4.3.2
 - name: 1password/cli@v2.30.3
 - name: fluxcd/flux2@v2.10.1
