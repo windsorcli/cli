@@ -176,8 +176,9 @@ func (i *Provisioner) OnTerraformPostApply(fn func(ctx context.Context, id strin
 // blueprint declares a backend, Up applies the backend components with a local backend first, as
 // applyWithBackendPivot describes. Up refuses a kubernetes backend with no declared backend and no
 // kubeconfig, and a declared backend that names no component. When the run applies the backend tier,
-// Up first moves to local the state that is in another kubernetes backend namespace, as
-// moveNamespaceStateToLocal describes. It checks every component of blueprint, also the components
+// Up first points each backend component at the configured kubernetes backend location, as
+// reconfigureBackendTier describes. Then it moves to local the state that is in another kubernetes
+// backend namespace, as moveNamespaceStateToLocal describes. It checks every component of blueprint, also the components
 // that a kept plan skips. Each component shows as a step under one "Applying terraform" operation. Up does not ask for confirmation; the commands do that.
 // When PlanRun kept a plan, Up applies only the components of the plan and runs the hooks of the
 // skipped components again first, as replayFinished describes. The plan applies to one call.
@@ -203,7 +204,10 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 	}
 	var halted bool
 	err := presenter.Track(ctx, "terraform", "Applying terraform", func(ctx context.Context) error {
-		if len(i.backendTierIDs(applyBlueprint)) > 0 {
+		if tier := i.backendTierIDs(applyBlueprint); len(tier) > 0 {
+			if err := i.reconfigureBackendTier(ctx, applyBlueprint, tier); err != nil {
+				return err
+			}
 			if err := i.moveNamespaceStateToLocal(ctx, blueprint); err != nil {
 				return err
 			}
@@ -219,7 +223,9 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 // Returns an error if terraform is disabled, the stack cannot be initialized, the component is
 // not found, its state is still in another backend, or any terraform operation fails. It also
 // returns an error for a backend tier component when the state of another component is in another
-// kubernetes backend namespace, because the tier apply can delete that namespace.
+// kubernetes backend namespace, because the tier apply can delete that namespace. Before it applies
+// a backend tier component, it points the component at the configured kubernetes backend location,
+// as reconfigureBackendTier describes.
 func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if blueprint == nil {
 		return fmt.Errorf("blueprint not provided")
@@ -249,6 +255,9 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 		if len(moves) > 0 {
 			namespace := i.configHandler.GetString("terraform.backend.kubernetes.namespace")
 			return werror.New(fmt.Sprintf("the terraform state of %s is in namespace %s, not the configured namespace %s, and an apply of %s can delete namespace %s", moves[0].id, moves[0].from, namespace, componentID, moves[0].from), "Run windsor apply to move the state of every component.", nil)
+		}
+		if err := i.reconfigureBackendTier(ctx, blueprint, []string{componentID}); err != nil {
+			return err
 		}
 	}
 	if err := i.TerraformStack.Apply(ctx, blueprint, componentID); err != nil {
