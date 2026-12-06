@@ -6,6 +6,7 @@
 package evaluator
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -173,11 +174,15 @@ func (e *DefaultExpressionEvaluator) toJSONFunction(facetPath string, deferred b
 			if err != nil {
 				return nil, err
 			}
-			jsonBytes, err := json.MarshalIndent(value, "", "  ")
+			jsonBytes, err := e.Shims.JsonMarshal(normalizeYamlResult(value))
 			if err != nil {
 				return nil, werror.Wrap(err, "toJSON() failed to marshal")
 			}
-			return string(jsonBytes), nil
+			var indented bytes.Buffer
+			if err := json.Indent(&indented, jsonBytes, "", "  "); err != nil {
+				return nil, werror.Wrap(err, "toJSON() failed to indent")
+			}
+			return indented.String(), nil
 		},
 		new(func(any) string),
 	)

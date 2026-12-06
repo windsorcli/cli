@@ -1,6 +1,7 @@
 package evaluator_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -963,6 +964,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 					map[string]any{"id": "def", "key": `${secret("vault", "item", "field-b")}`},
 				},
 				"plain":       map[string]any{"b": 2, "a": "x"},
+				"yamlMap":     map[any]any{"name": "x"},
 				"pendingList": []any{map[string]any{"k": "${pending()}"}},
 			}, nil
 		}
@@ -998,6 +1000,33 @@ func TestToJSONNestedExpressions(t *testing.T) {
 		want := "{\n  \"a\": \"x\",\n  \"b\": 2\n}"
 		if result != want {
 			t.Errorf("Expected %s, got %v", want, result)
+		}
+	})
+
+	t.Run("MarshalsMapWithNonStringKeys", func(t *testing.T) {
+		subject := newSubject()
+
+		result, err := subject.Evaluate(`${toJSON(yamlMap)}`, "", nil, false)
+
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		want := "{\n  \"name\": \"x\"\n}"
+		if result != want {
+			t.Errorf("Expected %s, got %v", want, result)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenMarshalFails", func(t *testing.T) {
+		subject := newSubject()
+		subject.(*evaluator.DefaultExpressionEvaluator).Shims.JsonMarshal = func(v any) ([]byte, error) {
+			return nil, errors.New("marshal failed")
+		}
+
+		_, err := subject.Evaluate(`${toJSON(plain)}`, "", nil, false)
+
+		if err == nil || !strings.Contains(err.Error(), "marshal failed") {
+			t.Errorf("Expected marshal error, got: %v", err)
 		}
 	})
 
