@@ -124,20 +124,7 @@ func (s *TerraformStack) StateSnapshot(blueprint *blueprintv1alpha1.Blueprint, c
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return nil, err
 	}
-	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-	pullArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "state", "pull"}
-	output, err := s.runtime.Shell.ExecCaptureWithEnv(terraformCommand, selectTerraformCommandEnv(terraformVars, false, scopedKeys), pullArgs...)
-	if err != nil {
-		return nil, werror.Wrap(err, "error reading terraform state for %s", component.Path)
-	}
-	if strings.TrimSpace(output) == "" {
-		return nil, nil
-	}
-	snapshot, err := parseStateSnapshot([]byte(output))
-	if err != nil {
-		return nil, werror.Wrap(err, "error parsing terraform state for %s", component.Path)
-	}
-	return snapshot, nil
+	return s.pullStateSnapshot(component, terraformVars, scopedKeys)
 }
 
 // BackendPointerType returns the backend type that the backend pointer of the component records.
@@ -301,6 +288,25 @@ func (s *TerraformStack) MigrateComponentState(blueprint *blueprintv1alpha1.Blue
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// pullStateSnapshot runs terraform state pull for an initialized component and parses the output. It
+// returns nil when the backend holds no state.
+func (s *TerraformStack) pullStateSnapshot(component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string) (*StateSnapshot, error) {
+	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
+	pullArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "state", "pull"}
+	output, err := s.runtime.Shell.ExecCaptureWithEnv(terraformCommand, selectTerraformCommandEnv(terraformVars, false, scopedKeys), pullArgs...)
+	if err != nil {
+		return nil, werror.Wrap(err, "error reading terraform state for %s", component.Path)
+	}
+	if strings.TrimSpace(output) == "" {
+		return nil, nil
+	}
+	snapshot, err := parseStateSnapshot([]byte(output))
+	if err != nil {
+		return nil, werror.Wrap(err, "error parsing terraform state for %s", component.Path)
+	}
+	return snapshot, nil
+}
 
 // migrateOneComponent runs `terraform init -migrate-state -force-copy` for a single
 // component, registering any generated backend_override.tf for cleanup via
