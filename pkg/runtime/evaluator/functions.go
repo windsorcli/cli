@@ -1,11 +1,12 @@
 // The built-in functions are the expression helpers that every evaluation registers.
-// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), and split().
+// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), toJSON(), and split().
 // Each factory returns one expr option that checks the argument count and types.
 // The CIDR functions are in cidr.go.
 
 package evaluator
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -135,10 +136,8 @@ func (e *DefaultExpressionEvaluator) yamlStringFunction(facetPath string) expr.O
 	)
 }
 
-// jsonStringFunction returns the jsonString(value) helper, which marshals value to JSON.
-// A map or list argument has its nested ${...} strings resolved first, so the JSON holds the resolved
-// values and not escaped expression text. When a nested expression stays unresolved and deferred is
-// false, the helper returns a DeferredError. Windsor then keeps the whole expression for later.
+// jsonStringFunction returns the jsonString(value) helper, which marshals value to compact JSON.
+// It resolves nested expressions in the argument first, as resolveJSONArgument describes.
 func (e *DefaultExpressionEvaluator) jsonStringFunction(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
 		"jsonString",
@@ -146,19 +145,9 @@ func (e *DefaultExpressionEvaluator) jsonStringFunction(facetPath string, deferr
 			if len(params) != 1 {
 				return nil, fmt.Errorf("jsonString() requires exactly 1 argument, got %d", len(params))
 			}
-			value := params[0]
-			if isStructuredValue(value) && ContainsExpression(value) {
-				resolved, err := e.evaluateValue(value, facetPath, deferred, scope)
-				if err != nil {
-					return nil, err
-				}
-				if ContainsExpression(resolved) {
-					if !deferred {
-						return nil, &DeferredError{Message: "jsonString() argument holds an unresolved expression"}
-					}
-					return nil, fmt.Errorf("jsonString() argument still holds an unresolved expression after evaluation")
-				}
-				value = resolved
+			value, err := e.resolveJSONArgument("jsonString", params[0], facetPath, deferred, scope)
+			if err != nil {
+				return nil, err
 			}
 			jsonBytes, err := e.Shims.JsonMarshal(normalizeYamlResult(value))
 			if err != nil {
@@ -168,6 +157,51 @@ func (e *DefaultExpressionEvaluator) jsonStringFunction(facetPath string, deferr
 		},
 		new(func(any) string),
 	)
+}
+
+// toJSONFunction returns the toJSON(value) helper, which replaces the expr-lang built-in.
+// It marshals value to JSON with a two-space indent, the same output as the built-in.
+// It resolves nested expressions in the argument first, as resolveJSONArgument describes.
+func (e *DefaultExpressionEvaluator) toJSONFunction(facetPath string, deferred bool, scope map[string]any) expr.Option {
+	return expr.Function(
+		"toJSON",
+		func(params ...any) (any, error) {
+			if len(params) != 1 {
+				return nil, fmt.Errorf("toJSON() requires exactly 1 argument, got %d", len(params))
+			}
+			value, err := e.resolveJSONArgument("toJSON", params[0], facetPath, deferred, scope)
+			if err != nil {
+				return nil, err
+			}
+			jsonBytes, err := json.MarshalIndent(value, "", "  ")
+			if err != nil {
+				return nil, werror.Wrap(err, "toJSON() failed to marshal")
+			}
+			return string(jsonBytes), nil
+		},
+		new(func(any) string),
+	)
+}
+
+// resolveJSONArgument evaluates the nested ${...} strings in a map or list argument of a JSON helper.
+// The JSON then holds the resolved values and not escaped expression text, which Windsor cannot parse again.
+// The function returns other values unchanged. When a nested expression stays unresolved and deferred is
+// false, it returns a DeferredError, and Windsor keeps the whole expression for a later pass.
+func (e *DefaultExpressionEvaluator) resolveJSONArgument(name string, value any, facetPath string, deferred bool, scope map[string]any) (any, error) {
+	if !isStructuredValue(value) || !ContainsExpression(value) {
+		return value, nil
+	}
+	resolved, err := e.evaluateValue(value, facetPath, deferred, scope)
+	if err != nil {
+		return nil, err
+	}
+	if ContainsExpression(resolved) {
+		if !deferred {
+			return nil, &DeferredError{Message: name + "() argument holds an unresolved expression"}
+		}
+		return nil, fmt.Errorf("%s() argument still holds an unresolved expression after evaluation", name)
+	}
+	return resolved, nil
 }
 
 // splitFunction returns the split(str, sep) helper, which returns the parts as a list.

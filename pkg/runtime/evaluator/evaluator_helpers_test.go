@@ -952,3 +952,77 @@ func TestJsonStringNestedExpressions(t *testing.T) {
 		assertDeferredExpression(t, result, err, input)
 	})
 }
+
+func TestToJSONNestedExpressions(t *testing.T) {
+	newSubject := func() evaluator.ExpressionEvaluator {
+		mockConfigHandler := config.NewMockConfigHandler()
+		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{
+				"devices": []any{
+					map[string]any{"id": "abc", "key": `${secret("vault", "item", "field-a")}`},
+					map[string]any{"id": "def", "key": `${secret("vault", "item", "field-b")}`},
+				},
+				"plain":       map[string]any{"b": 2, "a": "x"},
+				"pendingList": []any{map[string]any{"k": "${pending()}"}},
+			}, nil
+		}
+		subject := evaluator.NewExpressionEvaluator(mockConfigHandler, "/project", "/template")
+		subject.Register("secret", func(params []any, deferred bool) (any, error) {
+			return "value-of-" + params[2].(string), nil
+		}, new(func(string, string, string) any))
+		return subject
+	}
+
+	t.Run("ResolvesNestedSecretsInListOfMapsBeforeMarshaling", func(t *testing.T) {
+		subject := newSubject()
+
+		result, err := subject.Evaluate(`${toJSON(devices)}`, "", nil, true)
+
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		want := "[\n  {\n    \"id\": \"abc\",\n    \"key\": \"value-of-field-a\"\n  },\n  {\n    \"id\": \"def\",\n    \"key\": \"value-of-field-b\"\n  }\n]"
+		if result != want {
+			t.Errorf("Expected %s, got %v", want, result)
+		}
+	})
+
+	t.Run("KeepsIndentedOutputForPlainValues", func(t *testing.T) {
+		subject := newSubject()
+
+		result, err := subject.Evaluate(`${toJSON(plain)}`, "", nil, false)
+
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		want := "{\n  \"a\": \"x\",\n  \"b\": 2\n}"
+		if result != want {
+			t.Errorf("Expected %s, got %v", want, result)
+		}
+	})
+
+	t.Run("DefersWhenNestedExpressionCannotResolveYet", func(t *testing.T) {
+		subject := newSubject()
+		subject.Register("pending", func(params []any, deferred bool) (any, error) {
+			if !deferred {
+				return nil, &evaluator.DeferredError{}
+			}
+			return "ok", nil
+		}, new(func() any))
+		input := `${toJSON(pendingList)}`
+
+		result, err := subject.Evaluate(input, "", nil, false)
+
+		assertDeferredExpression(t, result, err, input)
+	})
+
+	t.Run("ReturnsErrorForWrongArgumentCount", func(t *testing.T) {
+		subject := newSubject()
+
+		_, err := subject.Evaluate(`${toJSON("a", "b")}`, "", nil, false)
+
+		if err == nil {
+			t.Error("Expected error for two arguments, got nil")
+		}
+	})
+}
