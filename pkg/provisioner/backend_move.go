@@ -155,10 +155,9 @@ func (i *Provisioner) checkBackendMoveReachable(blueprint *blueprintv1alpha1.Blu
 }
 
 // moveBackendState moves the state of each enabled component with a pending move to the configured
-// backend, as moveComponentState describes. A component with no backend pointer moves only when the
-// configured backend holds no state for it. A component whose pointer already names the configured
-// backend but still has a local state file finishes an interrupted move, as finishMove describes.
-// A failed probe of the configured backend returns an error, because -force-copy can overwrite state.
+// backend, as moveComponentState describes. A component with no backend pointer moves the same way.
+// A component whose pointer already names the configured backend but still has a local state file
+// finishes an interrupted move, as finishMove describes.
 func (i *Provisioner) moveBackendState(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint) error {
 	to := i.configuredBackendType()
 	if to == "none" {
@@ -179,17 +178,6 @@ func (i *Provisioner) moveBackendState(ctx context.Context, blueprint *blueprint
 			return err
 		}
 		switch {
-		case from != "" && pointer == "":
-			hasRemote, err := i.HasRemoteState(blueprint, componentID)
-			if err != nil {
-				return backendReadError(to, componentID, err)
-			}
-			if hasRemote {
-				continue
-			}
-			if err := i.moveComponentState(ctx, blueprint, componentID, from, to); err != nil {
-				return err
-			}
 		case from != "":
 			if err := i.moveComponentState(ctx, blueprint, componentID, from, to); err != nil {
 				return err
@@ -268,13 +256,23 @@ func (i *Provisioner) moveNamespaceStateToLocal(ctx context.Context, blueprint *
 
 // moveNamespaceComponentToLocal moves the state of one component from the kubernetes backend
 // namespace from to local with terraform init -migrate-state -force-copy. The caller sets the local
-// backend type. It returns an error when the local copy does not match the old state.
+// backend type. It returns an error before the copy when a local state file blocks it, as
+// checkLocalDestination describes. It returns an error when the local copy does not match the old state.
 func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, from string) error {
 	message := fmt.Sprintf("Moving terraform state of %s from namespace %s to local", componentID, from)
 	return presenter.Track(ctx, "terraform:"+componentID, message, func(ctx context.Context) error {
 		source, err := i.stateSnapshotIn(ctx, blueprint, componentID, "kubernetes")
 		if err != nil {
 			return werror.Wrap(err, "error reading the kubernetes state of %s", componentID)
+		}
+		if source != nil {
+			destination, err := i.TerraformStack.LocalStateSnapshot(componentID)
+			if err != nil {
+				return err
+			}
+			if err := checkLocalDestination(componentID, from, source, destination); err != nil {
+				return err
+			}
 		}
 		if err := i.TerraformStack.MigrateComponentState(blueprint, componentID); err != nil {
 			return err
@@ -283,6 +281,114 @@ func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, bluepri
 			return nil
 		}
 		return i.verifyStateCopy(ctx, blueprint, componentID, source, "kubernetes", "local")
+	})
+}
+
+// reconfigureBackendTier points each backend tier component in ids at the configured kubernetes
+// backend location when its backend pointer names another namespace or secret suffix. It does
+// nothing when the configured backend type is not kubernetes. For each such component:
+//   - It skips the component when it cannot read the configured location and the cluster is not
+//     reachable or the namespace changed. The backend pivot creates the new namespace and moves the
+//     state. It returns an error for any other failed read.
+//   - It reconfigures with no copy when the configured location holds resources.
+//   - It returns an error when it cannot read the location in the pointer.
+//   - It moves the state when only the location in the pointer holds resources, as
+//     moveTierComponentState describes.
+//   - It reconfigures with no copy when neither location holds resources.
+func (i *Provisioner) reconfigureBackendTier(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, ids []string) error {
+	if i.configuredBackendType() != "kubernetes" {
+		return nil
+	}
+	if err := i.ensureTerraformStack(); err != nil {
+		return err
+	}
+	if i.TerraformStack == nil {
+		return nil
+	}
+	for _, id := range ids {
+		previous, changed, err := i.TerraformStack.KubernetesLocationChange(id)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			continue
+		}
+		configured, err := i.TerraformStack.ConfiguredStateSnapshot(blueprint, id)
+		if err != nil {
+			skip, checkErr := i.skipUnreadableTierLocation(id)
+			if checkErr != nil {
+				return checkErr
+			}
+			if skip {
+				continue
+			}
+			return backendReadError("kubernetes", id, err)
+		}
+		if configured != nil && configured.Resources > 0 {
+			if err := i.TerraformStack.ReconfigureBackend(blueprint, id); err != nil {
+				return err
+			}
+			presenter.Message(ctx, fmt.Sprintf("Pointed the backend of %s at the configured location, which holds its state. The state at %s stays.", id, previous))
+			continue
+		}
+		source, err := i.TerraformStack.KubernetesStateSnapshot(blueprint, id, previous)
+		if err != nil {
+			return werror.New(
+				fmt.Sprintf("could not read the terraform state of %s at %s, which its backend pointer names: %v", id, previous, err),
+				fmt.Sprintf("The configured location holds no state for %s. When the old location no longer exists, remove the backend pointer .terraform/%s/terraform.tfstate in the context directory. Then run the command again.", id, id),
+				err,
+			)
+		}
+		if source == nil || source.Resources == 0 {
+			if err := i.TerraformStack.ReconfigureBackend(blueprint, id); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := i.moveTierComponentState(ctx, blueprint, id, previous.String(), source, configured); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// skipUnreadableTierLocation reports whether reconfigureBackendTier skips a backend tier component
+// whose configured location it cannot read. It returns true when the cluster is not reachable or the
+// kubernetes namespace of the component changed.
+func (i *Provisioner) skipUnreadableTierLocation(id string) (bool, error) {
+	if !i.clusterReachable() {
+		return true, nil
+	}
+	_, changed, err := i.TerraformStack.KubernetesNamespaceChange(id)
+	return changed, err
+}
+
+// moveTierComponentState moves the state of a backend tier component from the location in its
+// backend pointer to the configured kubernetes backend location. It copies only when
+// moveDestinationCheck allows it, and returns an error otherwise. It reads the configured location
+// after the copy and returns an error when the copy does not match, as stateCopyMatches describes.
+func (i *Provisioner) moveTierComponentState(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, id, previous string, source, destination *terraforminfra.StateSnapshot) error {
+	copyState, err := moveDestinationCheck(id, previous, "configured location", "set the kubernetes backend configuration back to "+previous, source, destination)
+	if err != nil {
+		return err
+	}
+	if !copyState {
+		return werror.New(
+			fmt.Sprintf("the configured kubernetes backend location of %s holds state that is the same as or newer than its state at %s (%s; %s)", id, previous, describeState(previous, source), describeState("configured location", destination)),
+			"Windsor moved no state. Choose the state to keep and remove the other one. Then run the command again.",
+			nil,
+		)
+	}
+	message := fmt.Sprintf("Moving terraform state of %s from %s to the configured location", id, previous)
+	return presenter.Track(ctx, "terraform:"+id, message, func(ctx context.Context) error {
+		if err := i.MigrateComponentState(blueprint, id); err != nil {
+			return err
+		}
+		copied, err := i.TerraformStack.ConfiguredStateSnapshot(blueprint, id)
+		if err != nil {
+			return werror.Wrap(err, "error reading the terraform state of %s after the move", id)
+		}
+		return stateCopyError(id, source, copied, previous, "the configured location")
 	})
 }
 
@@ -303,7 +409,7 @@ func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *bluepri
 	if err != nil {
 		return backendReadError(to, componentID, err)
 	}
-	copyState, err := moveDestinationCheck(componentID, from, to, source, destination)
+	copyState, err := moveDestinationCheck(componentID, from, to, "set terraform.backend.type to "+from, source, destination)
 	if err != nil {
 		return err
 	}
@@ -371,14 +477,7 @@ func (i *Provisioner) verifyStateCopy(ctx context.Context, blueprint *blueprintv
 	if err != nil {
 		return werror.Wrap(err, "error reading the %s state of %s after the move", to, componentID)
 	}
-	if !stateCopyMatches(source, copied) {
-		return werror.New(
-			fmt.Sprintf("the %s state of %s does not match its %s state after the move (%s; %s)", to, componentID, from, describeState(from, source), describeState(to, copied)),
-			fmt.Sprintf("Windsor keeps the %s state. Compare the two states, then run the command again.", from),
-			nil,
-		)
-	}
-	return nil
+	return stateCopyError(componentID, source, copied, from, to)
 }
 
 // stateSnapshotIn reads the state of the component in the backend type. It reads the local state file
@@ -484,6 +583,19 @@ func stateCopyMatches(source, copied *terraforminfra.StateSnapshot) bool {
 	return source.Digest != "" && copied.Digest == source.Digest
 }
 
+// stateCopyError returns an error when copied does not match source, as stateCopyMatches describes.
+// The error gives both states, and says that the from location keeps the state.
+func stateCopyError(componentID string, source, copied *terraforminfra.StateSnapshot, from, to string) error {
+	if stateCopyMatches(source, copied) {
+		return nil
+	}
+	return werror.New(
+		fmt.Sprintf("the terraform state of %s at %s does not match its state at %s after the move (%s; %s)", componentID, to, from, describeState(from, source), describeState(to, copied)),
+		fmt.Sprintf("Windsor keeps the state at %s. Compare the two states, then run the command again.", from),
+		nil,
+	)
+}
+
 // describeState returns the backend type and the lineage, serial, and resource count of snapshot. It
 // returns the backend type and "read back empty" for a nil snapshot.
 func describeState(backendType string, snapshot *terraforminfra.StateSnapshot) string {
@@ -502,7 +614,8 @@ func describeState(backendType string, snapshot *terraforminfra.StateSnapshot) s
 //
 // It returns false when the destination has the source lineage and the same or a higher serial. It
 // returns an error for any other destination, because the operator must choose one of the two states.
-func moveDestinationCheck(componentID, from, to string, source, destination *terraforminfra.StateSnapshot) (bool, error) {
+// The error tells the operator to do keep to keep the from state.
+func moveDestinationCheck(componentID, from, to, keep string, source, destination *terraforminfra.StateSnapshot) (bool, error) {
 	if destination == nil {
 		return true, nil
 	}
@@ -514,7 +627,23 @@ func moveDestinationCheck(componentID, from, to string, source, destination *ter
 	}
 	return false, werror.New(
 		fmt.Sprintf("the %s state of %s has another lineage than its %s state (%s; %s)", to, componentID, from, describeState(from, source), describeState(to, destination)),
-		fmt.Sprintf("Windsor copied nothing. Choose the state to keep and remove the other one. Then run the command again. To keep the %s state, set terraform.backend.type to %s.", from, from),
+		fmt.Sprintf("Windsor copied nothing. Choose the state to keep and remove the other one. Then run the command again. To keep the %s state, %s.", from, keep),
+		nil,
+	)
+}
+
+// checkLocalDestination returns an error when a local state file blocks a copy of source from the
+// kubernetes backend, as moveDestinationCheck describes. A local state with the source lineage and a
+// higher serial also blocks the copy, because -force-copy writes the older source over it. namespace
+// is the kubernetes namespace that holds source.
+func checkLocalDestination(componentID, namespace string, source, destination *terraforminfra.StateSnapshot) error {
+	copyState, err := moveDestinationCheck(componentID, "kubernetes", "local", "set terraform.backend.kubernetes.namespace back to "+namespace, source, destination)
+	if err != nil || copyState || destination.Serial <= source.Serial {
+		return err
+	}
+	return werror.New(
+		fmt.Sprintf("the local state of %s is newer than its kubernetes state (%s; %s)", componentID, describeState("kubernetes", source), describeState("local", destination)),
+		"Windsor moved no state. Choose the state to keep and remove the other one. Then run the command again.",
 		nil,
 	)
 }

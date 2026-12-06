@@ -1116,10 +1116,6 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 		mockStack.HasLocalStateWithResourcesFunc = func(componentID string) (bool, error) {
 			return true, nil
 		}
-		mockStack.HasRemoteStateFunc = func(_ *blueprintv1alpha1.Blueprint, componentID string) (bool, error) {
-			ops = append(ops, fmt.Sprintf("probe-remote:%s", componentID))
-			return false, nil
-		}
 		snapshot := &terraforminfra.StateSnapshot{Lineage: "l", Serial: 3, Resources: 2}
 		migrated := map[string]bool{}
 		mockStack.LocalStateSnapshotFunc = func(string) (*terraforminfra.StateSnapshot, error) { return snapshot, nil }
@@ -1155,7 +1151,6 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 
 		// Then each component reads the destination, inits locally, migrates, and drops local state before Up
 		expected := []string{
-			"probe-remote:network",
 			"set:azurerm",
 			"set:azurerm",
 			"set:local",
@@ -1165,7 +1160,6 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 			"set:azurerm",
 			"set:azurerm",
 			"remove-local:network",
-			"probe-remote:cluster",
 			"set:azurerm",
 			"set:azurerm",
 			"set:local",
@@ -1282,7 +1276,7 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 	})
 
 	t.Run("AbortsOnProbeFailureToAvoidSilentStateOverwrite", func(t *testing.T) {
-		// Given local state and a remote state probe that fails
+		// Given local state and a remote state read that fails
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1304,8 +1298,11 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 		mockStack.HasLocalStateWithResourcesFunc = func(_ string) (bool, error) {
 			return true, nil
 		}
-		mockStack.HasRemoteStateFunc = func(_ *blueprintv1alpha1.Blueprint, _ string) (bool, error) {
-			return false, fmt.Errorf("auth timeout")
+		mockStack.LocalStateSnapshotFunc = func(string) (*terraforminfra.StateSnapshot, error) {
+			return &terraforminfra.StateSnapshot{Lineage: "l", Serial: 3, Resources: 2}, nil
+		}
+		mockStack.StateSnapshotFunc = func(*blueprintv1alpha1.Blueprint, string) (*terraforminfra.StateSnapshot, error) {
+			return nil, fmt.Errorf("auth timeout")
 		}
 		migrateCalled := false
 		mockStack.MigrateComponentStateFunc = func(_ *blueprintv1alpha1.Blueprint, _ string) error {
@@ -1333,10 +1330,10 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 		_, err := prov.Up(context.Background(), bp)
 		// Then Up aborts with remediation and no state operation runs
 		if err == nil {
-			t.Fatal("Expected Up to fail on recovery probe error, got nil")
+			t.Fatal("Expected Up to fail on the remote state read error, got nil")
 		}
 		if !strings.Contains(err.Error(), "auth timeout") {
-			t.Errorf("Expected error to wrap underlying probe error, got: %v", err)
+			t.Errorf("Expected error to wrap the underlying read error, got: %v", err)
 		}
 		if !strings.Contains(err.Error(), "could not read the azurerm backend") {
 			t.Errorf("Expected error to name the backend it could not read, got: %v", err)

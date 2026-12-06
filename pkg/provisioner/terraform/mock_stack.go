@@ -29,6 +29,10 @@ type MockStack struct {
 	StateSnapshotFunc               func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerTypeFunc          func(componentID string) (string, error)
 	KubernetesNamespaceChangeFunc   func(componentID string) (string, bool, error)
+	KubernetesLocationChangeFunc    func(componentID string) (KubernetesLocation, bool, error)
+	ConfiguredStateSnapshotFunc     func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
+	KubernetesStateSnapshotFunc     func(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error)
+	ReconfigureBackendFunc          func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PostApplyFunc                   func(fns ...func(ctx context.Context, id string) error)
 	DestroyAllFunc                  func(blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	PlanFunc                        func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
@@ -152,6 +156,38 @@ func (m *MockStack) KubernetesNamespaceChange(componentID string) (string, bool,
 		return m.KubernetesNamespaceChangeFunc(componentID)
 	}
 	return "", false, nil
+}
+
+// KubernetesLocationChange is a mock implementation of the KubernetesLocationChange method.
+func (m *MockStack) KubernetesLocationChange(componentID string) (KubernetesLocation, bool, error) {
+	if m.KubernetesLocationChangeFunc != nil {
+		return m.KubernetesLocationChangeFunc(componentID)
+	}
+	return KubernetesLocation{}, false, nil
+}
+
+// ConfiguredStateSnapshot is a mock implementation of the ConfiguredStateSnapshot method.
+func (m *MockStack) ConfiguredStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error) {
+	if m.ConfiguredStateSnapshotFunc != nil {
+		return m.ConfiguredStateSnapshotFunc(blueprint, componentID)
+	}
+	return nil, nil
+}
+
+// KubernetesStateSnapshot is a mock implementation of the KubernetesStateSnapshot method.
+func (m *MockStack) KubernetesStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error) {
+	if m.KubernetesStateSnapshotFunc != nil {
+		return m.KubernetesStateSnapshotFunc(blueprint, componentID, location)
+	}
+	return nil, nil
+}
+
+// ReconfigureBackend is a mock implementation of the ReconfigureBackend method.
+func (m *MockStack) ReconfigureBackend(blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
+	if m.ReconfigureBackendFunc != nil {
+		return m.ReconfigureBackendFunc(blueprint, componentID)
+	}
+	return nil
 }
 
 // PostApply is a mock implementation of the PostApply method.
