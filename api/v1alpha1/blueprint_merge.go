@@ -246,7 +246,7 @@ func (b *Blueprint) RemoveFluxSystem(removal FluxSystem) error {
 }
 
 // UpsertFluxSystem merges sys into the FluxSystem with the same Name, or appends sys when none exists.
-// On a match, DependsOn is the union of both lists, and Secrets merge per data key.
+// On a match, DependsOn is the union of both lists, and Secrets and ConfigMaps merge per data key.
 // Install and Resources deep-merge through MergeFluxInstall and MergeFluxVariants.
 // StrategicMerge uses this to combine FluxSystems from different sources without losing either side.
 func (b *Blueprint) UpsertFluxSystem(sys FluxSystem) error {
@@ -261,6 +261,7 @@ func (b *Blueprint) UpsertFluxSystem(sys FluxSystem) error {
 			merged.Install = MergeFluxInstall(existing.Install, sys.Install)
 			merged.Resources = MergeFluxVariants(existing.Resources, sys.Resources)
 			merged.Secrets = mergeSecretData(existing.Secrets, sys.Secrets)
+			merged.ConfigMaps = MergeConfigMapEntries(existing.ConfigMaps, sys.ConfigMaps)
 			b.FluxSystems[i] = merged
 			return nil
 		}
@@ -521,6 +522,35 @@ func ToSliceAny(v any) []any {
 	return out
 }
 
+// MergeConfigMapEntries unions two ConfigMap maps by name and mutates neither input. For an entry in
+// both maps, it unions the namespaces and appends the files. Overlay wins per data key and per file
+// key, and on a non-empty input. It returns nil when both maps are empty.
+func MergeConfigMapEntries(base, overlay map[string]ConfigMapEntry) map[string]ConfigMapEntry {
+	if len(base) == 0 && len(overlay) == 0 {
+		return nil
+	}
+	out := cloneConfigMapData(base)
+	if out == nil {
+		out = make(map[string]ConfigMapEntry, len(overlay))
+	}
+	for name, entry := range overlay {
+		merged := out[name]
+		for _, ns := range entry.Namespaces {
+			if !slices.Contains(merged.Namespaces, ns) {
+				merged.Namespaces = append(merged.Namespaces, ns)
+			}
+		}
+		merged.Data = overlayStringMap(merged.Data, entry.Data)
+		merged.FileData = overlayStringMap(merged.FileData, entry.FileData)
+		merged.Files = append(merged.Files, entry.Files...)
+		if entry.Input != "" {
+			merged.Input = entry.Input
+		}
+		out[name] = merged
+	}
+	return out
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
@@ -746,4 +776,17 @@ func isEmptyMergeValue(v any) bool {
 		return rv.Len() == 0
 	}
 	return false
+}
+
+// overlayStringMap copies overlay into base and returns base. It allocates base when base is nil and
+// overlay is not empty.
+func overlayStringMap(base, overlay map[string]string) map[string]string {
+	if len(overlay) == 0 {
+		return base
+	}
+	if base == nil {
+		base = make(map[string]string, len(overlay))
+	}
+	maps.Copy(base, overlay)
+	return base
 }

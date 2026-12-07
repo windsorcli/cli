@@ -112,7 +112,8 @@ properties:
       compile to an install Kustomization plus resources-variant Kustomizations.
       Distinct from 'kustomize:' (1:1 passthrough). See the flux: shape in the
       [Blueprint reference](blueprint.md): name (required), path, source, enabled,
-      destroy, when, dependsOn, strategy, ordinal, install, resources, secrets.
+      destroy, when, dependsOn, strategy, ordinal, install, resources, secrets,
+      configMaps.
       'secrets' maps <secret-name> to a data map of <key>: <value>, where each
       value is an expression resolved at apply time — a ${...} reference to any
       config property, a secret() call, or an env("NAME") lookup (nil when

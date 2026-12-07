@@ -778,6 +778,48 @@ properties:
             Kubernetes Secrets for this system, keyed by Secret name. Removing an
             entry prunes the corresponding cluster Secret on next apply; changing
             an entry's resolved data rolls workloads that reference it.
+        configMaps:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              namespaces:
+                type: array
+                items:
+                  type: string
+                description: |
+                  Namespaces to place this ConfigMap into. Empty means the single
+                  namespace that the owning kustomization creates. Each named
+                  namespace must be one that the kustomization creates.
+              data:
+                type: object
+                additionalProperties:
+                  type: string
+                description: |
+                  ConfigMap data. Each value is an expression with facet scope. A
+                  value that references a sensitive property is an error.
+              files:
+                type: array
+                items:
+                  type: string
+                description: |
+                  Glob patterns. Each pattern is an expression. A './' or '../'
+                  pattern matches under the template root, from the folder of the
+                  facet file. Any other relative pattern matches under the project
+                  root. Each match becomes a data key named by its base name. A
+                  later pattern replaces the keys of an earlier pattern.
+              input:
+                type: string
+                description: |
+                  Expression whose value templates the matched template-root
+                  files, as yamlString(path, input) does. The CLI never templates
+                  project-root files.
+          description: |
+            Kubernetes ConfigMaps for this system, keyed by ConfigMap name. The CLI
+            applies each ConfigMap before the owning kustomization. Removing an
+            entry prunes the cluster ConfigMap on the next apply. A change to the
+            data rolls the workloads that read the ConfigMap.
   substitutions:
     type: object
     additionalProperties:

@@ -61,6 +61,39 @@ func (s SecretEntry) DeepCopy() SecretEntry {
 	}
 }
 
+// ConfigMapEntry is one `configMaps:` entry on a flux system tier. It backs a Kubernetes ConfigMap
+// and names the namespaces that receive it, with the same namespace rules as SecretEntry.
+// Data values are expressions with facet scope. Files are glob patterns: a "./" or "../" pattern
+// matches under the template root, and any other pattern matches under the project root.
+// Input turns on templating of template-root files only. FileData holds the expanded file contents.
+type ConfigMapEntry struct {
+	// Namespaces are the namespaces to place this ConfigMap into.
+	Namespaces []string `yaml:"namespaces,omitempty"`
+
+	// Data maps each ConfigMap data key to an expression.
+	Data map[string]string `yaml:"data,omitempty"`
+
+	// Files are glob patterns whose matches become data keys named by base name.
+	Files []string `yaml:"files,omitempty"`
+
+	// Input is an expression whose value templates the matched template-root files.
+	Input string `yaml:"input,omitempty"`
+
+	// FileData maps each file key to its content, and the composer sets it.
+	FileData map[string]string `yaml:"-"`
+}
+
+// DeepCopy returns a deep copy of the ConfigMapEntry, sharing no slice or map with the original.
+func (c ConfigMapEntry) DeepCopy() ConfigMapEntry {
+	return ConfigMapEntry{
+		Namespaces: slices.Clone(c.Namespaces),
+		Data:       maps.Clone(c.Data),
+		Files:      slices.Clone(c.Files),
+		Input:      c.Input,
+		FileData:   maps.Clone(c.FileData),
+	}
+}
+
 // Decryption configures in-cluster decryption of a Kustomization's manifests, mapping to Flux's
 // spec.decryption. When set, kustomize-controller decrypts encrypted files in the source with the
 // referenced key Secret during reconciliation; leaving it nil keeps Flux's default of no decryption.
@@ -431,6 +464,9 @@ type Kustomization struct {
 	// Secrets maps Secret names to entries on a compiled tier, and is never marshaled.
 	Secrets map[string]SecretEntry `yaml:"-"`
 
+	// ConfigMaps maps ConfigMap names to entries on a compiled tier, and is never marshaled.
+	ConfigMaps map[string]ConfigMapEntry `yaml:"-"`
+
 	// Decryption maps to Flux's spec.decryption. Nil leaves decryption unset.
 	Decryption *Decryption `yaml:"decryption,omitempty"`
 }
@@ -483,6 +519,9 @@ type FluxSystem struct {
 
 	// Secrets declares Kubernetes Secrets for this system, keyed by Secret name.
 	Secrets map[string]SecretEntry `yaml:"secrets,omitempty"`
+
+	// ConfigMaps declares Kubernetes ConfigMaps for this system, keyed by ConfigMap name.
+	ConfigMaps map[string]ConfigMapEntry `yaml:"configMaps,omitempty"`
 }
 
 // FluxVariant is one resources-tier Kustomization of a system. It reuses Kustomization for its
@@ -676,6 +715,7 @@ func (k *Kustomization) DeepCopy() *Kustomization {
 		Substitutions:    maps.Clone(k.Substitutions),
 		Substitute:       maps.Clone(k.Substitute),
 		Secrets:          cloneSecretData(k.Secrets),
+		ConfigMaps:       cloneConfigMapData(k.ConfigMaps),
 		Decryption:       k.Decryption.DeepCopy(),
 	}
 }
@@ -722,6 +762,7 @@ func (s *FluxSystem) DeepCopy() *FluxSystem {
 		Install:          s.Install.DeepCopy(),
 		Resources:        resourcesCopy,
 		Secrets:          cloneSecretData(s.Secrets),
+		ConfigMaps:       cloneConfigMapData(s.ConfigMaps),
 	}
 }
 
@@ -736,6 +777,19 @@ func cloneSecretData(in map[string]SecretEntry) map[string]SecretEntry {
 		return nil
 	}
 	out := make(map[string]SecretEntry, len(in))
+	for name, entry := range in {
+		out[name] = entry.DeepCopy()
+	}
+	return out
+}
+
+// cloneConfigMapData deep-copies a ConfigMap map (ConfigMap name -> ConfigMapEntry) so a clone shares
+// no slice or map with the original.
+func cloneConfigMapData(in map[string]ConfigMapEntry) map[string]ConfigMapEntry {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]ConfigMapEntry, len(in))
 	for name, entry := range in {
 		out[name] = entry.DeepCopy()
 	}

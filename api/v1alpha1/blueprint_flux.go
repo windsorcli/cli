@@ -258,7 +258,7 @@ func (k *Kustomization) fluxPostBuild(configMaps ...map[string]map[string]string
 // any expression evaluation. Install compiles to "<name>-install" at "<path>/install" whenever
 // declared, with or without components. A resources variant is never gated on its own component
 // count either. A timeout-less install tier falls back to DefaultFluxKustomizationInstallTimeout.
-// The system's Secrets attach to its namespace-owning tier — the install tier when declared, else
+// The system's Secrets and ConfigMaps attach to its namespace-owning tier — the install tier when declared, else
 // the first resources tier (out[0]).
 func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 	base := sys.EffectivePath()
@@ -293,6 +293,9 @@ func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 
 	if len(sys.Secrets) > 0 && len(out) > 0 {
 		out[0].Secrets = cloneSecretData(sys.Secrets)
+	}
+	if len(sys.ConfigMaps) > 0 && len(out) > 0 {
+		out[0].ConfigMaps = cloneConfigMapData(sys.ConfigMaps)
 	}
 	return out
 }
