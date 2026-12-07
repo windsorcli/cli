@@ -221,6 +221,40 @@ func TestPaths_FacetFileHelperReadsRelativeToTheFacetUnderBase(t *testing.T) {
 	}
 }
 
+func TestPaths_FacetFileHelperRefusesAFileOutsideTheProject(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "paths-base")
+	facets := filepath.Join(dir, "infra", "contexts", "_template", "facets")
+	if err := os.MkdirAll(facets, 0755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("outside-content\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(facets, outside)
+	if err != nil {
+		t.Skipf("no relative path to the outside file: %v", err)
+	}
+	facet := "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: files\nterraform:\n  - path: \"null\"\n    inputs:\n      content: ${file(\"" + filepath.ToSlash(relative) + "\")}\n"
+	if err := os.WriteFile(filepath.Join(facets, "files.yaml"), []byte(facet), 0644); err != nil {
+		t.Fatal(err)
+	}
+	env = append(env, "WINDSOR_CONTEXT=local")
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+
+	if err == nil {
+		t.Fatalf("expected show blueprint to fail, got:\n%s", stdout)
+	}
+	if !strings.Contains(string(stderr), "outside the allowed roots") {
+		t.Errorf("expected the path scope error, got:\n%s", stderr)
+	}
+	if strings.Contains(string(stdout), "outside-content") {
+		t.Errorf("expected no outside content in the output, got:\n%s", stdout)
+	}
+}
+
 func TestPaths_WindsorTestRunsTheTemplateTestsUnderBase(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "facet-requires")

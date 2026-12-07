@@ -34,8 +34,8 @@ func setupEvaluatorTest(t *testing.T) (ExpressionEvaluator, config.ConfigHandler
 func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	t.Run("LoadsFileContent", func(t *testing.T) {
 		// Given an evaluator and a file
-		evaluator, _, _, _ := setupEvaluatorTest(t)
 		tmpDir := t.TempDir()
+		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
 		testFile := filepath.Join(tmpDir, "test.txt")
 		os.WriteFile(testFile, []byte("file content\nwith newline"), 0644)
 
@@ -152,28 +152,6 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 		_, err := evaluator.Evaluate(`${file("test.txt")}`, "/test/facet.yaml", nil, false)
 		if err == nil {
 			t.Log("File read succeeded, which is acceptable")
-		}
-	})
-
-	t.Run("HandlesPathOutsideTemplateRoot", func(t *testing.T) {
-		mockConfigHandler := config.NewMockConfigHandler()
-		tmpDir := t.TempDir()
-		templateRoot := filepath.Join(tmpDir, "contexts", "_template")
-		evaluator := NewExpressionEvaluator(mockConfigHandler, tmpDir, templateRoot)
-		templateData := map[string][]byte{
-			"_template/test.txt": []byte("from-template"),
-		}
-		evaluator.SetTemplateData(templateData)
-		outsideFile := filepath.Join(tmpDir, "outside.txt")
-		os.WriteFile(outsideFile, []byte("from-outside"), 0644)
-		facetPath := filepath.Join(templateRoot, "test.yaml")
-		escapedPath := strings.ReplaceAll(outsideFile, "\\", "\\\\")
-		result, err := evaluator.Evaluate(`${file("`+escapedPath+`")}`, facetPath, nil, false)
-		if err != nil {
-			t.Fatalf("Expected no error, got: %v", err)
-		}
-		if result != "from-outside" {
-			t.Errorf("Expected result to be 'from-outside', got '%v'", result)
 		}
 	})
 
@@ -400,31 +378,10 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 }
 
 func TestExpressionEvaluator_resolvePath(t *testing.T) {
-	t.Run("ResolvesAbsolutePath", func(t *testing.T) {
-		// Given an evaluator
-		evaluator, _, _, _ := setupEvaluatorTest(t)
-		tmpDir := t.TempDir()
-		testFile := filepath.Join(tmpDir, "test.txt")
-		os.WriteFile(testFile, []byte("content"), 0644)
-
-		// When evaluating file function with absolute path
-		escapedPath := strings.ReplaceAll(testFile, "\\", "\\\\")
-		result, err := evaluator.Evaluate(`${file("`+escapedPath+`")}`, "", nil, false)
-
-		// Then the absolute path should be used
-		if err != nil {
-			t.Fatalf("Expected no error, got: %v", err)
-		}
-
-		if result != "content" {
-			t.Errorf("Expected result to be 'content', got '%v'", result)
-		}
-	})
-
 	t.Run("ResolvesRelativePathWithFacetPath", func(t *testing.T) {
 		// Given an evaluator
-		evaluator, _, _, _ := setupEvaluatorTest(t)
 		tmpDir := t.TempDir()
+		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
 		facetPath := filepath.Join(tmpDir, "features", "test.yaml")
 		os.MkdirAll(filepath.Dir(facetPath), 0755)
 		testFile := filepath.Join(tmpDir, "features", "test.txt")
@@ -501,17 +458,19 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 		}
 	})
 
-	t.Run("ResolvesParentPathAgainstProjectRootWhenSourceFilePathEmpty", func(t *testing.T) {
-		projectRoot := t.TempDir()
-		mockConfigHandler := config.NewMockConfigHandler()
-		evaluator := NewExpressionEvaluator(mockConfigHandler, projectRoot, "")
+	t.Run("ResolvesParentPathOutsideProjectRootWhenSourceFilePathEmpty", func(t *testing.T) {
+		// Given an evaluator with a project root
+		projectRoot := filepath.Join(t.TempDir(), "project")
+		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), projectRoot, "")
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
+		// When resolving a parent path with no source file
 		path := concreteEvaluator.resolvePath("../other.txt", "")
 
-		expected := filepath.Join(projectRoot, "other.txt")
+		// Then the path keeps the parent step
+		expected := filepath.Join(filepath.Dir(projectRoot), "other.txt")
 		if path != expected {
-			t.Errorf("Expected path %q for ../ with projectRoot, got %q", expected, path)
+			t.Errorf("Expected path %q, got %q", expected, path)
 		}
 	})
 }

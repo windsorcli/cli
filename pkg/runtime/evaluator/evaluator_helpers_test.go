@@ -17,8 +17,8 @@ import (
 
 func TestFileHelper(t *testing.T) {
 	t.Run("FileFunctionWithValidPath", func(t *testing.T) {
-		subject, _, _, _ := setupEvaluatorTest(t)
 		tmpDir := t.TempDir()
+		subject := evaluator.NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
 		testFile := filepath.Join(tmpDir, "test.txt")
 		os.WriteFile(testFile, []byte("file content"), 0644)
 
