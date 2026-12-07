@@ -16,8 +16,8 @@ import (
 
 func TestYamlHelper(t *testing.T) {
 	t.Run("YamlFunctionWithFilePath", func(t *testing.T) {
-		evaluator, _, _, _ := setupEvaluatorTest(t)
 		tmpDir := t.TempDir()
+		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
 		yamlContent := "key: value\nfoo: bar"
 		yamlFile := filepath.Join(tmpDir, "data.yaml")
 		os.WriteFile(yamlFile, []byte(yamlContent), 0644)

@@ -1,12 +1,14 @@
 // The file functions are the expression helpers that load content from files and template data.
 // It provides file(), yaml(), and the file form of yamlString().
 // Each function looks in the in-memory template data first, then reads the file system.
-// Relative paths resolve from the facet file directory, then from the project root.
+// A path must be relative and must stay inside the template root or the project root.
 
 package evaluator
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"reflect"
@@ -22,26 +24,25 @@ import (
 // filePathRemediation is the hint for a file helper that cannot find or read its file.
 const filePathRemediation = "Make sure that the file exists. A relative path resolves from the directory of the file that has the expression."
 
+// fileScopeRemediation is the hint for a file helper that gets a path that it must not read.
+const fileScopeRemediation = "Use a relative path to a file inside the template root or the project root."
+
 // =============================================================================
 // Private Methods
 // =============================================================================
 
-// evaluateFileFunction loads raw file content from the specified path.
-// It first attempts to find the file in template data using lookupInTemplateData, then
-// tries a fallback lookup relative to the template root if available. If not found in
-// template data, it reads the file from the filesystem. The path is resolved relative
-// to the facetPath or project root as appropriate. Returns the file content as a
-// string or an error if the file cannot be found or read.
+// evaluateFileFunction returns the content of the file at pathArg as a string.
+// It checks the path scope first, then looks in the template data, then reads the file system.
+// It returns an error when the path is out of scope or the file cannot be read.
 func (e *DefaultExpressionEvaluator) evaluateFileFunction(pathArg string, facetPath string) (any, error) {
-	var content []byte
-	var err error
-
-	if e.templateData != nil {
-		content = e.lookupInTemplateData(pathArg, facetPath)
+	path := e.resolvePath(pathArg, facetPath)
+	if err := e.checkFileScope("file", pathArg, path, facetPath); err != nil {
+		return nil, err
 	}
 
+	content := e.lookupInTemplateData(pathArg, facetPath)
 	if content == nil {
-		path := e.resolvePath(pathArg, facetPath)
+		var err error
 		content, err = e.Shims.ReadFile(path)
 		if err != nil {
 			return nil, werror.New(fmt.Sprintf("The file() helper cannot read the file %s.", path), filePathRemediation, err)
@@ -55,15 +56,17 @@ func (e *DefaultExpressionEvaluator) evaluateFileFunction(pathArg string, facetP
 // (scope = config + {"input": input}), and returns the result as a string without parsing YAML.
 // Used by yamlString(path, input) for Terraform variables that expect a YAML string.
 // Template expressions must use the input prefix, e.g. ${input.certSANs}, ${input.registryMirrors}.
+// A pathArg that names no file is the content. An existing file that is out of scope is an error.
+// A network path is also an error.
 func (e *DefaultExpressionEvaluator) evaluateYamlStringFromFile(pathArg string, facetPath string, input any) (string, error) {
 	var raw []byte
-	if e.templateData != nil {
-		raw = e.lookupInTemplateData(pathArg, facetPath)
-	}
-	if raw == nil {
-		path := e.resolvePath(pathArg, facetPath)
-		content, err := e.Shims.ReadFile(path)
-		if err == nil {
+	path := e.resolvePath(pathArg, facetPath)
+	if err := e.checkFileScope("yamlString", pathArg, path, facetPath); err != nil {
+		if isNetworkPath(pathArg) || e.isFile(path) {
+			return "", err
+		}
+	} else if raw = e.lookupInTemplateData(pathArg, facetPath); raw == nil {
+		if content, err := e.Shims.ReadFile(path); err == nil {
 			raw = content
 		}
 	}
@@ -94,32 +97,16 @@ func (e *DefaultExpressionEvaluator) evaluateYamlStringFromFile(pathArg string, 
 // An argument that contains a newline is inline YAML, and the function reads no file.
 // Otherwise it tries the template data and the filesystem, then parses the argument as YAML.
 // When input is not nil, it templates the content with the context plus {"input": input}.
-// It returns the parsed map or slice, or an error when the file or the YAML is not valid.
+// It returns an error when the file or the YAML is not valid, or an existing file is out of scope.
 func (e *DefaultExpressionEvaluator) evaluateYamlFunction(arg string, facetPath string, input any) (any, error) {
 	var raw []byte
 	if strings.Contains(arg, "\n") {
 		raw = []byte(arg)
 	} else {
-		if e.templateData != nil {
-			raw = e.lookupInTemplateData(arg, facetPath)
-			if raw == nil && facetPath == "" && (strings.HasPrefix(arg, "../") || strings.HasPrefix(arg, "./")) {
-				key := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(arg, "../"), "./"))
-				raw = e.templateDataLookup(key)
-			}
-		}
-		if raw == nil {
-			path := e.resolvePath(arg, facetPath)
-			if facetPath == "" && e.templateData != nil && e.templateRoot != "" && strings.HasPrefix(path, e.templateRoot) {
-				if relPath, err := filepath.Rel(e.templateRoot, path); err == nil {
-					raw = e.templateDataLookup(filepath.ToSlash(relPath))
-				}
-			}
-			if raw == nil {
-				content, err := e.Shims.ReadFile(path)
-				if err == nil {
-					raw = content
-				}
-			}
+		var err error
+		raw, err = e.loadYamlSource(arg, facetPath)
+		if err != nil {
+			return nil, err
 		}
 		if raw == nil {
 			if input == nil {
@@ -172,6 +159,96 @@ func (e *DefaultExpressionEvaluator) evaluateYamlFunction(arg string, facetPath 
 		return unwrapped, nil
 	}
 	return normalized, nil
+}
+
+// loadYamlSource returns the content of the file that arg names for yaml().
+// With no facetPath, a "../" or "./" arg can also name a template data key under the template root.
+// It returns nil content when arg names no file, and an error when arg names an out of scope file.
+// It returns an error for a network path.
+func (e *DefaultExpressionEvaluator) loadYamlSource(arg string, facetPath string) ([]byte, error) {
+	path := e.resolvePath(arg, facetPath)
+	var keyed []byte
+	if facetPath == "" && (strings.HasPrefix(arg, "../") || strings.HasPrefix(arg, "./")) {
+		key := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(arg, "../"), "./"))
+		if keyed = e.templateDataLookup(key); keyed != nil {
+			arg, path = key, filepath.Join(e.templateRoot, key)
+		}
+	}
+	if err := e.checkFileScope("yaml", arg, path, facetPath); err != nil {
+		if isNetworkPath(arg) || e.isFile(path) {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if keyed != nil {
+		return keyed, nil
+	}
+	if raw := e.lookupInTemplateData(arg, facetPath); raw != nil {
+		return raw, nil
+	}
+	if facetPath == "" && e.templateRoot != "" && strings.HasPrefix(path, e.templateRoot) {
+		if relPath, err := filepath.Rel(e.templateRoot, path); err == nil {
+			if raw := e.templateDataLookup(filepath.ToSlash(relPath)); raw != nil {
+				return raw, nil
+			}
+		}
+	}
+	content, err := e.Shims.ReadFile(path)
+	if err != nil {
+		return nil, nil
+	}
+	return content, nil
+}
+
+// checkFileScope returns an error when pathArg is absolute, or when path is not inside the
+// template root or the project root. It checks path as written and again after symlink evaluation.
+// A path that does not exist passes the second check, because there is no content to read.
+func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facetPath string) error {
+	pathArg = strings.TrimSpace(pathArg)
+	var roots []string
+	for _, root := range []string{e.templateRoot, e.projectRoot} {
+		if root != "" {
+			roots = append(roots, filepath.Clean(root))
+		}
+	}
+	refuse := func(reason string, cause error) error {
+		source := ""
+		if facetPath != "" {
+			source = " in " + facetPath
+		}
+		return werror.New(fmt.Sprintf("The %s() helper%s cannot read %s, because %s. The allowed roots are %s.",
+			helper, source, pathArg, reason, strings.Join(roots, " and ")), fileScopeRemediation, cause)
+	}
+
+	if filepath.IsAbs(pathArg) || filepath.VolumeName(pathArg) != "" || strings.HasPrefix(filepath.ToSlash(pathArg), "/") {
+		return refuse("the path is absolute", nil)
+	}
+	if !isInsideAny(path, roots) {
+		return refuse("it is outside the allowed roots", nil)
+	}
+	target, err := e.Shims.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return refuse("its symlinks cannot be evaluated", err)
+	}
+	targetRoots := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if resolved, err := e.Shims.EvalSymlinks(root); err == nil {
+			targetRoots = append(targetRoots, resolved)
+		}
+	}
+	if !isInsideAny(target, targetRoots) {
+		return refuse(fmt.Sprintf("it is a symlink to %s, outside the allowed roots", target), nil)
+	}
+	return nil
+}
+
+// isFile reports whether path names an existing file that is not a directory.
+func (e *DefaultExpressionEvaluator) isFile(path string) bool {
+	info, err := e.Shims.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 // templateDataLookup returns file content for the given key from templateData, trying both
@@ -233,7 +310,7 @@ func (e *DefaultExpressionEvaluator) lookupInTemplateData(pathArg string, facetP
 // A relative path resolves from the directory of sourceFilePath, the file that holds the expression.
 // A relative sourceFilePath resolves against templateRoot, and a result that is still relative
 // resolves against projectRoot. When sourceFilePath is empty, path resolves against projectRoot,
-// with a leading "../" or "./" removed, or else against templateRoot.
+// or else against templateRoot.
 func (e *DefaultExpressionEvaluator) resolvePath(path string, sourceFilePath string) string {
 	path = strings.TrimSpace(path)
 
@@ -254,24 +331,32 @@ func (e *DefaultExpressionEvaluator) resolvePath(path string, sourceFilePath str
 		return result
 	}
 
-	var result string
-	if e.projectRoot != "" && (strings.HasPrefix(path, "..") || strings.HasPrefix(filepath.Clean(path), "..")) {
-		trimmed := strings.TrimPrefix(path, "../")
-		trimmed = strings.TrimPrefix(trimmed, "./")
-		result = filepath.Clean(filepath.Join(e.projectRoot, trimmed))
-	} else if e.projectRoot != "" {
-		result = filepath.Clean(filepath.Join(e.projectRoot, path))
-	} else if e.templateRoot != "" {
-		result = filepath.Clean(filepath.Join(e.templateRoot, path))
-	} else {
-		result = filepath.Clean(path)
+	if e.projectRoot != "" {
+		return filepath.Join(e.projectRoot, path)
 	}
-	return result
+	return filepath.Join(e.templateRoot, path)
 }
 
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// isNetworkPath reports whether pathArg names a host, as a Windows UNC path does.
+// The caller must not ask the file system about such a path, because Windows then contacts the host.
+func isNetworkPath(pathArg string) bool {
+	return strings.HasPrefix(filepath.ToSlash(strings.TrimSpace(pathArg)), "//")
+}
+
+// isInsideAny reports whether path is one of roots or is below one of them.
+func isInsideAny(path string, roots []string) bool {
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
 
 // yamlFileNotFoundError reports a yaml() argument that names no file and is not YAML content.
 func yamlFileNotFoundError(arg string) error {
