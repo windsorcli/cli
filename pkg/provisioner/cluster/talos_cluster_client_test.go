@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -1718,28 +1719,36 @@ func TestTalosClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 	t.Run("RejectsServerFromAnotherCA", func(t *testing.T) {
 		// Given an apiserver whose certificate comes from a CA the kubeconfig does not trust
 		client, _ := setup(t)
+		client.healthCheckPollInterval = 20 * time.Second
 		client.shims.TalosServiceList = controlPlaneServiceList
 		other := newTestPKI(t)
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}))
 		server.TLS = &tls.Config{Certificates: []tls.Certificate{other.serverCert}}
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
 		server.StartTLS()
 		defer server.Close()
 		serverHost := strings.TrimPrefix(server.URL, "https://")
+		requests := 0
 		client.shims.HTTPDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+			requests++
 			req.URL.Host = serverHost
 			return c.Do(req)
 		}
 
-		// When calling WaitForControlPlaneAPIReady with a short deadline
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		// When calling WaitForControlPlaneAPIReady
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := client.WaitForControlPlaneAPIReady(ctx, "10.0.0.1", nil)
 
-		// Then it fails with a certificate error
-		if err == nil || !strings.Contains(err.Error(), "certificate") {
-			t.Errorf("Expected a certificate error, got %v", err)
+		// Then it fails after one request with an unknown authority error
+		var authorityErr x509.UnknownAuthorityError
+		if !errors.As(err, &authorityErr) {
+			t.Errorf("Expected x509.UnknownAuthorityError, got %v", err)
+		}
+		if requests != 1 {
+			t.Errorf("Expected 1 readyz request, got %d", requests)
 		}
 	})
 
@@ -2300,6 +2309,44 @@ func TestPollUntil(t *testing.T) {
 		}
 		if !probeDeadline.Equal(deadline) {
 			t.Errorf("Expected probe deadline %v, got %v", deadline, probeDeadline)
+		}
+	})
+
+	t.Run("StopsOnCertificateVerificationError", func(t *testing.T) {
+		// Given a probe that fails certificate verification
+		deadline := time.Now().Add(time.Minute)
+		calls := 0
+		verifyErr := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
+
+		// When pollUntil runs
+		err := pollUntil(context.Background(), deadline, time.Millisecond, func(context.Context) error {
+			calls++
+			return fmt.Errorf("readyz request failed: %w", verifyErr)
+		}, nil)
+
+		// Then it returns the certificate error after one probe
+		if !errors.Is(err, verifyErr) {
+			t.Errorf("Expected the certificate verification error, got %v", err)
+		}
+		if calls != 1 {
+			t.Errorf("Expected 1 probe call, got %d", calls)
+		}
+	})
+
+	t.Run("KeepsCertificateErrorThatArrivesAtTheDeadline", func(t *testing.T) {
+		// Given a probe that fails certificate verification after the deadline passes
+		deadline := time.Now().Add(10 * time.Millisecond)
+		verifyErr := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
+
+		// When pollUntil runs
+		err := pollUntil(context.Background(), deadline, time.Millisecond, func(ctx context.Context) error {
+			<-ctx.Done()
+			return verifyErr
+		}, nil)
+
+		// Then it returns the certificate error, not the context error
+		if !errors.Is(err, verifyErr) {
+			t.Errorf("Expected the certificate verification error, got %v", err)
 		}
 	})
 
