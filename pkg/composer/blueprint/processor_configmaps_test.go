@@ -351,8 +351,12 @@ func TestProcessor_ConfigMaps(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(f.projectRoot, "conf"), 0o755); err != nil {
 			t.Fatalf("Failed to create folder: %v", err)
 		}
-		if out, err := exec.Command(mkfifo, filepath.Join(f.projectRoot, "conf", "pipe.conf")).CombinedOutput(); err != nil {
+		pipe := filepath.Join(f.projectRoot, "conf", "pipe.conf")
+		if out, err := exec.Command(mkfifo, pipe).CombinedOutput(); err != nil {
 			t.Skipf("mkfifo failed: %v: %s", err, out)
+		}
+		if info, err := os.Lstat(pipe); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+			t.Skip("mkfifo did not create a named pipe")
 		}
 
 		// When collecting
