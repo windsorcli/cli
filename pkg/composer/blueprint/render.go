@@ -109,6 +109,14 @@ func applyDeferredPathsToBlueprint(bp *blueprintv1alpha1.Blueprint, deferredPath
 				}
 			}
 		}
+		for name, entry := range sys.ConfigMaps {
+			prefix := fluxConfigMapDataPrefix(sys.Name, name)
+			for key := range entry.Data {
+				if deferredPaths[prefix+key] {
+					entry.Data[key] = deferredPlaceholder
+				}
+			}
+		}
 		for j := range sys.Resources {
 			resourcesPrefix := fluxResourcesSubstitutionPrefix(sys.Name, sys.Resources[j].Name)
 			for key := range sys.Resources[j].Substitutions {

@@ -1,6 +1,7 @@
 // The secret methods of the Provisioner resolve and place the secrets of flux systems.
-// It provides ResolveSecrets, which resolves every secret before Install, and PlaceSecrets.
-// PlaceSecrets writes each secret into its target namespaces and prunes secrets that the context does not use.
+// It provides ResolveSecrets, which resolves every secret before Install, and PlaceResources.
+// PlaceResources writes each secret and ConfigMap into its target namespaces.
+// It prunes the secrets and the ConfigMaps that the context does not use.
 
 package provisioner
 
@@ -32,8 +33,14 @@ var applyTimeHelpers = []string{"terraform_output"}
 // applyTimeCall matches a helper call such as terraform_output( and captures the helper name.
 var applyTimeCall = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 
-// namespaceInferenceHint is the remediation for a secret whose target namespace Windsor cannot infer.
-const namespaceInferenceHint = "Set namespaces: on the secret to choose where to place it."
+// namespaceInferenceHint is the remediation for a resource whose target namespace Windsor cannot infer.
+const namespaceInferenceHint = "Set namespaces: on the secret or the ConfigMap to choose where to place it."
+
+// placementSecret and placementConfigMap are the kinds of resource that placement writes.
+const (
+	placementSecret    = "secret"
+	placementConfigMap = "ConfigMap"
+)
 
 // =============================================================================
 // Types
@@ -42,7 +49,7 @@ const namespaceInferenceHint = "Set namespaces: on the secret to choose where to
 // ResolvedSecrets maps an owning kustomization name to the Secrets ready to place in the namespace(s)
 // it creates: Secret name -> ResolvedSecret (target namespaces plus resolved plaintext data). It holds
 // resolved secret material in memory only (never serialized), produced by ResolveSecrets before Install
-// and consumed by PlaceSecrets after.
+// and consumed by PlaceResources after.
 type ResolvedSecrets map[string]map[string]ResolvedSecret
 
 // ResolvedSecret is one Secret ready to place: its resolved plaintext data and the namespaces it targets.
@@ -54,11 +61,14 @@ type ResolvedSecret struct {
 	Type       string
 }
 
-// pendingPlacement is one secret awaiting its target namespace during PlaceSecrets.
+// pendingPlacement is one secret or ConfigMap that waits for its target namespace.
 type pendingPlacement struct {
+	kind          string
 	kustomization string
-	secretName    string
-	secret        ResolvedSecret
+	name          string
+	namespaces    []string
+	data          map[string]string
+	secretType    string
 }
 
 // =============================================================================
@@ -107,7 +117,7 @@ func (i *Provisioner) CheckSecrets(blueprint *blueprintv1alpha1.Blueprint) error
 // A reference that resolves to nil or to an empty string returns an error with a remediation hint,
 // unless it has a ?? default. A ?? default makes the key optional. Windsor does not create a secret
 // whose keys all resolve away. The shell masks each resolved value in command output, whatever its
-// source. The result maps each owning kustomization to its secrets for PlaceSecrets.
+// source. The result maps each owning kustomization to its secrets for PlaceResources.
 func (i *Provisioner) ResolveSecrets(blueprint *blueprintv1alpha1.Blueprint) (ResolvedSecrets, error) {
 	if blueprint == nil {
 		return nil, fmt.Errorf("blueprint not provided")
@@ -158,23 +168,24 @@ func (i *Provisioner) ResolveSecrets(blueprint *blueprintv1alpha1.Blueprint) (Re
 	return resolved, nil
 }
 
-// PlaceSecrets writes the secrets that ResolveSecrets returned into their namespaces, and rolls the
-// workloads that consume each one. Each round places every secret whose namespace exists and polls
-// for the others, so a secret never waits behind another. A secret goes to the namespaces its entry
-// names, or else to the one namespace of its kustomization. prune removes placed secrets that the
+// PlaceResources writes the resolved secrets and ConfigMaps into their namespaces, and rolls the
+// workloads that consume each one. Each round places every resource whose namespace exists and polls
+// for the others, so a resource never waits behind another. A resource goes to the namespaces its entry
+// names, or else to the one namespace of its kustomization. prune removes placed resources that the
 // context no longer declares. Without a kubernetes manager, it does nothing only when nothing waits.
-func (i *Provisioner) PlaceSecrets(ctx context.Context, resolved ResolvedSecrets, blueprint *blueprintv1alpha1.Blueprint, prune bool) error {
+func (i *Provisioner) PlaceResources(ctx context.Context, secrets ResolvedSecrets, configMaps ResolvedConfigMaps, blueprint *blueprintv1alpha1.Blueprint, prune bool) error {
+	empty := len(secrets) == 0 && len(configMaps) == 0
 	if i.KubernetesManager == nil {
-		if len(resolved) == 0 {
+		if empty {
 			return nil
 		}
 		return fmt.Errorf("kubernetes manager not configured")
 	}
-	if len(resolved) == 0 && !prune {
+	if empty && !prune {
 		return nil
 	}
 
-	return i.placeSecrets(ctx, stepProgress{ctx}, resolved, blueprint, prune)
+	return i.placeResources(ctx, stepProgress{ctx}, secrets, configMaps, blueprint, prune)
 }
 
 // =============================================================================
@@ -203,20 +214,17 @@ func emptySecretError(secretName, key, ref string, value any) error {
 	return werror.New(fmt.Sprintf("resolving secret %q key %q: reference %q resolved to empty", secretName, key, ref), "Add a ?? default, for example ${... ?? ''}, to make the key optional.", nil)
 }
 
-// placeSecrets places the resolved secrets as PlaceSecrets describes, and reports each wait and each
-// placement as progress of the owning kustomization in layers. After a placement it reconciles the
-// owner and forces its stalled HelmReleases. While secrets wait, it nudges the frontier, as
+// placeResources places the resolved resources as PlaceResources describes, and reports each wait and
+// each placement as progress of the owning kustomization in layers. After a placement it reconciles the
+// owner and forces its stalled HelmReleases. While resources wait, it nudges the frontier, as
 // nudgeFrontier describes, and ends the step of each Ready kustomization. A timeout returns an error
 // with a remediation hint.
-func (i *Provisioner) placeSecrets(ctx context.Context, layers layerReporter, resolved ResolvedSecrets, blueprint *blueprintv1alpha1.Blueprint, prune bool) error {
-	pending := make([]pendingPlacement, 0)
-	for kustomizationName, secrets := range resolved {
-		for secretName, secret := range secrets {
-			pending = append(pending, pendingPlacement{kustomizationName, secretName, secret})
-		}
+func (i *Provisioner) placeResources(ctx context.Context, layers layerReporter, secrets ResolvedSecrets, configMaps ResolvedConfigMaps, blueprint *blueprintv1alpha1.Blueprint, prune bool) error {
+	pending := pendingPlacements(secrets, configMaps)
+	placed := map[string]map[string]map[string]bool{
+		placementSecret:    {},
+		placementConfigMap: {},
 	}
-
-	placed := make(map[string]map[string]bool)
 	pollInterval := i.pollInterval()
 	waitCtx, cancel := context.WithTimeout(ctx, constants.DefaultFluxKustomizationInstallTimeout)
 	defer cancel()
@@ -226,29 +234,26 @@ func (i *Provisioner) placeSecrets(ctx context.Context, layers layerReporter, re
 		var stillPending []pendingPlacement
 		placedOwners := make(map[string]struct{})
 		for _, p := range pending {
-			namespaces, ready, err := i.trySecretNamespaces(p.kustomization, p.secret.Namespaces)
+			namespaces, ready, err := i.tryPlacementNamespaces(p.kustomization, p.namespaces)
 			if err != nil {
 				return err
 			}
 			if !ready {
 				stillPending = append(stillPending, p)
-				layers.Progress(p.kustomization, fmt.Sprintf("waiting on a namespace for secret %s", p.secretName))
+				layers.Progress(p.kustomization, fmt.Sprintf("waiting on a namespace for %s %s", p.kind, p.name))
 				continue
 			}
 			for _, namespace := range namespaces {
-				if err := i.KubernetesManager.ApplySecret(p.secretName, namespace, p.secret.Type, p.secret.Data, p.kustomization); err != nil {
-					return werror.Wrap(err, "applying secret %q to namespace %q", p.secretName, namespace)
+				if err := i.applyPlacement(ctx, p, namespace); err != nil {
+					return err
 				}
-				if err := i.KubernetesManager.RollWorkloadsForSecret(ctx, namespace, p.secretName, secretDigest(p.secret.Data)); err != nil {
-					return werror.Wrap(err, "rolling workloads for secret %q in namespace %q", p.secretName, namespace)
+				if placed[p.kind][namespace] == nil {
+					placed[p.kind][namespace] = make(map[string]bool)
 				}
-				if placed[namespace] == nil {
-					placed[namespace] = make(map[string]bool)
-				}
-				placed[namespace][p.secretName] = true
+				placed[p.kind][namespace][p.name] = true
 			}
 			placedOwners[p.kustomization] = struct{}{}
-			layers.Progress(p.kustomization, fmt.Sprintf("placed secret %s", p.secretName))
+			layers.Progress(p.kustomization, fmt.Sprintf("placed %s %s", p.kind, p.name))
 		}
 		pending = stillPending
 
@@ -264,7 +269,7 @@ func (i *Provisioner) placeSecrets(ctx context.Context, layers layerReporter, re
 		trackLayers(layers, convergeNames(blueprint), notReady, reconciling)
 		select {
 		case <-waitCtx.Done():
-			return werror.New(fmt.Sprintf("timed out waiting on namespaces before placing secrets: %s", pendingSummary(pending)), "Make sure that the kustomizations that create these namespaces become ready, then run the command again.", nil)
+			return werror.New(fmt.Sprintf("timed out waiting on namespaces before placing secrets and ConfigMaps: %s", pendingSummary(pending)), "Make sure that the kustomizations that create these namespaces become ready, then run the command again.", nil)
 		case <-time.After(pollInterval):
 		}
 	}
@@ -272,17 +277,41 @@ func (i *Provisioner) placeSecrets(ctx context.Context, layers layerReporter, re
 	if !prune {
 		return nil
 	}
-	if err := i.KubernetesManager.PruneSecrets(placed); err != nil {
+	if err := i.KubernetesManager.PruneSecrets(placed[placementSecret]); err != nil {
 		return werror.Wrap(err, "pruning orphaned secrets")
+	}
+	if err := i.KubernetesManager.PruneConfigMaps(placed[placementConfigMap]); err != nil {
+		return werror.Wrap(err, "pruning orphaned ConfigMaps")
 	}
 	return nil
 }
 
-// trySecretNamespaces finds the target namespaces of a secret and reports whether they all exist.
+// applyPlacement writes p into namespace, and rolls the workloads that consume it when its data changes.
+func (i *Provisioner) applyPlacement(ctx context.Context, p pendingPlacement, namespace string) error {
+	digest := dataDigest(p.data)
+	if p.kind == placementConfigMap {
+		if err := i.KubernetesManager.ApplyOwnedConfigMap(p.name, namespace, p.data, p.kustomization); err != nil {
+			return werror.Wrap(err, "applying ConfigMap %q to namespace %q", p.name, namespace)
+		}
+		if err := i.KubernetesManager.RollWorkloadsForConfigMap(ctx, namespace, p.name, digest); err != nil {
+			return werror.Wrap(err, "rolling workloads for ConfigMap %q in namespace %q", p.name, namespace)
+		}
+		return nil
+	}
+	if err := i.KubernetesManager.ApplySecret(p.name, namespace, p.secretType, p.data, p.kustomization); err != nil {
+		return werror.Wrap(err, "applying secret %q to namespace %q", p.name, namespace)
+	}
+	if err := i.KubernetesManager.RollWorkloadsForSecret(ctx, namespace, p.name, digest); err != nil {
+		return werror.Wrap(err, "rolling workloads for secret %q in namespace %q", p.name, namespace)
+	}
+	return nil
+}
+
+// tryPlacementNamespaces finds the target namespaces of a resource and reports whether they all exist.
 // It waits for each explicit namespace to exist in the cluster. With no explicit namespaces, it uses
 // the namespace in the Flux inventory of the owning kustomization. An inventory with more than one
 // namespace, or with none, returns an error with a remediation hint. (nil, false, nil) means: poll again.
-func (i *Provisioner) trySecretNamespaces(kustomizationName string, explicit []string) ([]string, bool, error) {
+func (i *Provisioner) tryPlacementNamespaces(kustomizationName string, explicit []string) ([]string, bool, error) {
 	if len(explicit) > 0 {
 		missing, err := i.missingClusterNamespaces(explicit)
 		if err != nil {
@@ -329,11 +358,11 @@ func (i *Provisioner) missingClusterNamespaces(want []string) ([]string, error) 
 // Helpers
 // =============================================================================
 
-// secretDigest returns a stable content digest for a secret's resolved data. Consumers use it to
-// roll workloads only when the content changes. Keys are sorted, and each key and value is
+// dataDigest returns a stable content digest for the resolved data of a secret or a ConfigMap. Consumers
+// use it to roll workloads only when the content changes. Keys are sorted, and each key and value is
 // NUL-delimited so distinct maps cannot collide, then hashed with SHA-256. The digest is one-way:
 // it detects change without revealing the plaintext.
-func secretDigest(stringData map[string]string) string {
+func dataDigest(stringData map[string]string) string {
 	keys := make([]string, 0, len(stringData))
 	for k := range stringData {
 		keys = append(keys, k)
@@ -349,7 +378,23 @@ func secretDigest(stringData map[string]string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// pendingSummary renders secrets still awaiting a namespace as sorted placementLabel entries.
+// pendingPlacements returns one pendingPlacement for each resolved secret and ConfigMap.
+func pendingPlacements(secrets ResolvedSecrets, configMaps ResolvedConfigMaps) []pendingPlacement {
+	pending := make([]pendingPlacement, 0)
+	for owner, entries := range secrets {
+		for name, secret := range entries {
+			pending = append(pending, pendingPlacement{placementSecret, owner, name, secret.Namespaces, secret.Data, secret.Type})
+		}
+	}
+	for owner, entries := range configMaps {
+		for name, configMap := range entries {
+			pending = append(pending, pendingPlacement{placementConfigMap, owner, name, configMap.Namespaces, configMap.Data, ""})
+		}
+	}
+	return pending
+}
+
+// pendingSummary renders resources still awaiting a namespace as sorted placementLabel entries.
 func pendingSummary(pending []pendingPlacement) string {
 	parts := make([]string, 0, len(pending))
 	for _, p := range pending {
@@ -359,16 +404,16 @@ func pendingSummary(pending []pendingPlacement) string {
 	return strings.Join(parts, ", ")
 }
 
-// placementLabel names a pending secret as "secret (kustomization)", followed by "→" and its
+// placementLabel names a pending resource as "name (kustomization)", followed by "→" and its
 // target namespaces when the entry declared them.
 func placementLabel(p pendingPlacement) string {
-	if len(p.secret.Namespaces) > 0 {
-		return fmt.Sprintf("%s (%s)→%s", p.secretName, p.kustomization, strings.Join(p.secret.Namespaces, ","))
+	if len(p.namespaces) > 0 {
+		return fmt.Sprintf("%s (%s)→%s", p.name, p.kustomization, strings.Join(p.namespaces, ","))
 	}
-	return fmt.Sprintf("%s (%s)", p.secretName, p.kustomization)
+	return fmt.Sprintf("%s (%s)", p.name, p.kustomization)
 }
 
-// autoResolveNamespaces infers where a secret should land when its entry names no namespace, using
+// autoResolveNamespaces infers where a resource should land when its entry names no namespace, using
 // the owning kustomization's Flux inventory. It prefers namespaces the kustomization creates, and
 // falls back to the namespaces its resources deploy into. The result is sorted.
 func autoResolveNamespaces(entries []kubernetes.InventoryEntry) []string {

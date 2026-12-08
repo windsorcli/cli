@@ -2023,6 +2023,70 @@ func TestHandler_GenerateResolved(t *testing.T) {
 		}
 	})
 
+	t.Run("ResolvesDeferredFluxSystemConfigMapData", func(t *testing.T) {
+		// Given a flux system ConfigMap with one deferred data key and one resolved data key
+		mocks := setupHandlerMocks(t)
+		mocks.Runtime.Evaluator = &evaluator.MockExpressionEvaluator{
+			EvaluateFunc: func(expr string, _ string, _ map[string]any, _ bool) (any, error) {
+				return "resolved-value", nil
+			},
+		}
+		handler := blueprint.NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder)
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name: "grafana",
+				ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+					"settings": {Data: map[string]string{
+						"endpoint": "${terraform_output('cluster', 'endpoint')}",
+						"title":    "already-resolved",
+					}},
+				},
+			}},
+		})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When calling GenerateResolved
+		resolved, err := handler.GenerateResolved()
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then only the deferred key is resolved
+		data := resolved.FluxSystems[0].ConfigMaps["settings"].Data
+		if data["endpoint"] != "resolved-value" {
+			t.Errorf("Expected deferred data key resolved, got %q", data["endpoint"])
+		}
+		if data["title"] != "already-resolved" {
+			t.Errorf("Expected resolved data key unchanged, got %q", data["title"])
+		}
+	})
+
+	t.Run("NamesFluxSystemConfigMapPathOnResolveError", func(t *testing.T) {
+		// Given a deferred flux system ConfigMap data key whose evaluation fails
+		mocks := setupHandlerMocks(t)
+		mocks.Runtime.Evaluator = &evaluator.MockExpressionEvaluator{
+			EvaluateFunc: func(expr string, _ string, _ map[string]any, _ bool) (any, error) {
+				return nil, fmt.Errorf("output missing")
+			},
+		}
+		handler := blueprint.NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder)
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:       "grafana",
+				ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"settings": {Data: map[string]string{"endpoint": "${x}"}}},
+			}},
+		})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When calling GenerateResolved
+		_, err := handler.GenerateResolved()
+
+		// Then the error names the data path
+		if err == nil || !strings.Contains(err.Error(), "flux.grafana.configmaps.settings.endpoint") {
+			t.Errorf("Expected error naming the data path, got %v", err)
+		}
+	})
+
 	t.Run("RendersPostRunMessageWhenGateTrue", func(t *testing.T) {
 		// Given a message gated true whose text interpolates a run value
 		mocks := setupHandlerMocks(t)
@@ -2230,6 +2294,41 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 		handler.SetDeferredPaths(map[string]bool{"flux.database.resources-primary.substitutions.cert": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{"database-resources-primary": true}) {
 			t.Error("Expected true: the deferred flux resources variant's compiled name is in scope")
+		}
+	})
+
+	t.Run("FluxConfigMapInScopeWithFirstTier", func(t *testing.T) {
+		// Given a deferred ConfigMap data key of a system whose first tier is its install tier
+		handler := &blueprint.BaseBlueprintHandler{}
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "grafana",
+				Install:   &blueprintv1alpha1.Kustomization{},
+				Resources: []blueprintv1alpha1.FluxVariant{{}},
+			}},
+		})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When checking the first tier and then a later tier
+		// Then only the first tier puts the ConfigMap in scope
+		if !handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-install": true}) {
+			t.Error("Expected true: the first tier applies the ConfigMap")
+		}
+		if handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-resources": true}) {
+			t.Error("Expected false: a later tier does not apply the ConfigMap")
+		}
+	})
+
+	t.Run("FluxConfigMapOutOfScopeWhenSystemUnknown", func(t *testing.T) {
+		// Given a deferred ConfigMap data key of a system that the composed blueprint does not have
+		handler := &blueprint.BaseBlueprintHandler{}
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When checking scope
+		// Then the path is not in scope
+		if handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-install": true}) {
+			t.Error("Expected false for an unknown flux system")
 		}
 	})
 

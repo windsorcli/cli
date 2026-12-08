@@ -1,6 +1,7 @@
 package v1alpha1_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1689,11 +1690,12 @@ func TestFluxSystem_ConfigMaps(t *testing.T) {
 		original := &v1alpha1.FluxSystem{
 			Name: "telemetry",
 			ConfigMaps: map[string]v1alpha1.ConfigMapEntry{"dashboards": {
-				Namespaces: []string{"system-telemetry"},
-				Data:       map[string]string{"title": "${telemetry.title}"},
-				Files:      []string{"./dashboards/*.json"},
-				Input:      "${telemetry}",
-				FileData:   map[string]string{"node.json": "{}"},
+				Namespaces:   []string{"system-telemetry"},
+				Data:         map[string]string{"title": "${telemetry.title}"},
+				Files:        []string{"./dashboards/*.json"},
+				Input:        "${telemetry}",
+				FileData:     map[string]string{"node.json": "{}"},
+				ProjectFiles: map[string][]string{"dashboards/*.json": {"dashboards/node.json"}},
 			}},
 		}
 
@@ -1704,10 +1706,11 @@ func TestFluxSystem_ConfigMaps(t *testing.T) {
 		entry.Data["title"] = "changed"
 		entry.Files[0] = "other"
 		entry.FileData["node.json"] = "changed"
+		entry.ProjectFiles["dashboards/*.json"][0] = "changed"
 
 		// Then the original entry is untouched
 		got := original.ConfigMaps["dashboards"]
-		if got.Namespaces[0] != "system-telemetry" || got.Data["title"] != "${telemetry.title}" || got.Files[0] != "./dashboards/*.json" || got.FileData["node.json"] != "{}" {
+		if got.Namespaces[0] != "system-telemetry" || got.Data["title"] != "${telemetry.title}" || got.Files[0] != "./dashboards/*.json" || got.FileData["node.json"] != "{}" || got.ProjectFiles["dashboards/*.json"][0] != "dashboards/node.json" {
 			t.Errorf("Expected original unchanged, got %+v", got)
 		}
 	})
@@ -1786,6 +1789,38 @@ configMaps:
 		}
 		if strings.Contains(s, "FILE-CONTENT") || strings.Contains(s, "node.json") {
 			t.Errorf("Expected file data to be omitted from marshaled output, got:\n%s", s)
+		}
+	})
+}
+
+func TestConfigMapEntry_ComposedData(t *testing.T) {
+	t.Run("FileKeyReplacesDataKey", func(t *testing.T) {
+		// Given an entry with a data key and a file key of the same name
+		entry := v1alpha1.ConfigMapEntry{
+			Data:     map[string]string{"settings.json": "{}", "MODE": "on"},
+			FileData: map[string]string{"settings.json": "FILE", "lights.py": "print()"},
+		}
+
+		// When the data is composed
+		data := entry.ComposedData()
+
+		// Then the file key wins and every key is present
+		want := map[string]string{"settings.json": "FILE", "MODE": "on", "lights.py": "print()"}
+		if !reflect.DeepEqual(data, want) {
+			t.Errorf("Expected %v, got %v", want, data)
+		}
+	})
+
+	t.Run("ReturnsNewMap", func(t *testing.T) {
+		// Given an entry with data keys
+		entry := v1alpha1.ConfigMapEntry{Data: map[string]string{"MODE": "on"}}
+
+		// When the composed data is changed
+		entry.ComposedData()["MODE"] = "off"
+
+		// Then the entry is not changed
+		if entry.Data["MODE"] != "on" {
+			t.Errorf("Expected the entry to stay unchanged, got %q", entry.Data["MODE"])
 		}
 	})
 }

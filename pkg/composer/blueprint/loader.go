@@ -7,12 +7,15 @@ package blueprint
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fluxcd/pkg/apis/kustomize"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/constants"
@@ -405,6 +408,10 @@ func (l *BaseBlueprintLoader) loadBlueprintFromFile(path string) error {
 	if err := l.shims.YamlUnmarshal(data, &bp); err != nil {
 		return l.invalidYAMLError("Blueprint", path, err)
 	}
+	l.warnFlatConfigMaps(data, path)
+	if err := l.refuseFileSourcesOutsideFacets(&bp, path); err != nil {
+		return err
+	}
 
 	l.normalizeOCISourceRefs(&bp)
 	baseDir := filepath.Dir(path)
@@ -555,9 +562,10 @@ func (l *BaseBlueprintLoader) collectTemplateData(dir string) error {
 	})
 }
 
-// addFacet sets the facet's Path and default Ordinal, inlines its patch files, and stores the facet.
+// addFacet sets the facet's Path, Root, and default Ordinal, inlines its patch files, and stores the facet.
 func (l *BaseBlueprintLoader) addFacet(facet blueprintv1alpha1.Facet, path, rootDir string) error {
 	facet.Path = path
+	facet.Root = rootDir
 	if facet.Ordinal == nil {
 		ord := OrdinalFromFacetPath(facet.Path)
 		facet.Ordinal = &ord
@@ -680,6 +688,45 @@ func (l *BaseBlueprintLoader) parsePatchFile(data []byte, shownPath string, targ
 			"Add the patch content to the file, or remove the patch entry.", nil)
 	}
 	return parsed, nil
+}
+
+// warnFlatConfigMaps shows a deprecation warning that names each top-level configMaps: entry of the
+// blueprint file that uses the flat form. It does nothing when the file has no flat entry.
+func (l *BaseBlueprintLoader) warnFlatConfigMaps(data []byte, path string) {
+	var probe struct {
+		ConfigMaps map[string]map[string]any `yaml:"configMaps"`
+	}
+	if err := l.shims.YamlUnmarshal(data, &probe); err != nil {
+		return
+	}
+	var flat []string
+	for _, name := range slices.Sorted(maps.Keys(probe.ConfigMaps)) {
+		if blueprintv1alpha1.IsFlatConfigMapEntry(probe.ConfigMaps[name]) {
+			flat = append(flat, name)
+		}
+	}
+	if len(flat) == 0 {
+		return
+	}
+	presenter.Warn(presenter.Background(), fmt.Sprintf("The flat form of configMaps: is deprecated in %s, for entries %s. Move the keys of each entry under data:.",
+		projectRelativePath(l.runtime, path), strings.Join(flat, ", ")))
+}
+
+// refuseFileSourcesOutsideFacets returns a WindsorError for the first flux system ConfigMap of the
+// blueprint file that sets files or input. Only a facet has the scope and the roots that these fields need.
+func (l *BaseBlueprintLoader) refuseFileSourcesOutsideFacets(bp *blueprintv1alpha1.Blueprint, path string) error {
+	for _, system := range bp.FluxSystems {
+		for _, name := range slices.Sorted(maps.Keys(system.ConfigMaps)) {
+			entry := system.ConfigMaps[name]
+			if len(entry.Files) == 0 && entry.Input == "" {
+				continue
+			}
+			return werror.New(fmt.Sprintf("configMap %q in flux system %q of %s sets files or input, which only a facet can use.",
+				name, system.Name, projectRelativePath(l.runtime, path)),
+				"Move the flux system into a facet, or put the keys under data:.", nil)
+		}
+	}
+	return nil
 }
 
 // invalidYAMLError returns a WindsorError for a file that does not parse as YAML. The message names

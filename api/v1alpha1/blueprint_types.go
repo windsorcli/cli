@@ -81,17 +81,30 @@ type ConfigMapEntry struct {
 
 	// FileData maps each file key to its content, and the composer sets it.
 	FileData map[string]string `yaml:"-"`
+
+	// ProjectFiles maps each project-root pattern of a local template facet to the files it matched.
+	ProjectFiles map[string][]string `yaml:"-"`
 }
 
 // DeepCopy returns a deep copy of the ConfigMapEntry, sharing no slice or map with the original.
 func (c ConfigMapEntry) DeepCopy() ConfigMapEntry {
 	return ConfigMapEntry{
-		Namespaces: slices.Clone(c.Namespaces),
-		Data:       maps.Clone(c.Data),
-		Files:      slices.Clone(c.Files),
-		Input:      c.Input,
-		FileData:   maps.Clone(c.FileData),
+		Namespaces:   slices.Clone(c.Namespaces),
+		Data:         maps.Clone(c.Data),
+		Files:        slices.Clone(c.Files),
+		Input:        c.Input,
+		FileData:     maps.Clone(c.FileData),
+		ProjectFiles: cloneStringSliceMap(c.ProjectFiles),
 	}
+}
+
+// ComposedData returns the data keys and the file keys of the entry in one new map.
+// A file key replaces a data key with the same name.
+func (c ConfigMapEntry) ComposedData() map[string]string {
+	data := make(map[string]string, len(c.Data)+len(c.FileData))
+	maps.Copy(data, c.Data)
+	maps.Copy(data, c.FileData)
+	return data
 }
 
 // Decryption configures in-cluster decryption of a Kustomization's manifests, mapping to Flux's
@@ -201,7 +214,7 @@ type Blueprint struct {
 	Substitutions map[string]string `yaml:"substitutions,omitempty"`
 
 	// ConfigMaps are standalone ConfigMaps that every kustomization uses for PostBuild substitution.
-	ConfigMaps map[string]map[string]string `yaml:"configMaps,omitempty"`
+	ConfigMaps BlueprintConfigMaps `yaml:"configMaps,omitempty"`
 
 	// Messages are post-run notes from active facets, which GenerateResolved evaluates against composed scope.
 	Messages []Message `yaml:"messages,omitempty"`
@@ -792,6 +805,18 @@ func cloneConfigMapData(in map[string]ConfigMapEntry) map[string]ConfigMapEntry 
 	out := make(map[string]ConfigMapEntry, len(in))
 	for name, entry := range in {
 		out[name] = entry.DeepCopy()
+	}
+	return out
+}
+
+// cloneStringSliceMap deep-copies a map of string slices, so the clone shares no slice with the original.
+func cloneStringSliceMap(in map[string][]string) map[string][]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(in))
+	for key, values := range in {
+		out[key] = slices.Clone(values)
 	}
 	return out
 }

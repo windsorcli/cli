@@ -4,6 +4,8 @@
 package integration
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -681,4 +683,62 @@ func TestShowBlueprint_ReadsAnExportedSourceConfigBlock(t *testing.T) {
 		}
 	}
 	t.Fatalf("expected terraform component cluster\nstdout: %s", stdout)
+}
+
+func TestShowBlueprint_ComposesAFacetConfigMapWithFiles(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "facet-configmaps")
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+	if err != nil {
+		t.Fatalf("show blueprint: %v\nstderr: %s", err, stderr)
+	}
+	var bp struct {
+		Flux []struct {
+			Name       string `yaml:"name"`
+			ConfigMaps map[string]struct {
+				Data  map[string]string `yaml:"data"`
+				Files []string          `yaml:"files"`
+			} `yaml:"configMaps"`
+		} `yaml:"flux"`
+	}
+	if err := yaml.Unmarshal(stdout, &bp); err != nil {
+		t.Fatalf("parse blueprint YAML: %v\nstdout: %s", err, stdout)
+	}
+	for _, system := range bp.Flux {
+		if system.Name != "automations" {
+			continue
+		}
+		entry, ok := system.ConfigMaps["automations-python"]
+		if !ok {
+			t.Fatalf("expected ConfigMap automations-python, got %+v", system.ConfigMaps)
+		}
+		if entry.Data["MODE"] != "on" || !slices.Equal(entry.Files, []string{"./files/*.py", "automations/*.py"}) {
+			t.Errorf("expected MODE=on and both patterns, got %+v", entry)
+		}
+		return
+	}
+	t.Fatalf("expected flux system automations\nstdout: %s", stdout)
+}
+
+func TestShowBlueprint_FailsOnAnAbsoluteConfigMapPattern(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "facet-configmaps")
+	facetPath := filepath.Join(dir, "contexts", "_template", "facets", "automations.yaml")
+	data, err := os.ReadFile(facetPath)
+	if err != nil {
+		t.Fatalf("read facet: %v", err)
+	}
+	data = []byte(strings.Replace(string(data), "- automations/*.py", "- /etc/*.conf", 1))
+	if err := os.WriteFile(facetPath, data, 0644); err != nil {
+		t.Fatalf("write facet: %v", err)
+	}
+
+	_, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+	if err == nil {
+		t.Fatal("expected failure but command succeeded")
+	}
+	if !strings.Contains(string(stderr), `files pattern "/etc/*.conf" is absolute`) {
+		t.Errorf("expected stderr to name the absolute pattern, got: %s", stderr)
+	}
 }

@@ -808,13 +808,14 @@ properties:
                   pattern matches under the template root, from the folder of the
                   facet file. Any other relative pattern matches under the project
                   root. Each match becomes a data key named by its base name. A
-                  later pattern replaces the keys of an earlier pattern.
+                  later pattern replaces the keys of an earlier pattern. Only a
+                  facet can set this field.
               input:
                 type: string
                 description: |
                   Expression whose value templates the matched template-root
                   files, as yamlString(path, input) does. The CLI never templates
-                  project-root files.
+                  project-root files. Only a facet can set this field.
           description: |
             Kubernetes ConfigMaps for this system, keyed by ConfigMap name. The CLI
             applies each ConfigMap before the owning kustomization. Removing an
@@ -837,12 +838,22 @@ properties:
     type: object
     additionalProperties:
       type: object
+      properties:
+        data:
+          type: object
+          additionalProperties:
+            type: string
+          description: |
+            ConfigMap data. Each key is a data key and each value is a string.
       additionalProperties:
         type: string
     description: |
-      Standalone ConfigMaps to create. Each top-level key is a ConfigMap name;
-      its map-of-string value is the .data payload. These are referenced by
-      every kustomization in PostBuild substitution.
+      Standalone ConfigMaps, keyed by ConfigMap name. Put the keys of each
+      entry under data. Every kustomization reads these ConfigMaps for
+      PostBuild substitution. A top-level entry cannot have files, input, or
+      namespaces; declare the ConfigMap under a flux system to use them. The
+      flat form, where the entry itself is the map of strings, is deprecated.
+      The CLI reads it and shows a warning.
   messages:
     type: array
     items:

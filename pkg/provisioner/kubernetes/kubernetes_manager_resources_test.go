@@ -1072,3 +1072,375 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		}
 	})
 }
+
+func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
+	// recording returns a manager whose client has no existing ConfigMap and records the last applied object.
+	recording := func(t *testing.T) (*kubernetes.BaseKubernetesManager, **unstructured.Unstructured) {
+		t.Helper()
+		mocks := setupKubernetesMocks(t)
+		var applied *unstructured.Unstructured
+		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			applied = obj
+			return obj, nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("not found")
+		}
+		return kubernetes.NewKubernetesManager(kubernetesClient, mocks.ConfigHandler), &applied
+	}
+
+	t.Run("SetsOwnerAndContextLabels", func(t *testing.T) {
+		// Given a manager with no existing ConfigMap
+		manager, applied := recording(t)
+
+		// When an owned ConfigMap is applied
+		err := manager.ApplyOwnedConfigMap("grafana-dashboards", "system-observability", map[string]string{"a.json": "{}"}, "observability-install")
+
+		// Then the applied object has the owner label and the context labels
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if *applied == nil {
+			t.Fatal("Expected a ConfigMap to be applied")
+		}
+		labels := (*applied).GetLabels()
+		want := map[string]string{
+			"windsorcli.dev/configmap-owner": "observability-install",
+			"windsorcli.dev/context":         "test-context",
+			"windsorcli.dev/context-id":      "test-context-id",
+		}
+		for key, value := range want {
+			if labels[key] != value {
+				t.Errorf("Expected label %s=%s, got %q", key, value, labels[key])
+			}
+		}
+	})
+
+	t.Run("KeepsExpressionTextInData", func(t *testing.T) {
+		// Given a manager with no existing ConfigMap
+		manager, applied := recording(t)
+
+		// When an owned ConfigMap holds ${...} text from a file
+		err := manager.ApplyOwnedConfigMap("scripts", "system-tools", map[string]string{"run.sh": "echo ${HOME}"}, "tools-install")
+
+		// Then the data is applied as given
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		data, _, _ := unstructured.NestedFieldNoCopy((*applied).Object, "data")
+		if got := data.(map[string]string)["run.sh"]; got != "echo ${HOME}" {
+			t.Errorf("Expected the file text kept, got %q", got)
+		}
+	})
+
+	t.Run("AppliesEmptyData", func(t *testing.T) {
+		// Given a manager with no existing ConfigMap
+		manager, applied := recording(t)
+
+		// When an owned ConfigMap with nil data is applied
+		err := manager.ApplyOwnedConfigMap("placeholder", "system-tools", nil, "tools-install")
+
+		// Then an empty ConfigMap is applied
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		data, _, _ := unstructured.NestedFieldNoCopy((*applied).Object, "data")
+		if m, ok := data.(map[string]string); !ok || len(m) != 0 {
+			t.Errorf("Expected empty data, got %#v", data)
+		}
+	})
+
+	t.Run("RejectsBlankName", func(t *testing.T) {
+		// Given a manager
+		manager, applied := recording(t)
+
+		// When an owned ConfigMap with a blank name is applied
+		err := manager.ApplyOwnedConfigMap(" ", "system-tools", nil, "tools-install")
+
+		// Then an error is returned and nothing is applied
+		if err == nil {
+			t.Error("Expected error for a blank name")
+		}
+		if *applied != nil {
+			t.Error("Expected no apply for a blank name")
+		}
+	})
+
+	t.Run("RefusesConfigMapWithoutOwnerLabel", func(t *testing.T) {
+		// Given a cluster that has a ConfigMap of the same name without the owner label
+		mocks := setupKubernetesMocks(t)
+		applied := false
+		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			existing := &unstructured.Unstructured{}
+			existing.SetName(name)
+			existing.SetNamespace(ns)
+			return existing, nil
+		}
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			applied = true
+			return obj, nil
+		}
+		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, ns, name string, opts metav1.DeleteOptions) error {
+			applied = true
+			return nil
+		}
+		manager := kubernetes.NewKubernetesManager(kubernetesClient, mocks.ConfigHandler)
+
+		// When an owned ConfigMap with that name is applied
+		err := manager.ApplyOwnedConfigMap("coredns", "kube-system", map[string]string{"Corefile": "."}, "dns-install")
+
+		// Then an error is returned and the ConfigMap is not changed
+		if err == nil || !strings.Contains(err.Error(), "windsor did not create it") {
+			t.Fatalf("Expected an ownership error, got %v", err)
+		}
+		if applied {
+			t.Error("Expected no apply or delete for a foreign ConfigMap")
+		}
+	})
+
+	t.Run("UpdatesConfigMapWithOwnerLabel", func(t *testing.T) {
+		// Given a cluster that has a ConfigMap of the same name with the owner label
+		mocks := setupKubernetesMocks(t)
+		var applied *unstructured.Unstructured
+		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			existing := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap"}}
+			existing.SetName(name)
+			existing.SetNamespace(ns)
+			existing.SetLabels(map[string]string{"windsorcli.dev/configmap-owner": "tools-install"})
+			return existing, nil
+		}
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			applied = obj
+			return obj, nil
+		}
+		manager := kubernetes.NewKubernetesManager(kubernetesClient, mocks.ConfigHandler)
+
+		// When an owned ConfigMap with that name is applied
+		err := manager.ApplyOwnedConfigMap("scripts", "system-tools", map[string]string{"run.sh": "true"}, "tools-install")
+
+		// Then the ConfigMap is applied
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if applied == nil {
+			t.Error("Expected the ConfigMap to be applied")
+		}
+	})
+}
+
+func TestBaseKubernetesManager_PruneConfigMaps(t *testing.T) {
+	// configMapObj builds a CLI-placed ConfigMap list item with the context id and the configmap-owner label.
+	configMapObj := func(name, namespace string) unstructured.Unstructured {
+		return unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "ConfigMap",
+			"metadata": map[string]any{
+				"name":      name,
+				"namespace": namespace,
+				"labels": map[string]any{
+					"windsorcli.dev/context-id":      "test-context-id",
+					"windsorcli.dev/configmap-owner": "observability-install",
+				},
+			},
+		}}
+	}
+
+	// setup returns a manager whose client lists items and records the resource, the selector, and each delete.
+	setup := func(t *testing.T, items ...unstructured.Unstructured) (*kubernetes.BaseKubernetesManager, *[]string, *string, *string) {
+		t.Helper()
+		mocks := setupKubernetesMocks(t)
+		deleted := []string{}
+		var selector, resource string
+		c := client.NewMockKubernetesClient()
+		c.ListResourcesByLabelFunc = func(gvr schema.GroupVersionResource, ns, labelSelector string) (*unstructured.UnstructuredList, error) {
+			selector = labelSelector
+			resource = gvr.Resource
+			return &unstructured.UnstructuredList{Items: items}, nil
+		}
+		c.DeleteResourceFunc = func(gvr schema.GroupVersionResource, ns, name string, opts metav1.DeleteOptions) error {
+			deleted = append(deleted, gvr.Resource+"/"+ns+"/"+name)
+			return nil
+		}
+		return kubernetes.NewKubernetesManager(c, mocks.ConfigHandler), &deleted, &selector, &resource
+	}
+
+	t.Run("DeletesOrphansAndKeepsDesired", func(t *testing.T) {
+		// Given one ConfigMap placed in two namespaces
+		manager, deleted, selector, resource := setup(t,
+			configMapObj("grafana-dashboards", "system-observability"),
+			configMapObj("grafana-dashboards", "system-old"),
+		)
+
+		// When ConfigMaps are pruned to a desired set that keeps only the system-observability copy
+		err := manager.PruneConfigMaps(map[string]map[string]bool{"system-observability": {"grafana-dashboards": true}})
+
+		// Then only the system-old copy is deleted, through a ConfigMap list scoped to context and owner
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(*deleted) != 1 || (*deleted)[0] != "configmaps/system-old/grafana-dashboards" {
+			t.Errorf("Expected only configmaps/system-old/grafana-dashboards deleted, got %v", *deleted)
+		}
+		if *resource != "configmaps" {
+			t.Errorf("Expected a configmaps list, got %q", *resource)
+		}
+		if *selector != "windsorcli.dev/context-id=test-context-id,windsorcli.dev/configmap-owner" {
+			t.Errorf("Expected a context and owner selector, got %q", *selector)
+		}
+	})
+
+	t.Run("EmptyContextIDFailsClosed", func(t *testing.T) {
+		// Given a config handler with no context id
+		mocks := setupKubernetesMocks(t, func(m *KubernetesTestMocks) {
+			m.ConfigHandler.(*config.MockConfigHandler).GetStringFunc = func(key string, defaultValue ...string) string {
+				return ""
+			}
+		})
+		manager := kubernetes.NewKubernetesManager(mocks.KubernetesClient, mocks.ConfigHandler)
+
+		// When ConfigMaps are pruned
+		err := manager.PruneConfigMaps(nil)
+
+		// Then an error is returned
+		if err == nil {
+			t.Error("Expected error when context id is not set")
+		}
+	})
+
+	t.Run("DeleteErrorIsPropagated", func(t *testing.T) {
+		// Given one CLI-placed ConfigMap whose delete fails
+		mocks := setupKubernetesMocks(t)
+		c := client.NewMockKubernetesClient()
+		c.ListResourcesByLabelFunc = func(gvr schema.GroupVersionResource, ns, labelSelector string) (*unstructured.UnstructuredList, error) {
+			return &unstructured.UnstructuredList{Items: []unstructured.Unstructured{configMapObj("x", "ns")}}, nil
+		}
+		c.DeleteResourceFunc = func(gvr schema.GroupVersionResource, ns, name string, opts metav1.DeleteOptions) error {
+			return fmt.Errorf("api down")
+		}
+		manager := kubernetes.NewKubernetesManager(c, mocks.ConfigHandler)
+
+		// When ConfigMaps are pruned to an empty desired set
+		err := manager.PruneConfigMaps(map[string]map[string]bool{})
+
+		// Then the delete error is returned
+		if err == nil || !strings.Contains(err.Error(), "api down") {
+			t.Errorf("Expected delete error propagated, got %v", err)
+		}
+	})
+}
+
+func TestBaseKubernetesManager_RollWorkloadsForConfigMap(t *testing.T) {
+	const configMapName = "grafana-dashboards"
+	const annotationKey = "configmap.checksum.windsorcli.dev/" + configMapName
+
+	// workload builds an apps/v1 workload with the given pod spec and workload annotations.
+	workload := func(kind, name string, podSpec map[string]any, annotations map[string]any) unstructured.Unstructured {
+		meta := map[string]any{"name": name, "namespace": "system-observability"}
+		if annotations != nil {
+			meta["annotations"] = annotations
+		}
+		return unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "apps/v1",
+			"kind":       kind,
+			"metadata":   meta,
+			"spec": map[string]any{
+				"template": map[string]any{"metadata": map[string]any{}, "spec": podSpec},
+			},
+		}}
+	}
+	volumeRef := map[string]any{"volumes": []any{map[string]any{"name": "d", "configMap": map[string]any{"name": configMapName}}}}
+	envFromRef := map[string]any{"containers": []any{map[string]any{"name": "app", "envFrom": []any{
+		map[string]any{"configMapRef": map[string]any{"name": configMapName}},
+	}}}}
+	keyRef := map[string]any{"initContainers": []any{map[string]any{"name": "init", "env": []any{
+		map[string]any{"name": "D", "valueFrom": map[string]any{"configMapKeyRef": map[string]any{"name": configMapName, "key": "a"}}},
+	}}}}
+	secretVolume := map[string]any{"volumes": []any{map[string]any{"name": "s", "secret": map[string]any{"secretName": configMapName}}}}
+
+	setup := func(t *testing.T, lists map[string][]unstructured.Unstructured) (*kubernetes.BaseKubernetesManager, *map[string]string) {
+		t.Helper()
+		mocks := setupKubernetesMocks(t)
+		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
+			return &unstructured.UnstructuredList{Items: lists[gvr.Resource]}, nil
+		}
+		patched := map[string]string{}
+		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, ns, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			patched[gvr.Resource+"/"+name] = string(data)
+			return nil, nil
+		}
+		return kubernetes.NewKubernetesManager(kubernetesClient, mocks.ConfigHandler), &patched
+	}
+
+	t.Run("RollsEachReadPath", func(t *testing.T) {
+		// Given workloads that read the ConfigMap through a volume, envFrom, and a configMapKeyRef
+		manager, patched := setup(t, map[string][]unstructured.Unstructured{
+			"deployments":  {workload("Deployment", "volume-reader", volumeRef, nil)},
+			"statefulsets": {workload("StatefulSet", "envfrom-reader", envFromRef, nil)},
+			"daemonsets":   {workload("DaemonSet", "keyref-reader", keyRef, nil)},
+		})
+
+		// When workloads are rolled for the ConfigMap
+		err := manager.RollWorkloadsForConfigMap(context.Background(), "system-observability", configMapName, "digest-1")
+
+		// Then each workload gets the ConfigMap digest annotation
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		for _, key := range []string{"deployments/volume-reader", "statefulsets/envfrom-reader", "daemonsets/keyref-reader"} {
+			p, ok := (*patched)[key]
+			if !ok {
+				t.Errorf("Expected %s to be rolled", key)
+				continue
+			}
+			if !strings.Contains(p, annotationKey) || !strings.Contains(p, "digest-1") {
+				t.Errorf("Expected patch of %s to carry the digest annotation, got %s", key, p)
+			}
+		}
+	})
+
+	t.Run("SkipsSecretOfSameName", func(t *testing.T) {
+		// Given a workload that mounts a Secret with the same name as the ConfigMap
+		manager, patched := setup(t, map[string][]unstructured.Unstructured{
+			"deployments": {workload("Deployment", "secret-reader", secretVolume, nil)},
+		})
+
+		// When workloads are rolled for the ConfigMap
+		err := manager.RollWorkloadsForConfigMap(context.Background(), "system-observability", configMapName, "digest-1")
+
+		// Then nothing is patched
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(*patched) != 0 {
+			t.Errorf("Expected no patch for a Secret reader, got %v", *patched)
+		}
+	})
+
+	t.Run("SkipsOptedOutWorkload", func(t *testing.T) {
+		// Given a reading workload with the roll opt-out annotation and one without it
+		manager, patched := setup(t, map[string][]unstructured.Unstructured{
+			"deployments": {
+				workload("Deployment", "opted-out", volumeRef, map[string]any{"windsorcli.dev/configmap-roll": "false"}),
+				workload("Deployment", "opted-in", volumeRef, map[string]any{"windsorcli.dev/configmap-roll": "true"}),
+			},
+		})
+
+		// When workloads are rolled for the ConfigMap
+		err := manager.RollWorkloadsForConfigMap(context.Background(), "system-observability", configMapName, "digest-1")
+
+		// Then only the workload without the opt-out is patched
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if _, ok := (*patched)["deployments/opted-out"]; ok {
+			t.Error("Expected the opted-out workload to be left untouched")
+		}
+		if _, ok := (*patched)["deployments/opted-in"]; !ok {
+			t.Error("Expected the opted-in workload to be rolled")
+		}
+	})
+}

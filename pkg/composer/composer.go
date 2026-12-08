@@ -153,11 +153,12 @@ func (r *Composer) Bundle(outputPath, tag string) (string, error) {
 	return actualOutputPath, nil
 }
 
-// CheckKustomizePaths composes the blueprint and returns warnings for kustomization paths and
-// components that the project lacks, and for kustomize directories under contexts/ that no
-// kustomization can reach. The misplaced-directory warnings need no composition. A composition error
-// ends the path check and is returned as composeErr, because a context without values can fail to compose.
-func (r *Composer) CheckKustomizePaths() (warnings []string, composeErr error) {
+// CheckBundle composes the blueprint and returns warnings for kustomization paths and components that
+// the project lacks, for kustomize directories under contexts/ that no kustomization can reach, and for
+// project files that a ConfigMap pattern reads but the bundle does not include. The misplaced-directory
+// warnings need no composition. A composition error ends the check and is returned as composeErr,
+// because a context without values can fail to compose.
+func (r *Composer) CheckBundle() (warnings []string, composeErr error) {
 	basePrefix := r.baseRel
 	for _, dir := range kubernetes.FindMisplacedKustomizeDirs(r.projectRoot, basePrefix) {
 		warnings = append(warnings, kubernetes.MisplacedKustomizeMessage(dir, basePrefix))
@@ -173,6 +174,7 @@ func (r *Composer) CheckKustomizePaths() (warnings []string, composeErr error) {
 		return warnings, nil
 	}
 	problems, _ := kubernetes.CheckKustomizePaths(bp, r.projectRoot, basePrefix)
+	problems = append(problems, blueprint.ProjectFileWarnings(bp)...)
 	return append(problems, warnings...), nil
 }
 

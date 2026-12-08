@@ -24,6 +24,9 @@ type MockKubernetesManager struct {
 	ApplySecretFunc                     func(name, namespace, secretType string, stringData map[string]string, owner string) error
 	PruneSecretsFunc                    func(desired map[string]map[string]bool) error
 	RollWorkloadsForSecretFunc          func(ctx context.Context, namespace, secretName, digest string) error
+	ApplyOwnedConfigMapFunc             func(name, namespace string, data map[string]string, owner string) error
+	PruneConfigMapsFunc                 func(desired map[string]map[string]bool) error
+	RollWorkloadsForConfigMapFunc       func(ctx context.Context, namespace, configMapName, digest string) error
 	ApplyVersionMarkerFunc              func(namespace string, marker VersionMarker) error
 	GetVersionMarkerFunc                func(namespace string) (VersionMarker, bool, error)
 	GetHelmReleasesForKustomizationFunc func(name, namespace string) ([]helmv2.HelmRelease, error)
@@ -104,6 +107,30 @@ func (m *MockKubernetesManager) PruneSecrets(desired map[string]map[string]bool)
 func (m *MockKubernetesManager) RollWorkloadsForSecret(ctx context.Context, namespace, secretName, digest string) error {
 	if m.RollWorkloadsForSecretFunc != nil {
 		return m.RollWorkloadsForSecretFunc(ctx, namespace, secretName, digest)
+	}
+	return nil
+}
+
+// ApplyOwnedConfigMap implements KubernetesManager interface
+func (m *MockKubernetesManager) ApplyOwnedConfigMap(name, namespace string, data map[string]string, owner string) error {
+	if m.ApplyOwnedConfigMapFunc != nil {
+		return m.ApplyOwnedConfigMapFunc(name, namespace, data, owner)
+	}
+	return nil
+}
+
+// PruneConfigMaps implements KubernetesManager interface
+func (m *MockKubernetesManager) PruneConfigMaps(desired map[string]map[string]bool) error {
+	if m.PruneConfigMapsFunc != nil {
+		return m.PruneConfigMapsFunc(desired)
+	}
+	return nil
+}
+
+// RollWorkloadsForConfigMap implements KubernetesManager interface
+func (m *MockKubernetesManager) RollWorkloadsForConfigMap(ctx context.Context, namespace, configMapName, digest string) error {
+	if m.RollWorkloadsForConfigMapFunc != nil {
+		return m.RollWorkloadsForConfigMapFunc(ctx, namespace, configMapName, digest)
 	}
 	return nil
 }

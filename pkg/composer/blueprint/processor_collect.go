@@ -539,6 +539,11 @@ func (p *BaseBlueprintProcessor) collectFluxSystem(facet blueprintv1alpha1.Facet
 	if strategy == "" {
 		strategy = "merge"
 	}
+	if strategy != "remove" {
+		if err := p.collectSystemConfigMaps(facet, &system, facetScope); err != nil {
+			return err
+		}
+	}
 
 	deps, err := p.evalDropEmpty(system.DependsOn, facet.Path, facetScope)
 	if err != nil {

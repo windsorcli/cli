@@ -2674,6 +2674,24 @@ func TestMergeConfigMapEntries(t *testing.T) {
 		}
 	})
 
+	t.Run("OverlayWinsPerProjectFilesPattern", func(t *testing.T) {
+		// Given a base and an overlay entry that record project files for one shared pattern
+		base := map[string]v1alpha1.ConfigMapEntry{"scripts": {ProjectFiles: map[string][]string{"a/*": {"a/1"}, "b/*": {"b/1"}}}}
+		overlay := map[string]v1alpha1.ConfigMapEntry{"scripts": {ProjectFiles: map[string][]string{"b/*": {"b/2"}}}}
+
+		// When merging and then mutating the result
+		got := v1alpha1.MergeConfigMapEntries(base, overlay)["scripts"].ProjectFiles
+		got["b/*"][0] = "changed"
+
+		// Then each pattern is present, overlay wins on b/*, and the overlay slice is not shared
+		if !slices.Equal(got["a/*"], []string{"a/1"}) || len(got["b/*"]) != 1 {
+			t.Errorf("expected a/* from base and b/* from overlay, got %v", got)
+		}
+		if overlay["scripts"].ProjectFiles["b/*"][0] != "b/2" {
+			t.Errorf("expected overlay unchanged, got %v", overlay["scripts"].ProjectFiles)
+		}
+	})
+
 	t.Run("DoesNotMutateEitherInput", func(t *testing.T) {
 		// Given a base entry and an overlay entry with the same name
 		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "base"}, Files: []string{"./a"}}}

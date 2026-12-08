@@ -134,6 +134,88 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 		}
 	})
 
+	t.Run("flux.configMaps validates with data, files, and input", func(t *testing.T) {
+		// Given the production blueprint schema artifact
+		validator := loadArtifactValidator(t, "blueprint.yaml")
+
+		// When validating a flux system declaring a ConfigMap with every field
+		result, err := validator.Validate(baseBlueprint(map[string]any{
+			"name": "observability",
+			"configMaps": map[string]any{
+				"dashboards": map[string]any{
+					"namespaces": []any{"system-observability"},
+					"data":       map[string]any{"DOMAIN": "${dns.domain}"},
+					"files":      []any{"./dashboards/*.json"},
+					"input":      "${grafana}",
+				},
+			},
+		}))
+
+		// Then it validates without error
+		if err != nil {
+			t.Fatalf("Validate returned error: %v", err)
+		}
+		if !result.Valid {
+			t.Errorf("expected valid, got errors: %v", result.Errors)
+		}
+	})
+
+	t.Run("flux.configMaps entry rejects unknown fields", func(t *testing.T) {
+		// Given the production blueprint schema artifact
+		validator := loadArtifactValidator(t, "blueprint.yaml")
+
+		// When validating a ConfigMap entry with an unrecognized field
+		result, _ := validator.Validate(baseBlueprint(map[string]any{
+			"name": "observability",
+			"configMaps": map[string]any{
+				"dashboards": map[string]any{"bogus": "nope"},
+			},
+		}))
+
+		// Then it is rejected
+		if result.Valid {
+			t.Error("expected invalid for unknown configMaps entry field")
+		}
+	})
+
+	t.Run("top-level configMaps validates the data form and the flat form", func(t *testing.T) {
+		// Given the production blueprint schema artifact and a blueprint with both forms
+		validator := loadArtifactValidator(t, "blueprint.yaml")
+		bp := baseBlueprint(map[string]any{"name": "policy"})
+		bp["configMaps"] = map[string]any{
+			"settings": map[string]any{"data": map[string]any{"DOMAIN": "example.com"}},
+			"legacy":   map[string]any{"DOMAIN": "example.com"},
+		}
+
+		// When validating the blueprint
+		result, err := validator.Validate(bp)
+
+		// Then it validates without error
+		if err != nil {
+			t.Fatalf("Validate returned error: %v", err)
+		}
+		if !result.Valid {
+			t.Errorf("expected valid, got errors: %v", result.Errors)
+		}
+	})
+
+	t.Run("top-level configMaps rejects a files list", func(t *testing.T) {
+		// Given the production blueprint schema artifact and a top-level entry with files
+		validator := loadArtifactValidator(t, "blueprint.yaml")
+		bp := baseBlueprint(map[string]any{"name": "policy"})
+		bp["configMaps"] = map[string]any{
+			"scripts": map[string]any{"files": []any{"automations/*.py"}},
+		}
+
+		// When validating the blueprint
+		result, _ := validator.Validate(bp)
+
+		// Then it is rejected
+		if result.Valid {
+			t.Error("expected invalid for files on a top-level ConfigMap")
+		}
+	})
+
 	t.Run("flux rejects unknown fields", func(t *testing.T) {
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")

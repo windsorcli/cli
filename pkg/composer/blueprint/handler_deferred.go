@@ -19,8 +19,8 @@ import (
 
 // resolveDeferredSubstitutions evaluates the deferred substitutions again with evaluateDeferred=true,
 // so terraform_output() and similar helpers read the applied outputs. It covers global substitutions,
-// ConfigMaps, kustomization substitutions, and flux system tier substitutions. It skips substitutions
-// that resolved during composition. The first error names its substitution path.
+// ConfigMaps, kustomization substitutions, flux system tier substitutions, and flux system ConfigMap
+// data. It skips substitutions that resolved during composition. The first error names its path.
 func (h *BaseBlueprintHandler) resolveDeferredSubstitutions() error {
 	if h.runtime == nil || h.runtime.Evaluator == nil || h.composedBlueprint == nil {
 		return nil
@@ -83,6 +83,19 @@ func (h *BaseBlueprintHandler) resolveDeferredSubstitutions() error {
 					return werror.Wrap(err, "flux.%s.install.substitutions.%s", sys.Name, key)
 				}
 				sys.Install.Substitutions[key] = str
+			}
+		}
+		for name, entry := range sys.ConfigMaps {
+			prefix := fluxConfigMapDataPrefix(sys.Name, name)
+			for key, value := range entry.Data {
+				if !deferred[prefix+key] {
+					continue
+				}
+				str, err := h.resolveDeferred(value)
+				if err != nil {
+					return werror.Wrap(err, "%s%s", prefix, key)
+				}
+				entry.Data[key] = str
 			}
 		}
 		for j := range sys.Resources {
@@ -188,6 +201,24 @@ func (h *BaseBlueprintHandler) deriveConfigMapDeferredPaths() {
 			h.deferredPaths["configmaps."+name+"."+key] = true
 		}
 	}
+}
+
+// fluxConfigMapScopeName returns the name of the first tier of the flux system in rest, when rest is
+// a "<system>.configmaps.<name>.<key>" path. The first tier applies the ConfigMaps of the system.
+func (h *BaseBlueprintHandler) fluxConfigMapScopeName(rest string) (string, bool) {
+	system, _, ok := strings.Cut(rest, ".configmaps.")
+	if !ok || h.composedBlueprint == nil {
+		return "", false
+	}
+	for _, sys := range h.composedBlueprint.FluxSystems {
+		if sys.Name != system {
+			continue
+		}
+		if tiers := sys.TierNames(); len(tiers) > 0 {
+			return tiers[0], true
+		}
+	}
+	return "", false
 }
 
 // =============================================================================

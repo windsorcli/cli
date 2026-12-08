@@ -248,7 +248,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 }
 
-func TestProvisioner_PlaceSecrets(t *testing.T) {
+func TestProvisioner_PlaceResources(t *testing.T) {
 	newProvisioner := func(mocks *ProvisionerTestMocks) *provisioner.Provisioner {
 		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
 			TerraformStack:    mocks.TerraformStack,
@@ -276,7 +276,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing the resolved secrets
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -347,7 +347,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		defer end(nil)
 
 		// When placing the resolved secrets
-		if err := newProvisioner(mocks).PlaceSecrets(ctx, resolved(), nil, false); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(ctx, resolved(), nil, nil, false); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -373,7 +373,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing the resolved secrets
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -395,7 +395,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing the resolved secrets
-		err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true)
+		err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true)
 		// Then the roll failure surfaces
 		if err == nil || !strings.Contains(err.Error(), "rolling workloads for secret") {
 			t.Errorf("Expected roll-failure error, got %v", err)
@@ -410,7 +410,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing the resolved secrets
-		err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true)
+		err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true)
 		// Then placement fails closed
 		if err == nil || !strings.Contains(err.Error(), "multiple namespaces") {
 			t.Errorf("Expected multiple-namespaces error, got %v", err)
@@ -430,7 +430,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing the resolved secrets
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -448,7 +448,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing under a live context
-		err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true)
+		err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true)
 		// Then it fails fast with a remediation that names namespaces:
 		if err == nil || !strings.Contains(err.Error(), "creates no namespace and deploys no namespaced resources") {
 			t.Errorf("Expected fail-fast no-namespace error, got %v", err)
@@ -468,7 +468,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		cancel()
 
 		// When placing under an ended context
-		err := newProvisioner(mocks).PlaceSecrets(ctx, resolved(), nil, true)
+		err := newProvisioner(mocks).PlaceResources(ctx, resolved(), nil, nil, true)
 		// Then a namespace timeout error names the pending kustomization
 		if err == nil || !strings.Contains(err.Error(), "before placing secrets") || !strings.Contains(err.Error(), "cdn-install") {
 			t.Errorf("Expected namespace-timeout error naming the pending secret, got %v", err)
@@ -489,7 +489,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		explicit := provisioner.ResolvedSecrets{"pki-install": {"hetzner-dns": {Namespaces: []string{"system-pki"}, Data: map[string]string{"token": "resolved"}}}}
 
 		// When placing the explicit secret
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), explicit, nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), explicit, nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -516,7 +516,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		explicit := provisioner.ResolvedSecrets{"lb-install": {"hcloud": {Namespaces: []string{"system-lb"}, Data: map[string]string{"token": "resolved"}}}}
 
 		// When placing the explicit secret
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), explicit, nil, false); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), explicit, nil, nil, false); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -545,7 +545,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		cancel()
 
 		// When placing under an ended context
-		err := newProvisioner(mocks).PlaceSecrets(ctx, secrets, nil, false)
+		err := newProvisioner(mocks).PlaceResources(ctx, secrets, nil, nil, false)
 		// Then the ready secret lands and the timeout names only the pending one
 		if !placed["system-lb"] {
 			t.Error("Expected the ready secret to be placed into system-lb despite a pending peer")
@@ -574,7 +574,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		prov.PollInterval = time.Millisecond
 
 		// When placing the secret
-		if err := prov.PlaceSecrets(context.Background(), secrets, nil, false); err != nil {
+		if err := prov.PlaceResources(context.Background(), secrets, nil, nil, false); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -600,7 +600,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		bp := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "lb-install"}}}
 
 		// When placing the secret
-		if err := prov.PlaceSecrets(context.Background(), secrets, bp, false); err != nil {
+		if err := prov.PlaceResources(context.Background(), secrets, nil, bp, false); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -634,7 +634,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		cancel()
 
 		// When placing under an ended context
-		_ = prov.PlaceSecrets(ctx, secrets, bp, false)
+		_ = prov.PlaceResources(ctx, secrets, nil, bp, false)
 		// Then only the frontier kustomization lb-install is reconciled
 		if len(reconciled) == 0 {
 			t.Fatalf("expected a frontier reconcile, got none")
@@ -658,7 +658,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		explicit := provisioner.ResolvedSecrets{"pki-install": {"acme-dns": {Namespaces: []string{"system-pki", "system-dns"}, Data: map[string]string{"token": "resolved"}}}}
 
 		// When placing the explicit secret
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), explicit, nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), explicit, nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -679,7 +679,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		cancel()
 
 		// When placing under an ended context
-		err := newProvisioner(mocks).PlaceSecrets(ctx, explicit, nil, true)
+		err := newProvisioner(mocks).PlaceResources(ctx, explicit, nil, nil, true)
 		// Then a timeout error names the missing namespace
 		if err == nil || !strings.Contains(err.Error(), "system-pki") || !strings.Contains(err.Error(), "before placing secrets") {
 			t.Errorf("Expected missing-namespace timeout error naming system-pki, got %v", err)
@@ -702,7 +702,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing an empty set of secrets
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), provisioner.ResolvedSecrets{}, nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), provisioner.ResolvedSecrets{}, nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -729,7 +729,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		fanned := provisioner.ResolvedSecrets{"pki-install": {"acme-dns": {Namespaces: []string{"system-pki", "system-dns"}, Data: map[string]string{"token": "resolved"}}}}
 
 		// When placing the fanned-out secret
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), fanned, nil, true); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), fanned, nil, nil, true); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -750,7 +750,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing the resolved secrets
-		err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, true)
+		err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, true)
 		// Then the prune failure surfaces
 		if err == nil || !strings.Contains(err.Error(), "pruning orphaned secrets") {
 			t.Errorf("Expected prune-failure error, got %v", err)
@@ -775,7 +775,7 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 
 		// When placing with prune disabled
-		if err := newProvisioner(mocks).PlaceSecrets(context.Background(), resolved(), nil, false); err != nil {
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), resolved(), nil, nil, false); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
@@ -785,6 +785,194 @@ func TestProvisioner_PlaceSecrets(t *testing.T) {
 		}
 		if reconciled {
 			t.Error("Expected no reconcile when prune is disabled")
+		}
+	})
+
+	t.Run("PlacesConfigMapWithOwnerAndRollsItsWorkloads", func(t *testing.T) {
+		// Given a resolved ConfigMap whose explicit namespace exists
+		mocks := setupProvisionerMocks(t)
+		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
+			return name == "system-gateway", nil
+		}
+		var gotName, gotNs, gotOwner, rolledNs, rolledName, rolledDigest string
+		var gotData map[string]string
+		mocks.KubernetesManager.ApplyOwnedConfigMapFunc = func(name, namespace string, data map[string]string, owner string) error {
+			gotName, gotNs, gotData, gotOwner = name, namespace, data, owner
+			return nil
+		}
+		mocks.KubernetesManager.RollWorkloadsForConfigMapFunc = func(ctx context.Context, namespace, name, digest string) error {
+			rolledNs, rolledName, rolledDigest = namespace, name, digest
+			return nil
+		}
+		secretApplied := false
+		mocks.KubernetesManager.ApplySecretFunc = func(name, namespace, secretType string, stringData map[string]string, owner string) error {
+			secretApplied = true
+			return nil
+		}
+		configMaps := provisioner.ResolvedConfigMaps{"gateway-install": {"gateway-config": {
+			Namespaces: []string{"system-gateway"},
+			Data:       map[string]string{"nginx.conf": "worker_processes 1;"},
+		}}}
+
+		// When placing the resolved ConfigMap
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), nil, configMaps, nil, false); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the ConfigMap lands in its namespace, owned by its kustomization, and its workloads roll
+		if gotName != "gateway-config" || gotNs != "system-gateway" || gotOwner != "gateway-install" || gotData["nginx.conf"] != "worker_processes 1;" {
+			t.Errorf("Unexpected ApplyOwnedConfigMap args: name=%q ns=%q data=%v owner=%q", gotName, gotNs, gotData, gotOwner)
+		}
+		if rolledNs != "system-gateway" || rolledName != "gateway-config" || rolledDigest == "" {
+			t.Errorf("Unexpected RollWorkloadsForConfigMap args: ns=%q name=%q digest=%q", rolledNs, rolledName, rolledDigest)
+		}
+		if secretApplied {
+			t.Error("Expected no secret apply for a ConfigMap")
+		}
+	})
+
+	t.Run("PlacesEmptyConfigMap", func(t *testing.T) {
+		// Given a resolved ConfigMap with no keys
+		mocks := setupProvisionerMocks(t)
+		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return true, nil }
+		applied := false
+		mocks.KubernetesManager.ApplyOwnedConfigMapFunc = func(name, namespace string, data map[string]string, owner string) error {
+			applied = len(data) == 0
+			return nil
+		}
+		configMaps := provisioner.ResolvedConfigMaps{"gateway-install": {"gateway-config": {
+			Namespaces: []string{"system-gateway"},
+			Data:       map[string]string{},
+		}}}
+
+		// When placing the resolved ConfigMap
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), nil, configMaps, nil, false); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the empty ConfigMap is still applied
+		if !applied {
+			t.Error("Expected an empty ConfigMap to be applied")
+		}
+	})
+
+	t.Run("WaitsForConfigMapNamespace", func(t *testing.T) {
+		// Given a ConfigMap whose namespace appears only on the second check
+		mocks := setupProvisionerMocks(t)
+		checks := 0
+		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
+			checks++
+			return checks > 1, nil
+		}
+		applied := false
+		mocks.KubernetesManager.ApplyOwnedConfigMapFunc = func(name, namespace string, data map[string]string, owner string) error {
+			applied = true
+			return nil
+		}
+		prov := newProvisioner(mocks)
+		prov.PollInterval = time.Millisecond
+		configMaps := provisioner.ResolvedConfigMaps{"gateway-install": {"gateway-config": {
+			Namespaces: []string{"system-gateway"},
+			Data:       map[string]string{"key": "value"},
+		}}}
+		rec := &eventRecorder{}
+
+		// When placing the resolved ConfigMap
+		err := presenter.Track(presenter.NewContext(context.Background(), rec), "kustomize", "Placing", func(ctx context.Context) error {
+			return prov.PlaceResources(ctx, nil, configMaps, &blueprintv1alpha1.Blueprint{}, false)
+		})
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then it waits on the namespace, then places the ConfigMap
+		var waited, placed bool
+		for _, e := range rec.events {
+			waited = waited || e.Message == "waiting on a namespace for ConfigMap gateway-config"
+			placed = placed || e.Message == "placed ConfigMap gateway-config"
+		}
+		if !waited || !placed || !applied {
+			t.Errorf("Expected a wait and then a placement, waited=%v placed=%v applied=%v", waited, placed, applied)
+		}
+	})
+
+	t.Run("PrunesConfigMapsApartFromSecrets", func(t *testing.T) {
+		// Given a secret and a ConfigMap in the same existing namespace
+		mocks := setupProvisionerMocks(t)
+		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return true, nil }
+		var secretDesired, configMapDesired map[string]map[string]bool
+		mocks.KubernetesManager.PruneSecretsFunc = func(desired map[string]map[string]bool) error {
+			secretDesired = desired
+			return nil
+		}
+		mocks.KubernetesManager.PruneConfigMapsFunc = func(desired map[string]map[string]bool) error {
+			configMapDesired = desired
+			return nil
+		}
+		secrets := provisioner.ResolvedSecrets{"gateway-install": {"gateway-creds": {Namespaces: []string{"system-gateway"}, Data: map[string]string{"token": "resolved"}}}}
+		configMaps := provisioner.ResolvedConfigMaps{"gateway-install": {"gateway-config": {Namespaces: []string{"system-gateway"}, Data: map[string]string{"key": "value"}}}}
+
+		// When placing both with prune
+		if err := newProvisioner(mocks).PlaceResources(context.Background(), secrets, configMaps, nil, true); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then each prune gets only its own kind in the desired set
+		if !secretDesired["system-gateway"]["gateway-creds"] || secretDesired["system-gateway"]["gateway-config"] {
+			t.Errorf("Unexpected secret desired set: %v", secretDesired)
+		}
+		if !configMapDesired["system-gateway"]["gateway-config"] || configMapDesired["system-gateway"]["gateway-creds"] {
+			t.Errorf("Unexpected ConfigMap desired set: %v", configMapDesired)
+		}
+	})
+
+	t.Run("ConfigMapPruneFailureSurfaces", func(t *testing.T) {
+		// Given a ConfigMap prune that fails
+		mocks := setupProvisionerMocks(t)
+		mocks.KubernetesManager.PruneConfigMapsFunc = func(desired map[string]map[string]bool) error {
+			return fmt.Errorf("api down")
+		}
+
+		// When placing nothing with prune
+		err := newProvisioner(mocks).PlaceResources(context.Background(), nil, nil, nil, true)
+
+		// Then the prune failure surfaces
+		if err == nil || !strings.Contains(err.Error(), "pruning orphaned ConfigMaps") {
+			t.Errorf("Expected ConfigMap prune error, got %v", err)
+		}
+	})
+
+	t.Run("ConfigMapApplyFailureSurfaces", func(t *testing.T) {
+		// Given a ConfigMap apply that fails
+		mocks := setupProvisionerMocks(t)
+		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return true, nil }
+		mocks.KubernetesManager.ApplyOwnedConfigMapFunc = func(name, namespace string, data map[string]string, owner string) error {
+			return fmt.Errorf("api down")
+		}
+		configMaps := provisioner.ResolvedConfigMaps{"gateway-install": {"gateway-config": {Namespaces: []string{"system-gateway"}}}}
+
+		// When placing the ConfigMap
+		err := newProvisioner(mocks).PlaceResources(context.Background(), nil, configMaps, nil, false)
+
+		// Then the apply failure names the ConfigMap and the namespace
+		if err == nil || !strings.Contains(err.Error(), `applying ConfigMap "gateway-config" to namespace "system-gateway"`) {
+			t.Errorf("Expected ConfigMap apply error, got %v", err)
+		}
+	})
+
+	t.Run("ConfigMapsWithoutKubernetesManagerFail", func(t *testing.T) {
+		// Given a provisioner with no kubernetes manager
+		mocks := setupProvisionerMocks(t)
+		prov := newProvisioner(mocks)
+		prov.KubernetesManager = nil
+		configMaps := provisioner.ResolvedConfigMaps{"gateway-install": {"gateway-config": {}}}
+
+		// When placing a ConfigMap
+		err := prov.PlaceResources(context.Background(), nil, configMaps, nil, false)
+
+		// Then it fails because nothing can place the ConfigMap
+		if err == nil || !strings.Contains(err.Error(), "kubernetes manager not configured") {
+			t.Errorf("Expected a missing manager error, got %v", err)
 		}
 	})
 }

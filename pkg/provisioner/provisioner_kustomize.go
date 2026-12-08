@@ -46,10 +46,10 @@ type stepProgress struct {
 // Public Methods
 // =============================================================================
 
-// ApplyKustomize applies one kustomization to the cluster and places its secrets.
+// ApplyKustomize applies one kustomization to the cluster and places its secrets and ConfigMaps.
 // It filters the blueprint to that kustomization and keeps the sources, so Flux creates the correct source.
-// It resolves the secrets, applies the kustomization, places the secrets, and waits until it is Ready.
-// It does not prune secrets. It returns an error if the blueprint is nil, the kustomization is destroyOnly,
+// It resolves the secrets and ConfigMaps, applies the kustomization, places them, and waits until it is Ready.
+// It does not prune. It returns an error if the blueprint is nil, the kustomization is destroyOnly,
 // or a step fails. A kustomization that is not in the blueprint returns an error with a remediation hint.
 func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if blueprint == nil {
@@ -83,6 +83,10 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 	if err != nil {
 		return werror.Wrap(err, "error resolving secrets")
 	}
+	resolvedConfigMaps, err := i.ResolveConfigMaps(&filtered)
+	if err != nil {
+		return werror.Wrap(err, "error resolving ConfigMaps")
+	}
 
 	var placeErr, waitErr error
 	if err := presenter.Track(ctx, "kustomize:"+componentID, fmt.Sprintf("Applying kustomization %s", componentID), func(ctx context.Context) error {
@@ -90,14 +94,14 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 			return err
 		}
 		_ = i.Notify(ctx, &filtered)
-		if placeErr = i.PlaceSecrets(ctx, resolvedSecrets, &filtered, false); placeErr != nil {
+		if placeErr = i.PlaceResources(ctx, resolvedSecrets, resolvedConfigMaps, &filtered, false); placeErr != nil {
 			return placeErr
 		}
 		waitErr = i.KubernetesManager.WaitForKustomizations(ctx, &filtered, stepProgress{ctx})
 		return waitErr
 	}); err != nil {
 		if placeErr != nil {
-			return werror.Wrap(placeErr, "error placing secrets")
+			return werror.Wrap(placeErr, "error placing secrets and ConfigMaps")
 		}
 		if waitErr != nil {
 			return fmt.Errorf("%w: %w", ErrKustomizationsNotReady, waitErr)
@@ -109,17 +113,17 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 }
 
 // ApplyKustomizeAll applies all non-destroyOnly kustomizations in the blueprint to the cluster and places
-// their declared secrets. Delegates to Install with pruning off, since applying the full set is additive
+// their declared secrets and ConfigMaps. Delegates to Install with pruning off, since applying the full set is additive
 // here — kustomization and secret pruning are separate, explicitly-flagged steps. Returns an error if the
 // blueprint is nil, the kubernetes manager is not configured, or the apply, placement, or wait fails.
 func (i *Provisioner) ApplyKustomizeAll(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint) error {
 	return i.Install(ctx, blueprint, false)
 }
 
-// Install resolves the declared secrets, applies the blueprint, notifies flux, and places the secrets.
-// It resolves first, so a bad secret fails before any change to the cluster. It places each secret
-// when its namespace exists, not when its kustomization is ready, so a consumer cannot deadlock. prune
-// removes placed secrets that the context no longer declares. Each kustomization is a step under one
+// Install resolves the declared secrets and ConfigMaps, applies the blueprint, notifies flux, and places them.
+// It resolves first, so a bad entry fails before any change to the cluster. It places each entry when
+// its namespace exists, not when its kustomization is ready, so a consumer cannot deadlock. prune
+// removes placed entries that the context no longer declares. Each kustomization is a step under one
 // "Applying kustomizations" operation. A failed readiness wait returns an error that wraps
 // ErrKustomizationsNotReady.
 func (i *Provisioner) Install(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, prune bool) error {
@@ -135,6 +139,10 @@ func (i *Provisioner) Install(ctx context.Context, blueprint *blueprintv1alpha1.
 	if err != nil {
 		return werror.Wrap(err, "error resolving secrets")
 	}
+	resolvedConfigMaps, err := i.ResolveConfigMaps(blueprint)
+	if err != nil {
+		return werror.Wrap(err, "error resolving ConfigMaps")
+	}
 
 	applied := withCrdLayer(blueprint)
 	names := convergeNames(applied)
@@ -148,8 +156,8 @@ func (i *Provisioner) Install(ctx context.Context, blueprint *blueprintv1alpha1.
 		}
 		_ = i.Notify(ctx, applied)
 
-		if err := i.placeSecrets(ctx, layers, resolvedSecrets, applied, prune); err != nil {
-			return werror.Wrap(err, "error placing secrets")
+		if err := i.placeResources(ctx, layers, resolvedSecrets, resolvedConfigMaps, applied, prune); err != nil {
+			return werror.Wrap(err, "error placing secrets and ConfigMaps")
 		}
 
 		convergeCtx, cancel := context.WithTimeout(ctx, constants.DefaultConvergeTimeout)

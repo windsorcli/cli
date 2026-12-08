@@ -524,7 +524,8 @@ func ToSliceAny(v any) []any {
 
 // MergeConfigMapEntries unions two ConfigMap maps by name and mutates neither input. For an entry in
 // both maps, it unions the namespaces and appends the files. Overlay wins per data key and per file
-// key, and on a non-empty input. It returns nil when both maps are empty.
+// key, and on a non-empty input. Overlay also wins per ProjectFiles pattern. It returns nil when both
+// maps are empty.
 func MergeConfigMapEntries(base, overlay map[string]ConfigMapEntry) map[string]ConfigMapEntry {
 	if len(base) == 0 && len(overlay) == 0 {
 		return nil
@@ -542,6 +543,14 @@ func MergeConfigMapEntries(base, overlay map[string]ConfigMapEntry) map[string]C
 		}
 		merged.Data = overlayStringMap(merged.Data, entry.Data)
 		merged.FileData = overlayStringMap(merged.FileData, entry.FileData)
+		if len(entry.ProjectFiles) > 0 {
+			if merged.ProjectFiles == nil {
+				merged.ProjectFiles = make(map[string][]string, len(entry.ProjectFiles))
+			}
+			for pattern, files := range entry.ProjectFiles {
+				merged.ProjectFiles[pattern] = slices.Clone(files)
+			}
+		}
 		merged.Files = append(merged.Files, entry.Files...)
 		if entry.Input != "" {
 			merged.Input = entry.Input

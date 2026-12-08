@@ -169,6 +169,31 @@ func TestRenderForDisplay(t *testing.T) {
 		}
 	})
 
+	t.Run("RewritesDeferredFluxSystemConfigMapDataToPlaceholder", func(t *testing.T) {
+		// Given a flux system ConfigMap with one deferred data key and one resolved data key
+		bp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name: "grafana",
+				ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+					"settings": {Data: map[string]string{"endpoint": "${x}", "title": "Main"}},
+				},
+			}},
+		}
+		deferredPaths := map[string]bool{"flux.grafana.configmaps.settings.endpoint": true}
+
+		// When rendering deferred placeholders
+		got := blueprint.RenderForDisplay(bp, false, deferredPaths).(*blueprintv1alpha1.Blueprint)
+
+		// Then only the deferred key shows the placeholder, and the original is not changed
+		data := got.FluxSystems[0].ConfigMaps["settings"].Data
+		if data["endpoint"] != "<deferred>" || data["title"] != "Main" {
+			t.Errorf("Expected endpoint deferred and title unchanged, got %v", data)
+		}
+		if bp.FluxSystems[0].ConfigMaps["settings"].Data["endpoint"] != "${x}" {
+			t.Error("Expected the original blueprint unchanged")
+		}
+	})
+
 	t.Run("DoesNotMutateOriginalBlueprint", func(t *testing.T) {
 		// Given a blueprint with a deferred substitution
 		bp := &blueprintv1alpha1.Blueprint{
