@@ -11,6 +11,9 @@
       "matchPackageNames": [
         "hashicorp/terraform"
       ],
+      "matchFileNames": [
+        "!.github/workflows/ci.yaml"
+      ],
       "allowedVersions": "<1.13"
     },
     {
@@ -86,10 +89,57 @@
       "labels": [
         "dependencies"
       ]
+    },
+    {
+      "description": "Wait 7 days for a new GitHub Action release",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Wait 7 days for aqua packages",
+      "matchFileNames": [
+        "aqua.yaml"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "A person reviews each Terraform and Terraform provider update",
+      "matchPackageNames": [
+        "hashicorp/terraform",
+        "hashicorp/null"
+      ],
+      "automerge": false,
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "A person reviews each Terraform provider and lock file update",
+      "matchManagers": [
+        "terraform"
+      ],
+      "automerge": false,
+      "minimumReleaseAge": "7 days"
     }
   ],
+  "lockFileMaintenance": {
+    "automerge": false,
+    "minimumReleaseAge": "7 days"
+  },
+  "internalChecksFilter": "strict",
   "platformAutomerge": true,
   "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yaml$/"
+      ],
+      "matchStrings": [
+        "TERRAFORM_NEWEST: \"(?<currentValue>[^\"]+)\" # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "versioningTemplate": "semver"
+    },
     {
       "customType": "regex",
       "managerFilePatterns": [
