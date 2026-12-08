@@ -375,7 +375,7 @@ func (c *TalosClusterClient) WaitForControlPlaneAPIReady(ctx context.Context, no
 		}
 	}
 	if err := pollUntil(ctx, deadline, c.healthCheckPollInterval, probe, onFail); err != nil {
-		return werror.Wrap(err, "timeout waiting for kube-apiserver on %s", address)
+		return werror.Wrap(err, "kube-apiserver on %s did not become ready", address)
 	}
 	return nil
 }
@@ -733,6 +733,7 @@ func pollDeadline(ctx context.Context, limit time.Duration) time.Time {
 }
 
 // pollUntil retries probe until it passes or the deadline passes, and returns the last real error.
+// It returns a certificate verification error at once, because a retry cannot fix it.
 func pollUntil(ctx context.Context, deadline time.Time, interval time.Duration, probe func(context.Context) error, onFail func(error)) error {
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -742,6 +743,9 @@ func pollUntil(ctx context.Context, deadline time.Time, interval time.Duration, 
 		err := probe(ctx)
 		if err == nil {
 			return nil
+		}
+		if isCertificateVerificationError(err) {
+			return err
 		}
 		if ctx.Err() != nil {
 			break
@@ -759,6 +763,12 @@ func pollUntil(ctx context.Context, deadline time.Time, interval time.Duration, 
 		lastErr = ctx.Err()
 	}
 	return lastErr
+}
+
+// isCertificateVerificationError reports whether err comes from a TLS client that rejected the server certificate.
+func isCertificateVerificationError(err error) bool {
+	var verifyErr *tls.CertificateVerificationError
+	return errors.As(err, &verifyErr)
 }
 
 // apiServerTLSConfig trusts only the kubeconfig CA and verifies the server name "kubernetes".

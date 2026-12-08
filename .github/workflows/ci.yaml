@@ -8,6 +8,7 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   schedule:
     - cron: '0 6 * * 1'
 
@@ -26,6 +27,7 @@ env:
 
 jobs:
   build-and-test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: build-and-test (${{ matrix.os }}, ${{ matrix.arch }}${{ matrix.terraform == 'latest' && ', terraform latest' || '' }})
     strategy:
       fail-fast: false
@@ -160,7 +162,7 @@ jobs:
         shell: pwsh
 
   shell-env:
-    if: github.event_name != 'schedule'
+    if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: shell-env (${{ matrix.shell }}, ${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -201,7 +203,7 @@ jobs:
         run: go test -tags integration ./integration/ -run TestShellEnv -count=1 -v
 
   sast-scan:
-    if: github.event_name != 'schedule'
+    if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -234,7 +236,7 @@ jobs:
           GOFLAGS: '-buildvcs=false'
 
   format-check:
-    if: github.event_name != 'schedule'
+    if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -255,7 +257,7 @@ jobs:
           fi
 
   docs-check:
-    if: github.event_name != 'schedule'
+    if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
