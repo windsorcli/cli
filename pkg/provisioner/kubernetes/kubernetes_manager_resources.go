@@ -1,6 +1,6 @@
 // The kubernetes_manager_resources file holds the ConfigMap and Secret methods of the BaseKubernetesManager.
-// It provides apply of ConfigMaps and Secrets, and prune of the Secrets that the CLI placed.
-// It rolls the workloads that consume a Secret when the Secret content changes.
+// It provides apply of ConfigMaps and Secrets, and prune of the ConfigMaps and Secrets that the CLI placed.
+// It rolls the workloads that consume a placed ConfigMap or Secret when its content changes.
 // It reads and writes the version marker ConfigMap.
 
 package kubernetes
@@ -34,11 +34,38 @@ const secretChecksumAnnotationPrefix = "checksum.windsorcli.dev/"
 // secretOwnerLabel names the Kustomization of a Secret that the CLI placed. Only ApplySecret sets it.
 const secretOwnerLabel = "windsorcli.dev/secret-owner" // #nosec G101 -- label key, not a credential
 
+// configMapChecksumAnnotationPrefix starts the pod-template annotation that holds the digest of one placed ConfigMap.
+const configMapChecksumAnnotationPrefix = "configmap.checksum.windsorcli.dev/"
+
+// configMapOwnerLabel names the Kustomization of a ConfigMap that the CLI placed. Only ApplyOwnedConfigMap sets it.
+const configMapOwnerLabel = "windsorcli.dev/configmap-owner"
+
+// configMapRollAnnotation on a workload set to "false" stops the roll for a placed ConfigMap.
+const configMapRollAnnotation = "windsorcli.dev/configmap-roll"
+
 // dockerConfigSecretKey is the stringData key of the registry auth in a dockerconfigjson Secret.
 const dockerConfigSecretKey = ".dockerconfigjson" // #nosec G101 -- well-known stringData key, not a credential
 
 // defaultDockerConfigServer is the registry that secretTypeAndData uses when docker-server is not set.
 const defaultDockerConfigServer = "ghcr.io"
+
+// =============================================================================
+// Types
+// =============================================================================
+
+// podSpecRefs names the pod spec fields through which a workload reads one kind of object.
+type podSpecRefs struct {
+	volume     string
+	volumeName string
+	envFrom    string
+	keyRef     string
+}
+
+// secretRefs are the pod spec fields that read a Secret.
+var secretRefs = podSpecRefs{volume: "secret", volumeName: "secretName", envFrom: "secretRef", keyRef: "secretKeyRef"}
+
+// configMapRefs are the pod spec fields that read a ConfigMap.
+var configMapRefs = podSpecRefs{volume: "configMap", volumeName: "name", envFrom: "configMapRef", keyRef: "configMapKeyRef"}
 
 // =============================================================================
 // Public Methods
@@ -54,42 +81,36 @@ func (k *BaseKubernetesManager) ApplyConfigMap(name, namespace string, data map[
 		}
 	}
 
-	obj := &unstructured.Unstructured{
-		Object: map[string]any{
-			"apiVersion": "v1",
-			"kind":       "ConfigMap",
-			"metadata": map[string]any{
-				"name":      name,
-				"namespace": namespace,
-			},
-			"data": data,
-		},
-	}
-
+	obj := configMapObject(name, namespace, data)
 	if err := validateFields(obj); err != nil {
 		return werror.Wrap(err, "invalid configmap fields")
 	}
+	return k.applyConfigMap(obj)
+}
 
-	gvr := schema.GroupVersionResource{
-		Group:    "",
-		Version:  "v1",
-		Resource: "configmaps",
+// ApplyOwnedConfigMap creates or updates a ConfigMap using SSA, with data written as given. It sets the
+// context labels and a configmap-owner label that names owner, for PruneConfigMaps. It accepts empty
+// data, and it does not check data for expressions, because file content can hold ${...} text. It
+// returns a WindsorError, and writes nothing, when a ConfigMap with that name exists without the label.
+func (k *BaseKubernetesManager) ApplyOwnedConfigMap(name, namespace string, data map[string]string, owner string) error {
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("invalid configmap fields: metadata.name cannot be empty")
 	}
-
-	existing, err := k.client.GetResource(gvr, namespace, name)
-	if err == nil && isImmutableConfigMap(existing) {
-		if err := k.client.DeleteResource(gvr, namespace, name, metav1.DeleteOptions{}); err != nil {
-			return werror.Wrap(err, "failed to delete immutable configmap")
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	if existing, err := k.client.GetResource(gvr, namespace, name); err == nil && existing != nil {
+		if _, owned := existing.GetLabels()[configMapOwnerLabel]; !owned {
+			return werror.New(fmt.Sprintf("ConfigMap %s/%s exists, and windsor did not create it.", namespace, name),
+				"Rename the configMaps entry, or delete the ConfigMap from the cluster.", nil)
 		}
-		time.Sleep(time.Second)
 	}
-
-	opts := metav1.ApplyOptions{
-		FieldManager: "windsor-cli",
-		Force:        false,
+	if data == nil {
+		data = map[string]string{}
 	}
-
-	return k.applyWithRetry(gvr, obj, opts)
+	obj := configMapObject(name, namespace, data)
+	labels := k.ownershipLabels()
+	labels[configMapOwnerLabel] = owner
+	obj.SetLabels(labels)
+	return k.applyConfigMap(obj)
 }
 
 // ApplySecret creates or updates a Secret using SSA, with plaintext values in stringData that it never logs.
@@ -156,39 +177,15 @@ func (k *BaseKubernetesManager) ApplySecret(name, namespace, secretType string, 
 // Thus it never deletes a Flux secret that has the context labels from CommonMetadata.
 // It returns a WindsorError when the context id is empty or is not a valid label value.
 func (k *BaseKubernetesManager) PruneSecrets(desired map[string]map[string]bool) error {
-	contextID := k.configHandler.GetString("id")
-	if contextID == "" {
-		return werror.New("The context has no id, so windsor cannot find the secrets that it placed.",
-			"Run windsor init to set the context id.", nil)
-	}
-	if errs := validation.IsValidLabelValue(contextID); len(errs) > 0 {
-		return werror.New(fmt.Sprintf("Context id %q is not a valid Kubernetes label value: %s.", contextID, strings.Join(errs, "; ")),
-			"Set the context id to 63 characters or fewer: letters, digits, '-', '_', or '.', with a letter or digit at each end.", nil)
-	}
+	return k.prunePlaced("secrets", "secret", secretOwnerLabel, desired)
+}
 
-	gvr := schema.GroupVersionResource{
-		Group:    "",
-		Version:  "v1",
-		Resource: "secrets",
-	}
-
-	selector := fmt.Sprintf("windsorcli.dev/context-id=%s,%s", contextID, secretOwnerLabel)
-	list, err := k.client.ListResourcesByLabel(gvr, "", selector)
-	if err != nil {
-		return werror.Wrap(err, "failed to list CLI-placed secrets")
-	}
-
-	for i := range list.Items {
-		item := list.Items[i]
-		namespace := item.GetNamespace()
-		if desired[namespace][item.GetName()] {
-			continue
-		}
-		if err := k.client.DeleteResource(gvr, namespace, item.GetName(), metav1.DeleteOptions{}); err != nil {
-			return werror.Wrap(err, "failed to delete orphaned secret %q in namespace %q", item.GetName(), namespace)
-		}
-	}
-	return nil
+// PruneConfigMaps deletes each ConfigMap that the CLI placed for this context and that desired does not hold.
+// desired maps a namespace to the set of ConfigMap names just placed there. It selects on the context id
+// and the configmap-owner label, so it never deletes a ConfigMap without that label. It returns a
+// WindsorError when the context id is empty or is not a valid label value.
+func (k *BaseKubernetesManager) PruneConfigMaps(desired map[string]map[string]bool) error {
+	return k.prunePlaced("configmaps", "ConfigMap", configMapOwnerLabel, desired)
 }
 
 // RollWorkloadsForSecret sets digest as a pod-template annotation on each Deployment, StatefulSet, and
@@ -196,45 +193,15 @@ func (k *BaseKubernetesManager) PruneSecrets(desired map[string]map[string]bool)
 // through envFrom, a secretKeyRef, or a secret volume, in any container or init container. It skips a
 // workload that already has digest. It returns an error only on an API failure, and ctx bounds the patches.
 func (k *BaseKubernetesManager) RollWorkloadsForSecret(ctx context.Context, namespace, secretName, digest string) error {
-	annotationKey := secretChecksumAnnotationKey(secretName)
-	for _, resource := range []string{"deployments", "statefulsets", "daemonsets"} {
-		gvr := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: resource}
-		list, err := k.client.ListResources(gvr, namespace)
-		if err != nil {
-			return werror.Wrap(err, "listing %s in namespace %q", resource, namespace)
-		}
-		if list == nil {
-			continue
-		}
-		for i := range list.Items {
-			obj := &list.Items[i]
-			podSpec, found, err := unstructured.NestedMap(obj.Object, "spec", "template", "spec")
-			if err != nil || !found || !podSpecReferencesSecret(podSpec, secretName) {
-				continue
-			}
-			current, _, _ := unstructured.NestedString(obj.Object, "spec", "template", "metadata", "annotations", annotationKey)
-			if current == digest {
-				continue
-			}
-			patch, err := json.Marshal(map[string]any{
-				"spec": map[string]any{
-					"template": map[string]any{
-						"metadata": map[string]any{
-							"annotations": map[string]any{annotationKey: digest},
-						},
-					},
-				},
-			})
-			if err != nil {
-				return werror.Wrap(err, "building rollout patch for %s %q", resource, obj.GetName())
-			}
-			opts := metav1.PatchOptions{FieldManager: "windsor-cli"}
-			if _, err := k.client.PatchResource(ctx, gvr, namespace, obj.GetName(), types.MergePatchType, patch, opts); err != nil {
-				return werror.Wrap(err, "patching %s %q in namespace %q", resource, obj.GetName(), namespace)
-			}
-		}
-	}
-	return nil
+	return k.rollWorkloads(ctx, namespace, secretName, secretRefs, checksumAnnotationKey(secretChecksumAnnotationPrefix, secretName), digest, "")
+}
+
+// RollWorkloadsForConfigMap sets digest as a pod-template annotation on each Deployment, StatefulSet, and
+// DaemonSet in namespace that reads configMapName, so Kubernetes rolls it. A workload reads the ConfigMap
+// through envFrom, a configMapKeyRef, or a configMap volume, in any container or init container. It skips
+// a workload that already has digest, and a workload whose configmap-roll annotation is "false".
+func (k *BaseKubernetesManager) RollWorkloadsForConfigMap(ctx context.Context, namespace, configMapName, digest string) error {
+	return k.rollWorkloads(ctx, namespace, configMapName, configMapRefs, checksumAnnotationKey(configMapChecksumAnnotationPrefix, configMapName), digest, configMapRollAnnotation)
 }
 
 // ApplyVersionMarker writes the applied-version marker ConfigMap to the namespace, recording which
@@ -275,33 +242,162 @@ func (k *BaseKubernetesManager) GetVersionMarker(namespace string) (VersionMarke
 }
 
 // =============================================================================
+// Private Methods
+// =============================================================================
+
+// applyConfigMap creates or updates the ConfigMap obj using SSA. The caller validates obj first.
+// It deletes an immutable ConfigMap first, because Kubernetes rejects a change to its data.
+func (k *BaseKubernetesManager) applyConfigMap(obj *unstructured.Unstructured) error {
+	namespace, name := obj.GetNamespace(), obj.GetName()
+	gvr := schema.GroupVersionResource{
+		Group:    "",
+		Version:  "v1",
+		Resource: "configmaps",
+	}
+
+	existing, err := k.client.GetResource(gvr, namespace, name)
+	if err == nil && isImmutableConfigMap(existing) {
+		if err := k.client.DeleteResource(gvr, namespace, name, metav1.DeleteOptions{}); err != nil {
+			return werror.Wrap(err, "failed to delete immutable configmap")
+		}
+		time.Sleep(time.Second)
+	}
+
+	opts := metav1.ApplyOptions{
+		FieldManager: "windsor-cli",
+		Force:        false,
+	}
+
+	return k.applyWithRetry(gvr, obj, opts)
+}
+
+// prunePlaced deletes each object of resource that the CLI placed for this context and that desired does not
+// hold. It selects on the context id and ownerLabel. noun names one object in errors. It returns a
+// WindsorError when the context id is empty or is not a valid label value.
+func (k *BaseKubernetesManager) prunePlaced(resource, noun, ownerLabel string, desired map[string]map[string]bool) error {
+	contextID := k.configHandler.GetString("id")
+	if contextID == "" {
+		return werror.New(fmt.Sprintf("The context has no id, so windsor cannot find the %ss that it placed.", noun),
+			"Run windsor init to set the context id.", nil)
+	}
+	if errs := validation.IsValidLabelValue(contextID); len(errs) > 0 {
+		return werror.New(fmt.Sprintf("Context id %q is not a valid Kubernetes label value: %s.", contextID, strings.Join(errs, "; ")),
+			"Set the context id to 63 characters or fewer: letters, digits, '-', '_', or '.', with a letter or digit at each end.", nil)
+	}
+
+	gvr := schema.GroupVersionResource{
+		Group:    "",
+		Version:  "v1",
+		Resource: resource,
+	}
+
+	selector := fmt.Sprintf("windsorcli.dev/context-id=%s,%s", contextID, ownerLabel)
+	list, err := k.client.ListResourcesByLabel(gvr, "", selector)
+	if err != nil {
+		return werror.Wrap(err, "failed to list CLI-placed %ss", noun)
+	}
+
+	for i := range list.Items {
+		item := list.Items[i]
+		namespace := item.GetNamespace()
+		if desired[namespace][item.GetName()] {
+			continue
+		}
+		if err := k.client.DeleteResource(gvr, namespace, item.GetName(), metav1.DeleteOptions{}); err != nil {
+			return werror.Wrap(err, "failed to delete orphaned %s %q in namespace %q", noun, item.GetName(), namespace)
+		}
+	}
+	return nil
+}
+
+// rollWorkloads sets digest at annotationKey on the pod template of each Deployment, StatefulSet, and
+// DaemonSet in namespace that reads name through refs. It skips a workload that already has digest, and a
+// workload whose optOut annotation is "false" when optOut is not empty. It returns an error only on an API
+// failure.
+func (k *BaseKubernetesManager) rollWorkloads(ctx context.Context, namespace, name string, refs podSpecRefs, annotationKey, digest, optOut string) error {
+	for _, resource := range []string{"deployments", "statefulsets", "daemonsets"} {
+		gvr := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: resource}
+		list, err := k.client.ListResources(gvr, namespace)
+		if err != nil {
+			return werror.Wrap(err, "listing %s in namespace %q", resource, namespace)
+		}
+		if list == nil {
+			continue
+		}
+		for i := range list.Items {
+			obj := &list.Items[i]
+			podSpec, found, err := unstructured.NestedMap(obj.Object, "spec", "template", "spec")
+			if err != nil || !found || !podSpecReferences(podSpec, refs, name) {
+				continue
+			}
+			if optOut != "" && obj.GetAnnotations()[optOut] == "false" {
+				continue
+			}
+			current, _, _ := unstructured.NestedString(obj.Object, "spec", "template", "metadata", "annotations", annotationKey)
+			if current == digest {
+				continue
+			}
+			patch, err := json.Marshal(map[string]any{
+				"spec": map[string]any{
+					"template": map[string]any{
+						"metadata": map[string]any{
+							"annotations": map[string]any{annotationKey: digest},
+						},
+					},
+				},
+			})
+			if err != nil {
+				return werror.Wrap(err, "building rollout patch for %s %q", resource, obj.GetName())
+			}
+			opts := metav1.PatchOptions{FieldManager: "windsor-cli"}
+			if _, err := k.client.PatchResource(ctx, gvr, namespace, obj.GetName(), types.MergePatchType, patch, opts); err != nil {
+				return werror.Wrap(err, "patching %s %q in namespace %q", resource, obj.GetName(), namespace)
+			}
+		}
+	}
+	return nil
+}
+
+// =============================================================================
 // Helpers
 // =============================================================================
 
-// secretChecksumAnnotationKey builds the pod-template annotation key for a secret's content digest. The
-// name segment after the prefix must be at most 63 characters, but Secret names may be longer; for an
-// over-long name it substitutes a deterministic, collision-resistant segment (the truncated name plus a
-// short hash of the full name) so the roll still works and the key stays valid rather than failing with
-// an opaque API validation error.
-func secretChecksumAnnotationKey(secretName string) string {
-	const maxNameSegment = 63
-	segment := secretName
-	if len(segment) > maxNameSegment {
-		sum := sha256.Sum256([]byte(secretName))
-		segment = secretName[:maxNameSegment-9] + "-" + hex.EncodeToString(sum[:])[:8]
+// configMapObject builds an unstructured v1 ConfigMap with name, namespace, and data.
+func configMapObject(name, namespace string, data map[string]string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{
+		Object: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "ConfigMap",
+			"metadata": map[string]any{
+				"name":      name,
+				"namespace": namespace,
+			},
+			"data": data,
+		},
 	}
-	return secretChecksumAnnotationPrefix + segment
 }
 
-// podSpecReferencesSecret reports whether an unstructured pod spec consumes the named Secret through any
-// path that requires a restart to pick up new content: an envFrom secretRef, an env secretKeyRef, or a
-// secret volume, across both containers and init containers.
-func podSpecReferencesSecret(podSpec map[string]any, secretName string) bool {
+// checksumAnnotationKey builds the pod-template annotation key for the content digest of name. The name
+// segment after prefix must be 63 characters or fewer. For a longer name it uses the truncated name plus a
+// short hash of the full name, so the key stays valid and unique.
+func checksumAnnotationKey(prefix, name string) string {
+	const maxNameSegment = 63
+	segment := name
+	if len(segment) > maxNameSegment {
+		sum := sha256.Sum256([]byte(name))
+		segment = name[:maxNameSegment-9] + "-" + hex.EncodeToString(sum[:])[:8]
+	}
+	return prefix + segment
+}
+
+// podSpecReferences reports whether an unstructured pod spec reads name through the fields in refs: a
+// volume, an envFrom entry, or an env keyRef, in any container or init container.
+func podSpecReferences(podSpec map[string]any, refs podSpecRefs, name string) bool {
 	if volumes, ok := podSpec["volumes"].([]any); ok {
 		for _, v := range volumes {
 			vm, _ := v.(map[string]any)
-			if s, ok := vm["secret"].(map[string]any); ok {
-				if name, _ := s["secretName"].(string); name == secretName {
+			if src, ok := vm[refs.volume].(map[string]any); ok {
+				if got, _ := src[refs.volumeName].(string); got == name {
 					return true
 				}
 			}
@@ -317,8 +413,8 @@ func podSpecReferencesSecret(podSpec map[string]any, secretName string) bool {
 			if envFrom, ok := cm["envFrom"].([]any); ok {
 				for _, e := range envFrom {
 					em, _ := e.(map[string]any)
-					if sr, ok := em["secretRef"].(map[string]any); ok {
-						if name, _ := sr["name"].(string); name == secretName {
+					if ref, ok := em[refs.envFrom].(map[string]any); ok {
+						if got, _ := ref["name"].(string); got == name {
 							return true
 						}
 					}
@@ -331,8 +427,8 @@ func podSpecReferencesSecret(podSpec map[string]any, secretName string) bool {
 					if !ok {
 						continue
 					}
-					if skr, ok := vf["secretKeyRef"].(map[string]any); ok {
-						if name, _ := skr["name"].(string); name == secretName {
+					if ref, ok := vf[refs.keyRef].(map[string]any); ok {
+						if got, _ := ref["name"].(string); got == name {
 							return true
 						}
 					}

@@ -16,7 +16,7 @@ shared across them.
 | `apiVersion` | `string` | API schema version. Must be 'blueprints.windsorcli.dev/v1alpha1'. **(required)** |
 | `metadata` | `object` | Identity for the blueprint. **(required)** |
 | `backend` | `string` | Names the terraform component that terminates the backend's component chain. When set, 'windsor bootstrap' applies the backend component (and every component declared before it) against local state first, then migrates state to the configured remote backend before applying the rest of the graph. In a context's `blueprint.yaml`, this value applies only when no source or facet declares a backend. |
-| `configMaps` | `map<object>` | Standalone ConfigMaps to create. Each top-level key is a ConfigMap name; its map-of-string value is the .data payload. These are referenced by every kustomization in PostBuild substitution. |
+| `configMaps` | `map<object>` | Standalone ConfigMaps, keyed by ConfigMap name. Put the keys of each entry under data. Every kustomization reads these ConfigMaps for PostBuild substitution. A top-level entry cannot have files, input, or namespaces; declare the ConfigMap under a flux system to use them. The flat form, where the entry itself is the map of strings, is deprecated. The CLI reads it and shows a warning. |
 | `crds` | `array<string>` | The flat list of vendored CRD references installed from the default/project source (e.g. 'cert-manager-1.16.2'), authored as a bare scalar list — the same form facets use. CRDs carried by an OCI source are not listed here: they ride with that source (see sources[].crds) and install in the background when it is install:true. The provisioner materializes this list into the 'crds' kustomization — pruning disabled, wait enabled — applied ahead of the kustomize: layer so every kustomization sees its CRDs Established first. |
 | `exports` | `array<string>` | Config block names that facets of other blueprints can read. A facet of this blueprint must define each name. Facets of other blueprints cannot write an exported block. Each config block that the schema does not declare and that this list does not name is private to this blueprint. Windsor stops composition when a facet of another blueprint reads or writes a private block. |
 | `flux` | `array<object>` | System entries — functional layers that each compile to an install Kustomization plus one or more resources-variant Kustomizations. Distinct from 'kustomize:', which is a 1:1 Kustomization passthrough. |
@@ -34,11 +34,18 @@ shared across them.
 | `name` | `string` | Blueprint's unique identifier within the project. **(required)** |
 | `description` | `string` | One-line overview of what this blueprint provisions. |
 
+## configMaps{}
+
+| Field | Type | Description |
+|------|------|-------------|
+| `data` | `map<string>` | ConfigMap data. Each key is a data key and each value is a string. |
+
 ## flux[]
 
 | Field | Type | Description |
 |------|------|-------------|
 | `name` | `string` | System identifier; tiers compile to '<name>-install' and '<name>-resources[-<variant>]'. **(required)** |
+| `configMaps` | `map<object>` | Kubernetes ConfigMaps for this system, keyed by ConfigMap name. The CLI applies each ConfigMap before the owning kustomization. Removing an entry prunes the cluster ConfigMap on the next apply. A change to the data rolls the workloads that read the ConfigMap. |
 | `dependsOn` | `array<string>` | Cross-layer edges to other systems (a bare '<other>' resolves to '<other>-install'). Attached to the install tier when present (resources reach them transitively), otherwise to each variant. |
 | `destroy` | `boolean / string` | Whether the system's kustomizations are removed on teardown. Defaults to true. |
 | `enabled` | `boolean / string` | Include or exclude the whole system. Defaults to true. |
@@ -51,6 +58,15 @@ shared across them.
 | `source` | `string` | Name of the source that provides the tier bases. |
 | `strategy` | `string` | How a system with this name merges across facets. Defaults to merge. 'remove' deletes only the named dependsOn entries, install fields, and resources variants, and never deletes the whole system. See [Composition order](composition-order.md#removals). One of: `merge`, `replace`, `remove`. |
 | `when` | `string` | Gates the system; combined (AND) with each resources variant's condition. |
+
+### flux[].configMaps{}
+
+| Field | Type | Description |
+|------|------|-------------|
+| `data` | `map<string>` | ConfigMap data. Each value is an expression with facet scope. A value that references a sensitive property is an error. |
+| `files` | `array<string>` | Glob patterns. Each pattern is an expression. A './' or '../' pattern matches under the template root, from the folder of the facet file. Any other relative pattern matches under the project root. Each match becomes a data key named by its base name. A later pattern replaces the keys of an earlier pattern. Only a facet can set this field. |
+| `input` | `string` | Expression whose value templates the matched template-root files, as yamlString(path, input) does. The CLI never templates project-root files. Only a facet can set this field. |
+| `namespaces` | `array<string>` | Namespaces to place this ConfigMap into. Empty means the single namespace that the owning kustomization creates. Each named namespace must be one that the kustomization creates. |
 
 ### flux[].install
 
@@ -363,6 +379,7 @@ substitutions:
 ## See also
 
 - [Facets reference](facets.md), [Metadata reference](metadata.md), [Schema reference](https://www.windsorcli.dev/blueprints/schema)
+- [ConfigMaps](configmaps.md) — flux system ConfigMaps from data keys and files
 - [Contexts directory](contexts.md) — `schema.yaml`, the JSON Schema that validates context input values
 - [`apply`](commands/apply.md), [`up`](commands/up.md), [`bootstrap`](commands/bootstrap.md), [`destroy`](commands/destroy.md)
 - [`show blueprint`](commands/show-blueprint.md), [`explain`](commands/explain.md)

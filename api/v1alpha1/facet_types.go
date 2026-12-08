@@ -76,6 +76,9 @@ type Facet struct {
 	// Path is the facet's file path, used to resolve relative paths in file() and yaml().
 	Path string `yaml:"-"`
 
+	// Root is the template root that holds the facet file.
+	Root string `yaml:"-"`
+
 	// Source names the blueprint source this facet came from during composition, and is not marshaled.
 	Source string `yaml:"-"`
 
@@ -352,6 +355,7 @@ func (f *Facet) DeepCopy() *Facet {
 		ApiVersion:          f.ApiVersion,
 		Metadata:            metadataCopy,
 		Path:                f.Path,
+		Root:                f.Root,
 		Source:              f.Source,
 		Ordinal:             ordinalCopy,
 		When:                f.When,

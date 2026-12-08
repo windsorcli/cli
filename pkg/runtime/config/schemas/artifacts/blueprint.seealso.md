@@ -1,4 +1,5 @@
 - [Facets reference](facets.md), [Metadata reference](metadata.md), [Schema reference](https://www.windsorcli.dev/blueprints/schema)
+- [ConfigMaps](configmaps.md) — flux system ConfigMaps from data keys and files
 - [Contexts directory](contexts.md) — `schema.yaml`, the JSON Schema that validates context input values
 - [`apply`](commands/apply.md), [`up`](commands/up.md), [`bootstrap`](commands/bootstrap.md), [`destroy`](commands/destroy.md)
 - [`show blueprint`](commands/show-blueprint.md), [`explain`](commands/explain.md)

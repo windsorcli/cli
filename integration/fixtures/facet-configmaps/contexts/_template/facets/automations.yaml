@@ -1,0 +1,15 @@
+kind: Facet
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: automations
+  description: Declares a ConfigMap from a data key, blueprint files, and project files
+
+flux:
+- name: automations
+  configMaps:
+    automations-python:
+      data:
+        MODE: "on"
+      files:
+      - ./files/*.py
+      - automations/*.py

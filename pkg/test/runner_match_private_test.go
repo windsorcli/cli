@@ -605,6 +605,31 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 		}
 	})
 
+	t.Run("ChecksOnlyConfigMapsWhenExclusionListsConfigMaps", func(t *testing.T) {
+		// Given a present system and an exclusion that names only one of its ConfigMaps
+		mocks := setupTestRunnerMocks(t)
+		runner := createRunnerWithMockGenerator(mocks)
+
+		blueprint := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{
+				{Name: "grafana", ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"title": "Main"}}}},
+			},
+		}
+		exclude := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{
+				{Name: "grafana", ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"dashboards": {}}},
+			},
+		}
+
+		// When matching exclusions
+		diffs := runner.matchExclusions(blueprint, exclude)
+
+		// Then the diff should name the ConfigMap, not the whole system
+		if len(diffs) != 1 || diffs[0] != "flux[grafana].configMaps[dashboards]: should not exist" {
+			t.Errorf("Expected configMap exclusion diff only, got: %v", diffs)
+		}
+	})
+
 	t.Run("ChecksOnlySecretsWhenExclusionListsSecrets", func(t *testing.T) {
 		// Given a present system and an exclusion that names only one of its Secrets
 		mocks := setupTestRunnerMocks(t)
@@ -2343,6 +2368,86 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 			t.Errorf("Expected namespace and type diffs, got: %v", diffs)
 		}
 	})
+
+	t.Run("ReturnsNoDiffsWhenConfigMapMatchesDataAndFiles", func(t *testing.T) {
+		// Given a ConfigMap with a data key and a file key, and an expectation of both
+		mocks := setupTestRunnerMocks(t)
+		runner := createRunnerWithMockGenerator(mocks)
+
+		actual := &blueprintv1alpha1.FluxSystem{
+			Name: "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+				"dashboards": {
+					Namespaces: []string{"system-observability"},
+					Data:       map[string]string{"title": "Main"},
+					Files:      []string{"dashboards/*.json"},
+					FileData:   map[string]string{"main.json": "{}"},
+				},
+			},
+		}
+		expect := blueprintv1alpha1.FluxSystem{
+			Name: "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+				"dashboards": {
+					Namespaces: []string{"system-observability"},
+					Data:       map[string]string{"title": "Main", "main.json": "{}"},
+					Files:      []string{"dashboards/*.json"},
+				},
+			},
+		}
+
+		// When matching
+		diffs := runner.matchFluxSystem(actual, expect)
+
+		// Then no diffs should be returned
+		if len(diffs) != 0 {
+			t.Errorf("Expected no diffs, got: %v", diffs)
+		}
+	})
+
+	t.Run("ReturnsDiffsWhenConfigMapDiffers", func(t *testing.T) {
+		// Given a ConfigMap that differs from the expectation in each compared field
+		mocks := setupTestRunnerMocks(t)
+		runner := createRunnerWithMockGenerator(mocks)
+
+		actual := &blueprintv1alpha1.FluxSystem{
+			Name: "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+				"dashboards": {Data: map[string]string{"title": "Main"}},
+			},
+		}
+		expect := blueprintv1alpha1.FluxSystem{
+			Name: "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+				"dashboards": {
+					Namespaces: []string{"system-observability"},
+					Data:       map[string]string{"title": "Other", "main.json": "{}"},
+					Files:      []string{"dashboards/*.json"},
+				},
+				"missing": {},
+			},
+		}
+
+		// When matching
+		diffs := runner.matchFluxSystem(actual, expect)
+
+		// Then each difference should be reported
+		want := []string{
+			`flux[grafana].configMaps[dashboards].data[main.json]: key not found`,
+			`flux[grafana].configMaps[dashboards].data[title]: expected "Other", got "Main"`,
+			`flux[grafana].configMaps[dashboards].files: missing "dashboards/*.json"`,
+			`flux[grafana].configMaps[dashboards].namespaces: missing "system-observability"`,
+			`flux[grafana].configMaps[missing]: configMap not found`,
+		}
+		if len(diffs) != len(want) {
+			t.Fatalf("Expected %d diffs, got: %v", len(want), diffs)
+		}
+		for i := range want {
+			if diffs[i] != want[i] {
+				t.Errorf("Expected diff %q, got %q", want[i], diffs[i])
+			}
+		}
+	})
 }
 
 func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
@@ -2464,6 +2569,55 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 		// Then only the present key should be reported
 		if len(diffs) != 1 || !strings.Contains(diffs[0], "flux[registry].secrets[harbor-admin].data: should not contain key \"password\"") {
 			t.Errorf("Expected one excluded-key diff, got: %v", diffs)
+		}
+	})
+
+	t.Run("ReturnsDiffWhenExcludedConfigMapExists", func(t *testing.T) {
+		// Given a system that carries a ConfigMap the exclusion names without data:
+		mocks := setupTestRunnerMocks(t)
+		runner := createRunnerWithMockGenerator(mocks)
+
+		actual := &blueprintv1alpha1.FluxSystem{
+			Name:       "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"title": "Main"}}},
+		}
+		exclude := blueprintv1alpha1.FluxSystem{
+			Name:       "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"dashboards": {}},
+		}
+
+		// When matching exclusions
+		diffs := runner.matchFluxSystemExclusions(actual, exclude)
+
+		// Then one diff should report the ConfigMap
+		if len(diffs) != 1 || diffs[0] != "flux[grafana].configMaps[dashboards]: should not exist" {
+			t.Errorf("Expected configMap-should-not-exist diff, got: %v", diffs)
+		}
+	})
+
+	t.Run("ReturnsDiffWhenExcludedConfigMapKeyExists", func(t *testing.T) {
+		// Given a ConfigMap with a file key, and an exclusion of that key and of an absent key
+		mocks := setupTestRunnerMocks(t)
+		runner := createRunnerWithMockGenerator(mocks)
+
+		actual := &blueprintv1alpha1.FluxSystem{
+			Name:       "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"dashboards": {FileData: map[string]string{"main.json": "{}"}}},
+		}
+		exclude := blueprintv1alpha1.FluxSystem{
+			Name: "grafana",
+			ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{
+				"dashboards": {Data: map[string]string{"main.json": "", "other.json": ""}},
+				"absent":     {},
+			},
+		}
+
+		// When matching exclusions
+		diffs := runner.matchFluxSystemExclusions(actual, exclude)
+
+		// Then only the present key should be reported
+		if len(diffs) != 1 || diffs[0] != `flux[grafana].configMaps[dashboards].data: should not contain key "main.json"` {
+			t.Errorf("Expected one key diff, got: %v", diffs)
 		}
 	})
 }

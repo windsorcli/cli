@@ -1,6 +1,7 @@
 package v1alpha1_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1679,6 +1680,147 @@ install:
 		}
 		if entry.Data["token"] != "${hetzner.dns_token}" {
 			t.Errorf("Expected token reference, got %q", entry.Data["token"])
+		}
+	})
+}
+
+func TestFluxSystem_ConfigMaps(t *testing.T) {
+	t.Run("DeepCopyClonesConfigMapsIndependently", func(t *testing.T) {
+		// Given a flux system with a ConfigMap that carries every field
+		original := &v1alpha1.FluxSystem{
+			Name: "telemetry",
+			ConfigMaps: map[string]v1alpha1.ConfigMapEntry{"dashboards": {
+				Namespaces:   []string{"system-telemetry"},
+				Data:         map[string]string{"title": "${telemetry.title}"},
+				Files:        []string{"./dashboards/*.json"},
+				Input:        "${telemetry}",
+				FileData:     map[string]string{"node.json": "{}"},
+				ProjectFiles: map[string][]string{"dashboards/*.json": {"dashboards/node.json"}},
+			}},
+		}
+
+		// When deep-copying and mutating every slice and map of the copy
+		clone := original.DeepCopy()
+		entry := clone.ConfigMaps["dashboards"]
+		entry.Namespaces[0] = "other"
+		entry.Data["title"] = "changed"
+		entry.Files[0] = "other"
+		entry.FileData["node.json"] = "changed"
+		entry.ProjectFiles["dashboards/*.json"][0] = "changed"
+
+		// Then the original entry is untouched
+		got := original.ConfigMaps["dashboards"]
+		if got.Namespaces[0] != "system-telemetry" || got.Data["title"] != "${telemetry.title}" || got.Files[0] != "./dashboards/*.json" || got.FileData["node.json"] != "{}" || got.ProjectFiles["dashboards/*.json"][0] != "dashboards/node.json" {
+			t.Errorf("Expected original unchanged, got %+v", got)
+		}
+	})
+
+	t.Run("KustomizationDeepCopyClonesConfigMaps", func(t *testing.T) {
+		// Given a compiled tier that carries a ConfigMap
+		original := &v1alpha1.Kustomization{
+			Name:       "telemetry-install",
+			ConfigMaps: map[string]v1alpha1.ConfigMapEntry{"dashboards": {FileData: map[string]string{"node.json": "{}"}}},
+		}
+
+		// When deep-copying and mutating the copy's file data
+		clone := original.DeepCopy()
+		clone.ConfigMaps["dashboards"].FileData["node.json"] = "changed"
+
+		// Then the original file data is untouched
+		if got := original.ConfigMaps["dashboards"].FileData["node.json"]; got != "{}" {
+			t.Errorf("Expected original unchanged, got %q", got)
+		}
+	})
+
+	t.Run("UnmarshalsConfigMapsFromYAML", func(t *testing.T) {
+		// Given a flux system authored with a configMaps: entry
+		data := []byte(`
+name: telemetry
+configMaps:
+  dashboards:
+    namespaces: [system-telemetry]
+    data:
+      title: ${telemetry.title}
+    files:
+      - ./dashboards/*.json
+      - dashboards/*.json
+    input: ${telemetry}
+`)
+
+		// When unmarshaling
+		var system v1alpha1.FluxSystem
+		if err := yaml.Unmarshal(data, &system); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+
+		// Then each field is populated under the ConfigMap name
+		entry := system.ConfigMaps["dashboards"]
+		if len(entry.Namespaces) != 1 || entry.Namespaces[0] != "system-telemetry" {
+			t.Errorf("Expected namespaces [system-telemetry], got %v", entry.Namespaces)
+		}
+		if entry.Data["title"] != "${telemetry.title}" {
+			t.Errorf("Expected title expression, got %q", entry.Data["title"])
+		}
+		if len(entry.Files) != 2 || entry.Files[0] != "./dashboards/*.json" || entry.Files[1] != "dashboards/*.json" {
+			t.Errorf("Expected two file patterns in order, got %v", entry.Files)
+		}
+		if entry.Input != "${telemetry}" {
+			t.Errorf("Expected input expression, got %q", entry.Input)
+		}
+	})
+
+	t.Run("FileDataNeverMarshalsToYAML", func(t *testing.T) {
+		// Given a flux system whose ConfigMap carries expanded file data
+		system := v1alpha1.FluxSystem{
+			Name:       "telemetry",
+			ConfigMaps: map[string]v1alpha1.ConfigMapEntry{"dashboards": {Files: []string{"./dashboards/*.json"}, FileData: map[string]string{"node.json": "FILE-CONTENT"}}},
+		}
+
+		// When marshaling to YAML
+		out, err := yaml.Marshal(system)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+
+		// Then the patterns appear and the expanded content does not
+		s := string(out)
+		if !strings.Contains(s, "./dashboards/*.json") {
+			t.Errorf("Expected file patterns in marshaled output, got:\n%s", s)
+		}
+		if strings.Contains(s, "FILE-CONTENT") || strings.Contains(s, "node.json") {
+			t.Errorf("Expected file data to be omitted from marshaled output, got:\n%s", s)
+		}
+	})
+}
+
+func TestConfigMapEntry_ComposedData(t *testing.T) {
+	t.Run("FileKeyReplacesDataKey", func(t *testing.T) {
+		// Given an entry with a data key and a file key of the same name
+		entry := v1alpha1.ConfigMapEntry{
+			Data:     map[string]string{"settings.json": "{}", "MODE": "on"},
+			FileData: map[string]string{"settings.json": "FILE", "lights.py": "print()"},
+		}
+
+		// When the data is composed
+		data := entry.ComposedData()
+
+		// Then the file key wins and every key is present
+		want := map[string]string{"settings.json": "FILE", "MODE": "on", "lights.py": "print()"}
+		if !reflect.DeepEqual(data, want) {
+			t.Errorf("Expected %v, got %v", want, data)
+		}
+	})
+
+	t.Run("ReturnsNewMap", func(t *testing.T) {
+		// Given an entry with data keys
+		entry := v1alpha1.ConfigMapEntry{Data: map[string]string{"MODE": "on"}}
+
+		// When the composed data is changed
+		entry.ComposedData()["MODE"] = "off"
+
+		// Then the entry is not changed
+		if entry.Data["MODE"] != "on" {
+			t.Errorf("Expected the entry to stay unchanged, got %q", entry.Data["MODE"])
 		}
 	})
 }

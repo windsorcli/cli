@@ -33,6 +33,7 @@ import (
 type BaseBlueprintProcessor struct {
 	runtime        *runtime.Runtime
 	evaluator      evaluator.ExpressionEvaluator
+	shims          *Shims
 	traceCollector TraceCollector
 	mu             sync.Mutex
 	deferredPaths  map[string]bool
@@ -113,6 +114,7 @@ func NewBlueprintProcessor(rt *runtime.Runtime) *BaseBlueprintProcessor {
 	return &BaseBlueprintProcessor{
 		runtime:       rt,
 		evaluator:     rt.Evaluator,
+		shims:         NewShims(),
 		deferredPaths: make(map[string]bool),
 	}
 }

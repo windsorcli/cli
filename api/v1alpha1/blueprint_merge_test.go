@@ -2584,6 +2584,131 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 			t.Errorf("expected type kubernetes.io/tls, got %q", got)
 		}
 	})
+
+	t.Run("MergesConfigMapsOnNameCollision", func(t *testing.T) {
+		// Given a system that already carries a ConfigMap
+		b := &v1alpha1.Blueprint{
+			FluxSystems: []v1alpha1.FluxSystem{{
+				Name:       "telemetry",
+				ConfigMaps: map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "1"}}},
+			}},
+		}
+
+		// When a same-named system contributes another data key to the same ConfigMap
+		if err := b.UpsertFluxSystem(v1alpha1.FluxSystem{
+			Name:       "telemetry",
+			ConfigMaps: map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"b": "2"}}},
+		}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then both data keys survive under the same ConfigMap name
+		data := b.FluxSystems[0].ConfigMaps["dashboards"].Data
+		if data["a"] != "1" || data["b"] != "2" {
+			t.Errorf("expected ConfigMap data keys to union, got %+v", data)
+		}
+	})
+}
+
+func TestMergeConfigMapEntries(t *testing.T) {
+	t.Run("ReturnsNilWhenBothSidesAreEmpty", func(t *testing.T) {
+		// Given two empty ConfigMap maps
+		// When merging them
+		got := v1alpha1.MergeConfigMapEntries(nil, map[string]v1alpha1.ConfigMapEntry{})
+
+		// Then the result is nil
+		if got != nil {
+			t.Errorf("expected nil, got %+v", got)
+		}
+	})
+
+	t.Run("MergesEachFieldOfASharedEntry", func(t *testing.T) {
+		// Given a base entry and an overlay entry with the same name
+		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {
+			Namespaces: []string{"system-telemetry"},
+			Data:       map[string]string{"a": "base", "b": "base"},
+			Files:      []string{"./base/*.json"},
+			Input:      "${base}",
+			FileData:   map[string]string{"x.json": "base", "y.json": "base"},
+		}}
+		overlay := map[string]v1alpha1.ConfigMapEntry{"dashboards": {
+			Namespaces: []string{"system-telemetry", "system-gateway"},
+			Data:       map[string]string{"b": "overlay"},
+			Files:      []string{"overlay/*.json"},
+			Input:      "${overlay}",
+			FileData:   map[string]string{"y.json": "overlay"},
+		}}
+
+		// When merging the overlay into the base
+		got := v1alpha1.MergeConfigMapEntries(base, overlay)["dashboards"]
+
+		// Then namespaces union, files append, and overlay wins per key and on input
+		if !slices.Equal(got.Namespaces, []string{"system-telemetry", "system-gateway"}) {
+			t.Errorf("expected unioned namespaces, got %v", got.Namespaces)
+		}
+		if got.Data["a"] != "base" || got.Data["b"] != "overlay" {
+			t.Errorf("expected overlay to win per data key, got %v", got.Data)
+		}
+		if !slices.Equal(got.Files, []string{"./base/*.json", "overlay/*.json"}) {
+			t.Errorf("expected appended files, got %v", got.Files)
+		}
+		if got.Input != "${overlay}" {
+			t.Errorf("expected overlay input, got %q", got.Input)
+		}
+		if got.FileData["x.json"] != "base" || got.FileData["y.json"] != "overlay" {
+			t.Errorf("expected overlay to win per file key, got %v", got.FileData)
+		}
+	})
+
+	t.Run("KeepsBaseInputWhenOverlayInputIsEmpty", func(t *testing.T) {
+		// Given a base entry with an input and an overlay entry without one
+		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Input: "${base}"}}
+		overlay := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "1"}}}
+
+		// When merging the overlay into the base
+		got := v1alpha1.MergeConfigMapEntries(base, overlay)["dashboards"]
+
+		// Then the base input survives
+		if got.Input != "${base}" {
+			t.Errorf("expected base input, got %q", got.Input)
+		}
+	})
+
+	t.Run("OverlayWinsPerProjectFilesPattern", func(t *testing.T) {
+		// Given a base and an overlay entry that record project files for one shared pattern
+		base := map[string]v1alpha1.ConfigMapEntry{"scripts": {ProjectFiles: map[string][]string{"a/*": {"a/1"}, "b/*": {"b/1"}}}}
+		overlay := map[string]v1alpha1.ConfigMapEntry{"scripts": {ProjectFiles: map[string][]string{"b/*": {"b/2"}}}}
+
+		// When merging and then mutating the result
+		got := v1alpha1.MergeConfigMapEntries(base, overlay)["scripts"].ProjectFiles
+		got["b/*"][0] = "changed"
+
+		// Then each pattern is present, overlay wins on b/*, and the overlay slice is not shared
+		if !slices.Equal(got["a/*"], []string{"a/1"}) || len(got["b/*"]) != 1 {
+			t.Errorf("expected a/* from base and b/* from overlay, got %v", got)
+		}
+		if overlay["scripts"].ProjectFiles["b/*"][0] != "b/2" {
+			t.Errorf("expected overlay unchanged, got %v", overlay["scripts"].ProjectFiles)
+		}
+	})
+
+	t.Run("DoesNotMutateEitherInput", func(t *testing.T) {
+		// Given a base entry and an overlay entry with the same name
+		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "base"}, Files: []string{"./a"}}}
+		overlay := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "overlay"}, Files: []string{"./b"}}}
+
+		// When merging and then mutating the result
+		got := v1alpha1.MergeConfigMapEntries(base, overlay)
+		got["dashboards"].Data["a"] = "changed"
+
+		// Then neither input changes
+		if base["dashboards"].Data["a"] != "base" || len(base["dashboards"].Files) != 1 {
+			t.Errorf("expected base unchanged, got %+v", base["dashboards"])
+		}
+		if overlay["dashboards"].Data["a"] != "overlay" {
+			t.Errorf("expected overlay unchanged, got %+v", overlay["dashboards"])
+		}
+	})
 }
 
 func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {

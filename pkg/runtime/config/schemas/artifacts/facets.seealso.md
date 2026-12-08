@@ -1,4 +1,5 @@
 - [Blueprint reference](blueprint.md) — for the inherited TerraformComponent and Kustomization fields
+- [ConfigMaps](configmaps.md) — flux system ConfigMaps from data keys and files
 - [Composition order](composition-order.md) — how ordinal and source depth decide what composes first
 - [`apply`](commands/apply.md), [`up`](commands/up.md), [`explain`](commands/explain.md)
 - [Lifecycle guide](https://www.windsorcli.dev/contexts/lifecycle)

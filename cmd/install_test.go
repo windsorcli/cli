@@ -145,7 +145,7 @@ func TestInstallCmd(t *testing.T) {
 			t.Fatalf("Expected success, got error: %v", err)
 		}
 
-		// The install command must run PlaceSecrets after Install: the secret resolves and lands in the
+		// The install command must run PlaceResources after Install: the secret resolves and lands in the
 		// namespace its owning kustomization created.
 		if placedNs != "system-telemetry" || placedData["url"] != "placed-value" {
 			t.Errorf("Expected secret placed into system-telemetry with the resolved value, got ns=%q data=%v", placedNs, placedData)

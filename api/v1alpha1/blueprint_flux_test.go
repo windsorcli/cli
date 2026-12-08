@@ -1210,3 +1210,56 @@ func TestCompileFluxSystemTiers_Secrets(t *testing.T) {
 		}
 	})
 }
+
+func TestCompileFluxSystemTiers_ConfigMaps(t *testing.T) {
+	configMaps := func() map[string]v1alpha1.ConfigMapEntry {
+		return map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"title": "node"}, FileData: map[string]string{"node.json": "{}"}}}
+	}
+
+	t.Run("AttachesConfigMapsToInstallTier", func(t *testing.T) {
+		// Given a system with an install tier, a resources tier, and ConfigMaps
+		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
+			Name:       "telemetry",
+			Install:    &v1alpha1.Kustomization{Components: []string{"grafana"}},
+			Resources:  []v1alpha1.FluxVariant{{Kustomization: v1alpha1.Kustomization{Components: []string{"dashboards"}}}},
+			ConfigMaps: configMaps(),
+		}}}
+
+		// When compiling all kustomizations
+		all := bp.AllKustomizations()
+
+		// Then the install tier carries the ConfigMaps and the resources tier does not
+		install := findKustomizationByName(all, "telemetry-install")
+		resources := findKustomizationByName(all, "telemetry-resources")
+		if install == nil || resources == nil {
+			t.Fatalf("Expected both tiers, got %v", kustomizationNames(all))
+		}
+		if install.ConfigMaps["dashboards"].FileData["node.json"] != "{}" || install.ConfigMaps["dashboards"].Data["title"] != "node" {
+			t.Errorf("Expected install tier to carry ConfigMaps, got %v", install.ConfigMaps)
+		}
+		if len(resources.ConfigMaps) != 0 {
+			t.Errorf("Expected resources tier to carry no ConfigMaps, got %v", resources.ConfigMaps)
+		}
+	})
+
+	t.Run("FallsBackToResourcesTierWhenNoInstall", func(t *testing.T) {
+		// Given a system with only a resources tier
+		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
+			Name:       "telemetry",
+			Resources:  []v1alpha1.FluxVariant{{Kustomization: v1alpha1.Kustomization{Components: []string{"dashboards"}}}},
+			ConfigMaps: configMaps(),
+		}}}
+
+		// When compiling all kustomizations
+		all := bp.AllKustomizations()
+
+		// Then the resources tier carries the ConfigMaps
+		resources := findKustomizationByName(all, "telemetry-resources")
+		if resources == nil {
+			t.Fatalf("Expected resources tier, got %v", kustomizationNames(all))
+		}
+		if resources.ConfigMaps["dashboards"].FileData["node.json"] != "{}" {
+			t.Errorf("Expected resources tier to carry ConfigMaps, got %v", resources.ConfigMaps)
+		}
+	})
+}

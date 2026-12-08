@@ -163,6 +163,77 @@ func TestValidateComposedBlueprint(t *testing.T) {
 		}
 	})
 
+	t.Run("ConfigMapKeyInDataAndFilesIsRejected", func(t *testing.T) {
+		// Given a merged ConfigMap with one key in both data and files
+		bp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name: "grafana",
+				ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"app": {
+					Data:     map[string]string{"app.conf": "a"},
+					FileData: map[string]string{"app.conf": "b"},
+				}},
+			}},
+		}
+
+		// When validation runs
+		err := blueprint.ValidateComposedBlueprint(bp)
+
+		// Then the error names the key and wraps ErrBlueprintInvalid
+		if err == nil || !strings.Contains(err.Error(), `key "app.conf" in both data and files`) {
+			t.Fatalf("Expected overlap error, got %v", err)
+		}
+		if !errors.Is(err, blueprint.ErrBlueprintInvalid) {
+			t.Errorf("Expected error to wrap ErrBlueprintInvalid, got %v", err)
+		}
+	})
+
+	t.Run("ConfigMapAtTheSizeLimitIsAccepted", func(t *testing.T) {
+		// Given a ConfigMap whose keys and values are exactly 1 MiB
+		bp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:       "grafana",
+				ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"app": {FileData: map[string]string{"a": strings.Repeat("x", 1<<20-1)}}},
+			}},
+		}
+
+		// When validation runs
+		err := blueprint.ValidateComposedBlueprint(bp)
+
+		// Then it is accepted
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+	})
+
+	t.Run("ConfigMapOverTheSizeLimitIsRejected", func(t *testing.T) {
+		// Given a ConfigMap whose data and files are more than 1 MiB in total
+		half := strings.Repeat("x", 1<<19)
+		bp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name: "grafana",
+				ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"app": {
+					Data:     map[string]string{"small": "x"},
+					FileData: map[string]string{"big1.json": half, "big2.json": half, "big3.json": "xx", "tiny": ""},
+				}},
+			}},
+		}
+
+		// When validation runs
+		err := blueprint.ValidateComposedBlueprint(bp)
+
+		// Then the error names the three largest keys, largest first, and wraps ErrBlueprintInvalid
+		if err == nil {
+			t.Fatal("Expected size error, got nil")
+		}
+		want := "The largest keys are big1.json (524297 bytes), big2.json (524297 bytes), big3.json (11 bytes)"
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Expected error with %q, got %v", want, err)
+		}
+		if !errors.Is(err, blueprint.ErrBlueprintInvalid) {
+			t.Errorf("Expected error to wrap ErrBlueprintInvalid, got %v", err)
+		}
+	})
+
 	t.Run("AcceptsABackendThatNamesAComponent", func(t *testing.T) {
 		// Given a blueprint whose backend names a declared component
 		bp := &blueprintv1alpha1.Blueprint{Backend: "state", TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Name: "state", Path: "state"}}}

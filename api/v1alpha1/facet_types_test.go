@@ -144,6 +144,19 @@ func TestFacetDeepCopy(t *testing.T) {
 		}
 	})
 
+	t.Run("PreservesRoot", func(t *testing.T) {
+		// Given a facet with a template root
+		original := &v1alpha1.Facet{Root: "/blueprint/contexts/_template"}
+
+		// When deep-copied
+		copy := original.DeepCopy()
+
+		// Then the Root field round-trips
+		if copy.Root != "/blueprint/contexts/_template" {
+			t.Errorf("Expected copy.Root to round-trip, got %q", copy.Root)
+		}
+	})
+
 	t.Run("PreservesMessagesIndependently", func(t *testing.T) {
 		// Given a facet carrying post-run messages
 		original := &v1alpha1.Facet{

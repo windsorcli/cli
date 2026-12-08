@@ -44,6 +44,9 @@ type KubernetesManager interface {
 	ApplySecret(name, namespace, secretType string, stringData map[string]string, owner string) error
 	PruneSecrets(desired map[string]map[string]bool) error
 	RollWorkloadsForSecret(ctx context.Context, namespace, secretName, digest string) error
+	ApplyOwnedConfigMap(name, namespace string, data map[string]string, owner string) error
+	PruneConfigMaps(desired map[string]map[string]bool) error
+	RollWorkloadsForConfigMap(ctx context.Context, namespace, configMapName, digest string) error
 	GetHelmReleasesForKustomization(name, namespace string) ([]helmv2.HelmRelease, error)
 	GetKustomizationReadiness(names []string) (map[string]bool, error)
 	KustomizationExists(name, namespace string) (bool, error)

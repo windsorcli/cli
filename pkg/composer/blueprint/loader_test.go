@@ -1,6 +1,7 @@
 package blueprint_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
@@ -440,6 +442,30 @@ terraform: []
 		}
 	})
 
+	t.Run("SetsRootToTemplateRoot", func(t *testing.T) {
+		// Given a facet file in the facets folder of the template root
+		mocks := setupLoaderMocks(t)
+		templateDir := mocks.Runtime.TemplateRoot
+		facetsDir := filepath.Join(templateDir, "facets")
+		os.MkdirAll(facetsDir, 0755)
+		os.WriteFile(filepath.Join(templateDir, "blueprint.yaml"), []byte("kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: test\n"), 0644)
+		os.WriteFile(filepath.Join(facetsDir, "app.yaml"), []byte("kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: app\n"), 0644)
+
+		// When the loader loads the template
+		loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+		if err := loader.Load("primary", ""); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the facet Root is the template root
+		if len(loader.GetFacets()) != 1 {
+			t.Fatalf("Expected 1 facet, got %d", len(loader.GetFacets()))
+		}
+		if got := loader.GetFacets()[0].Root; got != templateDir {
+			t.Errorf("Expected Root %q, got %q", templateDir, got)
+		}
+	})
+
 	t.Run("LeavesOrdinalUnchangedWhenSetInYAML", func(t *testing.T) {
 		mocks := setupLoaderMocks(t)
 		templateDir := mocks.Runtime.TemplateRoot
@@ -613,6 +639,162 @@ terraform:
 		}
 		if loader.GetBlueprint().Metadata.Name != "user-blueprint" {
 			t.Errorf("Expected name='user-blueprint', got '%s'", loader.GetBlueprint().Metadata.Name)
+		}
+	})
+
+	t.Run("WarnsForFlatTopLevelConfigMaps", func(t *testing.T) {
+		// Given a user blueprint with one flat entry and one data entry
+		mocks := setupLoaderMocks(t)
+		blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: user-blueprint
+configMaps:
+  legacy:
+    DOMAIN: example.com
+  current:
+    data:
+      DOMAIN: example.com
+`
+		os.WriteFile(filepath.Join(mocks.TmpDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+		var buf bytes.Buffer
+		previous := presenter.Default()
+		presenter.SetDefault(presenter.NewJSON(&buf))
+		t.Cleanup(func() { presenter.SetDefault(previous) })
+		loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+
+		// When loading
+		err := loader.Load("user", "")
+
+		// Then both entries load, and the warning names only the flat entry
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		cms := loader.GetBlueprint().ConfigMaps
+		if cms["legacy"]["DOMAIN"] != "example.com" || cms["current"]["DOMAIN"] != "example.com" {
+			t.Errorf("Expected both entries to load, got %v", cms)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "deprecated") || !strings.Contains(out, "legacy") {
+			t.Errorf("Expected a deprecation warning naming legacy, got %q", out)
+		}
+		if strings.Contains(out, "current") {
+			t.Errorf("Expected no warning for the data entry, got %q", out)
+		}
+	})
+
+	t.Run("RefusesFileSourcesOnBlueprintFluxSystem", func(t *testing.T) {
+		cases := map[string]string{
+			"Files": "        files:\n          - automations/*.py\n",
+			"Input": "        input: ${values}\n",
+		}
+		for name, field := range cases {
+			t.Run(name, func(t *testing.T) {
+				// Given a user blueprint whose flux system ConfigMap sets a file source field
+				mocks := setupLoaderMocks(t)
+				blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: user-blueprint
+flux:
+  - name: automations
+    configMaps:
+      plain:
+        data:
+          MODE: "on"
+      scripts:
+` + field
+				os.WriteFile(filepath.Join(mocks.TmpDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+				loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+
+				// When loading
+				err := loader.Load("user", "")
+
+				// Then the error names the ConfigMap and the flux system
+				if err == nil || !strings.Contains(err.Error(), `configMap "scripts" in flux system "automations"`) {
+					t.Errorf("Expected a file source error, got %v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("LoadsDataOnlyConfigMapsOnBlueprintFluxSystem", func(t *testing.T) {
+		// Given a user blueprint whose flux system ConfigMap has only data keys
+		mocks := setupLoaderMocks(t)
+		blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: user-blueprint
+flux:
+  - name: automations
+    configMaps:
+      plain:
+        data:
+          MODE: "on"
+`
+		os.WriteFile(filepath.Join(mocks.TmpDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+		loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+
+		// When loading
+		err := loader.Load("user", "")
+
+		// Then the blueprint loads
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+	})
+
+	t.Run("NoWarningForDataFormConfigMaps", func(t *testing.T) {
+		// Given a user blueprint whose entries all use data
+		mocks := setupLoaderMocks(t)
+		blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: user-blueprint
+configMaps:
+  current:
+    data:
+      DOMAIN: example.com
+`
+		os.WriteFile(filepath.Join(mocks.TmpDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+		var buf bytes.Buffer
+		previous := presenter.Default()
+		presenter.SetDefault(presenter.NewJSON(&buf))
+		t.Cleanup(func() { presenter.SetDefault(previous) })
+		loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+
+		// When loading
+		err := loader.Load("user", "")
+
+		// Then no warning is shown
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if strings.Contains(buf.String(), "deprecated") {
+			t.Errorf("Expected no deprecation warning, got %q", buf.String())
+		}
+	})
+
+	t.Run("RejectsFilesInTopLevelConfigMap", func(t *testing.T) {
+		// Given a user blueprint whose top-level entry sets files
+		mocks := setupLoaderMocks(t)
+		blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: user-blueprint
+configMaps:
+  scripts:
+    files: [automations/*.py]
+`
+		os.WriteFile(filepath.Join(mocks.TmpDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+		loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+
+		// When loading
+		err := loader.Load("user", "")
+
+		// Then the error names the refused key
+		if err == nil || !strings.Contains(err.Error(), "cannot have files") {
+			t.Errorf("Expected a 'cannot have files' error, got %v", err)
 		}
 	})
 

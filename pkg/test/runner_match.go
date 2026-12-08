@@ -126,7 +126,7 @@ func (r *TestRunner) matchExclusions(bp *blueprintv1alpha1.Blueprint, exclude *b
 		if found == nil {
 			continue
 		}
-		if excludeSys.Install == nil && len(excludeSys.Resources) == 0 && len(excludeSys.Secrets) == 0 {
+		if excludeSys.Install == nil && len(excludeSys.Resources) == 0 && len(excludeSys.Secrets) == 0 && len(excludeSys.ConfigMaps) == 0 {
 			diffs = append(diffs, fmt.Sprintf("flux system should not exist: %s", excludeSys.Name))
 			continue
 		}
@@ -415,6 +415,7 @@ func (r *TestRunner) matchFluxSystem(actual *blueprintv1alpha1.FluxSystem, expec
 	}
 
 	diffs = append(diffs, matchFluxSecrets(actual.Secrets, expect.Secrets, name)...)
+	diffs = append(diffs, matchFluxConfigMaps(actual.ConfigMaps, expect.ConfigMaps, name)...)
 
 	return diffs
 }
@@ -423,7 +424,7 @@ func (r *TestRunner) matchFluxSystem(actual *blueprintv1alpha1.FluxSystem, expec
 // It checks the install tier when exclude.Install is set, and each resources variant in exclude.Resources.
 // A tier or variant with components: must exist, and only those components must be absent from it.
 // This applies to a variant that findFluxVariant found by name or by components subset.
-// A bare install: or resources variant must be absent as a whole. Secrets use matchFluxSecretExclusions.
+// A bare install: or resources variant must be absent as a whole. Secrets and ConfigMaps have their own matchers.
 func (r *TestRunner) matchFluxSystemExclusions(actual *blueprintv1alpha1.FluxSystem, exclude blueprintv1alpha1.FluxSystem) []string {
 	var diffs []string
 	name := exclude.Name
@@ -449,6 +450,7 @@ func (r *TestRunner) matchFluxSystemExclusions(actual *blueprintv1alpha1.FluxSys
 	}
 
 	diffs = append(diffs, matchFluxSecretExclusions(actual.Secrets, exclude.Secrets, name)...)
+	diffs = append(diffs, matchFluxConfigMapExclusions(actual.ConfigMaps, exclude.ConfigMaps, name)...)
 
 	return diffs
 }
@@ -536,6 +538,70 @@ func matchFluxSecretExclusions(actual, exclude map[string]blueprintv1alpha1.Secr
 		}
 		for _, key := range slices.Sorted(maps.Keys(excludeEntry.Data)) {
 			if _, exists := actualEntry.Data[key]; exists {
+				diffs = append(diffs, fmt.Sprintf("%s.data: should not contain key %q", label, key))
+			}
+		}
+	}
+	return diffs
+}
+
+// matchFluxConfigMaps returns a difference for each expected ConfigMap that is missing or differs from actual.
+// Each expected data value must equal the composed value of that key, from data: or from a matched file.
+// Each expected namespace and files: pattern must be present. name is the flux system name for the label.
+func matchFluxConfigMaps(actual, expect map[string]blueprintv1alpha1.ConfigMapEntry, name string) []string {
+	var diffs []string
+	for _, configMapName := range slices.Sorted(maps.Keys(expect)) {
+		expectEntry := expect[configMapName]
+		label := fmt.Sprintf("flux[%s].configMaps[%s]", name, configMapName)
+		actualEntry, exists := actual[configMapName]
+		if !exists {
+			diffs = append(diffs, fmt.Sprintf("%s: configMap not found", label))
+			continue
+		}
+		data := actualEntry.ComposedData()
+		for _, key := range slices.Sorted(maps.Keys(expectEntry.Data)) {
+			actualValue, exists := data[key]
+			if !exists {
+				diffs = append(diffs, fmt.Sprintf("%s.data[%s]: key not found", label, key))
+				continue
+			}
+			if actualValue != expectEntry.Data[key] {
+				diffs = append(diffs, fmt.Sprintf("%s.data[%s]: expected %q, got %q", label, key, expectEntry.Data[key], actualValue))
+			}
+		}
+		for _, pattern := range expectEntry.Files {
+			if !contains(actualEntry.Files, pattern) {
+				diffs = append(diffs, fmt.Sprintf("%s.files: missing %q", label, pattern))
+			}
+		}
+		for _, ns := range expectEntry.Namespaces {
+			if !contains(actualEntry.Namespaces, ns) {
+				diffs = append(diffs, fmt.Sprintf("%s.namespaces: missing %q", label, ns))
+			}
+		}
+	}
+	return diffs
+}
+
+// matchFluxConfigMapExclusions returns a difference for each excluded ConfigMap or data key that actual has.
+// An exclude entry without data: means the whole ConfigMap must be absent. An entry with data: means the
+// listed keys must be absent from data: and from the matched files. The runner does not compare the values.
+func matchFluxConfigMapExclusions(actual, exclude map[string]blueprintv1alpha1.ConfigMapEntry, name string) []string {
+	var diffs []string
+	for _, configMapName := range slices.Sorted(maps.Keys(exclude)) {
+		actualEntry, exists := actual[configMapName]
+		if !exists {
+			continue
+		}
+		label := fmt.Sprintf("flux[%s].configMaps[%s]", name, configMapName)
+		excludeEntry := exclude[configMapName]
+		if len(excludeEntry.Data) == 0 {
+			diffs = append(diffs, fmt.Sprintf("%s: should not exist", label))
+			continue
+		}
+		data := actualEntry.ComposedData()
+		for _, key := range slices.Sorted(maps.Keys(excludeEntry.Data)) {
+			if _, exists := data[key]; exists {
 				diffs = append(diffs, fmt.Sprintf("%s.data: should not contain key %q", label, key))
 			}
 		}

@@ -474,3 +474,29 @@ func TestBundle_FailsWithoutTagOrMetadata(t *testing.T) {
 		t.Errorf("expected stderr to contain 'name is required', got: %s", stderr)
 	}
 }
+
+func TestBundle_WarnsWhenAFacetConfigMapReadsProjectFiles(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "facet-configmaps")
+
+	outPath := filepath.Join(dir, "out.tar.gz")
+	_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "-t", "facet-configmaps:v0.0.1", "-o", outPath}, env)
+	if err != nil {
+		t.Fatalf("bundle: %v\nstderr: %s", err, stderr)
+	}
+
+	for _, want := range []string{`project-root pattern "automations/*.py"`, "automations/lights.py", "contexts/_template"} {
+		if !strings.Contains(string(stderr), want) {
+			t.Errorf("expected stderr to contain %q, got: %s", want, stderr)
+		}
+	}
+	entries := readBundleEntries(t, outPath)
+	for _, name := range []string{"_template/facets/files/lights.py", "_template/facets/files/fans.py"} {
+		if _, ok := entries[name]; !ok {
+			t.Errorf("expected bundle entry %s", name)
+		}
+	}
+	if _, ok := entries["automations/lights.py"]; ok {
+		t.Error("expected the bundle to leave out the project file automations/lights.py")
+	}
+}
