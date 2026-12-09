@@ -27,6 +27,7 @@ func TestIsBlueprintComponent(t *testing.T) {
 		{"TemplateSource", &blueprintv1alpha1.TerraformComponent{Source: "template"}, false},
 		{"RelativeSource", &blueprintv1alpha1.TerraformComponent{Source: "../modules/a"}, false},
 		{"AbsoluteSource", &blueprintv1alpha1.TerraformComponent{Source: "/modules/a"}, false},
+		{"WindowsRelativeSource", &blueprintv1alpha1.TerraformComponent{Source: `..\modules\a`}, false},
 		{"NamedSource", &blueprintv1alpha1.TerraformComponent{Source: "core"}, true},
 		{"GitSource", &blueprintv1alpha1.TerraformComponent{Source: "git::https://example.com/core.git"}, true},
 		{"OCISource", &blueprintv1alpha1.TerraformComponent{Source: "oci://ghcr.io/windsorcli/core:v1"}, true},

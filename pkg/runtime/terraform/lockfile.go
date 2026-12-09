@@ -154,14 +154,17 @@ func wrappedModuleDir(fs *shims.Shims, component *blueprintv1alpha1.TerraformCom
 }
 
 // isLocalModuleSource reports whether source is an absolute path or a path that starts with ./ or ../.
+// It also accepts the backslash forms of a Windows path.
 func isLocalModuleSource(source string) bool {
-	return filepath.IsAbs(source) || strings.HasPrefix(source, "./") || strings.HasPrefix(source, "../")
+	slashed := strings.ReplaceAll(source, `\`, "/")
+	return filepath.IsAbs(source) || strings.HasPrefix(slashed, "/") || strings.HasPrefix(slashed, "./") || strings.HasPrefix(slashed, "../")
 }
 
-// resolveFrom returns path when it is absolute, or path joined to base.
+// resolveFrom returns path when it is absolute, or path joined to base, with the separators of this platform.
 func resolveFrom(base, path string) string {
+	path = filepath.FromSlash(path)
 	if filepath.IsAbs(path) {
-		return path
+		return filepath.Clean(path)
 	}
 	return filepath.Join(base, path)
 }

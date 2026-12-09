@@ -493,11 +493,12 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 	t.Run("ReadsModulePathFromModulesJson", func(t *testing.T) {
 		// Given a modules.json that places module "main" in a custom directory
 		resolver, _ := setup(t)
+		downloaded := filepath.Join(t.TempDir(), "downloaded", "main", "terraform", "test-module")
 		var manifestPath string
 		resolver.BaseModuleResolver.Shims().ReadFile = func(path string) ([]byte, error) {
 			if strings.HasSuffix(path, "modules.json") {
 				manifestPath = path
-				return []byte(`{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":"/downloaded/main/terraform/test-module"}]}`), nil
+				return []byte(`{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":"` + filepath.ToSlash(downloaded) + `"}]}`), nil
 			}
 			return []byte{}, nil
 		}
@@ -518,8 +519,8 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		if manifestPath != expectedManifest {
 			t.Errorf("Expected modules.json at %s, got %s", expectedManifest, manifestPath)
 		}
-		if !slices.ContainsFunc(globbed, func(p string) bool { return strings.HasPrefix(p, "/downloaded/main/terraform/test-module") }) {
-			t.Errorf("Expected the shim to read the module at /downloaded/main/terraform/test-module, got globs %v", globbed)
+		if !slices.ContainsFunc(globbed, func(p string) bool { return strings.HasPrefix(p, downloaded) }) {
+			t.Errorf("Expected the shim to read the module at %s, got globs %v", downloaded, globbed)
 		}
 	})
 

@@ -142,7 +142,7 @@ func setupDefaultShims() *terraform.Shims {
 		}
 		if strings.HasSuffix(path, "modules.json") {
 			dir := filepath.Join(filepath.Dir(path), "main")
-			return []byte(`{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":"` + dir + `"}]}`), nil
+			return []byte(`{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":"` + filepath.ToSlash(dir) + `"}]}`), nil
 		}
 		if strings.HasSuffix(path, "outputs.tf") {
 			return []byte(`output "foo" { 
