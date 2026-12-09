@@ -1,6 +1,6 @@
 // The StandardModuleResolver is a terraform module resolver for standard source types.
 // It writes shims for local paths, template paths, git repositories, registry modules, and other non-OCI sources.
-// It runs terraform init to fetch a remote module, then copies its variables and outputs into the shim.
+// It runs terraform get to fetch a remote module, then copies its variables and outputs into the shim.
 // The CompositeModuleResolver runs it after the OCIModuleResolver.
 
 package terraform
@@ -14,17 +14,12 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/runtime"
+	terraformruntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
 // Types
 // =============================================================================
-
-// TerraformInitOutput is one JSON line of the terraform init output.
-type TerraformInitOutput struct {
-	Type    string `json:"@type"`
-	Message string `json:"@message"`
-}
 
 // StandardModuleResolver handles standard terraform module sources, such as git and local paths.
 type StandardModuleResolver struct {
@@ -135,9 +130,10 @@ func (h *StandardModuleResolver) processTemplateComponent(component blueprintv1a
 	return nil
 }
 
-// processRemoteComponent writes main.tf at FullPath and runs terraform init in that directory.
+// processRemoteComponent writes main.tf at FullPath and runs terraform get in that directory.
 // It sets TF_DATA_DIR to .terraform/<componentID> in the scratch path, and runs the terraform check once.
-// It reads the module path from the init output, then writes variables.tf and outputs.tf from that module.
+// It reads the module path from modules.json in TF_DATA_DIR, then writes variables.tf and outputs.tf.
+// It installs no providers, so it never changes a provider lock file.
 func (h *StandardModuleResolver) processRemoteComponent(component blueprintv1alpha1.TerraformComponent, terraformChecked *bool) error {
 	sourcePath := component.Source
 	moduleDir := component.FullPath
@@ -182,24 +178,16 @@ func (h *StandardModuleResolver) processRemoteComponent(component blueprintv1alp
 	}
 
 	terraformCommand := h.runtime.ToolsManager.GetTerraformCommand()
-	output, err := h.runtime.Shell.ExecSilent(
-		terraformCommand,
-		"init",
-		"--backend=false",
-		"-input=false",
-		"-upgrade",
-		"-json",
-	)
-	if err != nil {
-		return werror.Wrap(err, "failed to initialize terraform for %s", componentID)
+	if _, err := h.runtime.Shell.ExecSilent(terraformCommand, "get", "-update", "-no-color"); err != nil {
+		return werror.Wrap(err, "failed to download the module of %s", componentID)
 	}
 
-	modulePath := filepath.Join(h.runtime.WindsorScratchPath, ".terraform", componentID, "modules", "main", "terraform", component.Path)
-	if detectedPath := h.detectModulePath(output); detectedPath != "" {
-		if detectedPath != modulePath {
-			fmt.Printf("\033[33mWarning: Using detected module path %s instead of standard path %s\033[0m\n", detectedPath, modulePath)
-		}
-		modulePath = detectedPath
+	modulePath, err := terraformruntime.DownloadedModuleDir(&h.shims.Shims, tfDataDir, moduleDir)
+	if err == nil && modulePath == "" {
+		err = fmt.Errorf("modules.json has no module \"main\"")
+	}
+	if err != nil {
+		return werror.Wrap(err, "failed to find the downloaded module of %s", componentID)
 	}
 
 	if err := h.writeShimVariablesTf(moduleDir, modulePath, component.Source); err != nil {
@@ -211,35 +199,6 @@ func (h *StandardModuleResolver) processRemoteComponent(component blueprintv1alp
 	}
 
 	return nil
-}
-
-// detectModulePath returns the first existing path from a "- main in <path>" log line of the terraform init JSON output.
-// It skips a line that is not valid JSON. It returns an empty string if no line names an existing path.
-func (h *StandardModuleResolver) detectModulePath(output string) string {
-	for line := range strings.SplitSeq(output, "\n") {
-		if line == "" {
-			continue
-		}
-		var initOutput TerraformInitOutput
-		if err := h.shims.JsonUnmarshal([]byte(line), &initOutput); err != nil {
-			continue
-		}
-		if initOutput.Type != "log" {
-			continue
-		}
-		startIdx := strings.Index(initOutput.Message, "- main in")
-		if startIdx == -1 {
-			continue
-		}
-		path := strings.TrimSpace(initOutput.Message[startIdx+len("- main in"):])
-		if path == "" {
-			continue
-		}
-		if _, err := h.shims.Stat(path); err == nil {
-			return path
-		}
-	}
-	return ""
 }
 
 // processLocalComponent writes a shim at FullPath for a local terraform component that has a name.

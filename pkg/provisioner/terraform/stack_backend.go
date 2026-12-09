@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
 )
@@ -223,7 +224,7 @@ func (s *TerraformStack) reconfiguredStateSnapshot(blueprint *blueprintv1alpha1.
 
 // runReconfigureInit runs terraform init -reconfigure for a component with backendArgs.
 func (s *TerraformStack) runReconfigureInit(component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, backendArgs []string) error {
-	return s.execTerraformInit(component, terraformVars, scopedKeys, append([]string{"-reconfigure"}, defaultInitFlags...), backendArgs)
+	return s.execTerraformInit(presenter.Background(), component, terraformVars, scopedKeys, append([]string{"-reconfigure"}, defaultInitFlags...), backendArgs)
 }
 
 // =============================================================================

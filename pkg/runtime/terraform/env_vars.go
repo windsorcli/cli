@@ -27,7 +27,9 @@ import (
 // It finds the var files, adds the -backend-config arguments, and builds the arguments of each subcommand.
 // It adds -lock-timeout to init and to each subcommand that changes state. The default is 5m.
 // It checks terraform.lock.timeout first, so a typo gets a Windsor error, not a Terraform parse failure.
-// The init arguments hold only backend config. Each caller of runTerraformInit adds its own policy flags.
+// The init arguments hold the backend config. For a blueprint component under Terraform, they also hold
+// -lockfile=readonly, because the provisioner copies the lock file of the blueprint module before each init.
+// OpenTofu gets no -lockfile=readonly, because the blueprint lock files hold no OpenTofu entries.
 func (p *DefaultTerraformProvider) GenerateTerraformArgs(componentID string, interactive bool) (*TerraformArgs, error) {
 	_, configRoot, windsorScratchPath, err := p.providerScope()
 	if err != nil {
@@ -111,6 +113,9 @@ func (p *DefaultTerraformProvider) GenerateTerraformArgs(componentID string, int
 	}
 	lockArg := fmt.Sprintf("-lock-timeout=%s", lockTimeout)
 	initArgs = append(initArgs, lockArg)
+	if UsesModuleLock(component, p.toolsManager.GetTerraformCommand()) {
+		initArgs = append(initArgs, readOnlyLockFileArg)
+	}
 	planArgs = append(planArgs, lockArg)
 	applyArgs = append(applyArgs, lockArg)
 	refreshArgs = append(refreshArgs, lockArg)

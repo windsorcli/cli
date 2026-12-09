@@ -1942,65 +1942,6 @@ contexts:
 	})
 }
 
-func TestTerraformStack_refreshProviderLock(t *testing.T) {
-	setup := func(t *testing.T) (*TerraformStack, *TerraformTestMocks) {
-		t.Helper()
-		mocks := setupWindsorStackMocks(t)
-		stack := NewStack(mocks.Runtime).(*TerraformStack)
-		stack.shims = mocks.Shims
-		return stack, mocks
-	}
-
-	component := &blueprintv1alpha1.TerraformComponent{
-		Path:     "backend/azurerm",
-		FullPath: "/tmp/scratch/terraform/backend",
-	}
-
-	t.Run("RunsUpgradeWithBackendDisabled", func(t *testing.T) {
-		// -backend=false skips backend configuration entirely, so this can never
-		// touch state or contend for a state lock — only providers and modules
-		// are resolved and the lock file is brought current.
-		stack, mocks := setup(t)
-
-		var args []string
-		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, a ...string) (string, error) {
-			args = a
-			return "", nil
-		}
-
-		if err := stack.refreshProviderLock(component, nil, nil); err != nil {
-			t.Fatalf("expected no error, got %v", err)
-		}
-
-		if !slices.Contains(args, "init") {
-			t.Errorf("expected an init invocation, got %v", args)
-		}
-		for _, want := range []string{"-upgrade", "-backend=false", "-input=false", "-chdir=/tmp/scratch/terraform/backend"} {
-			if !slices.Contains(args, want) {
-				t.Errorf("expected args to contain %q, got %v", want, args)
-			}
-		}
-		if slices.Contains(args, "-migrate-state") {
-			t.Error("expected no -migrate-state flag; this call must never touch state")
-		}
-	})
-
-	t.Run("WrapsTheUnderlyingError", func(t *testing.T) {
-		stack, mocks := setup(t)
-		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
-			return "", fmt.Errorf("registry unreachable")
-		}
-
-		err := stack.refreshProviderLock(component, nil, nil)
-		if err == nil {
-			t.Fatal("expected an error")
-		}
-		if !strings.Contains(err.Error(), "backend/azurerm") || !strings.Contains(err.Error(), "registry unreachable") {
-			t.Errorf("expected error to name the component and wrap the cause, got: %v", err)
-		}
-	})
-}
-
 // =============================================================================
 // Test Helpers
 // =============================================================================

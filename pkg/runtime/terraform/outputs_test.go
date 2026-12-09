@@ -1,11 +1,16 @@
 package terraform_test
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -145,6 +150,106 @@ terraform:
 		}
 	})
 
+	t.Run("CopiesTheModuleLockBeforeTheFallbackInit", func(t *testing.T) {
+		// Given a blueprint component whose first terraform output fails
+		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
+		mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{{Path: "cluster", Source: "core"}})
+		moduleDir := filepath.Join(t.TempDir(), "main")
+		files := outputsFallbackFiles(moduleDir)
+		files[filepath.Join(moduleDir, terraform.LockFileName)] = "module lock"
+		written := map[string]string{}
+		stubOutputsFallbackFiles(mocks, files, written)
+		lockAtInit := ""
+		outputCalls := 0
+		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+			switch {
+			case len(args) >= 2 && args[1] == "output":
+				outputCalls++
+				if outputCalls == 1 {
+					return "", fmt.Errorf("not initialized")
+				}
+				return `{"cluster_name": {"value": "my-cluster"}}`, nil
+			case len(args) >= 2 && args[1] == "init":
+				lockAtInit = writtenLock(written)
+			}
+			return "", nil
+		}
+
+		// When getting terraform outputs
+		outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+		// Then the module lock is in the wrapper before init, and the retry returns the outputs
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if lockAtInit != "module lock" {
+			t.Errorf("Expected the module lock in the wrapper at init, got %q", lockAtInit)
+		}
+		if outputs["cluster_name"] != "my-cluster" {
+			t.Errorf("Expected cluster_name to be my-cluster, got: %v", outputs["cluster_name"])
+		}
+	})
+
+	t.Run("ReturnsTheMissingLockErrorWhenTheBlueprintModuleHasNoLock", func(t *testing.T) {
+		// Given a blueprint component whose module has no lock file and whose terraform output fails
+		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
+		mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{{Path: "cluster", Source: "core"}})
+		stubOutputsFallbackFiles(mocks, outputsFallbackFiles(filepath.Join(t.TempDir(), "main")), map[string]string{})
+		initCalled := false
+		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+			switch {
+			case len(args) >= 2 && args[1] == "output":
+				return "", fmt.Errorf("not initialized")
+			case len(args) >= 2 && args[1] == "init":
+				initCalled = true
+			}
+			return "", nil
+		}
+
+		// When getting terraform outputs
+		outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+		// Then no init runs, and the missing lock error comes back with its remediation
+		if !errors.Is(err, terraform.ErrMissingBlueprintLock) {
+			t.Fatalf("Expected ErrMissingBlueprintLock, got: %v", err)
+		}
+		if we := werror.Find(err); we == nil || we.Remediation == "" {
+			t.Errorf("Expected a remediation, got: %v", err)
+		}
+		if initCalled {
+			t.Error("Expected no terraform init")
+		}
+		if len(outputs) != 0 {
+			t.Errorf("Expected empty outputs, got: %v", outputs)
+		}
+	})
+
+	t.Run("ReturnsEmptyOutputsWhenTheBlueprintModuleIsNotDownloaded", func(t *testing.T) {
+		// Given a blueprint component with no modules.json and whose terraform output fails
+		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
+		mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{{Path: "cluster", Source: "core"}})
+		files := outputsFallbackFiles(filepath.Join(t.TempDir(), "main"))
+		delete(files, "modules.json")
+		stubOutputsFallbackFiles(mocks, files, map[string]string{})
+		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+			if len(args) >= 2 && args[1] == "output" {
+				return "", fmt.Errorf("not initialized")
+			}
+			return "", nil
+		}
+
+		// When getting terraform outputs
+		outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+		// Then the outputs are empty and no error comes back, so the ?? operator can fall back
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if len(outputs) != 0 {
+			t.Errorf("Expected empty outputs, got: %v", outputs)
+		}
+	})
+
 	t.Run("UsesNonStreamingCaptureForOutputJSON", func(t *testing.T) {
 		// Given a provider whose terraform output carries sensitive values
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
@@ -192,4 +297,44 @@ terraform:
 		}
 	})
 
+}
+
+// =============================================================================
+// Test Helpers
+// =============================================================================
+
+// outputsFallbackFiles returns a wrapper main.tf and a modules.json that point to moduleDir.
+func outputsFallbackFiles(moduleDir string) map[string]string {
+	return map[string]string{
+		"main.tf":      `module "main" { source = "git::https://example.com/core.git//terraform/cluster?ref=v1" }`,
+		"modules.json": `{"Modules":[{"Key":"main","Dir":"` + filepath.ToSlash(moduleDir) + `"}]}`,
+	}
+}
+
+// stubOutputsFallbackFiles serves files from the provider shims and records writes in written.
+// A key that is a base name matches any path with that base name.
+func stubOutputsFallbackFiles(mocks *Mocks, files, written map[string]string) {
+	mocks.Provider.Shims.ReadFile = func(path string) ([]byte, error) {
+		if content, ok := files[path]; ok {
+			return []byte(content), nil
+		}
+		if content, ok := files[filepath.Base(path)]; ok {
+			return []byte(content), nil
+		}
+		return nil, os.ErrNotExist
+	}
+	mocks.Provider.Shims.WriteFile = func(path string, data []byte, perm os.FileMode) error {
+		written[path] = string(data)
+		return nil
+	}
+}
+
+// writtenLock returns the content of a written lock file, or "" when no lock file was written.
+func writtenLock(written map[string]string) string {
+	for path, content := range written {
+		if filepath.Base(path) == terraform.LockFileName {
+			return content
+		}
+	}
+	return ""
 }
