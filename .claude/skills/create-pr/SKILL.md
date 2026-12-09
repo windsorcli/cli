@@ -13,11 +13,11 @@ for CI, and it never overwrites a body that already exists.
 
 ## Apply when
 - The user says "open the PR", "push the branch and PR", "make a PR", or
-  similar after work is committed.
+  similar.
 - The project's gates (lint + tests) have passed locally and the branch
   has commits ahead of `main`.
-- Skip if `git status -s` shows uncommitted changes that should be in the
-  PR -- ask the user to commit or stash first.
+- If `git status -s` shows uncommitted changes that belong in the PR,
+  commit them first. Commit and push without asking.
 
 ## Inputs to gather
 1. `git rev-parse --abbrev-ref HEAD` — branch name.
@@ -129,6 +129,12 @@ If `gh` returns `HTTP 401: Bad credentials`, the operator has a stale
 `GITHUB_TOKEN` env var overriding the keychain. Prepend `unset GITHUB_TOKEN`
 to the failing command and retry.
 
+## Mark ready
+
+When the work is done and pushed, run `gh pr ready` without asking if the
+PR is a draft. A draft that waits for the user to write its content stays
+a draft.
+
 ## CI status check
 
 After the PR exists (just created OR already-existed), run a quick
@@ -162,6 +168,7 @@ to scroll back to verify.
 - Don't overwrite or edit the body of an existing PR — including to add a
   `Closes #N` line. Hand that back to the user.
 - Don't push to `main` directly. Always operate on a feature branch.
+- Don't merge the PR unless the user explicitly asked.
 - Don't run `git push --force` unless the user explicitly asked.
 
 ## After posting

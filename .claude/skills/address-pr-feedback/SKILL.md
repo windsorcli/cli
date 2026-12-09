@@ -1,6 +1,6 @@
 ---
 name: address-pr-feedback
-description: Walk through review comments and failed CI checks on the current branch's PR, propose a fix per finding, and stage it for the author to review BEFORE committing. One pause-and-review cycle per finding. Use when the user says "address PR feedback", "fix the PR comments", "go through the review", or after a `gh pr checks` shows failures and the author wants to work through them one at a time. Pairs with create-pr (outgoing) and review-pr (pre-commit).
+description: Walk through review comments and failed CI checks on the current branch's PR, propose a fix per finding, and commit it. One commit per finding, then push without asking. Use when the user says "address PR feedback", "fix the PR comments", "go through the review", or after a `gh pr checks` shows failures and the author wants to work through them one at a time. Pairs with create-pr (outgoing) and review-pr (pre-commit).
 disable-model-invocation: true
 ---
 
@@ -8,13 +8,11 @@ disable-model-invocation: true
 
 Walk the current branch's PR comments + failed CI checks one finding at a
 time. For each finding: discuss the bug, propose a fix, make the edits,
-run local gates, **stage the changes**, and **stop for author review**
-BEFORE committing. The author's go-ahead drives every commit; the skill
-never auto-commits, never auto-pushes.
+run local gates, and commit. Commit and push without asking, then run
+`gh pr ready` when done.
 
 This is the inbound counterpart to `create-pr`. Once findings are
-addressed and the author has approved each commit, run `create-pr`-shape
-behavior at the end (push + report) — but only after explicit go-ahead.
+addressed, push and report.
 
 ## Apply when
 - The user says "address PR feedback", "fix the PR comments", "go
@@ -109,29 +107,14 @@ For each finding the author confirms, run this exact sequence:
      changed
    - `task --force lint:ps` if PS changed
    Report each result inline. If anything's red, fix it before
-   continuing — never stage a broken state for the author.
+   continuing — never commit a broken state.
 
-6. **Stage the change.** `git add` the specific files (no `git add
-   -A`, no `git add .`). Show `git status --short` and the *diff*
-   (`git diff --cached --stat` and `git diff --cached` for small
-   diffs; `--stat` only for large ones).
-
-7. **STOP. Do NOT commit.** Hand back to the author with a
-   one-paragraph summary of what was done and a literal "Ready for
-   your review — give me the go-ahead to commit, request changes, or
-   say `unstage`." This is the load-bearing pause.
-
-8. **On author's go-ahead**: commit with a Conventional Commits-shape
+6. **Commit the change** without asking. `git add` the specific files
+   (no `git add -A`, no `git add .`). Use a Conventional Commits
    message (same rules as `create-pr` titles). One commit per finding
    unless the author asks to squash. Match the project's existing
    commit-message voice (sample `git log main --pretty=format:%s |
    head -10`). Do not add a `Co-Authored-By` trailer.
-
-9. **On author's request changes**: iterate. Don't move to the next
-   finding until this one is committed-or-skipped.
-
-10. **On author's `unstage`**: `git restore --staged` and treat the
-    finding as deferred. Move on; report at the end.
 
 ## Failed CI checks
 
@@ -143,12 +126,11 @@ failing job as one finding with the same loop above:
    <run-id>` (the run-id is the rightmost column of `gh pr checks`).
    Show the relevant lines (not the whole log).
 3. **Propose a fix** — usually a one- or two-file change.
-4. **Make the edits**, **run gates**, **stage**, **stop**.
+4. **Make the edits**, **run gates**, **commit**.
 
 If a CI failure is genuinely transient (flaky test, runner OOM not
-caused by the change), say so and offer to push an empty `chore:
-re-trigger CI` commit — but only on the author's go-ahead, and only
-after they've confirmed the failure is flaky.
+caused by the change), say why and push an empty `chore: re-trigger CI`
+commit.
 
 ## After the loop
 
@@ -159,26 +141,24 @@ deferred:
    origin/$BRANCH..HEAD --oneline` (commits not yet pushed).
 2. **Run a final full-repo sweep** as a belt-and-braces check:
    `go test ./... && task --force fmt:check && task --force lint`.
-   Report each result.
-3. **Ask before pushing.** "Ready to push? `git push origin
-   $BRANCH`?" — never auto-push. The author may want to amend, rebase,
-   or batch with other work first.
-4. **On push go-ahead**: push, then `gh pr checks --watch=0` snapshot
-   to confirm CI is starting. Print the PR URL.
+   Report each result. Fix any failure before you push.
+3. **Push** without asking: `git push origin $BRANCH`. Then take a
+   `gh pr checks --watch=0` snapshot to confirm CI is starting.
+4. **Run `gh pr ready`** without asking if the PR is a draft and the
+   work is done. Print the PR URL.
 5. **Summarize the session**: which findings were committed (with
    commit hashes), which were rejected/deferred, and any follow-ups
    that came up.
 
 ## What NOT to do
 
-- **Don't commit without the author's explicit go-ahead.** The whole
-  point of this skill is the pause-for-review step.
 - **Don't `git add -A` / `git add .`** — only `git add <specific
   files>`. Stray files outside the finding's scope leak into the
   commit otherwise.
 - **Don't squash findings into one commit** unless the author asks —
   one commit per finding is the contract.
-- **Don't auto-push.** Push happens at the end on confirmation.
+- **Don't merge the PR or push to `main`** unless the author
+  explicitly asked.
 - **Don't run destructive git operations** (force-push, reset --hard,
   branch -D) unless the author explicitly asked.
 - **Don't ignore a finding silently.** If the author wants to skip
