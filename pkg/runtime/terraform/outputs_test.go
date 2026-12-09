@@ -1,6 +1,7 @@
 package terraform_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -189,7 +190,7 @@ terraform:
 		}
 	})
 
-	t.Run("SkipsTheFallbackInitWhenTheBlueprintModuleHasNoLock", func(t *testing.T) {
+	t.Run("ReturnsTheMissingLockErrorWhenTheBlueprintModuleHasNoLock", func(t *testing.T) {
 		// Given a blueprint component whose module has no lock file and whose terraform output fails
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 		mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{{Path: "cluster", Source: "core"}})
@@ -208,12 +209,41 @@ terraform:
 		// When getting terraform outputs
 		outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
 
-		// Then no init runs and the outputs are empty
-		if err != nil {
-			t.Fatalf("Expected no error, got: %v", err)
+		// Then no init runs, and the missing lock error comes back with its remediation
+		if !errors.Is(err, terraform.ErrMissingBlueprintLock) {
+			t.Fatalf("Expected ErrMissingBlueprintLock, got: %v", err)
+		}
+		if we := werror.Find(err); we == nil || we.Remediation == "" {
+			t.Errorf("Expected a remediation, got: %v", err)
 		}
 		if initCalled {
 			t.Error("Expected no terraform init")
+		}
+		if len(outputs) != 0 {
+			t.Errorf("Expected empty outputs, got: %v", outputs)
+		}
+	})
+
+	t.Run("ReturnsEmptyOutputsWhenTheBlueprintModuleIsNotDownloaded", func(t *testing.T) {
+		// Given a blueprint component with no modules.json and whose terraform output fails
+		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
+		mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{{Path: "cluster", Source: "core"}})
+		files := outputsFallbackFiles(filepath.Join(t.TempDir(), "main"))
+		delete(files, "modules.json")
+		stubOutputsFallbackFiles(mocks, files, map[string]string{})
+		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+			if len(args) >= 2 && args[1] == "output" {
+				return "", fmt.Errorf("not initialized")
+			}
+			return "", nil
+		}
+
+		// When getting terraform outputs
+		outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+		// Then the outputs are empty and no error comes back, so the ?? operator can fall back
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
 		}
 		if len(outputs) != 0 {
 			t.Errorf("Expected empty outputs, got: %v", outputs)

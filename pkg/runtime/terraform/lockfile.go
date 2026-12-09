@@ -7,6 +7,7 @@ package terraform
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,13 @@ const readOnlyLockFileArg = "-lockfile=readonly"
 
 // regenerateModulesHint tells the operator how to restore a module that windsor init did not write.
 const regenerateModulesHint = "Run windsor init to regenerate the terraform modules, then run the command again."
+
+// =============================================================================
+// Errors
+// =============================================================================
+
+// ErrMissingBlueprintLock is the cause of the error for a blueprint module with no lock file.
+var ErrMissingBlueprintLock = errors.New("blueprint module has no provider lock file")
 
 // =============================================================================
 // Public Methods
@@ -163,6 +171,6 @@ func missingBlueprintLockError(component *blueprintv1alpha1.TerraformComponent) 
 	return werror.New(
 		fmt.Sprintf("the module of component %q from %s has no %s", component.GetID(), component.Source, LockFileName),
 		"Move the blueprint to a newer version. Windsor installs the providers of a blueprint module only from the lock file of the module.",
-		nil,
+		ErrMissingBlueprintLock,
 	)
 }

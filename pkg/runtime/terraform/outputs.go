@@ -6,6 +6,7 @@
 package terraform
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -46,7 +47,7 @@ type terraformContext struct {
 // It prepares TF_DATA_DIR and the backend override, and it runs init and retries once when output fails.
 // Before that init, it copies the module lock file of a blueprint component into the wrapper.
 // It returns an empty map and no error when the component has no outputs, so the ?? operator can fall back.
-// It returns an error only when the JSON does not parse, which shows corrupt state.
+// It returns an error when the JSON does not parse, or when a blueprint module has no lock file.
 // It runs the command on the capture path, so --verbose never prints sensitive outputs.
 func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[string]any, error) {
 	return p.withTerraformContext(componentID, func(ctx *terraformContext) (map[string]any, error) {
@@ -60,6 +61,9 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 		if err != nil {
 			if UsesModuleLock(ctx.Component, terraformCommand) {
 				if _, syncErr := SyncModuleLock(&ctx.provider.Shims.Shims, ctx.Component, ctx.AbsModulePath, ctx.TerraformArgs.TFDataDir); syncErr != nil {
+					if errors.Is(syncErr, ErrMissingBlueprintLock) {
+						return make(map[string]any), syncErr
+					}
 					return make(map[string]any), nil
 				}
 			}

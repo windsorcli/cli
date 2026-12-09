@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -251,8 +252,12 @@ func TestStack_execTerraformInitProviderLock(t *testing.T) {
 		if checksumErr.ComponentID != "cluster" || checksumErr.Source != "core" {
 			t.Errorf("Expected component cluster from core, got %q from %q", checksumErr.ComponentID, checksumErr.Source)
 		}
-		if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "supply chain") {
-			t.Errorf("Expected a supply chain remediation, got %v", err)
+		we := werror.Find(err)
+		if we == nil || !strings.Contains(we.Remediation, "supply chain") {
+			t.Fatalf("Expected a supply chain remediation, got %v", err)
+		}
+		if platform := runtime.GOOS + "_" + runtime.GOARCH; !strings.Contains(we.Remediation, "-platform="+platform) {
+			t.Errorf("Expected the remediation to name the %s platform, got %q", platform, we.Remediation)
 		}
 	})
 

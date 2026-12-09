@@ -8,6 +8,7 @@ package terraform
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
@@ -31,6 +32,7 @@ const providerDependencyChangeMarker = "Provider dependency changes detected"
 // =============================================================================
 
 // ProviderChecksumError reports a provider package that does not match the checksums in the lock file.
+// The lock file can lack a hash for this platform, or the package can have changed under the same version.
 type ProviderChecksumError struct {
 	ComponentID string
 	Source      string
@@ -90,7 +92,7 @@ func (s *TerraformStack) warnUncheckedProviderHashes(ctx context.Context) {
 // initLockError classifies the output of a failed terraform init, where Terraform output enters Windsor.
 // It returns a typed error for a lock file failure, or nil for any other failure.
 // lockDir is the module directory that syncProviderLock copied the lock file from.
-//   - A provider package that does not match the lock file is a possible supply chain fault.
+//   - A provider package that does not match the lock file needs a hash for this platform, or is a possible supply chain fault.
 //   - A blueprint lock file that does not agree with the module needs a newer blueprint version.
 //   - A stale lock file of the user project gets the remediation from staleProviderLockHint.
 func initLockError(component *blueprintv1alpha1.TerraformComponent, lockDir string, err error) error {
@@ -100,11 +102,7 @@ func initLockError(component *blueprintv1alpha1.TerraformComponent, lockDir stri
 	switch {
 	case strings.Contains(text, providerChecksumMarker):
 		checksumErr := &ProviderChecksumError{ComponentID: component.GetID(), Source: component.Source, Err: err}
-		return werror.New(
-			checksumErr.Error(),
-			"A provider binary that changed under the same version can be a supply chain attack. Do not go around this check. Find out why the provider package changed, and check your provider mirror if you use one.",
-			checksumErr,
-		)
+		return werror.New(checksumErr.Error(), providerChecksumHint(runtime.GOOS+"_"+runtime.GOARCH), checksumErr)
 	case blueprintLock && (isStaleProviderLockError(err) || strings.Contains(text, providerDependencyChangeMarker)):
 		return werror.New(
 			fmt.Sprintf("the lock file of component %q%s does not agree with the provider requirements of its module: %v", component.GetID(), sourceSuffix(component), err),
@@ -115,6 +113,13 @@ func initLockError(component *blueprintv1alpha1.TerraformComponent, lockDir stri
 		return werror.New(message, staleProviderLockHint(component, lockDir), err)
 	}
 	return nil
+}
+
+// providerChecksumHint tells the operator how to find out why a provider package does not match the lock file.
+func providerChecksumHint(platform string) string {
+	return fmt.Sprintf("Make sure that the lock file has a hash for %[1]s. If it has no hash, run 'terraform providers lock -platform=%[1]s' in the module source. "+
+		"If it has one, the provider package changed under the same version, which can be a supply chain attack. "+
+		"Do not go around this check. Examine your provider mirror if you use one.", platform)
 }
 
 // sourceSuffix returns " from <source>" for a component with a source, or "" for a component without one.
