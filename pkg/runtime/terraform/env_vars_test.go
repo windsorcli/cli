@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +90,75 @@ terraform:
 
 		if len(args.ApplyArgs) == 0 || args.ApplyArgs[len(args.ApplyArgs)-1] != expectedPlanPath {
 			t.Errorf("Expected ApplyArgs to end with plan path, got %v", args.ApplyArgs)
+		}
+	})
+
+	t.Run("AddsReadOnlyLockFileArgForBlueprintComponent", func(t *testing.T) {
+		// Given a component from a blueprint source under Terraform
+		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
+kind: Blueprint
+metadata:
+  name: test
+terraform:
+  - path: test/path
+    source: core`
+		mocks := setupMocks(t, &SetupOptions{BlueprintYAML: blueprintYAML, BackendType: "local"})
+
+		// When generating terraform args
+		args, err := mocks.Provider.GenerateTerraformArgs("test/path", true)
+
+		// Then the init args make the lock file read-only
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Contains(args.InitArgs, "-lockfile=readonly") {
+			t.Errorf("Expected init args to contain -lockfile=readonly, got %v", args.InitArgs)
+		}
+	})
+
+	t.Run("OmitsReadOnlyLockFileArgForUserComponent", func(t *testing.T) {
+		// Given a component of the user project
+		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
+kind: Blueprint
+metadata:
+  name: test
+terraform:
+  - path: test/path`
+		mocks := setupMocks(t, &SetupOptions{BlueprintYAML: blueprintYAML, BackendType: "local"})
+
+		// When generating terraform args
+		args, err := mocks.Provider.GenerateTerraformArgs("test/path", true)
+
+		// Then the init args leave the lock file writable
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if slices.Contains(args.InitArgs, "-lockfile=readonly") {
+			t.Errorf("Expected no -lockfile=readonly for a user component, got %v", args.InitArgs)
+		}
+	})
+
+	t.Run("OmitsReadOnlyLockFileArgUnderOpenTofu", func(t *testing.T) {
+		// Given a component from a blueprint source under OpenTofu
+		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
+kind: Blueprint
+metadata:
+  name: test
+terraform:
+  - path: test/path
+    source: core`
+		mocks := setupMocks(t, &SetupOptions{BlueprintYAML: blueprintYAML, BackendType: "local"})
+		mocks.ToolsManager.GetTerraformCommandFunc = func() string { return "tofu" }
+
+		// When generating terraform args
+		args, err := mocks.Provider.GenerateTerraformArgs("test/path", true)
+
+		// Then the init args leave the lock file writable
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if slices.Contains(args.InitArgs, "-lockfile=readonly") {
+			t.Errorf("Expected no -lockfile=readonly under OpenTofu, got %v", args.InitArgs)
 		}
 	})
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/runtime/evaluator"
 )
@@ -29,6 +30,7 @@ const terraformOutputUsage = `Call terraform_output with a component ID and an o
 // terraformContext provides a scoped environment for Terraform operations with automatic cleanup.
 type terraformContext struct {
 	ComponentID         string
+	Component           *blueprintv1alpha1.TerraformComponent
 	AbsModulePath       string
 	TerraformArgs       *TerraformArgs
 	BackendOverridePath string
@@ -42,6 +44,7 @@ type terraformContext struct {
 
 // GetTerraformOutputs returns the output values of a component from 'terraform output -json'.
 // It prepares TF_DATA_DIR and the backend override, and it runs init and retries once when output fails.
+// Before that init, it copies the module lock file of a blueprint component into the wrapper.
 // It returns an empty map and no error when the component has no outputs, so the ?? operator can fall back.
 // It returns an error only when the JSON does not parse, which shows corrupt state.
 // It runs the command on the capture path, so --verbose never prints sensitive outputs.
@@ -55,6 +58,11 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 		outputArgs := []string{fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "output", "-json"}
 		output, err := ctx.provider.shell.ExecCaptureWithEnv(terraformCommand, nil, outputArgs...)
 		if err != nil {
+			if UsesModuleLock(ctx.Component, terraformCommand) {
+				if _, syncErr := SyncModuleLock(&ctx.provider.Shims.Shims, ctx.Component, ctx.AbsModulePath, ctx.TerraformArgs.TFDataDir); syncErr != nil {
+					return make(map[string]any), nil
+				}
+			}
 			chdirInitArgs := []string{fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "init", "-reconfigure"}
 			chdirInitArgs = append(chdirInitArgs, ctx.TerraformArgs.InitArgs...)
 			_, initErr := ctx.provider.shell.ExecSilent(terraformCommand, chdirInitArgs...)
@@ -245,6 +253,7 @@ func (p *DefaultTerraformProvider) prepareTerraformContext(componentID string) (
 
 	ctx := &terraformContext{
 		ComponentID:         componentID,
+		Component:           component,
 		AbsModulePath:       absModulePath,
 		TerraformArgs:       terraformArgs,
 		BackendOverridePath: backendOverridePath,

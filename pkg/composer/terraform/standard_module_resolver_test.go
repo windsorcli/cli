@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		}
 
 		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
+			if cmd == "terraform" && len(args) > 0 && args[0] == "get" {
 				// Return terraform init output with detected path different from standard
 				return `{"@level":"info","@message":"Initializing modules...","@module":"terraform.ui","@timestamp":"2025-01-09T16:25:03Z","type":"log","message":"- main in /detected/module/path"}`, nil
 			}
@@ -176,13 +177,13 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		}
 	})
 
-	t.Run("HandlesTerraformInitError", func(t *testing.T) {
-		// Given a resolver with Shell.ExecProgressFunc returning error for terraform init
+	t.Run("HandlesTerraformGetError", func(t *testing.T) {
+		// Given a resolver whose terraform get fails
 		resolver, mocks := setup(t)
 		resolver.BaseModuleResolver.Runtime().ConfigRoot = "/test/config"
 		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
-				return "", errors.New("terraform init error")
+			if cmd == "terraform" && len(args) > 0 && args[0] == "get" {
+				return "", errors.New("terraform get error")
 			}
 			return "", nil
 		}
@@ -190,9 +191,9 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		// When ProcessModules is called
 		err := resolver.ProcessModules()
 
-		// Then an error is returned indicating failure to initialize terraform
-		if err == nil || !strings.Contains(err.Error(), "failed to initialize terraform") {
-			t.Errorf("Expected terraform init error, got: %v", err)
+		// Then an error is returned indicating failure to download the module
+		if err == nil || !strings.Contains(err.Error(), "failed to download the module") {
+			t.Errorf("Expected terraform get error, got: %v", err)
 		}
 	})
 
@@ -206,7 +207,7 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		}
 		execCalled := false
 		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
+			if cmd == "terraform" && len(args) > 0 && args[0] == "get" {
 				execCalled = true
 			}
 			return "", nil
@@ -220,7 +221,7 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 			t.Errorf("Expected missing-tool error, got: %v", err)
 		}
 		if execCalled {
-			t.Error("Expected terraform init to be skipped when the tool check fails")
+			t.Error("Expected terraform get to be skipped when the tool check fails")
 		}
 	})
 
@@ -299,7 +300,7 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		}
 
 		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
+			if cmd == "terraform" && len(args) > 0 && args[0] == "get" {
 				return `{"@level":"info","@message":"Initializing modules...","@module":"terraform.ui","@timestamp":"2025-01-09T16:25:03Z","type":"log","message":"- main in /path/to/module"}`, nil
 			}
 			return "", nil
@@ -336,7 +337,7 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		}
 
 		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
+			if cmd == "terraform" && len(args) > 0 && args[0] == "get" {
 				return `{"@level":"info","@message":"Initializing modules...","@module":"terraform.ui","@timestamp":"2025-01-09T16:25:03Z","type":"log","message":"- main in /path/to/module"}`, nil
 			}
 			return "", nil
@@ -468,200 +469,123 @@ func TestStandardModuleResolver_ProcessModules(t *testing.T) {
 		}
 	})
 
-	t.Run("HandlesTerraformInitOutputParsing", func(t *testing.T) {
-		// Given a resolver with custom JsonUnmarshal and Stat shims for output parsing edge cases
+	t.Run("RunsTerraformGetWithoutUpgrade", func(t *testing.T) {
+		// Given a resolver that records every terraform command
 		resolver, mocks := setup(t)
-		resolver.BaseModuleResolver.Runtime().ConfigRoot = "/test/config"
-		resolver.BaseModuleResolver.Shims().JsonUnmarshal = func(data []byte, v any) error {
-			if initOutput, ok := v.(*terraform.TerraformInitOutput); ok {
-				jsonStr := string(data)
-				if strings.Contains(jsonStr, `"invalid_json"`) {
-					return errors.New("invalid JSON")
-				}
-				if strings.Contains(jsonStr, `"non_log_type"`) {
-					initOutput.Type = "info"
-					initOutput.Message = "some info message"
-					return nil
-				}
-				if strings.Contains(jsonStr, `"no_main_in"`) {
-					initOutput.Type = "log"
-					initOutput.Message = "some other message"
-					return nil
-				}
-				if strings.Contains(jsonStr, `"main_in_at_end"`) {
-					initOutput.Type = "log"
-					initOutput.Message = "- main in"
-					return nil
-				}
-				if strings.Contains(jsonStr, `"empty_path"`) {
-					initOutput.Type = "log"
-					initOutput.Message = "- main in   "
-					return nil
-				}
-				if strings.Contains(jsonStr, `"nonexistent_path"`) {
-					initOutput.Type = "log"
-					initOutput.Message = "- main in /nonexistent/path"
-					return nil
-				}
-				if strings.Contains(jsonStr, `"valid_path"`) {
-					initOutput.Type = "log"
-					initOutput.Message = "- main in /valid/path"
-					return nil
-				}
-			}
-			return json.Unmarshal(data, v)
-		}
-
-		// And Stat shim only succeeds for /valid/path
-		resolver.BaseModuleResolver.Shims().Stat = func(path string) (os.FileInfo, error) {
-			if path == "/valid/path" {
-				return nil, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		// And Shell.ExecProgressFunc returns all edge case lines
+		var commands [][]string
 		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
-				return `invalid json line
-{"@type":"info","@message":"some info message","non_log_type":true}
-{"@type":"log","@message":"some other message","no_main_in":true}
-{"@type":"log","@message":"- main in","main_in_at_end":true}
-{"@type":"log","@message":"- main in   ","empty_path":true}
-{"@type":"log","@message":"- main in /nonexistent/path","nonexistent_path":true}
-{"@type":"log","@message":"- main in /valid/path","valid_path":true}`, nil
-			}
+			commands = append(commands, args)
 			return "", nil
 		}
 
 		// When ProcessModules is called
 		err := resolver.ProcessModules()
 
-		// Then no error is returned (all output parsing edge cases handled)
+		// Then only terraform get runs, with no init and no -upgrade
 		if err != nil {
-			t.Errorf("Expected nil error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(commands) != 1 || !slices.Equal(commands[0], []string{"get", "-update", "-no-color"}) {
+			t.Errorf("Expected one terraform get -update -no-color call, got %v", commands)
 		}
 	})
 
-	t.Run("HandlesMultipleLogLinesWithValidPaths", func(t *testing.T) {
-		// Given a resolver that receives multiple log lines with valid paths
-		resolver, mocks := setup(t)
-		resolver.BaseModuleResolver.Runtime().ConfigRoot = "/test/config"
-
-		firstPath := "/first/path"
-		secondPath := "/second/path"
-
-		detectedPathStatCalls := 0
-		resolver.BaseModuleResolver.Shims().Stat = func(path string) (os.FileInfo, error) {
-			if path == firstPath {
-				detectedPathStatCalls++
-				return nil, nil
+	t.Run("ReadsModulePathFromModulesJson", func(t *testing.T) {
+		// Given a modules.json that places module "main" in a custom directory
+		resolver, _ := setup(t)
+		var manifestPath string
+		resolver.BaseModuleResolver.Shims().ReadFile = func(path string) ([]byte, error) {
+			if strings.HasSuffix(path, "modules.json") {
+				manifestPath = path
+				return []byte(`{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":"/downloaded/main/terraform/test-module"}]}`), nil
 			}
-			if path == secondPath {
-				detectedPathStatCalls++
-				return nil, nil
-			}
-			return nil, os.ErrNotExist
+			return []byte{}, nil
 		}
-
-		resolver.BaseModuleResolver.Shims().JsonUnmarshal = func(data []byte, v any) error {
-			return json.Unmarshal(data, v)
-		}
-
-		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
-				return `{"@type":"log","@message":"- main in /first/path"}
-{"@type":"log","@message":"- main in /second/path"}`, nil
-			}
-			return "", nil
+		var globbed []string
+		resolver.BaseModuleResolver.Shims().Glob = func(pattern string) ([]string, error) {
+			globbed = append(globbed, pattern)
+			return nil, nil
 		}
 
 		// When ProcessModules is called
 		err := resolver.ProcessModules()
 
-		// Then no error is returned
+		// Then the resolver reads modules.json in TF_DATA_DIR and uses the directory it names
 		if err != nil {
-			t.Errorf("Expected nil error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
 		}
-
-		// And Stat should only be called once for detected paths (breaks after first valid path)
-		if detectedPathStatCalls != 1 {
-			t.Errorf("Expected Stat to be called once for detected paths (breaks after first valid path), got %d calls", detectedPathStatCalls)
+		expectedManifest := filepath.Join(resolver.BaseModuleResolver.Runtime().WindsorScratchPath, ".terraform", "test-module", "modules", "modules.json")
+		if manifestPath != expectedManifest {
+			t.Errorf("Expected modules.json at %s, got %s", expectedManifest, manifestPath)
+		}
+		if !slices.ContainsFunc(globbed, func(p string) bool { return strings.HasPrefix(p, "/downloaded/main/terraform/test-module") }) {
+			t.Errorf("Expected the shim to read the module at /downloaded/main/terraform/test-module, got globs %v", globbed)
 		}
 	})
 
-	t.Run("HandlesJsonUnmarshalErrors", func(t *testing.T) {
-		// Given a resolver with JsonUnmarshal returning errors for some lines
+	t.Run("ResolvesRelativeModulesJsonDirFromModuleDir", func(t *testing.T) {
+		// Given a modules.json with a relative directory for module "main"
 		resolver, mocks := setup(t)
-		resolver.BaseModuleResolver.Runtime().ConfigRoot = "/test/config"
-
-		resolver.BaseModuleResolver.Shims().JsonUnmarshal = func(data []byte, v any) error {
-			jsonStr := string(data)
-			if strings.Contains(jsonStr, "invalid") {
-				return errors.New("invalid JSON")
+		resolver.BaseModuleResolver.Shims().ReadFile = func(path string) ([]byte, error) {
+			if strings.HasSuffix(path, "modules.json") {
+				return []byte(`{"Modules":[{"Key":"main","Dir":".terraform/modules/main"}]}`), nil
 			}
-			return json.Unmarshal(data, v)
+			return []byte{}, nil
 		}
-
-		resolver.BaseModuleResolver.Shims().Stat = func(path string) (os.FileInfo, error) {
-			if path == "/valid/path" {
-				return nil, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
-				return `invalid json line
-{"@type":"log","@message":"- main in /valid/path"}`, nil
-			}
-			return "", nil
+		var globbed []string
+		resolver.BaseModuleResolver.Shims().Glob = func(pattern string) ([]string, error) {
+			globbed = append(globbed, pattern)
+			return nil, nil
 		}
 
 		// When ProcessModules is called
 		err := resolver.ProcessModules()
 
-		// Then no error is returned (invalid JSON lines are skipped)
+		// Then the directory is relative to the component directory
 		if err != nil {
-			t.Errorf("Expected nil error, got %v", err)
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		expected := filepath.Join(mocks.BlueprintHandler.GetTerraformComponents()[0].FullPath, ".terraform", "modules", "main")
+		if !slices.ContainsFunc(globbed, func(p string) bool { return strings.HasPrefix(p, expected) }) {
+			t.Errorf("Expected the shim to read the module at %s, got globs %v", expected, globbed)
 		}
 	})
 
-	t.Run("HandlesEmptyLinesInOutput", func(t *testing.T) {
-		// Given a resolver with empty lines in terraform init output
-		resolver, mocks := setup(t)
-		resolver.BaseModuleResolver.Runtime().ConfigRoot = "/test/config"
-
-		resolver.BaseModuleResolver.Shims().JsonUnmarshal = func(data []byte, v any) error {
-			return json.Unmarshal(data, v)
-		}
-
-		resolver.BaseModuleResolver.Shims().Stat = func(path string) (os.FileInfo, error) {
-			if path == "/valid/path" {
-				return nil, nil
+	t.Run("ReturnsErrorWhenModulesJsonIsMissing", func(t *testing.T) {
+		// Given terraform get leaves no modules.json
+		resolver, _ := setup(t)
+		resolver.BaseModuleResolver.Shims().ReadFile = func(path string) ([]byte, error) {
+			if strings.HasSuffix(path, "modules.json") {
+				return nil, os.ErrNotExist
 			}
-			return nil, os.ErrNotExist
-		}
-
-		mocks.Shell.ExecSilentFunc = func(cmd string, args ...string) (string, error) {
-			if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
-				return `
-
-
-{"@type":"log","@message":"- main in /valid/path"}
-
-
-`, nil
-			}
-			return "", nil
+			return []byte{}, nil
 		}
 
 		// When ProcessModules is called
 		err := resolver.ProcessModules()
 
-		// Then no error is returned (empty lines are skipped)
-		if err != nil {
-			t.Errorf("Expected nil error, got %v", err)
+		// Then an error names the missing downloaded module
+		if err == nil || !strings.Contains(err.Error(), "failed to find the downloaded module") {
+			t.Errorf("Expected a missing module error, got: %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorWhenModulesJsonHasNoMainModule", func(t *testing.T) {
+		// Given a modules.json with no module "main"
+		resolver, _ := setup(t)
+		resolver.BaseModuleResolver.Shims().ReadFile = func(path string) ([]byte, error) {
+			if strings.HasSuffix(path, "modules.json") {
+				return []byte(`{"Modules":[{"Key":"","Dir":"."}]}`), nil
+			}
+			return []byte{}, nil
+		}
+
+		// When ProcessModules is called
+		err := resolver.ProcessModules()
+
+		// Then an error says modules.json has no module "main"
+		if err == nil || !strings.Contains(err.Error(), `no module "main"`) {
+			t.Errorf("Expected a no main module error, got: %v", err)
 		}
 	})
 }
