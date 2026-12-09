@@ -66,108 +66,15 @@ func TestStack_MigrateState(t *testing.T) {
 		}
 	})
 
-	t.Run("DoesNotRefreshWhenMigrateStateSucceeds", func(t *testing.T) {
-		// refreshProviderLock reaches the provider registry. Running it on every call
-		// would break migrate-state in network-restricted or air-gapped environments
-		// that previously worked offline. It must run only after a failed init.
-		stack, mocks := setup(t)
-		blueprint := createTestBlueprint()
-
-		var refreshCalls int
-		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
-			if len(args) >= 2 && args[1] == "init" && slices.Contains(args, "-backend=false") {
-				refreshCalls++
-			}
-			return "", nil
-		}
-
-		if _, err := stack.MigrateState(context.Background(), blueprint); err != nil {
-			t.Fatalf("Expected MigrateState to succeed, got %v", err)
-		}
-
-		if refreshCalls != 0 {
-			t.Errorf("Expected no provider-lock refresh when migrate-state succeeds, got %d calls", refreshCalls)
-		}
-	})
-
-	t.Run("RefreshesAndRetriesAfterAStaleLockFailure", func(t *testing.T) {
-		// A stale .terraform.lock.hcl left over from a prior init isn't invalidated
-		// when the module's provider constraint changes upstream, and -migrate-state
-		// must never carry -upgrade to self-heal it. On that specific failure,
-		// migrateOneComponent refreshes the lock once, then retries -migrate-state once.
-		stack, mocks := setup(t)
-		blueprint := createTestBlueprint()
-		targetID := blueprint.TerraformComponents[0].GetID()
-
-		var migrateStateInits int
-		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
-			if len(args) < 2 || args[1] != "init" {
-				return "", nil
-			}
-			if slices.Contains(args, "-migrate-state") {
-				migrateStateInits++
-				if migrateStateInits == 1 {
-					return "", fmt.Errorf("Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider hashicorp/aws: locked provider registry.terraform.io/hashicorp/aws 6.47.0 does not match configured version constraint 6.57.1; must use terraform init -upgrade to allow selection of new versions")
-				}
-			}
-			return "", nil
-		}
-
-		if err := stack.MigrateComponentState(blueprint, targetID); err != nil {
-			t.Fatalf("Expected MigrateComponentState to succeed after the retry, got %v", err)
-		}
-
-		if migrateStateInits != 2 {
-			t.Errorf("Expected the -migrate-state init to run once, fail, then run once more, got %d calls", migrateStateInits)
-		}
-	})
-
-	t.Run("StopsAfterAFailedRefresh", func(t *testing.T) {
-		// If the provider-lock refresh itself fails, migrateOneComponent must not
-		// retry -migrate-state at all. A component with unresolved providers
-		// has no business attempting a state move.
-		stack, mocks := setup(t)
-		blueprint := createTestBlueprint()
-
-		var migrateStateInits int
-		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
-			if len(args) < 2 || args[1] != "init" {
-				return "", nil
-			}
-			if slices.Contains(args, "-migrate-state") {
-				migrateStateInits++
-				return "", fmt.Errorf("Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider hashicorp/aws: locked provider registry.terraform.io/hashicorp/aws 6.47.0 does not match configured version constraint 6.57.1; must use terraform init -upgrade to allow selection of new versions")
-			}
-			return "", fmt.Errorf("registry unreachable")
-		}
-
-		_, err := stack.MigrateState(context.Background(), blueprint)
-		if err == nil {
-			t.Fatal("Expected MigrateState to return an error when the provider-lock refresh fails")
-		}
-		if !strings.Contains(err.Error(), "registry unreachable") {
-			t.Errorf("Expected error to wrap the refresh failure, got: %v", err)
-		}
-		if migrateStateInits != 1 {
-			t.Errorf("Expected exactly one failed -migrate-state init and no retry, got %d", migrateStateInits)
-		}
-	})
-
 	t.Run("DoesNotPassUpgradeFlag", func(t *testing.T) {
-		// The -migrate-state init call itself must not include -upgrade: its
-		// contract is moving state, not reinstalling providers. The separate,
-		// backend-disconnected refreshProviderLock pre-step legitimately passes
-		// -upgrade before this runs — see TestTerraformStack_refreshProviderLock —
-		// but the migrate-state call must never carry it.
+		// Given a shell that records whether any init carries -upgrade
 		stack, mocks := setup(t)
 		blueprint := createTestBlueprint()
 
 		var upgradeOnMigrateState bool
 		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
-			if len(args) >= 2 && args[1] == "init" && slices.Contains(args, "-migrate-state") {
-				if slices.Contains(args, "-upgrade") {
-					upgradeOnMigrateState = true
-				}
+			if len(args) >= 2 && args[1] == "init" && slices.Contains(args, "-upgrade") {
+				upgradeOnMigrateState = true
 			}
 			return "", nil
 		}
@@ -177,9 +84,9 @@ func TestStack_MigrateState(t *testing.T) {
 			t.Fatalf("Expected MigrateState to succeed, got %v", err)
 		}
 
-		// Then the -migrate-state init call never carried -upgrade
+		// Then no init call carried -upgrade
 		if upgradeOnMigrateState {
-			t.Error("Expected the -migrate-state init call not to include -upgrade; state migration must not reinstall providers")
+			t.Error("Expected no init call to include -upgrade; state migration must not change providers")
 		}
 	})
 
@@ -256,11 +163,7 @@ func TestStack_MigrateState(t *testing.T) {
 	})
 
 	t.Run("HintsAtStaleProviderLockWithoutAddingUpgrade", func(t *testing.T) {
-		// Given a component whose migrate-state init still fails with the stale-
-		// provider-lock signature even after the pre-flight refreshProviderLock
-		// step succeeds — the -migrate-state call itself must still never pass
-		// -upgrade (cli#3157: the hint is diagnostic only, not a retry, precisely
-		// because this contract must hold)
+		// Given a component whose migrate-state init fails on a stale provider lock
 		stack, mocks := setup(t)
 		blueprint := createTestBlueprint()
 
