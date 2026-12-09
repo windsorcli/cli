@@ -110,7 +110,9 @@ For each finding the author confirms, run this exact sequence:
    continuing — never commit a broken state.
 
 6. **Commit the change** without asking. `git add` the specific files
-   (no `git add -A`, no `git add .`). Use a Conventional Commits
+   (no `git add -A`, no `git add .`). Run the `review-pr` checks
+   (`.claude/skills/review-pr/SKILL.md`) on the staged diff, and fix
+   any bug they find. Then commit with a Conventional Commits
    message (same rules as `create-pr` titles). One commit per finding
    unless the author asks to squash. Match the project's existing
    commit-message voice (sample `git log main --pretty=format:%s |
@@ -144,8 +146,8 @@ deferred:
    Report each result. Fix any failure before you push.
 3. **Push** without asking: `git push origin $BRANCH`. Then take a
    `gh pr checks --watch=0` snapshot to confirm CI is starting.
-4. **Run `gh pr ready`** without asking if the PR is a draft and the
-   work is done. Print the PR URL.
+4. **Run `gh pr ready`** without asking if the PR is a draft and every
+   finding is fixed or the author chose to skip it. Print the PR URL.
 5. **Summarize the session**: which findings were committed (with
    commit hashes), which were rejected/deferred, and any follow-ups
    that came up.
