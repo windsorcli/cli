@@ -18,6 +18,8 @@ import (
 // This method appends to array fields, deep merges map fields, and updates scalar fields if present in the overlays.
 // It is designed for feature composition, enabling the combination of multiple features into a single blueprint.
 // Messages accumulate in order, and an identical (when, text) message appears only once.
+// An overlay source replaces the base source of the same name, but it keeps the base CRDs, and it keeps
+// the base secretName when the overlay sets none.
 func (b *Blueprint) StrategicMerge(overlays ...*Blueprint) error {
 	for _, overlay := range overlays {
 		if overlay == nil {
@@ -65,6 +67,9 @@ func (b *Blueprint) StrategicMerge(overlays ...*Blueprint) error {
 				continue
 			}
 			merged := overlaySource
+			if merged.SecretName == "" {
+				merged.SecretName = existing.SecretName
+			}
 			for _, ref := range existing.Crds {
 				if !slices.Contains(merged.Crds, ref) {
 					merged.Crds = append(merged.Crds, ref)

@@ -2960,3 +2960,47 @@ func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T)
 		}
 	})
 }
+
+func TestBlueprint_StrategicMerge_SourceSecretName(t *testing.T) {
+	t.Run("KeepsBaseSecretNameWhenOverlayHasNone", func(t *testing.T) {
+		// Given a base source with a pull secret and an overlay source of the same name without one
+		base := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{
+			{Name: "copia", Url: "oci://pkg.example.com/copia/blueprint", SecretName: "mirror-login-secret"},
+		}}
+		overlay := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{
+			{Name: "copia", Url: "oci://pkg.example.com/copia/blueprint:v1.2.0"},
+		}}
+
+		// When merged
+		if err := base.StrategicMerge(overlay); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the overlay URL wins and the base secret stays
+		if len(base.Sources) != 1 {
+			t.Fatalf("expected one source, got %+v", base.Sources)
+		}
+		if base.Sources[0].Url != "oci://pkg.example.com/copia/blueprint:v1.2.0" {
+			t.Errorf("expected the overlay URL, got %q", base.Sources[0].Url)
+		}
+		if base.Sources[0].SecretName != "mirror-login-secret" {
+			t.Errorf("expected secretName mirror-login-secret, got %q", base.Sources[0].SecretName)
+		}
+	})
+
+	t.Run("OverlaySecretNameWins", func(t *testing.T) {
+		// Given a base source and an overlay source that both name a pull secret
+		base := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{{Name: "copia", SecretName: "old"}}}
+		overlay := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{{Name: "copia", SecretName: "new"}}}
+
+		// When merged
+		if err := base.StrategicMerge(overlay); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the overlay secret wins
+		if base.Sources[0].SecretName != "new" {
+			t.Errorf("expected secretName new, got %q", base.Sources[0].SecretName)
+		}
+	})
+}
