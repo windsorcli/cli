@@ -1005,6 +1005,53 @@ metadata:
 		}
 	})
 
+	t.Run("KeepsSecretNameOfOwnSourceFromOCIArtifact", func(t *testing.T) {
+		// Given an OCI blueprint that names a pull secret on its own source
+		mocks := setupLoaderMocks(t)
+
+		cacheDir := filepath.Join(mocks.TmpDir, "cache")
+		templateDir := filepath.Join(cacheDir, "_template")
+		os.MkdirAll(templateDir, 0755)
+
+		blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: copia
+sources:
+  - name: copia
+    secretName: mirror-login-secret
+`
+		os.WriteFile(filepath.Join(templateDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+
+		mocks.ArtifactBuilder.PullFunc = func(refs []string) (map[string]string, error) {
+			return map[string]string{
+				"pkg.example.com/copia/blueprint:v1.0.0": cacheDir,
+			}, nil
+		}
+		mocks.ArtifactBuilder.ParseOCIRefFunc = func(ref string) (string, string, string, error) {
+			return "pkg.example.com", "copia/blueprint", "v1.0.0", nil
+		}
+
+		loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+
+		// When loading it under the name of its own source
+		if err := loader.Load("copia", "oci://pkg.example.com/copia/blueprint:v1.0.0"); err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+
+		// Then the injected source has the artifact URL and keeps the pull secret
+		bp := loader.GetBlueprint()
+		if bp == nil || len(bp.Sources) != 1 {
+			t.Fatalf("Expected one source, got: %+v", bp)
+		}
+		if bp.Sources[0].SecretName != "mirror-login-secret" {
+			t.Errorf("Expected secretName mirror-login-secret, got %q", bp.Sources[0].SecretName)
+		}
+		if bp.Sources[0].Url == "" {
+			t.Errorf("Expected the injected source to have the artifact URL")
+		}
+	})
+
 	t.Run("AllowsCompatibleCliVersionFromOCIArtifact", func(t *testing.T) {
 		// Given an OCI artifact whose declared cliVersion the running CLI satisfies
 		mocks := setupLoaderMocks(t)

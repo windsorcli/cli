@@ -272,7 +272,9 @@ func (l *BaseBlueprintLoader) loadFromOCI() error {
 }
 
 // injectOCISource adds the OCI artifact as a source in the blueprint and sets the Source field
-// on any terraform components and kustomizations that don't already have one. The source name
+// on any terraform components and kustomizations that don't already have one. When the blueprint
+// already has a source of that name, the new source keeps its secretName, so a private blueprint
+// can name the pull secret that Flux uses to fetch the blueprint itself. The source name
 // uses the loader's sourceName (which was set when the loader was created based on the user's
 // sources array) rather than extracting from the OCI URL. This ensures consistent matching
 // between user blueprint sources and loaded blueprints during composition.
@@ -296,6 +298,7 @@ func (l *BaseBlueprintLoader) injectOCISource() {
 	sourceExists := false
 	for i, source := range l.blueprint.Sources {
 		if source.Name == l.sourceName {
+			ociSource.SecretName = source.SecretName
 			l.blueprint.Sources[i] = ociSource
 			sourceExists = true
 			break
