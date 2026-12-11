@@ -145,7 +145,7 @@ func TestBaseKubernetesManager_resumeSuspended(t *testing.T) {
 		}
 	})
 
-	t.Run("IgnoresListError", func(t *testing.T) {
+	t.Run("ReturnsListError", func(t *testing.T) {
 		// Given a client whose list fails
 		var patches []patchCall
 		kubeClient := suspendTestClient(&patches, nil)
@@ -158,9 +158,9 @@ func TestBaseKubernetesManager_resumeSuspended(t *testing.T) {
 		// When resumeSuspended runs
 		err := manager.resumeSuspended(suspendTestBlueprint(), "system-gitops")
 
-		// Then it returns no error and patches nothing
-		if err != nil || len(patches) != 0 {
-			t.Fatalf("expected no patches and no error, got %v %+v", err, patches)
+		// Then it returns the error and patches nothing
+		if err == nil || len(patches) != 0 {
+			t.Fatalf("expected an error and no patches, got %v %+v", err, patches)
 		}
 	})
 }
