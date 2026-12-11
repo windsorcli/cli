@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1307,6 +1309,73 @@ func TestProvisioner_Up_BackendTierLocationChange(t *testing.T) {
 		// Then Up reads no location
 		if slices.Contains(f.ops, "read-configured:backend") {
 			t.Errorf("Expected no state read, got %v", f.ops)
+		}
+	})
+}
+
+func TestProvisioner_Apply_BackendTierBeforeCluster(t *testing.T) {
+	applyWithBackend := func(t *testing.T, f *moveFixture, id string) string {
+		t.Helper()
+		var seen string
+		f.stack.ApplyFunc = func(_ *blueprintv1alpha1.Blueprint, applied string) error {
+			if applied == id {
+				seen = f.backend
+			}
+			return nil
+		}
+		bp := componentsBlueprint("workstation", "cluster", "backend", "gitops")
+		bp.Backend = "backend"
+		if err := f.prov.Apply(context.Background(), bp, id); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		return seen
+	}
+
+	t.Run("AppliesTheComponentWithLocalStateWhenThereIsNoKubeconfig", func(t *testing.T) {
+		// Given a kubernetes backend, a tier component, and no kubeconfig
+		f := setupMoveFixture(t, "kubernetes")
+		if err := os.Remove(filepath.Join(f.mocks.Runtime.ConfigRoot, ".kube", "config")); err != nil {
+			t.Fatalf("Failed to remove the kubeconfig: %v", err)
+		}
+
+		// When Apply is called for the component
+		seen := applyWithBackend(t, f, "workstation")
+
+		// Then the apply ran on the local backend and the configured backend is restored
+		if seen != "local" {
+			t.Errorf("Expected the apply on the local backend, got %q", seen)
+		}
+		if f.backend != "kubernetes" {
+			t.Errorf("Expected the backend restored to kubernetes, got %q", f.backend)
+		}
+	})
+
+	t.Run("AppliesTheComponentOnKubernetesWhenAKubeconfigExists", func(t *testing.T) {
+		// Given a kubernetes backend, a tier component, and a kubeconfig
+		f := setupMoveFixture(t, "kubernetes")
+
+		// When Apply is called for the component
+		seen := applyWithBackend(t, f, "workstation")
+
+		// Then the apply ran on the kubernetes backend
+		if seen != "kubernetes" {
+			t.Errorf("Expected the apply on the kubernetes backend, got %q", seen)
+		}
+	})
+
+	t.Run("AppliesAComponentOutsideTheTierOnKubernetesWithNoKubeconfig", func(t *testing.T) {
+		// Given a kubernetes backend, no kubeconfig, and a component after the backend component
+		f := setupMoveFixture(t, "kubernetes")
+		if err := os.Remove(filepath.Join(f.mocks.Runtime.ConfigRoot, ".kube", "config")); err != nil {
+			t.Fatalf("Failed to remove the kubeconfig: %v", err)
+		}
+
+		// When Apply is called for it
+		seen := applyWithBackend(t, f, "gitops")
+
+		// Then the apply keeps the kubernetes backend
+		if seen != "kubernetes" {
+			t.Errorf("Expected the apply on the kubernetes backend, got %q", seen)
 		}
 	})
 }
