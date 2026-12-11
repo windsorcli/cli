@@ -34,7 +34,7 @@ import (
 
 // ApplyBlueprint applies a blueprint in this order: the namespace, the repository and the remote sources,
 // the blueprint ConfigMaps, then each Kustomization with its values ConfigMap. It skips destroy-only
-// Kustomizations and the local template source. Each Kustomization and, through CommonMetadata, each
+// Kustomizations and the local template source. It then resumes each Kustomization that run-once mode suspended. Each Kustomization and, through CommonMetadata, each
 // resource it manages gets the context ownership labels. It stops at the first step that fails.
 func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
 	if err := k.CreateNamespace(namespace); err != nil {
@@ -100,15 +100,20 @@ func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blue
 		}
 	}
 
-	return nil
+	return k.resumeSuspended(blueprint, namespace)
 }
 
 // DeleteBlueprint runs the destroy-only Kustomizations, then deletes the regular ones, dependents first.
 // Each delete waits under spec.deletionPolicy=WaitForTermination, so cloud resources release first.
+// It first resumes each Kustomization that run-once mode suspended.
 // When a regular delete fails, it skips only the dependency closure of that Kustomization.
 // A retry walks the full blueprint again, and a Kustomization that is already gone returns at once.
 func (k *BaseKubernetesManager) DeleteBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
 	defaultSourceName := blueprint.Metadata.Name
+
+	if err := k.resumeSuspended(blueprint, namespace); err != nil {
+		return werror.Wrap(err, "destroy aborted")
+	}
 
 	destroyOnly := []blueprintv1alpha1.Kustomization{}
 	for _, kustomization := range blueprint.Kustomizations {

@@ -98,7 +98,10 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 			return placeErr
 		}
 		waitErr = i.KubernetesManager.WaitForKustomizations(ctx, &filtered, stepProgress{ctx})
-		return waitErr
+		if waitErr != nil {
+			return waitErr
+		}
+		return i.suspendIfOnce(&filtered)
 	}); err != nil {
 		if placeErr != nil {
 			return werror.Wrap(placeErr, "error placing secrets and ConfigMaps")
@@ -173,8 +176,20 @@ func (i *Provisioner) Install(ctx context.Context, blueprint *blueprintv1alpha1.
 		if waitErr != nil {
 			return fmt.Errorf("%w: %w", ErrKustomizationsNotReady, waitErr)
 		}
-		return nil
+		return i.suspendIfOnce(applied)
 	})
+}
+
+// suspendIfOnce suspends the Kustomizations of the blueprint and their HelmReleases when gitops.mode is once.
+// It does nothing in any other mode. Call it only after the blueprint is Ready.
+func (i *Provisioner) suspendIfOnce(blueprint *blueprintv1alpha1.Blueprint) error {
+	if constants.ParseGitopsMode(i.configHandler.GetString("gitops.mode", "")) != constants.GitopsModeOnce {
+		return nil
+	}
+	if err := i.KubernetesManager.SuspendBlueprint(blueprint, i.fluxNamespace()); err != nil {
+		return werror.Wrap(err, "failed to suspend flux")
+	}
+	return nil
 }
 
 // Prune removes Kustomizations belonging to this context that are no longer present in the

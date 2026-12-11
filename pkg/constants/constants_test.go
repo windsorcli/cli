@@ -12,11 +12,13 @@ import (
 
 func TestParseGitopsMode(t *testing.T) {
 	cases := map[string]constants.GitopsMode{
-		"push":    constants.GitopsModePush,
-		"pull":    constants.GitopsModePull,
-		"":        constants.GitopsModePull,
-		"pushh":   constants.GitopsModePull,
-		"unknown": constants.GitopsModePull,
+		"push":       constants.GitopsModePush,
+		"pull":       constants.GitopsModePull,
+		"once":       constants.GitopsModeOnce,
+		"continuous": constants.GitopsModePull,
+		"":           constants.GitopsModePull,
+		"pushh":      constants.GitopsModePull,
+		"unknown":    constants.GitopsModePull,
 	}
 	for in, want := range cases {
 		t.Run("Parses"+in, func(t *testing.T) {

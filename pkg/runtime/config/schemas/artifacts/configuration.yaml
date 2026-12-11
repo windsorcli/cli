@@ -351,7 +351,11 @@ properties:
         enum:
           - pull
           - push
-        description: GitOps mode. The CLI uses pull for an empty or unknown value.
+          - continuous
+          - once
+        description: >-
+          GitOps mode. The CLI uses pull for an empty or unknown value. The value continuous is the same as pull.
+          The value once suspends Flux after each successful apply. The next apply resumes it.
       namespace:
         type: string
         description: Namespace of the GitOps resources. The default is 'system-gitops'.

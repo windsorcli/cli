@@ -39,6 +39,7 @@ type MockKubernetesManager struct {
 	GetNodeNamesByAddressFunc           func(ctx context.Context, address string) ([]string, error)
 	RemoveStaleNodesFunc                func(ctx context.Context, address string, previousNames []string) ([]string, error)
 	ApplyBlueprintFunc                  func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
+	SuspendBlueprintFunc                func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	DeleteBlueprintFunc                 func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	PruneBlueprintFunc                  func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	ListPrunableKustomizationsFunc      func(blueprint *blueprintv1alpha1.Blueprint, namespace string) ([]string, error)
@@ -229,6 +230,14 @@ func (m *MockKubernetesManager) RemoveStaleNodes(ctx context.Context, address st
 func (m *MockKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
 	if m.ApplyBlueprintFunc != nil {
 		return m.ApplyBlueprintFunc(blueprint, namespace)
+	}
+	return nil
+}
+
+// SuspendBlueprint implements KubernetesManager interface
+func (m *MockKubernetesManager) SuspendBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
+	if m.SuspendBlueprintFunc != nil {
+		return m.SuspendBlueprintFunc(blueprint, namespace)
 	}
 	return nil
 }
