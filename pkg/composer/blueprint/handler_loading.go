@@ -49,9 +49,11 @@ func (h *BaseBlueprintHandler) getMergedTemplateData() map[string][]byte {
 
 // loadInitBlueprints loads blueprints specified via --blueprint flag before the user blueprint
 // is loaded. This ensures the blueprint metadata names are available when creating the minimal
-// blueprint. Each blueprint is loaded and stored with a temporary name derived from the URL,
-// which will be replaced with the actual metadata name during composition.
+// blueprint. Each blueprint loads under a temporary name derived from the URL. The loader then takes
+// the metadata name, so the composer sees one source name. The handler records the final names in
+// initLoaderNames for composition order.
 func (h *BaseBlueprintHandler) loadInitBlueprints() error {
+	h.initLoaderNames = nil
 	if len(h.initBlueprintURLs) == 0 {
 		return nil
 	}
@@ -104,9 +106,11 @@ func (h *BaseBlueprintHandler) loadInitBlueprints() error {
 						}
 					}
 				}
+				loader.sourceName = storageKey
 				mu.Lock()
 				if _, exists := h.sourceBlueprintLoaders[storageKey]; !exists {
 					h.sourceBlueprintLoaders[storageKey] = loader
+					h.initLoaderNames = append(h.initLoaderNames, storageKey)
 				}
 				mu.Unlock()
 			}
