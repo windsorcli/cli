@@ -393,7 +393,9 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 		}
 		listed := false
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
-			listed = true
+			if gvr.Resource == "services" {
+				listed = true
+			}
 			return &unstructured.UnstructuredList{}, nil
 		}
 		manager := setup(t, kubernetesClient)

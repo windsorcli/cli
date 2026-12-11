@@ -380,6 +380,26 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 		}
 	})
 
+	t.Run("ResumesSuspendedOrphansBeforeDeleting", func(t *testing.T) {
+		// Given an orphan that a run-once apply suspended
+		f := newFixture(t)
+		seedContext(f)
+		orphan := kustomizationObject("old-base", contextLabels(), nil)
+		orphan["metadata"].(map[string]any)["annotations"] = map[string]any{"windsor.sh/gitops-suspended": "true"}
+		f.cluster.seed(kustomizationsGVR, orphan)
+
+		// When the blueprint is pruned
+		err := f.manager.PruneBlueprint(context.Background(), blueprint, "system-gitops")
+
+		// Then the orphan is resumed so that Flux garbage-collects it, and the others are not patched
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(f.cluster.patches) != 1 || !strings.HasPrefix(f.cluster.patches[0], "kustomizations/old-base ") || !strings.Contains(f.cluster.patches[0], `"suspend":false`) {
+			t.Errorf("expected one resume patch for old-base, got %v", f.cluster.patches)
+		}
+	})
+
 	t.Run("CollectsEachDeleteFailure", func(t *testing.T) {
 		// Given orphans whose deletes fail for one of them
 		f := newFixture(t)

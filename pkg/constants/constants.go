@@ -154,11 +154,13 @@ const DefaultOCIBlueprintURL = "oci://ghcr.io/windsorcli/core:latest"
 // =============================================================================
 
 // GitopsMode is the gitops mode of a context. Pull and push use the same reconciliation intervals.
+// Once suspends Flux after a successful apply. "continuous" is an alias of pull.
 type GitopsMode string
 
 const (
 	GitopsModePull GitopsMode = "pull"
 	GitopsModePush GitopsMode = "push"
+	GitopsModeOnce GitopsMode = "once"
 )
 
 // =============================================================================
@@ -168,8 +170,11 @@ const (
 // ParseGitopsMode returns the GitopsMode for a config value.
 // It returns "pull" for an empty or unknown value, so a typo gives the safe mode and not an error.
 func ParseGitopsMode(s string) GitopsMode {
-	if GitopsMode(s) == GitopsModePush {
+	switch GitopsMode(s) {
+	case GitopsModePush:
 		return GitopsModePush
+	case GitopsModeOnce:
+		return GitopsModeOnce
 	}
 	return GitopsModePull
 }

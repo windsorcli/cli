@@ -112,7 +112,7 @@ environment:
 
 | Field | Type | Description |
 |------|------|-------------|
-| `mode` | `string` | GitOps mode. The CLI uses pull for an empty or unknown value. One of: `pull`, `push`. |
+| `mode` | `string` | GitOps mode. The CLI uses pull for an empty or unknown value. The value continuous is the same as pull. The value once suspends Flux after each successful apply. The next apply resumes it. One of: `pull`, `push`, `continuous`, `once`. |
 | `namespace` | `string` | Namespace of the GitOps resources. The default is 'system-gitops'. |
 
 ## network
