@@ -51,7 +51,7 @@ func (h *BaseBlueprintHandler) getMergedTemplateData() map[string][]byte {
 // is loaded. This ensures the blueprint metadata names are available when creating the minimal
 // blueprint. Each blueprint loads under a temporary name derived from the URL. The loader then takes
 // the metadata name, so the composer sees one source name. The handler records the final names in
-// initLoaderNames for composition order.
+// initLoaderNames in URL order.
 func (h *BaseBlueprintHandler) loadInitBlueprints() error {
 	h.initLoaderNames = nil
 	if len(h.initBlueprintURLs) == 0 {
@@ -61,8 +61,9 @@ func (h *BaseBlueprintHandler) loadInitBlueprints() error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var errs []error
+	storedNames := make([]string, len(h.initBlueprintURLs))
 
-	for _, url := range h.initBlueprintURLs {
+	for idx, url := range h.initBlueprintURLs {
 		if url == "" {
 			continue
 		}
@@ -71,7 +72,7 @@ func (h *BaseBlueprintHandler) loadInitBlueprints() error {
 		}
 
 		wg.Add(1)
-		go func(blueprintURL string) {
+		go func(idx int, blueprintURL string) {
 			defer wg.Done()
 
 			tempName := h.getTempSourceName(blueprintURL)
@@ -110,14 +111,20 @@ func (h *BaseBlueprintHandler) loadInitBlueprints() error {
 				mu.Lock()
 				if _, exists := h.sourceBlueprintLoaders[storageKey]; !exists {
 					h.sourceBlueprintLoaders[storageKey] = loader
-					h.initLoaderNames = append(h.initLoaderNames, storageKey)
+					storedNames[idx] = storageKey
 				}
 				mu.Unlock()
 			}
-		}(url)
+		}(idx, url)
 	}
 
 	wg.Wait()
+
+	for _, name := range storedNames {
+		if name != "" {
+			h.initLoaderNames = append(h.initLoaderNames, name)
+		}
+	}
 
 	if len(errs) > 0 {
 		return errors.Join(errs...)
