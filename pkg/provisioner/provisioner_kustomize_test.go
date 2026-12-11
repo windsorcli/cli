@@ -1360,3 +1360,112 @@ func TestProvisioner_Install_ConvergeNames(t *testing.T) {
 		}
 	})
 }
+
+func TestProvisioner_SuspendOnce(t *testing.T) {
+	setup := func(t *testing.T, mode string) (*ProvisionerTestMocks, *provisioner.Provisioner, *int) {
+		t.Helper()
+		mocks := setupProvisionerMocks(t)
+		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
+		mockConfigHandler.GetStringFunc = func(key string, defaultValue ...string) string {
+			if key == "gitops.mode" {
+				return mode
+			}
+			if len(defaultValue) > 0 {
+				return defaultValue[0]
+			}
+			return ""
+		}
+		suspended := 0
+		mocks.KubernetesManager.SuspendBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
+			suspended++
+			return nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
+		return mocks, prov, &suspended
+	}
+
+	t.Run("InstallSuspendsInOnceMode", func(t *testing.T) {
+		// Given gitops.mode is once
+		_, prov, suspended := setup(t, "once")
+
+		// When the blueprint is installed
+		err := prov.Install(context.Background(), createTestBlueprint(), false)
+
+		// Then the blueprint is suspended once
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if *suspended != 1 {
+			t.Errorf("expected 1 suspend, got %d", *suspended)
+		}
+	})
+
+	t.Run("ApplyKustomizeSuspendsInOnceMode", func(t *testing.T) {
+		// Given gitops.mode is once
+		_, prov, suspended := setup(t, "once")
+
+		// When one kustomization is applied
+		err := prov.ApplyKustomize(context.Background(), createTestBlueprint(), "test-kustomization")
+
+		// Then the blueprint is suspended once
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if *suspended != 1 {
+			t.Errorf("expected 1 suspend, got %d", *suspended)
+		}
+	})
+
+	t.Run("DoesNotSuspendInOtherModes", func(t *testing.T) {
+		for _, mode := range []string{"", "pull", "push", "continuous"} {
+			// Given a mode other than once
+			_, prov, suspended := setup(t, mode)
+
+			// When the blueprint is installed
+			err := prov.Install(context.Background(), createTestBlueprint(), false)
+
+			// Then nothing is suspended
+			if err != nil {
+				t.Fatalf("mode %q: expected no error, got %v", mode, err)
+			}
+			if *suspended != 0 {
+				t.Errorf("mode %q: expected no suspend, got %d", mode, *suspended)
+			}
+		}
+	})
+
+	t.Run("DoesNotSuspendWhenWaitFails", func(t *testing.T) {
+		// Given once mode and a failed readiness wait
+		mocks, prov, suspended := setup(t, "once")
+		mocks.KubernetesManager.WaitForKustomizationsFunc = func(ctx context.Context, bp *blueprintv1alpha1.Blueprint, layers kubernetes.KustomizationReporter) error {
+			return fmt.Errorf("wait failed")
+		}
+
+		// When the blueprint is installed
+		err := prov.Install(context.Background(), createTestBlueprint(), false)
+
+		// Then the install fails and nothing is suspended
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		if *suspended != 0 {
+			t.Errorf("expected no suspend, got %d", *suspended)
+		}
+	})
+
+	t.Run("ReturnsSuspendError", func(t *testing.T) {
+		// Given once mode and a failing suspend
+		mocks, prov, _ := setup(t, "once")
+		mocks.KubernetesManager.SuspendBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
+			return fmt.Errorf("boom")
+		}
+
+		// When the blueprint is installed
+		err := prov.Install(context.Background(), createTestBlueprint(), false)
+
+		// Then the error names the suspend step
+		if err == nil || !strings.Contains(err.Error(), "failed to suspend flux") {
+			t.Fatalf("expected suspend error, got %v", err)
+		}
+	})
+}

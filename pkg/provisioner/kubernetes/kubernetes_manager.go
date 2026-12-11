@@ -58,6 +58,7 @@ type KubernetesManager interface {
 	GetNodeNamesByAddress(ctx context.Context, address string) ([]string, error)
 	RemoveStaleNodes(ctx context.Context, address string, previousNames []string) ([]string, error)
 	ApplyBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
+	SuspendBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	DeleteBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	PruneBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	ListPrunableKustomizations(blueprint *blueprintv1alpha1.Blueprint, namespace string) ([]string, error)
