@@ -225,7 +225,9 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 // returns an error for a backend tier component when the state of another component is in another
 // kubernetes backend namespace, because the tier apply can delete that namespace. Before it applies
 // a backend tier component, it points the component at the configured kubernetes backend location,
-// as reconfigureBackendTier describes.
+// as reconfigureBackendTier describes. A backend tier component on the kubernetes backend applies with
+// local state while the context has no kubeconfig, because the cluster that holds the state does not
+// exist yet. The next up migrates that state through the backend pivot.
 func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if blueprint == nil {
 		return fmt.Errorf("blueprint not provided")
@@ -259,11 +261,13 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 		if err := i.reconfigureBackendTier(ctx, blueprint, []string{componentID}); err != nil {
 			return err
 		}
+		if to == "kubernetes" && !i.kubeconfigPresent() {
+			return i.withBackendOverride(ctx, "backend-tier-apply", func() error {
+				return i.applyComponent(ctx, blueprint, componentID)
+			})
+		}
 	}
-	if err := i.TerraformStack.Apply(ctx, blueprint, componentID); err != nil {
-		return werror.Wrap(err, "failed to run terraform apply for %s", componentID)
-	}
-	return nil
+	return i.applyComponent(ctx, blueprint, componentID)
 }
 
 // MigrateState initializes the backend of every terraform component against the configured backend
@@ -430,6 +434,14 @@ func (i *Provisioner) up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 		return i.applyDirect(ctx, blueprint, onApply...)
 	}
 	return i.applyWithBackendPivot(ctx, blueprint, backendComponents, onApply...)
+}
+
+// applyComponent runs terraform apply for one component and wraps a failure with its ID.
+func (i *Provisioner) applyComponent(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
+	if err := i.TerraformStack.Apply(ctx, blueprint, componentID); err != nil {
+		return werror.Wrap(err, "failed to run terraform apply for %s", componentID)
+	}
+	return nil
 }
 
 // applyDirect moves pending backend state with moveBackendState, then runs terraform apply against
