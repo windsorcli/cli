@@ -201,6 +201,41 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 		}
 	})
 
+	t.Run("SkipsSourceWithNoURL", func(t *testing.T) {
+		// Given a blueprint with a source that declares a secretName but no URL
+		kubernetesClient := client.NewMockKubernetesClient()
+		var appliedSources []string
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "gitrepositories" || gvr.Resource == "ocirepositories" {
+				appliedSources = append(appliedSources, obj.GetName())
+			}
+			return obj, nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("not found")
+		}
+		manager := setup(t, kubernetesClient)
+
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Metadata: blueprintv1alpha1.Metadata{Name: "test-blueprint"},
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "blueprint", SecretName: "mirror-login-secret"},
+				{Name: "other", Url: "https://github.com/example/other.git", Ref: blueprintv1alpha1.Reference{Branch: "main"}},
+			},
+		}
+
+		// When the blueprint is applied
+		err := manager.ApplyBlueprint(blueprint, "test-namespace")
+
+		// Then only the source with a URL is applied
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(appliedSources) != 1 || appliedSources[0] != "other" {
+			t.Errorf("Expected only source 'other' to be applied, got %v", appliedSources)
+		}
+	})
+
 	t.Run("SuccessSkipsDestroyOnlyKustomizations", func(t *testing.T) {
 		// Given a blueprint with one destroy-only and one regular kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
