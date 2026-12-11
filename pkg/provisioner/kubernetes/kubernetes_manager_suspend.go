@@ -60,9 +60,16 @@ func (k *BaseKubernetesManager) SuspendBlueprint(blueprint *blueprintv1alpha1.Bl
 // =============================================================================
 
 // resumeSuspended resumes each Kustomization of the blueprint that carries suspendedByAnnotation, and the
-// HelmReleases in its inventory. It does nothing when no Kustomization carries the annotation, so a context
-// that never used run-once mode sees one list call and no change. It returns a list error, so a failed list never leaves objects suspended.
+// HelmReleases in its inventory. See resumeNamed.
 func (k *BaseKubernetesManager) resumeSuspended(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
+	return k.resumeNamed(suspendableNames(blueprint), namespace)
+}
+
+// resumeNamed resumes each named Kustomization that carries suspendedByAnnotation, and the HelmReleases
+// in its inventory. It does nothing when no named Kustomization carries the annotation, so a context
+// that never used run-once mode sees one list call and no change. It returns a list error, so a failed
+// list never leaves objects suspended.
+func (k *BaseKubernetesManager) resumeNamed(names []string, namespace string) error {
 	list, err := k.client.ListResources(kustomizationsGVR, namespace)
 	if err != nil {
 		return werror.Wrap(err, "failed to list kustomizations")
@@ -71,7 +78,7 @@ func (k *BaseKubernetesManager) resumeSuspended(blueprint *blueprintv1alpha1.Blu
 		return nil
 	}
 	want := map[string]bool{}
-	for _, name := range suspendableNames(blueprint) {
+	for _, name := range names {
 		want[name] = true
 	}
 	for _, item := range list.Items {

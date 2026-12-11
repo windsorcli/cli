@@ -204,6 +204,14 @@ func (k *BaseKubernetesManager) PruneBlueprint(ctx context.Context, blueprint *b
 		return nil
 	}
 
+	orphanNames := make([]string, 0, len(orphans))
+	for _, orphan := range orphans {
+		orphanNames = append(orphanNames, orphan.Name)
+	}
+	if err := k.resumeNamed(orphanNames, namespace); err != nil {
+		return werror.Wrap(err, "prune aborted")
+	}
+
 	var errs []error
 	for _, orphan := range orderForDestroy(ctx, orphans, "prune") {
 		opCtx, end := presenter.Begin(ctx, "kustomize:"+orphan.Name, fmt.Sprintf("Pruning orphaned kustomization %s", orphan.Name))
