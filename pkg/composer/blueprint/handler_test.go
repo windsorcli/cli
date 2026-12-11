@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -571,6 +572,60 @@ terraform:
 		}
 		if handler.ComposedBlueprint() == nil {
 			t.Fatal("Expected composed blueprint from OCI")
+		}
+	})
+
+	t.Run("InitBlueprintWithDifferentMetadataNameAddsNoStraySource", func(t *testing.T) {
+		// Given an init blueprint whose metadata name differs from its URL name and lists core
+		mocks := setupHandlerMocks(t)
+		cacheDir := filepath.Join(mocks.Runtime.ProjectRoot, "cache")
+		templateDir := filepath.Join(cacheDir, "_template")
+		os.MkdirAll(templateDir, 0755)
+		blueprintYaml := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: copia
+sources:
+  - name: core
+    url: oci://example.com/core:v1.0.0
+    install: true
+`
+		os.WriteFile(filepath.Join(templateDir, "blueprint.yaml"), []byte(blueprintYaml), 0644)
+		coreDir := filepath.Join(mocks.Runtime.ProjectRoot, "core-cache")
+		os.MkdirAll(coreDir, 0755)
+		os.WriteFile(filepath.Join(coreDir, "blueprint.yaml"), []byte(`kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: core
+`), 0644)
+		mocks.ArtifactBuilder.PullFunc = func(refs []string) (map[string]string, error) {
+			return map[string]string{
+				"example.com/blueprint:v1.0.0": cacheDir,
+				"example.com/core:v1.0.0":      coreDir,
+			}, nil
+		}
+		mocks.ArtifactBuilder.ParseOCIRefFunc = func(ref string) (string, string, string, error) {
+			if strings.Contains(ref, "core") {
+				return "example.com", "core", "v1.0.0", nil
+			}
+			return "example.com", "blueprint", "v1.0.0", nil
+		}
+		handler := blueprint.NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder)
+
+		// When loading the blueprint from the OCI URL
+		err := handler.LoadBlueprint("oci://example.com/blueprint:v1.0.0")
+
+		// Then the composed sources hold core and copia only
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		var names []string
+		for _, src := range handler.ComposedBlueprint().Sources {
+			names = append(names, src.Name)
+		}
+		sort.Strings(names)
+		if got := strings.Join(names, ","); got != "copia,core" {
+			t.Errorf("Expected sources copia,core, got %s", got)
 		}
 	})
 
