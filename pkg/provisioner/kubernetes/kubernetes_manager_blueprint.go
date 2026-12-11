@@ -34,7 +34,8 @@ import (
 
 // ApplyBlueprint applies a blueprint in this order: the namespace, the repository and the remote sources,
 // the blueprint ConfigMaps, then each Kustomization with its values ConfigMap. It skips destroy-only
-// Kustomizations and the local template source. It then resumes each Kustomization that run-once mode suspended. Each Kustomization and, through CommonMetadata, each
+// Kustomizations, the local template source, and any source with no URL. It then resumes each Kustomization that
+// run-once mode suspended. Each Kustomization and, through CommonMetadata, each
 // resource it manages gets the context ownership labels. It stops at the first step that fails.
 func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
 	if err := k.CreateNamespace(namespace); err != nil {
@@ -60,7 +61,7 @@ func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blue
 	}
 
 	for _, source := range blueprint.Sources {
-		if blueprintv1alpha1.IsLocalTemplateSource(source) {
+		if blueprintv1alpha1.IsLocalTemplateSource(source) || source.Url == "" {
 			continue
 		}
 		if err := k.applyBlueprintSource(source, namespace, false); err != nil {

@@ -42,6 +42,7 @@ type BaseBlueprintHandler struct {
 	deferredPaths          map[string]bool
 	traceCollector         TraceCollector
 	initBlueprintURLs      []string
+	initLoaderNames        []string
 	skipValidation         bool
 	allowUninitialized     bool
 }
@@ -700,12 +701,7 @@ func (h *BaseBlueprintHandler) processSourceFacets(loadersToProcess []BlueprintL
 // compositionOrder returns the loaders in composition order: initializer blueprints, the other sources,
 // then the user blueprint. It also returns the source names of the OCI initializer blueprints.
 func (h *BaseBlueprintHandler) compositionOrder(loadersToProcess []BlueprintLoader) ([]BlueprintLoader, []string) {
-	initLoaderNames := make([]string, 0, len(h.initBlueprintURLs))
-	for _, url := range h.initBlueprintURLs {
-		if url != "" && strings.HasPrefix(url, "oci://") {
-			initLoaderNames = append(initLoaderNames, h.getTempSourceName(url))
-		}
-	}
+	initLoaderNames := append([]string(nil), h.initLoaderNames...)
 	initNamesSet := make(map[string]bool)
 	for _, n := range initLoaderNames {
 		initNamesSet[n] = true
