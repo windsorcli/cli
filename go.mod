@@ -25,7 +25,7 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/zclconf/go-cty v1.20.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.85.1
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
