@@ -71,8 +71,8 @@ properties:
 
 A `substitutions`/`substitute` value that references a `sensitive: true` property is rejected at
 composition time rather than rendered into a plaintext ConfigMap — see the note in the
-[Blueprint reference](blueprint.md). No built-in Windsor schema marks a property sensitive today;
-this is for custom facet/context schemas that need it.
+[Blueprint reference](blueprint.md). The built-in schema marks `nutanix.password` sensitive. Custom
+facet and context schemas can mark their own properties.
 
 ## `<context-name>/`
 

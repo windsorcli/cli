@@ -66,6 +66,7 @@ type Runtime struct {
 		AzureEnv     env.EnvPrinter
 		GcpEnv       env.EnvPrinter
 		VsphereEnv   env.EnvPrinter
+		NutanixEnv   env.EnvPrinter
 		DockerEnv    env.EnvPrinter
 		KubeEnv      env.EnvPrinter
 		TalosEnv     env.EnvPrinter
@@ -158,6 +159,9 @@ func NewRuntime(opts ...*Runtime) *Runtime {
 		}
 		if overrides.EnvPrinters.VsphereEnv != nil {
 			rt.EnvPrinters.VsphereEnv = overrides.EnvPrinters.VsphereEnv
+		}
+		if overrides.EnvPrinters.NutanixEnv != nil {
+			rt.EnvPrinters.NutanixEnv = overrides.EnvPrinters.NutanixEnv
 		}
 		if overrides.EnvPrinters.DockerEnv != nil {
 			rt.EnvPrinters.DockerEnv = overrides.EnvPrinters.DockerEnv

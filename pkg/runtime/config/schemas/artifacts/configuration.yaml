@@ -165,6 +165,29 @@ properties:
       insecure:
         type: boolean
         description: Do not verify the TLS certificate of vCenter. The CLI exports it as VSPHERE_ALLOW_UNVERIFIED_SSL.
+  nutanix:
+    type: object
+    description: |
+      Prism Central connection settings that the CLI exports. The password
+      MUST be a `${...}` expression such as `secret(...)` or `env(...)`. The
+      CLI rejects a literal value.
+    properties:
+      endpoint:
+        type: string
+        description: Prism Central hostname or IP address. The CLI exports it as NUTANIX_ENDPOINT.
+      port:
+        type: integer
+        description: Prism Central port. The CLI exports it as NUTANIX_PORT.
+      username:
+        type: string
+        description: Prism Central username. The CLI exports it as NUTANIX_USERNAME.
+      password:
+        type: string
+        sensitive: true
+        description: Prism Central password, as a `${...}` expression. The CLI exports it as NUTANIX_PASSWORD.
+      insecure:
+        type: boolean
+        description: Do not verify the TLS certificate of Prism Central. The CLI exports it as NUTANIX_INSECURE.
   terraform:
     type: object
     description: Terraform settings of the context.
