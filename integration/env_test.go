@@ -611,3 +611,57 @@ environment:
 		t.Errorf("expected the context value to override the root value, got:\n%s", out)
 	}
 }
+
+// writeNutanixValues copies the default fixture and writes a values.yaml that holds the given content.
+// It marks the directory as a git repo. The caller runs windsor init.
+func writeNutanixValues(t *testing.T, values string) (dir string, env []string) {
+	t.Helper()
+	dir, env = helpers.CopyFixtureOnly(t, "default")
+	if err := os.MkdirAll(filepath.Join(dir, "contexts", "local"), 0755); err != nil {
+		t.Fatalf("mkdir context: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "contexts", "local", "values.yaml"), []byte(values), 0644); err != nil {
+		t.Fatalf("write values.yaml: %v", err)
+	}
+	helpers.MarkAsGitRepo(t, dir)
+	return dir, env
+}
+
+// TestNutanixEnv_ExportsValuesAndResolvesPassword verifies that `windsor env` exports the nutanix
+// block of values.yaml as NUTANIX_* variables and resolves the password expression.
+func TestNutanixEnv_ExportsValuesAndResolvesPassword(t *testing.T) {
+	t.Parallel()
+	dir, env := writeNutanixValues(t, "nutanix:\n  endpoint: prism.example.com\n  port: 9440\n  username: admin\n  insecure: true\n  password: ${env(\"TEST_NUTANIX_PASSWORD\")}\n")
+	env = append(env, "TEST_NUTANIX_PASSWORD=from-the-environment")
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init"}, env); err != nil {
+		t.Fatalf("windsor init: %v\nstderr: %s", err, stderr)
+	}
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"env"}, env)
+	if err != nil {
+		t.Fatalf("env: %v\nstderr: %s", err, stderr)
+	}
+	for _, want := range []string{"NUTANIX_ENDPOINT=prism.example.com", "NUTANIX_PORT=9440", "NUTANIX_USERNAME=admin", "NUTANIX_INSECURE=true", "NUTANIX_PASSWORD=from-the-environment"} {
+		if !strings.Contains(string(stdout), want) {
+			t.Errorf("expected %q in output, got:\n%s", want, stdout)
+		}
+	}
+}
+
+// TestNutanixEnv_RejectsLiteralPassword verifies that `windsor init` fails when values.yaml holds a
+// plain-text nutanix.password, and that the error does not repeat the value.
+func TestNutanixEnv_RejectsLiteralPassword(t *testing.T) {
+	t.Parallel()
+	dir, env := writeNutanixValues(t, "nutanix:\n  endpoint: prism.example.com\n  password: plain-text-value\n")
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"init"}, env)
+	if err == nil {
+		t.Fatalf("expected init to fail for a literal password, got:\n%s", stdout)
+	}
+	if !strings.Contains(string(stderr), "nutanix.password") {
+		t.Errorf("expected the error to name nutanix.password, got: %s", stderr)
+	}
+	if strings.Contains(string(stdout)+string(stderr), "plain-text-value") {
+		t.Errorf("output leaks the literal value:\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,10 +64,27 @@ func TestLoadSchemaFromBytes(t *testing.T) {
 		properties, _ := f.handler.GetSchema()["properties"].(map[string]any)
 
 		// Then the CLI's settings are present beside the fragment's
-		for _, key := range []string{"region", "id", "platform", "workstation", "terraform", "vsphere"} {
+		for _, key := range []string{"region", "id", "platform", "workstation", "terraform", "vsphere", "nutanix"} {
 			if _, ok := properties[key]; !ok {
 				t.Errorf("expected property %q", key)
 			}
+		}
+	})
+
+	t.Run("MarksTheNutanixPasswordSensitive", func(t *testing.T) {
+		// Given a handler that loads the CLI schema
+		f := newFixture(t)
+		f.loadSchema(t, "  region:\n    type: string\n")
+
+		// When the sensitive paths are read
+		paths := f.handler.GetSensitivePaths()
+
+		// Then nutanix.password is redacted and no other nutanix key is
+		if !slices.Contains(paths, "nutanix.password") {
+			t.Errorf("expected nutanix.password in %v", paths)
+		}
+		if slices.Contains(paths, "nutanix.username") {
+			t.Errorf("nutanix.username must not be sensitive: %v", paths)
 		}
 	})
 
@@ -306,8 +324,8 @@ func TestSensitivePaths(t *testing.T) {
 		// When sensitive paths are read and checked
 		paths := f.handler.GetSensitivePaths()
 
-		// Then both paths are listed and matched
-		if !reflect.DeepEqual(paths, []string{"dns.token", "tokens.*"}) {
+		// Then both paths are listed with the CLI schema's nutanix.password, and matched
+		if !reflect.DeepEqual(paths, []string{"dns.token", "nutanix.password", "tokens.*"}) {
 			t.Errorf("unexpected paths %v", paths)
 		}
 		if !f.handler.IsSensitivePath("dns.token") || !f.handler.IsSensitivePath("tokens.github") || !f.handler.IsSensitivePath("tokens[github]") {

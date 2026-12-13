@@ -35,6 +35,7 @@ type Context struct {
 	Azure       *Azure              `yaml:"azure,omitempty"`
 	GCP         *GCP                `yaml:"gcp,omitempty"`
 	VSphere     *VSphere            `yaml:"vsphere,omitempty"`
+	Nutanix     *Nutanix            `yaml:"nutanix,omitempty"`
 	Terraform   *Terraform          `yaml:"terraform,omitempty"`
 	Workstation *Workstation        `yaml:"workstation,omitempty"`
 	DNS         *DNS                `yaml:"dns,omitempty"`
@@ -97,6 +98,16 @@ type GCP struct {
 type VSphere struct {
 	Server   *string `yaml:"server,omitempty"`
 	User     *string `yaml:"user,omitempty"`
+	Insecure *bool   `yaml:"insecure,omitempty"`
+}
+
+// Nutanix holds the Prism Central connection settings that the CLI exports.
+// Password MUST be a ${...} expression such as secret(...) or env(...).
+type Nutanix struct {
+	Endpoint *string `yaml:"endpoint,omitempty"`
+	Port     *int    `yaml:"port,omitempty"`
+	Username *string `yaml:"username,omitempty"`
+	Password *string `yaml:"password,omitempty"`
 	Insecure *bool   `yaml:"insecure,omitempty"`
 }
 

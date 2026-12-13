@@ -43,6 +43,7 @@ environment:
 | `gitops` | `object` | GitOps settings. |
 | `id` | `string` | Stable identifier for the context, distinct from its directory name. The CLI generates one when it is empty. The ID starts with a lowercase letter and contains lowercase letters, digits, and single hyphens. It has 1 to 63 characters, the DNS label limit. |
 | `network` | `object` | Cluster network settings. |
+| `nutanix` | `object` | Prism Central connection settings that the CLI exports. The password MUST be a `${...}` expression such as `secret(...)` or `env(...)`. The CLI rejects a literal value. |
 | `platform` | `string` | Platform the context deploys to. The platform selects the platform facets of the blueprint. When terraform.backend.type is unset, the platform sets the default backend: aws uses s3, azure uses azurerm, gcp uses gcs, none uses local, and every other platform uses kubernetes. One of: `none`, `docker`, `incus`, `metal`, `hetzner`, `aws`, `azure`, `gcp`, `hyperv`, `vsphere`, `proxmox`, `nutanix`. |
 | `registries` | `map<object>` | Registries, keyed by upstream registry host. The key '*' applies to each host with no entry. An entry with endpoint is a mirror: cluster nodes pull the images of its host from the mirror, and the CLI and Flux pull the oci:// blueprint sources of its host from the mirror. |
 | `secrets` | `object` | Secret providers. The CLI supports SOPS and 1Password. |
@@ -128,6 +129,16 @@ environment:
 |------|------|-------------|
 | `end` | `string` | Last IP address of the range, included. |
 | `start` | `string` | First IP address of the range, included. |
+
+## nutanix
+
+| Field | Type | Description |
+|------|------|-------------|
+| `endpoint` | `string` | Prism Central hostname or IP address. The CLI exports it as NUTANIX_ENDPOINT. |
+| `insecure` | `boolean` | Do not verify the TLS certificate of Prism Central. The CLI exports it as NUTANIX_INSECURE. |
+| `password` | `string` | Prism Central password, as a `${...}` expression. The CLI exports it as NUTANIX_PASSWORD. |
+| `port` | `integer` | Prism Central port. The CLI exports it as NUTANIX_PORT. |
+| `username` | `string` | Prism Central username. The CLI exports it as NUTANIX_USERNAME. |
 
 ## registries{}
 

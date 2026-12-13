@@ -176,6 +176,7 @@ func (rt *Runtime) initializeEnvPrinters() {
 	hasAzureConfig := configData != nil && configData.Azure != nil
 	hasGCPConfig := configData != nil && configData.GCP != nil
 	hasVSphereConfig := configData != nil && configData.VSphere != nil
+	hasNutanixConfig := configData != nil && configData.Nutanix != nil
 
 	if rt.EnvPrinters.DotEnvEnv == nil {
 		rt.EnvPrinters.DotEnvEnv = env.NewDotEnvEnvPrinter(rt.Shell, rt.ConfigHandler, rt.Evaluator)
@@ -191,6 +192,9 @@ func (rt *Runtime) initializeEnvPrinters() {
 	}
 	if rt.EnvPrinters.VsphereEnv == nil && (hasVSphereConfig || platform == "vsphere") {
 		rt.EnvPrinters.VsphereEnv = env.NewVsphereEnvPrinter(rt.Shell, rt.ConfigHandler)
+	}
+	if rt.EnvPrinters.NutanixEnv == nil && (hasNutanixConfig || platform == "nutanix") {
+		rt.EnvPrinters.NutanixEnv = env.NewNutanixEnvPrinter(rt.Shell, rt.ConfigHandler, rt.Evaluator)
 	}
 	if rt.EnvPrinters.DockerEnv == nil && needsDocker {
 		rt.EnvPrinters.DockerEnv = env.NewVirtEnvPrinter(rt.Shell, rt.ConfigHandler)
@@ -241,6 +245,7 @@ func (rt *Runtime) getAllEnvPrinters() []env.EnvPrinter {
 		rt.EnvPrinters.AzureEnv,
 		rt.EnvPrinters.GcpEnv,
 		rt.EnvPrinters.VsphereEnv,
+		rt.EnvPrinters.NutanixEnv,
 		rt.EnvPrinters.DockerEnv,
 		rt.EnvPrinters.KubeEnv,
 		rt.EnvPrinters.TalosEnv,
