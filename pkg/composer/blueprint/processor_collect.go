@@ -384,6 +384,114 @@ func mergeSubstitute(k blueprintv1alpha1.Kustomization) map[string]string {
 	return out
 }
 
+// expandSystemSecrets replaces a secrets: expression of the system with the Secrets it yields. It does
+// nothing when secrets: is a map. The expression is evaluated with the facet scope and MUST yield a map
+// of Secret name to {data, namespaces, type}, or nil for no Secrets. A data value holds a reference
+// body without the ${} wrapper, such as "automation.routines.a.http.b.header.value" or
+// "secret('op://v/i/f')", because the evaluator does not return a result that holds ${...}. Windsor
+// wraps each data value in ${...} so it stays a reference that resolves at placement. A nil data
+// value is dropped, so an unset property declares no key. Each error names the flux system.
+func (p *BaseBlueprintProcessor) expandSystemSecrets(facetPath string, system *blueprintv1alpha1.FluxSystem, scope map[string]any) error {
+	expression, ok := system.Secrets.Expression()
+	if !ok {
+		return nil
+	}
+	hint := "Make secrets: yield a map of Secret name to {data: {<key>: <reference>}, namespaces: [...], type: ...}."
+	evaluated, err := p.evaluator.Evaluate(expression, facetPath, scope, true)
+	if err != nil {
+		return werror.Wrap(err, "error evaluating secrets for flux system %q", system.Name)
+	}
+	if evaluated == nil {
+		system.Secrets = nil
+		return nil
+	}
+	raw, ok := stringKeyedMap(evaluated)
+	if !ok {
+		return werror.New(fmt.Sprintf("secrets of flux system %q must evaluate to a map, got %T", system.Name, evaluated), hint, nil)
+	}
+	out := make(blueprintv1alpha1.SecretMap, len(raw))
+	for name, value := range raw {
+		fields, ok := stringKeyedMap(value)
+		if !ok {
+			return werror.New(fmt.Sprintf("secret %q in flux system %q must evaluate to a map, got %T", name, system.Name, value), hint, nil)
+		}
+		entry := blueprintv1alpha1.SecretEntry{}
+		for field, fieldValue := range fields {
+			switch field {
+			case "type":
+				if fieldValue == nil {
+					continue
+				}
+				typeName, ok := fieldValue.(string)
+				if !ok {
+					return werror.New(fmt.Sprintf("type of secret %q in flux system %q must evaluate to a string, got %T", name, system.Name, fieldValue), hint, nil)
+				}
+				entry.Type = typeName
+			case "namespaces":
+				if fieldValue == nil {
+					continue
+				}
+				items, ok := fieldValue.([]any)
+				if !ok {
+					return werror.New(fmt.Sprintf("namespaces of secret %q in flux system %q must evaluate to a list of strings, got %T", name, system.Name, fieldValue), hint, nil)
+				}
+				for _, item := range items {
+					ns, ok := item.(string)
+					if !ok {
+						return werror.New(fmt.Sprintf("namespaces of secret %q in flux system %q must hold only strings, got %T", name, system.Name, item), hint, nil)
+					}
+					if ns != "" {
+						entry.Namespaces = append(entry.Namespaces, ns)
+					}
+				}
+			case "data":
+				data, ok := stringKeyedMap(fieldValue)
+				if !ok {
+					return werror.New(fmt.Sprintf("data of secret %q in flux system %q must evaluate to a map, got %T", name, system.Name, fieldValue), hint, nil)
+				}
+				for key, ref := range data {
+					body, _ := ref.(string)
+					if ref == nil || strings.TrimSpace(body) == "" {
+						continue
+					}
+					if !strings.Contains(body, "${") {
+						body = "${" + body + "}"
+					}
+					if entry.Data == nil {
+						entry.Data = make(map[string]string, len(data))
+					}
+					entry.Data[key] = body
+				}
+			default:
+				return werror.New(fmt.Sprintf("secret %q in flux system %q has the unknown key %q", name, system.Name, field), hint, nil)
+			}
+		}
+		out[name] = entry
+	}
+	system.Secrets = out
+	return nil
+}
+
+// stringKeyedMap returns value as a map with string keys. It accepts map[string]any and the
+// map[any]any form, and returns false for any other value.
+func stringKeyedMap(value any) (map[string]any, bool) {
+	switch m := value.(type) {
+	case map[string]any:
+		return m, true
+	case map[any]any:
+		out := make(map[string]any, len(m))
+		for k, v := range m {
+			key, ok := k.(string)
+			if !ok {
+				return nil, false
+			}
+			out[key] = v
+		}
+		return out, true
+	}
+	return nil, false
+}
+
 // validateSystemSecrets checks the secrets: entries of a flux system. Each entry must have data keys
 // in the form data: {<key>: <ref>}. Each value must contain a complete ${...} expression, a reference or a secret() call.
 // It does not accept a plaintext literal, because git stores the blueprint file. A type must be Opaque or
@@ -530,6 +638,9 @@ func (p *BaseBlueprintProcessor) collectFluxSystem(facet blueprintv1alpha1.Facet
 		system.Source = resolveSourceName(sourceName)
 	}
 
+	if err := p.expandSystemSecrets(facet.Path, &system, facetScope); err != nil {
+		return err
+	}
 	if err := p.validateSystemSecrets(system.Name, system.Secrets); err != nil {
 		return err
 	}

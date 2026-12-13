@@ -190,6 +190,22 @@ func TestWindsorTest_FluxSecretsFixture(t *testing.T) {
 	}
 }
 
+// TestWindsorTest_FluxSecretsExpressionFixture checks that a facet secrets: expression declares one
+// Secret per routine in a list, and declares none for a routine without a token.
+func TestWindsorTest_FluxSecretsExpressionFixture(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "test-flux-secrets")
+	env = append(env, "WINDSOR_CONTEXT=default")
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"test", "secrets_from_expression"}, env)
+	if err != nil {
+		t.Fatalf("windsor test: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	out := string(stdout) + string(stderr)
+	if !strings.Contains(out, "PASS") && !strings.Contains(out, "✓") {
+		t.Errorf("expected PASS or ✓ in output: %s", out)
+	}
+}
+
 // TestWindsorTest_FluxSecretsMismatchFixture checks that a wrong Secret data expression fails the case.
 func TestWindsorTest_FluxSecretsMismatchFixture(t *testing.T) {
 	t.Parallel()

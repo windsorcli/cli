@@ -1,0 +1,20 @@
+kind: Facet
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: automation
+  description: A flux system that declares one Secret per routine from a list
+
+flux:
+
+- name: automation
+  install:
+    components:
+    - runner
+  secrets: >-
+    ${fromPairs(map(
+      filter(keys(automation.routines ?? {}), automation.routines[#].token != nil),
+      ['automation-' + #, {
+        namespaces: ['system-automation'],
+        data: {token: 'automation.routines.' + # + '.token'}
+      }]
+    ))}

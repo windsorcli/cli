@@ -1689,3 +1689,123 @@ func TestProcessor_ProcessGlobally_StripsFluxSystemWhen(t *testing.T) {
 		}
 	})
 }
+
+func TestProcessor_ProcessGlobally_SecretsExpression(t *testing.T) {
+	const routinesExpr = "${fromPairs(map(filter(keys(automation.routines ?? {}), automation.routines[#].token != nil), " +
+		"['automation-' + #, {namespaces: ['system-automation'], data: {token: 'automation.routines.' + # + '.token'}}]))}"
+
+	process := func(t *testing.T, expr string, values map[string]any) (*blueprintv1alpha1.Blueprint, error) {
+		t.Helper()
+		mocks := setupProcessorMocks(t)
+		mocks.ConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
+			return values, nil
+		}
+		realEval := evaluator.NewExpressionEvaluator(mocks.ConfigHandler, mocks.Runtime.ProjectRoot, mocks.Runtime.ConfigRoot)
+		mocks.Evaluator.EvaluateFunc = realEval.Evaluate
+		mocks.Evaluator.EvaluateMapFunc = realEval.EvaluateMap
+		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
+		var system blueprintv1alpha1.FluxSystem
+		doc := "name: automation\ninstall:\n  components: [runner]\nsecrets: >-\n  " + expr + "\n"
+		if err := yaml.Unmarshal([]byte(doc), &system); err != nil {
+			t.Fatalf("decode system: %v", err)
+		}
+		facets := []blueprintv1alpha1.Facet{{
+			Metadata:    blueprintv1alpha1.Metadata{Name: "automation"},
+			FluxSystems: []blueprintv1alpha1.FluxSystem{system},
+		}}
+		target := &blueprintv1alpha1.Blueprint{}
+		_, err := processFacets(processor, target, facets)
+		return target, err
+	}
+	secretsOf := func(t *testing.T, bp *blueprintv1alpha1.Blueprint) map[string]blueprintv1alpha1.SecretEntry {
+		t.Helper()
+		for _, k := range bp.AllKustomizations() {
+			if k.Name == "automation-install" {
+				return k.Secrets
+			}
+		}
+		t.Fatal("automation-install not composed")
+		return nil
+	}
+
+	t.Run("DeclaresOneSecretPerListEntryThatSetsAToken", func(t *testing.T) {
+		// Given routines where two set a token and one does not
+		values := map[string]any{"automation": map[string]any{"routines": map[string]any{
+			"daily":  map[string]any{"token": "${secret(\"op://v/daily/token\")}"},
+			"weekly": map[string]any{"token": "${secret(\"op://v/weekly/token\")}"},
+			"idle":   map[string]any{},
+		}}}
+
+		// When the secrets: expression is evaluated
+		target, err := process(t, routinesExpr, values)
+
+		// Then each routine with a token gets a Secret whose data is a reference
+		if err != nil {
+			t.Fatalf("ProcessGlobally: %v", err)
+		}
+		secrets := secretsOf(t, target)
+		if len(secrets) != 2 {
+			t.Fatalf("Expected 2 Secrets, got %v", secrets)
+		}
+		daily := secrets["automation-daily"]
+		if daily.Data["token"] != "${automation.routines.daily.token}" {
+			t.Errorf("Expected a reference, got %q", daily.Data["token"])
+		}
+		if !slices.Equal(daily.Namespaces, []string{"system-automation"}) {
+			t.Errorf("Expected namespace system-automation, got %v", daily.Namespaces)
+		}
+		if _, ok := secrets["automation-weekly"]; !ok {
+			t.Errorf("Expected automation-weekly, got %v", secrets)
+		}
+	})
+
+	t.Run("DeclaresNoSecretsForAnEmptyList", func(t *testing.T) {
+		// Given no routines
+		// When the secrets: expression is evaluated
+		target, err := process(t, routinesExpr, map[string]any{})
+
+		// Then the system composes with no Secrets
+		if err != nil {
+			t.Fatalf("ProcessGlobally: %v", err)
+		}
+		if secrets := secretsOf(t, target); len(secrets) != 0 {
+			t.Errorf("Expected no Secrets, got %v", secrets)
+		}
+	})
+
+	t.Run("RefusesAResultThatIsNotAMap", func(t *testing.T) {
+		// Given an expression that yields a list
+		_, err := process(t, "${['a']}", map[string]any{})
+
+		// Then composition fails and names the flux system
+		if err == nil || !strings.Contains(err.Error(), `flux system "automation"`) {
+			t.Errorf("Expected an error naming the flux system, got %v", err)
+		}
+	})
+
+	t.Run("RefusesMalformedTypeAndNamespaces", func(t *testing.T) {
+		// Given expressions with a non-string type and a non-list namespaces
+		for _, expr := range []string{
+			"${{'a': {type: 3, data: {k: 'x.y'}}}}",
+			"${{'a': {namespaces: 'ns', data: {k: 'x.y'}}}}",
+			"${{'a': {namespaces: [1], data: {k: 'x.y'}}}}",
+		} {
+			_, err := process(t, expr, map[string]any{})
+
+			// Then composition fails instead of using a default
+			if err == nil || !strings.Contains(err.Error(), `secret "a"`) {
+				t.Errorf("Expected an error for %s, got %v", expr, err)
+			}
+		}
+	})
+
+	t.Run("RefusesASecretWithNoDataKeys", func(t *testing.T) {
+		// Given an expression whose only data value is nil
+		_, err := process(t, "${{'a': {data: {token: nil}}}}", map[string]any{})
+
+		// Then the existing no-data rule applies
+		if err == nil || !strings.Contains(err.Error(), "declares no data keys") {
+			t.Errorf("Expected the no-data error, got %v", err)
+		}
+	})
+}

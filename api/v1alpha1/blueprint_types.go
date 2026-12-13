@@ -3,6 +3,7 @@
 package v1alpha1
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -50,6 +51,46 @@ type SecretEntry struct {
 
 	// Type is the Kubernetes Secret type, such as "kubernetes.io/tls" for a Gateway listener.
 	Type string `yaml:"type,omitempty"`
+}
+
+// SecretMap is the `secrets:` field of a flux system. It maps each Secret name to its entry.
+// A facet may write the field as one ${...} expression instead of a map. The reader keeps that
+// expression as the only key, with an empty entry, and Expression returns it. The collector
+// replaces the key with the Secrets that the expression yields. A Secret name never holds "${".
+type SecretMap map[string]SecretEntry
+
+// UnmarshalYAML reads a map of Secret entries, or a string that holds a ${...} expression. It returns
+// an error for a string that is not one complete ${...} expression.
+func (m *SecretMap) UnmarshalYAML(unmarshal func(any) error) error {
+	var entries map[string]SecretEntry
+	if err := unmarshal(&entries); err == nil {
+		*m = entries
+		return nil
+	}
+	var expr string
+	if err := unmarshal(&expr); err != nil {
+		return fmt.Errorf("secrets must be a map of Secret names or one ${...} expression")
+	}
+	expr = strings.TrimSpace(expr)
+	if !strings.HasPrefix(expr, "${") || !strings.HasSuffix(expr, "}") {
+		return fmt.Errorf("secrets must be a map of Secret names or one ${...} expression, got %q", expr)
+	}
+	*m = SecretMap{expr: {}}
+	return nil
+}
+
+// Expression returns the ${...} expression that the map holds in place of entries, and true when
+// the map came from the expression form.
+func (m SecretMap) Expression() (string, bool) {
+	if len(m) != 1 {
+		return "", false
+	}
+	for key := range m {
+		if strings.HasPrefix(key, "${") {
+			return key, true
+		}
+	}
+	return "", false
 }
 
 // DeepCopy returns a deep copy of the SecretEntry, sharing no slice or map with the original.
@@ -530,8 +571,9 @@ type FluxSystem struct {
 	// Resources are the custom-resource tier variants, all sharing "<path>/resources".
 	Resources []FluxVariant `yaml:"resources,omitempty"`
 
-	// Secrets declares Kubernetes Secrets for this system, keyed by Secret name.
-	Secrets map[string]SecretEntry `yaml:"secrets,omitempty"`
+	// Secrets declares Kubernetes Secrets for this system, keyed by Secret name. A facet may set it to
+	// one ${...} expression that evaluates to that map. See SecretMap.
+	Secrets SecretMap `yaml:"secrets,omitempty"`
 
 	// ConfigMaps declares Kubernetes ConfigMaps for this system, keyed by ConfigMap name.
 	ConfigMaps map[string]ConfigMapEntry `yaml:"configMaps,omitempty"`

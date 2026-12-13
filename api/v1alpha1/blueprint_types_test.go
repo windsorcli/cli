@@ -1824,3 +1824,51 @@ func TestConfigMapEntry_ComposedData(t *testing.T) {
 		}
 	})
 }
+
+func TestSecretMap_UnmarshalYAML(t *testing.T) {
+	decode := func(doc string) (v1alpha1.FluxSystem, error) {
+		var sys v1alpha1.FluxSystem
+		err := yaml.Unmarshal([]byte(doc), &sys)
+		return sys, err
+	}
+
+	t.Run("ReadsAMapOfEntries", func(t *testing.T) {
+		// Given a secrets: map
+		sys, err := decode("name: a\nsecrets:\n  s1:\n    data:\n      k: ${x.y}\n")
+
+		// Then the entries are read and there is no expression
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if sys.Secrets["s1"].Data["k"] != "${x.y}" {
+			t.Errorf("Expected the data value, got %v", sys.Secrets)
+		}
+		if _, ok := sys.Secrets.Expression(); ok {
+			t.Error("Expected no expression")
+		}
+	})
+
+	t.Run("ReadsAnExpression", func(t *testing.T) {
+		// Given a secrets: scalar that holds one expression
+		sys, err := decode("name: a\nsecrets: >-\n  ${fromPairs(items)}\n")
+
+		// Then the expression is available
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		expr, ok := sys.Secrets.Expression()
+		if !ok || expr != "${fromPairs(items)}" {
+			t.Errorf("Expected the expression, got %q %v", expr, ok)
+		}
+	})
+
+	t.Run("RefusesAScalarThatIsNotAnExpression", func(t *testing.T) {
+		// Given a plain string
+		_, err := decode("name: a\nsecrets: plain\n")
+
+		// Then reading fails
+		if err == nil {
+			t.Error("Expected an error")
+		}
+	})
+}
