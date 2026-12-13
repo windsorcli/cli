@@ -21,7 +21,7 @@ import (
 // =============================================================================
 
 // suspendedByAnnotation marks an object that Windsor suspended in run-once mode.
-const suspendedByAnnotation = "windsor.sh/gitops-suspended"
+const suspendedByAnnotation = "windsorcli.dev/gitops-suspended"
 
 // helmReleasesGVR is the Flux HelmRelease resource.
 var helmReleasesGVR = schema.GroupVersionResource{
