@@ -385,7 +385,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 		f := newFixture(t)
 		seedContext(f)
 		orphan := kustomizationObject("old-base", contextLabels(), nil)
-		orphan["metadata"].(map[string]any)["annotations"] = map[string]any{"windsor.sh/gitops-suspended": "true"}
+		orphan["metadata"].(map[string]any)["annotations"] = map[string]any{"windsorcli.dev/gitops-suspended": "true"}
 		f.cluster.seed(kustomizationsGVR, orphan)
 
 		// When the blueprint is pruned
