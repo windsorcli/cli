@@ -270,6 +270,19 @@ func TestDefaultTerraformBackendType(t *testing.T) {
 		}
 	})
 
+	t.Run("NutanixPlatformDefaultsBackendToKubernetes", func(t *testing.T) {
+		// Given platform=nutanix, cluster.driver defaults to talos (resolve.go)
+		overrides := map[string]any{"platform": "nutanix"}
+
+		// When the default is applied
+		defaultTerraformBackendType(overrides)
+
+		// Then terraform.backend.type defaults to "kubernetes"
+		if overrides["terraform.backend.type"] != "kubernetes" {
+			t.Errorf("Expected terraform.backend.type=kubernetes, got %v", overrides["terraform.backend.type"])
+		}
+	})
+
 	t.Run("GcpPlatformDefaultsBackendToGcs", func(t *testing.T) {
 		// Given platform=gcp and no explicit terraform.backend.type override
 		overrides := map[string]any{"platform": "gcp"}
