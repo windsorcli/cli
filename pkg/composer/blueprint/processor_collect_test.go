@@ -1783,6 +1783,22 @@ func TestProcessor_ProcessGlobally_SecretsExpression(t *testing.T) {
 		}
 	})
 
+	t.Run("RefusesMalformedTypeAndNamespaces", func(t *testing.T) {
+		// Given expressions with a non-string type and a non-list namespaces
+		for _, expr := range []string{
+			"${{'a': {type: 3, data: {k: 'x.y'}}}}",
+			"${{'a': {namespaces: 'ns', data: {k: 'x.y'}}}}",
+			"${{'a': {namespaces: [1], data: {k: 'x.y'}}}}",
+		} {
+			_, err := process(t, expr, map[string]any{})
+
+			// Then composition fails instead of using a default
+			if err == nil || !strings.Contains(err.Error(), `secret "a"`) {
+				t.Errorf("Expected an error for %s, got %v", expr, err)
+			}
+		}
+	})
+
 	t.Run("RefusesASecretWithNoDataKeys", func(t *testing.T) {
 		// Given an expression whose only data value is nil
 		_, err := process(t, "${{'a': {data: {token: nil}}}}", map[string]any{})

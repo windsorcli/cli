@@ -419,11 +419,28 @@ func (p *BaseBlueprintProcessor) expandSystemSecrets(facetPath string, system *b
 		for field, fieldValue := range fields {
 			switch field {
 			case "type":
-				entry.Type, _ = fieldValue.(string)
+				if fieldValue == nil {
+					continue
+				}
+				typeName, ok := fieldValue.(string)
+				if !ok {
+					return werror.New(fmt.Sprintf("type of secret %q in flux system %q must evaluate to a string, got %T", name, system.Name, fieldValue), hint, nil)
+				}
+				entry.Type = typeName
 			case "namespaces":
-				items, _ := fieldValue.([]any)
+				if fieldValue == nil {
+					continue
+				}
+				items, ok := fieldValue.([]any)
+				if !ok {
+					return werror.New(fmt.Sprintf("namespaces of secret %q in flux system %q must evaluate to a list of strings, got %T", name, system.Name, fieldValue), hint, nil)
+				}
 				for _, item := range items {
-					if ns, ok := item.(string); ok && ns != "" {
+					ns, ok := item.(string)
+					if !ok {
+						return werror.New(fmt.Sprintf("namespaces of secret %q in flux system %q must hold only strings, got %T", name, system.Name, item), hint, nil)
+					}
+					if ns != "" {
 						entry.Namespaces = append(entry.Namespaces, ns)
 					}
 				}
