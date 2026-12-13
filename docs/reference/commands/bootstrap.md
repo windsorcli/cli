@@ -27,7 +27,7 @@ Pass --to to stop after a terraform component or kustomization. Run 'windsor boo
 |------|---------|-------------|
 | `--blueprint` | `""` | Blueprint OCI reference. Accepts oci://host/org/repo:tag, host/org/repo:tag, or org/repo:tag (host defaults to ghcr.io). Tag is required. |
 | `--continue` | `false` | Resume a run that --to stopped. |
-| `--platform` | `""` | Target platform: none, docker, incus, metal, hetzner, aws, azure, gcp, hyperv, vsphere, proxmox. |
+| `--platform` | `""` | Target platform: none, docker, incus, metal, hetzner, aws, azure, gcp, hyperv, vsphere, proxmox, nutanix. |
 | `--set` | `[]` | Override config values, e.g. --set dns.enabled=false. May be repeated. |
 | `--to` | `""` | Stop after this terraform component or kustomization. Use terraform/<id> or kustomize/<name> if a name matches both. |
 | `-y`, `--yes` | `false` | Skip all confirmation prompts. |

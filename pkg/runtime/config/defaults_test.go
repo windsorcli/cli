@@ -47,6 +47,7 @@ func TestDefaultTerraformBackendTypeForPlatform(t *testing.T) {
 		{"hyperv", "kubernetes"},
 		{"vsphere", "kubernetes"},
 		{"proxmox", "kubernetes"},
+		{"nutanix", "kubernetes"},
 		{"none", ""},
 		{"", ""},
 		{"unrecognized", ""},

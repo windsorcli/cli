@@ -48,6 +48,7 @@ properties:
       - hyperv
       - vsphere
       - proxmox
+      - nutanix
     description: |
       Platform the context deploys to. The platform selects the platform
       facets of the blueprint. When terraform.backend.type is unset, the

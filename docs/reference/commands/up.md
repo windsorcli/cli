@@ -21,7 +21,7 @@ Pass --to to stop after a terraform component or kustomization. Run 'windsor up 
 |------|---------|-------------|
 | `--blueprint` | `""` | Blueprint OCI reference or local path. |
 | `--continue` | `false` | Resume a run that --to stopped. |
-| `--platform` | `""` | Target platform: none, docker, incus, metal, hetzner, aws, azure, gcp, hyperv, vsphere, proxmox. |
+| `--platform` | `""` | Target platform: none, docker, incus, metal, hetzner, aws, azure, gcp, hyperv, vsphere, proxmox, nutanix. |
 | `--set` | `[]` | Override config values, e.g. --set dns.enabled=false. May be repeated. |
 | `--to` | `""` | Stop after this terraform component or kustomization. Use terraform/<id> or kustomize/<name> if a name matches both. |
 | `--vm-driver` | `""` | VM driver: colima, colima-incus, docker-desktop, docker. |
