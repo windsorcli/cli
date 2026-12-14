@@ -740,4 +740,28 @@ func TestFluxStack_Plan_SpecDiff(t *testing.T) {
 			t.Errorf("expected No changes only, got stdout %q stderr %q", stdout, stderr)
 		}
 	})
+
+	t.Run("PrintsNoChangesWhenLiveListsBlueprintConfigMaps", func(t *testing.T) {
+		// Given a blueprint with ConfigMaps and a live Kustomization that already lists values-common
+		m := setupFluxMocks(t)
+		s := newTestFluxStack(m)
+		bp := testBlueprint()
+		bp.ConfigMaps = map[string]map[string]string{"values-common": {"DOMAIN": "test"}}
+		m.kubernetesManager.GetKustomizationFunc = func(name, namespace string) (*kustomizev1.Kustomization, error) {
+			fluxK := kubernetes.FluxKustomization(&blueprintv1alpha1.Kustomization{Name: "my-app"}, s.runtime.BaseRel(), namespace, "test-blueprint", bp.Sources, s.gitopsMode(), bp.ConfigMaps)
+			return &fluxK, nil
+		}
+
+		// When Plan is called
+		var err error
+		stdout, stderr := captureOutput(t, func() { err = s.Plan(bp, "my-app") })
+
+		// Then no spec diff is printed and only "No changes." appears
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if stdout != "" || !strings.Contains(stderr, "No changes.") {
+			t.Errorf("expected No changes only, got stdout %q stderr %q", stdout, stderr)
+		}
+	})
 }
