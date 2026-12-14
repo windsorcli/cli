@@ -6,6 +6,7 @@ package integration
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -141,6 +142,38 @@ func TestDotEnv_InjectsValueIntoWindsorEnv(t *testing.T) {
 	}
 	if !strings.Contains(string(stdout), "HYPERV_HOST=hyperv.local") {
 		t.Errorf("expected HYPERV_HOST=hyperv.local in output, got:\n%s", stdout)
+	}
+}
+
+// TestEnv_ExportPrintsExportCommands verifies that `windsor env --export` prints
+// export commands for the current shell and that plain `windsor env` keeps NAME=value lines.
+func TestEnv_ExportPrintsExportCommands(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "default")
+
+	dotEnvPath := filepath.Join(dir, "contexts", "local", ".env")
+	if err := os.WriteFile(dotEnvPath, []byte("HYPERV_HOST=hyperv.local\n"), 0600); err != nil {
+		t.Fatalf("write .env fixture: %v", err)
+	}
+	want := "export HYPERV_HOST="
+	if runtime.GOOS == "windows" {
+		want = "$env:HYPERV_HOST="
+	}
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"env", "--export"}, env)
+	if err != nil {
+		t.Fatalf("env --export: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(string(stdout), want) {
+		t.Errorf("expected %q in output, got:\n%s", want, stdout)
+	}
+
+	plain, stderr, err := helpers.RunCLI(dir, []string{"env"}, env)
+	if err != nil {
+		t.Fatalf("env: %v\nstderr: %s", err, stderr)
+	}
+	if strings.Contains(string(plain), "export ") || strings.Contains(string(plain), "$env:") {
+		t.Errorf("expected plain NAME=value output, got:\n%s", plain)
 	}
 }
 

@@ -77,7 +77,7 @@ func resetEnvFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find env command: %v", err)
 	}
-	for _, name := range []string{"shell", "hook", "decrypt"} {
+	for _, name := range []string{"shell", "hook", "decrypt", "export"} {
 		if f := envCmd.Flags().Lookup(name); f != nil {
 			_ = f.Value.Set(f.DefValue)
 			f.Changed = false
@@ -269,6 +269,48 @@ func TestEnvCmd_SuccessScenarios(t *testing.T) {
 		}
 		if strings.Contains(stdout.String(), "export ") {
 			t.Errorf("Expected no POSIX export lines, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("ExportFlagControlsExportRendering", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			args []string
+			want bool
+		}{
+			{"PlainByDefault", []string{"env"}, false},
+			{"ExportWithFlag", []string{"env", "--export"}, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a shell that records the export argument it receives
+				setupOutputCapture(t)
+				mocks := setupMocks(t)
+				printer := env.NewMockEnvPrinter()
+				printer.GetEnvVarsFunc = func() (map[string]string, error) {
+					return map[string]string{"WINDSOR_CONTEXT": "local"}, nil
+				}
+				mocks.Runtime.EnvPrinters.WindsorEnv = printer
+				var got *bool
+				mocks.Shell.RenderEnvVarsFunc = func(envVars map[string]string, export bool) string {
+					got = &export
+					return ""
+				}
+				ctx := context.WithValue(context.Background(), cliCmd.RuntimeOverridesKey, mocks.Runtime)
+				cliCmd.RootCmd().SetContext(ctx)
+				t.Cleanup(func() { resetEnvFlags(t) })
+
+				// When executing the command
+				cliCmd.RootCmd().SetArgs(tc.args)
+				err := cliCmd.Execute()
+
+				// Then the shell renders export commands only with --export
+				if err != nil {
+					t.Fatalf("Expected success, got error: %v", err)
+				}
+				if got == nil || *got != tc.want {
+					t.Errorf("Expected export=%v, got %v", tc.want, got)
+				}
+			})
 		}
 	})
 
