@@ -90,7 +90,7 @@ func TestOnePasswordCLIProvider_Failures(t *testing.T) {
 	}{
 		{"NotSignedIn", "[ERROR] 2026/11/20 You are not signed in. Run op signin.", "isn't signed in for acme.1password.com", "op signin --account acme.1password.com", "You are not signed in"},
 		{"AccountNotFound", "[ERROR] no account found for filter \"acme.1password.com\"", "has no account acme.1password.com", "vault url", "no account found"},
-		{"DesktopApp", "[ERROR] connecting to desktop app: 1Password CLI couldn't connect to the 1Password desktop app.", "Couldn't reach the 1Password desktop app", "op whoami --account acme.1password.com", "connecting to desktop app"},
+		{"DesktopApp", "[ERROR] connecting to desktop app: 1Password CLI couldn't connect to the 1Password desktop app.", "Couldn't reach the 1Password desktop app", "op vault list --account acme.1password.com", "connecting to desktop app"},
 		{"ItemNotFound", "[ERROR] \"ghcr\" isn't an item in the \"Employee\" vault.", "no such item or vault", "item name", "isn't an item"},
 		{"FieldNotFound", "[ERROR] the item has no field \"credential\"", "no such field", "field name", "no field"},
 		{"Unknown", "[ERROR] something odd", "Failed to read", "", "something odd"},
@@ -127,8 +127,8 @@ func TestOnePasswordCLIProvider_TimesOutWhenOpHangs(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Timed out after 50ms") || !strings.Contains(err.Error(), "acme.1password.com") {
 		t.Fatalf("expected timeout error naming the account, got %v", err)
 	}
-	if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "op whoami --account acme.1password.com") || !strings.Contains(we.Remediation, opTimeoutEnv) {
-		t.Errorf("expected remediation with op whoami and the env var, got %+v", we)
+	if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "op vault list --account acme.1password.com") || !strings.Contains(we.Remediation, opTimeoutEnv) {
+		t.Errorf("expected remediation with op vault list and the env var, got %+v", we)
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Error("the call did not return at the timeout")
@@ -201,7 +201,7 @@ func TestOnePasswordCLIProvider_NoHintWhenFast(t *testing.T) {
 }
 
 func TestOnePasswordCLIProvider_Check(t *testing.T) {
-	t.Run("RunsWhoamiForTheAccount", func(t *testing.T) {
+	t.Run("RunsVaultListForTheAccount", func(t *testing.T) {
 		p := newTestCLIProvider("")
 		var args []string
 		p.shims.Command = func(name string, a ...string) *exec.Cmd {
@@ -212,7 +212,7 @@ func TestOnePasswordCLIProvider_Check(t *testing.T) {
 		if err := p.Check(); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if got := strings.Join(args, " "); got != "op whoami --account acme.1password.com" {
+		if got := strings.Join(args, " "); got != "op vault list --account acme.1password.com --format json" {
 			t.Errorf("unexpected command %q", got)
 		}
 		if p.Account() != "acme.1password.com" {

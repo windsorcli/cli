@@ -507,7 +507,7 @@ func TestRequireCloudAuth(t *testing.T) {
 		mocks := setupMocks(t)
 		mocks.Runtime.Resolver = secrets.NewResolver([]secrets.Provider{
 			&fakeReachability{account: "a.1password.com", err: werror.New("1Password isn't signed in for a.1password.com.", "Run `op signin --account a.1password.com`.", nil)},
-			&fakeReachability{account: "b.1password.com", err: werror.New("Timed out for b.1password.com.", "Run `op whoami --account b.1password.com`.", nil)},
+			&fakeReachability{account: "b.1password.com", err: werror.New("Timed out for b.1password.com.", "Run `op vault list --account b.1password.com`.", nil)},
 		}, nil)
 		proj := project.NewProject("", &project.Project{Runtime: mocks.Runtime})
 
@@ -523,7 +523,7 @@ func TestRequireCloudAuth(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected an error for unreachable accounts, got nil")
 		}
-		for _, want := range []string{"isn't signed in for a.1password.com", "op signin --account a.1password.com", "Timed out for b.1password.com", "op whoami --account b.1password.com"} {
+		for _, want := range []string{"isn't signed in for a.1password.com", "op signin --account a.1password.com", "Timed out for b.1password.com", "op vault list --account b.1password.com"} {
 			if !strings.Contains(stderr.String(), want) {
 				t.Errorf("Expected stderr to contain %q, got: %q", want, stderr.String())
 			}

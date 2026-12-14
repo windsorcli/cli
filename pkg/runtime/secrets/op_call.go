@@ -89,7 +89,7 @@ func runOnePasswordCall(shims *Shims, account, what string, fn func(ctx context.
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return werror.New(fmt.Sprintf("Timed out after %s waiting for 1Password (%s) to resolve %s.", timeout, account, what),
-			fmt.Sprintf("Unlock 1Password, check Settings > Developer > Integrate with 1Password CLI, then run `op whoami --account %s`. Set %s to wait longer.", account, opTimeoutEnv), err)
+			fmt.Sprintf("Unlock 1Password, check Settings > Developer > Integrate with 1Password CLI, then run `op vault list --account %s`. Set %s to wait longer.", account, opTimeoutEnv), err)
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return werror.New(fmt.Sprintf("Interrupted while resolving %s from 1Password (%s).", what, account), "", err)
@@ -118,10 +118,10 @@ func classifyOpError(cause error, stderr []byte, account, what string) error {
 		fix = fmt.Sprintf("Check the vault url in secrets.onepassword.vaults, or run `op account add --address %s`.", account)
 	case strings.Contains(lower, "desktop app"):
 		summary = fmt.Sprintf("Couldn't reach the 1Password desktop app for %s.", account)
-		fix = fmt.Sprintf("Unlock 1Password, check Settings > Developer > Integrate with 1Password CLI, then run `op whoami --account %s`.", account)
+		fix = fmt.Sprintf("Unlock 1Password, check Settings > Developer > Integrate with 1Password CLI, then run `op vault list --account %s`.", account)
 	case strings.Contains(lower, "not signed in") || strings.Contains(lower, "no accounts configured") || strings.Contains(lower, "signin") || strings.Contains(lower, "sign in"):
 		summary = fmt.Sprintf("1Password isn't signed in for %s.", account)
-		fix = fmt.Sprintf("Run `op signin --account %s`.", account)
+		fix = fmt.Sprintf("Unlock 1Password and turn on Settings > Developer > Integrate with 1Password CLI. Otherwise run `op signin --account %s`.", account)
 	case strings.Contains(lower, "isn't a field") || strings.Contains(lower, "no field") || strings.Contains(lower, "field not found") || strings.Contains(lower, "does not have a field"):
 		summary = fmt.Sprintf("1Password has no such field for %s.", what)
 		fix = "Check the field name in secret()."

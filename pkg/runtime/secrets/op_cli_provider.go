@@ -83,9 +83,11 @@ func (s *OnePasswordCLIProvider) Account() string {
 	return s.vault.URL
 }
 
-// Check confirms that the account is reachable and signed in. It runs op whoami for the account.
+// Check confirms that the account is reachable and signed in. It runs op vault list for the account.
+// Unlike op whoami, op vault list needs authorization, so with the 1Password desktop app
+// integration it raises the app approval prompt in any shell.
 func (s *OnePasswordCLIProvider) Check() error {
-	_, err := s.runOp("the account check", []string{"whoami", "--account", s.vault.URL})
+	_, err := s.runOp("the account check", []string{"vault", "list", "--account", s.vault.URL, "--format", "json"})
 	return err
 }
 
