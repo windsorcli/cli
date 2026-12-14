@@ -40,7 +40,8 @@ archives:
       - tar.gz
     format_overrides:
       - goos: windows
-        format: zip
+        formats:
+          - zip
 
 checksum:
   name_template: >-
@@ -86,11 +87,10 @@ sboms:
       - "--output"
       - "cyclonedx-json=$document"
 
-brews:
+homebrew_casks:
   - name: windsor
     ids:
       - windsor
-    directory: Formula
     skip_upload: auto
     repository:
       owner: windsorcli
@@ -103,6 +103,10 @@ brews:
     homepage: "https://windsorcli.github.io"
     description: "The Windsor Command Line Interface"
     license: "MPL-2.0"
+    hooks:
+      post:
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/windsor"]
 
 chocolateys:
   - name: windsor
