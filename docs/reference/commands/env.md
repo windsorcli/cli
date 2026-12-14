@@ -29,6 +29,9 @@ and config paths derived from the current context.
 # Source env vars manually
 eval "$(windsor env --export)"
 
+# PowerShell
+windsor env --export | Out-String | Invoke-Expression
+
 # Same, with secrets decrypted (1Password / SOPS)
 eval "$(windsor env --decrypt --export)"
 
