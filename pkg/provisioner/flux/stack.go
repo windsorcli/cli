@@ -242,7 +242,7 @@ func (s *FluxStack) planOne(blueprint *blueprintv1alpha1.Blueprint, k blueprintv
 	}
 
 	sourceRoot := s.resolveSourceRoot(blueprint, k)
-	fluxK := kubernetes.FluxKustomization(&k, s.runtime.BaseRel(), namespace, blueprint.Metadata.Name, blueprint.Sources, s.gitopsMode())
+	fluxK := kubernetes.FluxKustomization(&k, s.runtime.BaseRel(), namespace, blueprint.Metadata.Name, blueprint.Sources, s.gitopsMode(), blueprint.ConfigMaps)
 	localPath := filepath.Join(sourceRoot, fluxK.Spec.Path)
 
 	if exists {
@@ -503,7 +503,7 @@ func (s *FluxStack) encodeKustomizationsJSON(w io.Writer, blueprint *blueprintv1
 
 	var results []entry
 	for _, k := range targets {
-		fluxK := kubernetes.FluxKustomization(&k, s.runtime.BaseRel(), namespace, blueprint.Metadata.Name, blueprint.Sources, s.gitopsMode())
+		fluxK := kubernetes.FluxKustomization(&k, s.runtime.BaseRel(), namespace, blueprint.Metadata.Name, blueprint.Sources, s.gitopsMode(), blueprint.ConfigMaps)
 		sourceRoot := s.resolveSourceRoot(blueprint, k)
 		localPath := filepath.Join(sourceRoot, fluxK.Spec.Path)
 
