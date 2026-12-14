@@ -16,6 +16,13 @@ on:
 permissions:
   contents: read
 
+# A newer pull_request review run cancels an older one for the same PR.
+# Synchronize runs and on-demand runs use their own groups, so they never
+# cancel a review. An on-demand run is never cancelled.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || inputs.pr_number }}-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.event.action == 'synchronize' && 'sync' || 'review' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 # The review step only READS the diff and WRITES two files:
 #   /tmp/summary-block.md      — sticky summary body (required)
 #   /tmp/review-comments.json  — inline findings, JSON array (optional)
@@ -44,21 +51,46 @@ jobs:
       github.event.pull_request.user.type != 'Bot' &&
       !contains(github.event.pull_request.labels.*.name, 'dependencies') &&
       !github.event.pull_request.draft
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       pr_number: ${{ github.event.pull_request.number }}
-      head_sha: ${{ github.event.pull_request.head.sha }}
+      head_sha: ${{ steps.head.outputs.sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The event payload can carry a head SHA older than the branch when
+      # ready_for_review fires right after a push. This step reads the live
+      # head and leaves the output empty when the event is stale, so the
+      # later steps and the publish job skip and the newer event reviews.
+      - name: Resolve live head
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          LIVE_SHA=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          if [ "$LIVE_SHA" = "$EVENT_SHA" ]; then
+            echo "sha=$LIVE_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "Event head $EVENT_SHA is stale; live head is $LIVE_SHA. Skipping."
+          fi
+      - if: steps.head.outputs.sha != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.head.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch base ref
+        if: steps.head.outputs.sha != ''
         run: git fetch --depth=1 origin ${{ github.base_ref }}
-      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+      - if: steps.head.outputs.sha != ''
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         continue-on-error: true
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ steps.head.outputs.sha }}
           BASE_REF: ${{ github.base_ref }}
           GH_REPO: ${{ github.repository }}
         with:
@@ -129,7 +161,7 @@ jobs:
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Write"
             --disallowedTools WebSearch,WebFetch
       - name: Upload review output
-        if: always()
+        if: always() && steps.head.outputs.sha != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-output
