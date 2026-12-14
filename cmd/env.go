@@ -31,18 +31,21 @@ var envCmd = &cobra.Command{
 	Use:   "env",
 	Short: "Print shell commands to export project env vars.",
 	Long: `Print shell commands that export the project's environment variables.
-Source the output, or rely on 'windsor hook' to do this automatically when you
+Source the output of 'windsor env --export', or rely on 'windsor hook' to do this automatically when you
 cd into a project.
 
 The variables include AWS, Kubernetes, Docker, Talos, and Terraform credentials
 and config paths derived from the current context.`,
 	Example: `# Source env vars manually
-eval "$(windsor env)"
+eval "$(windsor env --export)"
 
 # Same, with secrets decrypted (1Password / SOPS)
-eval "$(windsor env --decrypt)"
+eval "$(windsor env --decrypt --export)"
 
-# Show what would be exported
+# Export the variables to child processes (bash, zsh, fish; PowerShell on Windows)
+eval "$(windsor env --export)"
+
+# Show the NAME=value pairs
 windsor env
 
 # tcsh
@@ -58,6 +61,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 		decrypt, _ := cmd.Flags().GetBool("decrypt")
 		verbose, _ := cmd.Flags().GetBool("verbose")
 		shellName, _ := cmd.Flags().GetString("shell")
+		export, _ := cmd.Flags().GetBool("export")
 		if shellName != "" && shellName != "tcsh" {
 			return werror.New(fmt.Sprintf("Windsor cannot print env for the shell %q.", shellName),
 				"Use --shell tcsh, or omit --shell for POSIX output.", nil)
@@ -168,7 +172,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 				envVars = maskEnvVars(rt, envVars)
 			}
 			if rt.Shell != nil && len(envVars) > 0 {
-				outputFunc(rt.Shell.RenderEnvVars(envVars, false))
+				outputFunc(rt.Shell.RenderEnvVars(envVars, export))
 			}
 		}
 
@@ -180,6 +184,7 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 func init() {
 	envCmd.Flags().Bool("decrypt", false, "Decrypt secrets before exporting env vars.")
 	envCmd.Flags().String("shell", "", "Print setenv commands for the given shell instead of POSIX export commands. Only tcsh is supported.")
+	envCmd.Flags().Bool("export", false, "Print export commands for the current shell instead of NAME=value lines. Use it with eval, or on PowerShell with Invoke-Expression.")
 	envCmd.Flags().Bool("hook", false, "Non-fatal mode: exit 0 on errors so a misconfigured project never breaks the prompt. On an error, print one line to stderr that names the error. Print the line again only when it changes. Print nothing in an untrusted directory or a global context. The shell hook installed by 'windsor hook' invokes 'windsor env --decrypt --hook' automatically.")
 	rootCmd.AddCommand(envCmd)
 }
