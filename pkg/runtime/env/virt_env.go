@@ -48,6 +48,8 @@ func NewVirtEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *V
 
 // GetEnvVars sets environment variables for virtual machine and container runtimes. When
 // workstation.runtime is configured, it writes a Docker config file and sets DOCKER_CONFIG.
+// It skips both when the caller set DOCKER_CONFIG and Windsor does not manage it, so the
+// caller's registry logins stay in effect.
 // DOCKER_HOST is set from the runtime when it does not yet exist or was previously managed
 // by Windsor (present in WINDSOR_MANAGED_ENV); if DOCKER_HOST was set by the user it is left
 // untouched. Handles "colima", "docker-desktop", and "docker" workstation runtimes. Also sets
@@ -59,6 +61,7 @@ func (e *VirtEnvPrinter) GetEnvVars() (map[string]string, error) {
 	platform := e.configHandler.GetString("platform")
 
 	shouldSetDockerHost := e.ShouldSetManagedValue("DOCKER_HOST")
+	shouldSetDockerConfig := e.ShouldSetManagedValue("DOCKER_CONFIG")
 
 	if platform != "incus" && workstationRuntime != "" {
 		homeDir, err := e.shims.UserHomeDir()
@@ -108,25 +111,27 @@ func (e *VirtEnvPrinter) GetEnvVars() (map[string]string, error) {
 			}
 		}
 
-		dockerConfigContent := fmt.Sprintf(`{
+		if shouldSetDockerConfig {
+			dockerConfigContent := fmt.Sprintf(`{
 			"auths": {},
 			"currentContext": "%s",
 			"plugins": {},
 			"features": {}
 		}`, contextName)
 
-		if err := e.shims.MkdirAll(dockerConfigDir, 0755); err != nil {
-			return nil, werror.Wrap(err, "error creating docker config directory")
-		}
-
-		existingContent, err := e.shims.ReadFile(dockerConfigPath)
-		if err != nil || string(existingContent) != dockerConfigContent {
-			if err := e.shims.WriteFile(dockerConfigPath, []byte(dockerConfigContent), 0644); err != nil {
-				return nil, werror.Wrap(err, "error writing docker config file")
+			if err := e.shims.MkdirAll(dockerConfigDir, 0755); err != nil {
+				return nil, werror.Wrap(err, "error creating docker config directory")
 			}
+
+			existingContent, err := e.shims.ReadFile(dockerConfigPath)
+			if err != nil || string(existingContent) != dockerConfigContent {
+				if err := e.shims.WriteFile(dockerConfigPath, []byte(dockerConfigContent), 0644); err != nil {
+					return nil, werror.Wrap(err, "error writing docker config file")
+				}
+			}
+			envVars["DOCKER_CONFIG"] = filepath.ToSlash(dockerConfigDir)
+			e.SetManagedEnv("DOCKER_CONFIG")
 		}
-		envVars["DOCKER_CONFIG"] = filepath.ToSlash(dockerConfigDir)
-		e.SetManagedEnv("DOCKER_CONFIG")
 	}
 
 	registryURL, _ := e.getRegistryURL()
