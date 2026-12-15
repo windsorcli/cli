@@ -1,0 +1,9 @@
+cases:
+  - name: the overlay subnet_id replaces the source value
+    values:
+      existing_subnet_id: subnet-123
+    expect:
+      terraform:
+        - name: compute
+          inputs:
+            subnet_id: subnet-123

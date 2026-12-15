@@ -697,13 +697,21 @@ func (h *BaseBlueprintHandler) processSourceFacets(loadersToProcess []BlueprintL
 }
 
 // compositionOrder returns the loaders in composition order: initializer blueprints, the other sources,
-// then the user blueprint. It also returns the source names of the OCI initializer blueprints.
+// then the user blueprint. Each group keeps dependency order, so a source that lists another source
+// merges after it, also when no user blueprint exists. It also returns the source names of the OCI
+// initializer blueprints.
 func (h *BaseBlueprintHandler) compositionOrder(loadersToProcess []BlueprintLoader) ([]BlueprintLoader, []string) {
 	initLoaderNames := append([]string(nil), h.initLoaderNames...)
 	initNamesSet := make(map[string]bool)
 	for _, n := range initLoaderNames {
 		initNamesSet[n] = true
 	}
+
+	names := make(map[BlueprintLoader]string, len(loadersToProcess))
+	for _, loader := range loadersToProcess {
+		names[loader] = loader.GetSourceName()
+	}
+	loadersToProcess = orderLoadersByDependency(loadersToProcess, names, "")
 
 	var loaders []BlueprintLoader
 	for _, loader := range loadersToProcess {
