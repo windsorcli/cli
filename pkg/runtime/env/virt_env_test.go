@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -534,7 +535,7 @@ contexts:
 			t.Errorf("Expected DOCKER_HOST not to be in envVars, got %v", envVars["DOCKER_HOST"])
 		}
 
-		// And DOCKER_CONFIG should still be set (always set when workstation.runtime is configured)
+		// And DOCKER_CONFIG should still be set
 		expectedDockerConfig := filepath.ToSlash("/mock/home/.config/windsor/docker")
 		if envVars["DOCKER_CONFIG"] != expectedDockerConfig {
 			t.Errorf("DOCKER_CONFIG = %v, want %v", envVars["DOCKER_CONFIG"], expectedDockerConfig)
@@ -602,7 +603,7 @@ contexts:
 			t.Errorf("DOCKER_HOST = %v, want %v", envVars["DOCKER_HOST"], expectedDockerHost)
 		}
 
-		// And DOCKER_CONFIG should be set (always set when workstation.runtime is configured)
+		// And DOCKER_CONFIG should be set
 		expectedDockerConfig := filepath.ToSlash("/mock/home/.config/windsor/docker")
 		if envVars["DOCKER_CONFIG"] != expectedDockerConfig {
 			t.Errorf("DOCKER_CONFIG = %v, want %v", envVars["DOCKER_CONFIG"], expectedDockerConfig)
@@ -669,7 +670,7 @@ contexts:
 			t.Errorf("Expected DOCKER_HOST not to be in envVars, got %v", envVars["DOCKER_HOST"])
 		}
 
-		// And DOCKER_CONFIG should be set (always set when workstation.runtime is configured)
+		// And DOCKER_CONFIG should be set
 		expectedDockerConfig := filepath.ToSlash("/mock/home/.config/windsor/docker")
 		if envVars["DOCKER_CONFIG"] != expectedDockerConfig {
 			t.Errorf("DOCKER_CONFIG = %v, want %v", envVars["DOCKER_CONFIG"], expectedDockerConfig)
@@ -846,10 +847,142 @@ contexts:
 			t.Errorf("DOCKER_HOST = %v, want empty or absent", dockerHost)
 		}
 
-		// And DOCKER_CONFIG should be set (always set when workstation.runtime is configured)
+		// And DOCKER_CONFIG should be set
 		expectedDockerConfig := filepath.ToSlash("/mock/home/.config/windsor/docker")
 		if envVars["DOCKER_CONFIG"] != expectedDockerConfig {
 			t.Errorf("DOCKER_CONFIG = %v, want %v", envVars["DOCKER_CONFIG"], expectedDockerConfig)
+		}
+	})
+
+	t.Run("DockerConfigCallerOwnedIsKept", func(t *testing.T) {
+		// Given workstation.runtime=colima and a DOCKER_CONFIG that the caller set and Windsor does not manage
+		mocks := setupVirtEnvMocks(t)
+		mocks.Shims.LookupEnv = func(key string) (string, bool) {
+			if key == "DOCKER_CONFIG" {
+				return "/tmp/auth", true
+			}
+			return "", false
+		}
+		var written []string
+		mocks.Shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
+			written = append(written, name)
+			return nil
+		}
+
+		printer := env.NewVirtEnvPrinter(mocks.Shell, mocks.ConfigHandler)
+		printer.SetShims(mocks.Shims)
+
+		// When getting environment variables
+		envVars, err := printer.GetEnvVars()
+
+		// Then no error should be returned
+		if err != nil {
+			t.Fatalf("GetEnvVars returned an error: %v", err)
+		}
+
+		// And DOCKER_CONFIG should not be in envVars
+		if value, exists := envVars["DOCKER_CONFIG"]; exists {
+			t.Errorf("Expected DOCKER_CONFIG not to be in envVars, got %v", value)
+		}
+
+		// And no Docker config file should be written
+		if len(written) != 0 {
+			t.Errorf("Expected no file writes, got %v", written)
+		}
+
+		// And DOCKER_CONFIG should not be marked as managed
+		for _, subject := range printer.GetManagedEnv() {
+			if subject == "DOCKER_CONFIG" {
+				t.Error("Expected DOCKER_CONFIG not to be marked as managed when caller-owned")
+			}
+		}
+	})
+
+	t.Run("DockerConfigUnsetIsWritten", func(t *testing.T) {
+		// Given workstation.runtime=colima and no DOCKER_CONFIG in the environment
+		mocks := setupVirtEnvMocks(t)
+		var written []string
+		mocks.Shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
+			written = append(written, name)
+			return nil
+		}
+
+		printer := env.NewVirtEnvPrinter(mocks.Shell, mocks.ConfigHandler)
+		printer.SetShims(mocks.Shims)
+
+		// When getting environment variables
+		envVars, err := printer.GetEnvVars()
+
+		// Then no error should be returned
+		if err != nil {
+			t.Fatalf("GetEnvVars returned an error: %v", err)
+		}
+
+		// And DOCKER_CONFIG should point to the Windsor Docker config folder
+		expectedDockerConfig := filepath.ToSlash("/mock/home/.config/windsor/docker")
+		if envVars["DOCKER_CONFIG"] != expectedDockerConfig {
+			t.Errorf("DOCKER_CONFIG = %v, want %v", envVars["DOCKER_CONFIG"], expectedDockerConfig)
+		}
+
+		// And the Docker config file should be written
+		expectedPath := filepath.Join("/mock/home", ".config", "windsor", "docker", "config.json")
+		if len(written) != 1 || written[0] != expectedPath {
+			t.Errorf("Expected one write to %v, got %v", expectedPath, written)
+		}
+
+		// And DOCKER_CONFIG should be marked as managed
+		if !slices.Contains(printer.GetManagedEnv(), "DOCKER_CONFIG") {
+			t.Error("Expected DOCKER_CONFIG to be marked as managed")
+		}
+	})
+
+	t.Run("DockerConfigManagedByWindsorIsReset", func(t *testing.T) {
+		// Given workstation.runtime=colima and a DOCKER_CONFIG that Windsor set earlier
+		mocks := setupVirtEnvMocks(t)
+		mocks.Shims.LookupEnv = func(key string) (string, bool) {
+			if key == "DOCKER_CONFIG" {
+				return "/old/windsor/docker", true
+			}
+			return "", false
+		}
+		mocks.Shims.Getenv = func(key string) string {
+			if key == "WINDSOR_MANAGED_ENV" {
+				return "DOCKER_HOST,DOCKER_CONFIG"
+			}
+			return ""
+		}
+		var written []string
+		mocks.Shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
+			written = append(written, name)
+			return nil
+		}
+
+		printer := env.NewVirtEnvPrinter(mocks.Shell, mocks.ConfigHandler)
+		printer.SetShims(mocks.Shims)
+
+		// When getting environment variables
+		envVars, err := printer.GetEnvVars()
+
+		// Then no error should be returned
+		if err != nil {
+			t.Fatalf("GetEnvVars returned an error: %v", err)
+		}
+
+		// And DOCKER_CONFIG should point to the Windsor Docker config folder
+		expectedDockerConfig := filepath.ToSlash("/mock/home/.config/windsor/docker")
+		if envVars["DOCKER_CONFIG"] != expectedDockerConfig {
+			t.Errorf("DOCKER_CONFIG = %v, want %v", envVars["DOCKER_CONFIG"], expectedDockerConfig)
+		}
+
+		// And the Docker config file should be written
+		expectedPath := filepath.Join("/mock/home", ".config", "windsor", "docker", "config.json")
+		if len(written) != 1 || written[0] != expectedPath {
+			t.Errorf("Expected one write to %v, got %v", expectedPath, written)
+		}
+
+		// And DOCKER_CONFIG should be marked as managed
+		if !slices.Contains(printer.GetManagedEnv(), "DOCKER_CONFIG") {
+			t.Error("Expected DOCKER_CONFIG to be marked as managed")
 		}
 	})
 
