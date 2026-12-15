@@ -1,0 +1,17 @@
+kind: Facet
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: option-subnet
+  description: Uses an existing subnet and disables the network component.
+when: (existing_subnet_id ?? '') != ''
+
+terraform:
+
+- name: network
+  path: network/demo
+  enabled: false
+
+- name: compute
+  path: compute/demo
+  inputs:
+    subnet_id: ${existing_subnet_id}

@@ -235,3 +235,32 @@ func TestWindsorTest_FluxSecretsExcludedFixture(t *testing.T) {
 		t.Errorf("expected diff to name the excluded Secret, got: %s", out)
 	}
 }
+
+// seedFacetOverrideCoreSource writes a core source to the OCI cache in dir. Its facet sets a compute
+// input to a terraform_output() expression of the network component.
+func seedFacetOverrideCoreSource(t *testing.T, dir string) {
+	t.Helper()
+	seedSourceArtifact(t, dir, "core", "v0.1.0", map[string]string{
+		"metadata.yaml":            "name: core\nversion: v0.1.0\n",
+		"_template/blueprint.yaml": "kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: core\n",
+		"_template/facets/platform-demo.yaml": "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: platform-demo\n" +
+			"terraform:\n- name: network\n  path: network/demo\n- name: compute\n  path: compute/demo\n  inputs:\n    subnet_id: ${terraform_output('network', 'subnet_id')}\n",
+	})
+}
+
+// A template facet input replaces the same input of a source facet, also when the template facet
+// disables another component of the source.
+func TestWindsorTest_TemplateFacetOverridesSourceInput(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.CopyFixtureOnly(t, "test-facet-override")
+	seedFacetOverrideCoreSource(t, dir)
+	helpers.MarkAsGitRepo(t, dir)
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init"}, env); err != nil {
+		t.Fatalf("windsor init: %v\nstderr: %s", err, stderr)
+	}
+	env = append(env, "WINDSOR_CONTEXT=local")
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"test"}, env)
+	if err != nil {
+		t.Fatalf("windsor test: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+}

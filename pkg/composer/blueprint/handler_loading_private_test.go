@@ -112,3 +112,61 @@ func TestOrderLoadersByDependency(t *testing.T) {
 		}
 	})
 }
+
+func TestCompositionOrder(t *testing.T) {
+	newLoader := func(name string, deps ...string) BlueprintLoader {
+		sources := make([]blueprintv1alpha1.Source, 0, len(deps))
+		for _, d := range deps {
+			sources = append(sources, blueprintv1alpha1.Source{Name: d})
+		}
+		return &mockLoaderImpl{
+			getSourceNameFunc: func() string { return name },
+			getBlueprintFunc: func() *blueprintv1alpha1.Blueprint {
+				return &blueprintv1alpha1.Blueprint{Sources: sources}
+			},
+		}
+	}
+	names := func(loaders []BlueprintLoader) string {
+		out := make([]string, len(loaders))
+		for i, l := range loaders {
+			out[i] = l.GetSourceName()
+		}
+		return strings.Join(out, ",")
+	}
+
+	t.Run("SourceMergesAfterItsDependencyWithoutUserBlueprint", func(t *testing.T) {
+		// Given a template that lists core and no user blueprint, in every input order
+		core := newLoader("core")
+		template := newLoader("template", "core")
+		h := &BaseBlueprintHandler{}
+
+		for _, in := range [][]BlueprintLoader{{core, template}, {template, core}} {
+			// When computing the composition order
+			got, _ := h.compositionOrder(in)
+
+			// Then core precedes the template
+			if names(got) != "core,template" {
+				t.Errorf("Expected core,template, got %s", names(got))
+			}
+		}
+	})
+
+	t.Run("InitializersFirstAndUserBlueprintLast", func(t *testing.T) {
+		// Given an initializer, a source, and a user blueprint
+		init := newLoader("init")
+		core := newLoader("core")
+		user := newLoader("user", "core")
+		h := &BaseBlueprintHandler{initLoaderNames: []string{"init"}, userBlueprintLoader: user}
+
+		// When computing the composition order
+		got, initNames := h.compositionOrder([]BlueprintLoader{core, init})
+
+		// Then the order is init, core, user
+		if names(got) != "init,core,user" {
+			t.Errorf("Expected init,core,user, got %s", names(got))
+		}
+		if len(initNames) != 1 || initNames[0] != "init" {
+			t.Errorf("Expected [init], got %v", initNames)
+		}
+	})
+}
