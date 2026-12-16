@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/windsorcli/cli/internal/werror"
@@ -79,6 +80,12 @@ type PathProcessor struct {
 	Handler func(relPath string, data []byte, mode os.FileMode) error
 }
 
+// ociPull holds the download state of one OCI reference in this run.
+type ociPull struct {
+	mu         sync.Mutex
+	downloaded bool
+}
+
 // ArtifactBuilder implements the Artifact interface
 type ArtifactBuilder struct {
 	files       map[string]FileInfo
@@ -88,6 +95,7 @@ type ArtifactBuilder struct {
 	tarballPath string
 	metadata    BlueprintMetadataInput
 	bomWriter   BOMWriter
+	pulls       sync.Map // *ociPull by cache key
 }
 
 // =============================================================================

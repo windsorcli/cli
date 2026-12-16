@@ -1,6 +1,6 @@
 // The cache functions of the ArtifactBuilder keep pulled artifacts in a local disk cache.
 // It provides the cache directory of an artifact, the pull, and the module path extraction.
-// Pull downloads only the artifacts that do not have a valid cache entry.
+// Pull downloads only the artifacts that do not have a valid cache entry, and one time only in a run.
 // The extraction rejects a tar entry with an absolute path or a path traversal.
 
 package artifact
@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/windsorcli/cli/internal/presenter"
@@ -51,8 +53,9 @@ func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string,
 
 // Pull puts each oci:// reference in the disk cache and returns the cache directories by registry/repository:tag.
 // It uses a valid cache entry, and removes a cache directory that is not complete.
-// It downloads and extracts each reference that has no valid cache entry.
-// If NO_CACHE is "true" or "1", it downloads each reference again.
+// It downloads and extracts each reference that has no valid cache entry, with one presenter step for each.
+// If NO_CACHE is "true" or "1", it downloads each reference again, unless this builder downloaded it before.
+// Concurrent calls are safe.
 func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
 	ociArtifacts := make(map[string]string)
 
@@ -70,8 +73,7 @@ func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
 		return ociArtifacts, nil
 	}
 
-	var artifactsToDownload []string
-	for ref := range uniqueOCIRefs {
+	for _, ref := range slices.Sorted(maps.Keys(uniqueOCIRefs)) {
 		registry, repository, tag, err := a.ParseOCIRef(ref)
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to parse OCI reference %s", ref)
@@ -84,53 +86,10 @@ func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
 			return nil, werror.Wrap(err, "failed to get cache directory")
 		}
 
-		if noCache {
-			artifactsToDownload = append(artifactsToDownload, ref)
-			continue
-		}
-
-		if validateErr := a.validateOCIDiskCache(cacheDir); validateErr == nil {
-			ociArtifacts[cacheKey] = cacheDir
-			continue
-		} else if !errors.Is(validateErr, os.ErrNotExist) {
-			if removeErr := a.shims.RemoveAll(cacheDir); removeErr != nil {
-				return nil, werror.Wrap(removeErr, "failed to remove corrupted OCI cache directory %s", cacheDir)
-			}
-		}
-
-		artifactsToDownload = append(artifactsToDownload, ref)
-	}
-
-	if len(artifactsToDownload) > 0 {
-		if err := presenter.Track(presenter.Background(), "oci:load", "Loading OCI sources", func(context.Context) error {
-			for _, ref := range artifactsToDownload {
-				registry, repository, tag, err := a.ParseOCIRef(ref)
-				if err != nil {
-					return werror.Wrap(err, "failed to parse OCI reference %s", ref)
-				}
-
-				cacheKey := FormatOCIRef(registry, repository, tag)
-
-				artifactData, digest, err := a.downloadOCIArtifact(registry, repository, tag)
-				if err != nil {
-					return werror.Wrap(err, "failed to download OCI artifact %s", ref)
-				}
-
-				cacheDir, err := a.GetCacheDir(registry, repository, tag)
-				if err != nil {
-					return werror.Wrap(err, "failed to get cache directory")
-				}
-
-				if err := a.extractArtifactToCache(artifactData, digest, cacheDir); err != nil {
-					return werror.Wrap(err, "failed to extract artifact")
-				}
-
-				ociArtifacts[cacheKey] = cacheDir
-			}
-			return nil
-		}); err != nil {
+		if err := a.pullOne(ref, cacheKey, cacheDir, noCache); err != nil {
 			return nil, err
 		}
+		ociArtifacts[cacheKey] = cacheDir
 	}
 
 	return ociArtifacts, nil
@@ -173,6 +132,48 @@ func (a *ArtifactBuilder) ExtractModulePath(registry, repository, tag, modulePat
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// pullOne downloads and extracts ref to cacheDir if cacheDir does not have a usable entry.
+// A lock for each cache key makes concurrent callers of one reference wait for one download.
+func (a *ArtifactBuilder) pullOne(ref, cacheKey, cacheDir string, noCache bool) error {
+	entry, _ := a.pulls.LoadOrStore(cacheKey, &ociPull{})
+	pull := entry.(*ociPull)
+	pull.mu.Lock()
+	defer pull.mu.Unlock()
+
+	if !noCache || pull.downloaded {
+		validateErr := a.validateOCIDiskCache(cacheDir)
+		if validateErr == nil {
+			return nil
+		}
+		if !errors.Is(validateErr, os.ErrNotExist) {
+			if removeErr := a.shims.RemoveAll(cacheDir); removeErr != nil {
+				return werror.Wrap(removeErr, "failed to remove corrupted OCI cache directory %s", cacheDir)
+			}
+		}
+	}
+
+	registry, repository, tag, err := a.ParseOCIRef(ref)
+	if err != nil {
+		return werror.Wrap(err, "failed to parse OCI reference %s", ref)
+	}
+
+	if err := presenter.Track(presenter.Background(), "oci:load:"+cacheKey, "Loading OCI source "+cacheKey, func(context.Context) error {
+		artifactData, digest, err := a.downloadOCIArtifact(registry, repository, tag)
+		if err != nil {
+			return werror.Wrap(err, "failed to download OCI artifact %s", ref)
+		}
+		if err := a.extractArtifactToCache(artifactData, digest, cacheDir); err != nil {
+			return werror.Wrap(err, "failed to extract artifact")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	pull.downloaded = true
+	return nil
+}
 
 // writeCachedDigest writes digest to the digest file in cacheDir.
 func (a *ArtifactBuilder) writeCachedDigest(cacheDir, digest string) error {
