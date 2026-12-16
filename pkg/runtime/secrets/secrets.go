@@ -174,6 +174,8 @@ func (r *Resolver) CheckReachable(ctx context.Context) error {
 		}
 		seen[c.Account()] = true
 		err := presenter.Track(ctx, "secrets", fmt.Sprintf("Checking 1Password access (%s)", c.Account()), func(context.Context) error {
+			resume := presenter.HandOff()
+			defer resume()
 			return c.Check()
 		})
 		if err != nil {
