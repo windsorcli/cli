@@ -3,17 +3,22 @@ package artifact
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
@@ -553,6 +558,146 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		normalizedPath := filepath.ToSlash(cacheDir)
 		if !strings.Contains(normalizedPath, ".windsor/cache") {
 			t.Errorf("Expected cache directory path, got %s", cacheDir)
+		}
+	})
+
+	t.Run("DownloadsEachReferenceOneTimeWithNO_CACHE", func(t *testing.T) {
+		// Given NO_CACHE is set and a recorder owns the terminal
+		builder, mocks := setup(t)
+		downloadCount := countDownloads(t, mocks)
+		setNoCache(mocks)
+		mocks.Shims.Stat = os.Stat
+		steps := recordSteps(t)
+
+		// When Pull is called two times with the same reference
+		ref := "oci://registry.example.com/my-repo:v1.0.0"
+		first, err := builder.Pull([]string{ref})
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		second, err := builder.Pull([]string{ref})
+		if err != nil {
+			t.Fatalf("Expected no error on second call, got %v", err)
+		}
+
+		// Then it downloads the artifact one time and shows one step
+		if *downloadCount != 1 {
+			t.Errorf("Expected 1 download, got %d", *downloadCount)
+		}
+		expected := []string{"Loading OCI sources"}
+		if !slices.Equal(*steps, expected) {
+			t.Errorf("Expected steps %v, got %v", expected, *steps)
+		}
+		key := "registry.example.com/my-repo:v1.0.0"
+		if second[key] == "" || second[key] != first[key] {
+			t.Errorf("Expected cache directory %q, got %q", first[key], second[key])
+		}
+	})
+
+	t.Run("DownloadsEachReferenceOneTimeForConcurrentCalls", func(t *testing.T) {
+		// Given NO_CACHE is set, a recorder owns the terminal, and each download waits for the other
+		builder, mocks := setup(t)
+		setNoCache(mocks)
+		mocks.Shims.Stat = os.Stat
+		steps := recordSteps(t)
+		data := createTestTarGz(t, map[string][]byte{"metadata.yaml": []byte("name: test\nversion: v1.0.0\n")})
+		var mu sync.Mutex
+		downloads := 0
+		bothStarted := make(chan struct{})
+		mocks.Shims.LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
+			mu.Lock()
+			downloads++
+			if downloads == 2 {
+				close(bothStarted)
+			}
+			mu.Unlock()
+			select {
+			case <-bothStarted:
+			case <-time.After(5 * time.Second):
+				return nil, errors.New("the other download did not start")
+			}
+			return io.NopCloser(bytes.NewReader(data)), nil
+		}
+
+		// When goroutines call Pull at the same time with two references
+		refs := []string{
+			"oci://registry.example.com/repo-a:v1.0.0",
+			"oci://registry.example.com/repo-b:v1.0.0",
+		}
+		var wg sync.WaitGroup
+		errs := make([]error, 8)
+		for i := range errs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = builder.Pull([]string{refs[i%len(refs)]})
+			}()
+		}
+		wg.Wait()
+
+		// Then it downloads each reference one time and shows one step
+		if err := errors.Join(errs...); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if downloads != 2 {
+			t.Errorf("Expected 2 downloads, got %d", downloads)
+		}
+		expected := []string{"Loading OCI sources"}
+		if !slices.Equal(*steps, expected) {
+			t.Errorf("Expected steps %v, got %v", expected, *steps)
+		}
+	})
+
+	t.Run("ShowsOneStepForManyReferences", func(t *testing.T) {
+		// Given a recorder owns the terminal
+		builder, _ := setup(t)
+		steps := recordSteps(t)
+
+		// When Pull is called with two references
+		_, err := builder.Pull([]string{
+			"oci://registry.example.com/repo-b:v1.0.0",
+			"oci://registry.example.com/repo-a:v1.0.0",
+		})
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then it shows one step
+		expected := []string{"Loading OCI sources"}
+		if !slices.Equal(*steps, expected) {
+			t.Errorf("Expected steps %v, got %v", expected, *steps)
+		}
+	})
+
+	t.Run("DownloadsAgainWhenNO_CACHEFollowsADiskCacheHit", func(t *testing.T) {
+		// Given a reference that the builder read from the disk cache
+		builder, mocks := setup(t)
+		downloadCount := countDownloads(t, mocks)
+		cacheDir, err := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
+		if err != nil {
+			t.Fatalf("Failed to get cache dir: %v", err)
+		}
+		if err := os.MkdirAll(cacheDir, 0755); err != nil {
+			t.Fatalf("Failed to create cache dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(cacheDir, artifactTarFilename), []byte("old"), 0644); err != nil {
+			t.Fatalf("Failed to write artifact.tar: %v", err)
+		}
+		mocks.Shims.Stat = os.Stat
+		ref := "oci://registry.example.com/my-repo:v1.0.0"
+		if _, err := builder.Pull([]string{ref}); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When NO_CACHE is set and Pull is called again
+		setNoCache(mocks)
+		if _, err := builder.Pull([]string{ref}); err != nil {
+			t.Fatalf("Expected no error on second call, got %v", err)
+		}
+
+		// Then it downloads the artifact, because the disk copy can be old
+		if *downloadCount != 1 {
+			t.Errorf("Expected 1 download, got %d", *downloadCount)
 		}
 	})
 
@@ -1826,4 +1971,57 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 			t.Errorf("Expected cleanup error, got %v", err)
 		}
 	})
+}
+
+// =============================================================================
+// Test Helpers
+// =============================================================================
+
+// stepRecorder is a presenter that keeps the message of each operation that starts.
+type stepRecorder struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+// Emit keeps the message of a KindApplying event.
+func (r *stepRecorder) Emit(_ context.Context, event presenter.Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if event.Kind == presenter.KindApplying {
+		r.messages = append(r.messages, event.Message)
+	}
+}
+
+// recordSteps makes a stepRecorder the default presenter and returns its messages.
+func recordSteps(t *testing.T) *[]string {
+	t.Helper()
+	recorder := &stepRecorder{}
+	presenter.SetDefault(recorder)
+	t.Cleanup(func() { presenter.SetDefault(nil) })
+	return &recorder.messages
+}
+
+// countDownloads serves a test artifact from the OCI mocks and counts the layer downloads.
+func countDownloads(t *testing.T, mocks *ArtifactMocks) *int {
+	t.Helper()
+	data := createTestTarGz(t, map[string][]byte{"metadata.yaml": []byte("name: test\nversion: v1.0.0\n")})
+	count := 0
+	var mu sync.Mutex
+	mocks.Shims.LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		count++
+		return io.NopCloser(bytes.NewReader(data)), nil
+	}
+	return &count
+}
+
+// setNoCache sets NO_CACHE in the environment mock.
+func setNoCache(mocks *ArtifactMocks) {
+	mocks.Shims.LookupEnv = func(key string) (string, bool) {
+		if key == "NO_CACHE" {
+			return "true", true
+		}
+		return "", false
+	}
 }
