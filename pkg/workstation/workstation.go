@@ -367,6 +367,8 @@ func (w *Workstation) MakeApplyHook() func(ctx context.Context, componentID stri
 
 // RestoreClusterRoute makes sure that the host can reach a cluster that holds the Terraform state.
 // It does nothing when DeferHostGuestSetup is false, when the backend is not kubernetes, or when the route is present.
+// It also does nothing when the guest has no network to forward to yet. That is a first run, where no cluster
+// holds state, and the apply hook sets up the route after Terraform creates the Docker bridge.
 // When Windsor can elevate without a prompt, it configures the guest and the host route and returns true.
 // Otherwise it adds a required DeferredWorkItem and returns false, so the caller stops before Terraform runs.
 // It never prompts for sudo.
@@ -377,7 +379,7 @@ func (w *Workstation) RestoreClusterRoute(ctx context.Context) (bool, error) {
 	if w.configHandler.GetTerraformBackendType() != "kubernetes" {
 		return true, nil
 	}
-	if !w.NetworkManager.NeedsPrivilegeForCluster() {
+	if !w.NetworkManager.NeedsPrivilegeForCluster() || !w.NetworkManager.GuestNetworkReady() {
 		return true, nil
 	}
 	if !canElevateNonInteractively(w.shell) {

@@ -68,6 +68,31 @@ func (n *ColimaNetworkManager) ConfigureGuest() error {
 	return n.configureDockerForwarding(networkCIDR)
 }
 
+// GuestNetworkReady reports whether the VM has a Docker bridge interface to forward to.
+// On a first run, Terraform creates the bridge after the VM starts, so it is false until then.
+// It is always true on platform incus and when workstation.address is empty.
+// A failed probe counts as true, so ConfigureGuest reports its own errors.
+func (n *ColimaNetworkManager) GuestNetworkReady() bool {
+	if n.configHandler.GetString("workstation.address") == "" || n.configHandler.GetString("platform") == "incus" {
+		return true
+	}
+	profileName := fmt.Sprintf("windsor-%s", n.configHandler.GetContext())
+	output, err := n.shell.ExecSilentWithTimeout(
+		"colima",
+		[]string{"ssh", "--profile", profileName, "--", "sh", "-c", "ls /sys/class/net"},
+		5*time.Second,
+	)
+	if err != nil {
+		return true
+	}
+	for _, iface := range strings.FieldsFunc(output, func(r rune) bool { return r == '\n' }) {
+		if _, err := validateBridgeInterface(iface); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // RevertGuest removes the iptables FORWARD rule in the VM that ConfigureGuest installed.
 // It finds the Docker bridge as ConfigureGuest does, and then deletes the rule.
 // It returns nil when the rule, the bridge, or the VM is absent.
