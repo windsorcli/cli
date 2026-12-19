@@ -3,7 +3,8 @@
   "extends": [
     "config:recommended",
     "github>aquaproj/aqua-renovate-config#2.16.0",
-    ":dependencyDashboard"
+    ":dependencyDashboard",
+    "docker:pinDigests"
   ],
   "packageRules": [
     {
