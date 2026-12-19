@@ -80,13 +80,15 @@ type TerraformStack struct {
 // initCacheKey identifies a previously-completed `terraform init`. Four
 // dimensions distinguish whether re-init is a no-op: component, configured
 // backend, kubernetes backend namespace, migrate-state flag. A read-only init
-// that reads state at the legacy key sets legacyKey.
+// that reads state at the legacy key sets legacyKey. An init that repoints a
+// drifted backend pointer sets reconfigure, so a cached plain init does not hide the drift.
 type initCacheKey struct {
 	componentID  string
 	backendType  string
 	namespace    string
 	migrateState bool
 	legacyKey    bool
+	reconfigure  bool
 }
 
 // ComponentFailure is a per-component error captured during continue-on-error
@@ -633,7 +635,9 @@ func (s *TerraformStack) runTerraformInitReadOnly(component *blueprintv1alpha1.T
 // initComponent runs terraform init for a component, with extraFlags after "init".
 // It caches a successful init per component, backend, namespace, and migrate-state value for the process.
 // It does not cache a failed init. The cache expects callers to run one at a time. Before an init
-// without -migrate-state, it removes a stale backend pointer. A stale provider lock error returns
+// without -migrate-state, it removes a stale backend pointer. When the pointer differs from the
+// backend args only in a field that is not part of the state location, such as config_path, it adds
+// -reconfigure, which moves no state. A stale provider lock error returns
 // an error with the remediation from staleProviderLockHint.
 func (s *TerraformStack) initComponent(ctx context.Context, component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, terraformArgs *envvars.TerraformArgs, readOnly bool, extraFlags ...string) error {
 	backendArgs := terraformArgs.InitArgs
@@ -665,12 +669,19 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 		movingState = true
 	}
 
+	reconfigure := false
+	if !migrateState && !slices.Contains(extraFlags, "-reconfigure") && s.backendConfigDrift(terraformVars, terraformArgs, component.FullPath) {
+		extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
+		reconfigure = true
+	}
+
 	key := initCacheKey{
 		componentID:  component.GetID(),
 		backendType:  s.runtime.ConfigHandler.GetTerraformBackendType(),
 		namespace:    namespace,
 		migrateState: migrateState,
 		legacyKey:    keyChanged && readOnly,
+		reconfigure:  reconfigure,
 	}
 	s.initCacheMu.Lock()
 	_, hit := s.initCache[key]
