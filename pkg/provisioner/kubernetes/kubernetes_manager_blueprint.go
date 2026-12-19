@@ -566,6 +566,7 @@ func (k *BaseKubernetesManager) applyBlueprintGitRepository(source blueprintv1al
 // isPrimary selects the short, continuously-polled interval default for the blueprint's own
 // repository rather than the long pinned-vendor-source default; see constants.FluxSourceInterval.
 // Checks for a "@sha256:<hex>" digest before the tag split, since the digest also has a colon.
+// When source.Digest is set, spec.ref keeps the tag and adds the digest, and Flux pulls by the digest.
 // When the context has a mirror for the source host, spec.url names the mirror, and an http mirror sets spec.insecure.
 func (k *BaseKubernetesManager) applyBlueprintOCIRepository(source blueprintv1alpha1.Source, namespace string, isPrimary bool) error {
 	ociURL := source.Url
@@ -597,6 +598,10 @@ func (k *BaseKubernetesManager) applyBlueprintOCIRepository(source blueprintv1al
 		ref = &sourcev1.OCIRepositoryRef{
 			Tag: "latest",
 		}
+	}
+
+	if source.Digest != "" && ref.Digest == "" && ref.SemVer == "" {
+		ref.Digest = source.Digest
 	}
 
 	mirrors, err := config.NewMirrors(k.configHandler.GetHeader().Registries)

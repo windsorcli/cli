@@ -1872,3 +1872,37 @@ func TestSecretMap_UnmarshalYAML(t *testing.T) {
 		}
 	})
 }
+
+func TestSource_Digest(t *testing.T) {
+	t.Run("NeverSerializes", func(t *testing.T) {
+		// Given a source that carries a resolved digest
+		src := v1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core:latest", Digest: "sha256:abc"}
+
+		// When the source is marshaled to YAML
+		out, err := yaml.Marshal(src)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the output has the tag and no digest
+		if strings.Contains(string(out), "sha256") || strings.Contains(strings.ToLower(string(out)), "digest") {
+			t.Errorf("Expected no digest in %q", out)
+		}
+		if !strings.Contains(string(out), "core:latest") {
+			t.Errorf("Expected the tag URL in %q", out)
+		}
+	})
+
+	t.Run("DeepCopyKeepsIt", func(t *testing.T) {
+		// Given a blueprint with a digest on a source
+		bp := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{{Name: "core", Digest: "sha256:abc"}}}
+
+		// When the blueprint is copied
+		got := bp.DeepCopy().Sources[0].Digest
+
+		// Then the copy has the digest
+		if got != "sha256:abc" {
+			t.Errorf("Expected the digest, got %q", got)
+		}
+	})
+}

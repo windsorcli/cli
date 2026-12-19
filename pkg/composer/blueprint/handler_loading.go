@@ -249,7 +249,14 @@ func (h *BaseBlueprintHandler) loadSources() error {
 			if src.Name == "template" {
 				sourceURL = ""
 			} else if strings.HasPrefix(src.Url, "oci://") {
-				sourceURL = src.Url
+				pinned, err := h.pinnedSourceURL(src)
+				if err != nil {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+					return
+				}
+				sourceURL = pinned
 			} else {
 				return
 			}
@@ -301,6 +308,49 @@ func (h *BaseBlueprintHandler) loadLocalTemplate() error {
 	return nil
 }
 
+// pinnedSourceURL returns the URL that the loader reads for src. Without SetPinSourceDigests it is src.Url.
+// With it, a source whose URL has a tag or no reference resolves to a digest, and the loader reads
+// oci://<repository>@sha256:<hex>, so the cache and the values come from that artifact.
+// A source with ref.semver or ref.commit, or a URL that has a digest, loads as declared. A URL that does not parse loads as declared too, and the loader reports it.
+// The method records the declared URL and the digest for applySourcePins.
+// It does not fall back to a cached digest: a tag that cannot resolve returns an error that names src.
+func (h *BaseBlueprintHandler) pinnedSourceURL(src blueprintv1alpha1.Source) (string, error) {
+	if !h.pinSourceDigests || src.Ref.SemVer != "" || src.Ref.Commit != "" {
+		return src.Url, nil
+	}
+	registry, repository, tag, err := h.artifactBuilder.ParseOCIRef(src.Url)
+	if err != nil || strings.HasPrefix(tag, "sha256:") {
+		return src.Url, nil
+	}
+	digest, err := h.artifactBuilder.ResolveDigest(src.Url)
+	if err != nil {
+		return "", werror.Wrap(err, "failed to resolve the digest of source '%s'", src.Name)
+	}
+	if !strings.HasPrefix(digest, "sha256:") {
+		return "", fmt.Errorf("failed to resolve the digest of source '%s': registry returned %q", src.Name, digest)
+	}
+	h.pinsMu.Lock()
+	h.sourcePins[src.Name] = sourcePin{url: src.Url, digest: digest}
+	h.pinsMu.Unlock()
+	return "oci://" + artifact.FormatOCIRef(registry, repository, digest), nil
+}
+
+// applySourcePins writes the pins of pinnedSourceURL to the composed blueprint.
+// Each pinned source gets its Digest and gets back its declared URL, so a Write keeps the tag.
+func (h *BaseBlueprintHandler) applySourcePins() {
+	if h.composedBlueprint == nil {
+		return
+	}
+	h.pinsMu.Lock()
+	defer h.pinsMu.Unlock()
+	for i := range h.composedBlueprint.Sources {
+		if pin, ok := h.sourcePins[h.composedBlueprint.Sources[i].Name]; ok {
+			h.composedBlueprint.Sources[i].Url = pin.url
+			h.composedBlueprint.Sources[i].Digest = pin.digest
+		}
+	}
+}
+
 // loadNestedSources recursively loads sources from already-loaded source blueprints until no new
 // sources are discovered. This ensures sources referenced within OCI blueprints are also loaded.
 func (h *BaseBlueprintHandler) loadNestedSources() error {
@@ -350,8 +400,15 @@ func (h *BaseBlueprintHandler) loadNestedSources() error {
 			go func(src blueprintv1alpha1.Source) {
 				defer wg.Done()
 
+				loadURL, err := h.pinnedSourceURL(src)
+				if err != nil {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+					return
+				}
 				loader := NewBlueprintLoader(h.runtime, h.artifactBuilder)
-				if err := loader.Load(src.Name, src.Url); err != nil {
+				if err := loader.Load(src.Name, loadURL); err != nil {
 					mu.Lock()
 					errs = append(errs, werror.Wrap(err, "failed to load source '%s'", src.Name))
 					mu.Unlock()

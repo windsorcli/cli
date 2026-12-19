@@ -19,6 +19,7 @@ type MockArtifact struct {
 	ParseOCIRefFunc                   func(ociRef string) (registry, repository, tag string, err error)
 	GetCacheDirFunc                   func(registry, repository, tag string) (string, error)
 	ListTagsFunc                      func(ociRef string) ([]string, error)
+	ResolveDigestFunc                 func(ociRef string) (string, error)
 	GetCliVersionConstraintFunc       func(ociRef string) (string, error)
 	VerifyCliVersionCompatibilityFunc func(ociRef string) error
 }
@@ -77,6 +78,14 @@ func (m *MockArtifact) ListTags(ociRef string) ([]string, error) {
 		return m.ListTagsFunc(ociRef)
 	}
 	return nil, nil
+}
+
+// ResolveDigest calls the mock ResolveDigestFunc if set, otherwise returns an empty string and nil error
+func (m *MockArtifact) ResolveDigest(ociRef string) (string, error) {
+	if m.ResolveDigestFunc != nil {
+		return m.ResolveDigestFunc(ociRef)
+	}
+	return "", nil
 }
 
 // GetCliVersionConstraint calls the mock GetCliVersionConstraintFunc if set, otherwise returns empty string and nil error

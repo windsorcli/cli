@@ -1475,6 +1475,43 @@ func TestHandler_UpgradeSourcesToLatest(t *testing.T) {
 		return handler, mocks.ArtifactBuilder
 	}
 
+	t.Run("ClearsThePinnedDigestOfAMovedSource", func(t *testing.T) {
+		// Given a semver source that holds a digest, and a newer tag
+		handler, _ := setup(t,
+			[]blueprintv1alpha1.Source{{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.5.0", Digest: "sha256:old"}},
+			map[string][]string{"oci://ghcr.io/windsorcli/core:v0.5.0": {"v0.5.0", "v0.6.0"}},
+		)
+
+		// When upgrading sources to latest
+		if _, err := handler.UpgradeSourcesToLatest(); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the old digest is gone, so the next load pins the new tag
+		if got := handler.ComposedBlueprint().Sources[0].Digest; got != "" {
+			t.Errorf("Expected an empty digest, got %q", got)
+		}
+	})
+
+	t.Run("DoesNotMoveABareDigestSource", func(t *testing.T) {
+		// Given a source that a bare digest holds
+		handler, _ := setup(t,
+			[]blueprintv1alpha1.Source{{Name: "core", Url: "oci://ghcr.io/windsorcli/core@sha256:abc"}},
+			map[string][]string{"oci://ghcr.io/windsorcli/core@sha256:abc": {"v0.6.0"}},
+		)
+
+		// When upgrading sources to latest
+		upgrades, err := handler.UpgradeSourcesToLatest()
+
+		// Then nothing moves
+		if err != nil || len(upgrades) != 0 {
+			t.Fatalf("Expected no upgrades, got %v (%v)", upgrades, err)
+		}
+		if got := handler.ComposedBlueprint().Sources[0].Url; got != "oci://ghcr.io/windsorcli/core@sha256:abc" {
+			t.Errorf("Expected the digest URL, got %q", got)
+		}
+	})
+
 	t.Run("BumpsOCISemverSourceToLatestStable", func(t *testing.T) {
 		// Given a core source at v0.5.0 with newer stable and prerelease tags available
 		handler, _ := setup(t,

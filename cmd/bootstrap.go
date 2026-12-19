@@ -182,6 +182,7 @@ windsor bootstrap --continue`,
 		}
 
 		proj.SetToolRequirements(tools.AllRequirements())
+		proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
 		if err := proj.Initialize(false, blueprintURL...); err != nil {
 			return err
 		}

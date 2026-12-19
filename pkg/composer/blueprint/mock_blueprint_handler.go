@@ -9,6 +9,7 @@ type MockBlueprintHandler struct {
 	LoadBlueprintFunc                func(...string) error
 	SetSkipValidationFunc            func(skip bool)
 	SetAllowUninitializedFunc        func(allow bool)
+	SetPinSourceDigestsFunc          func(pin bool)
 	WriteFunc                        func(overwrite ...bool) error
 	RetargetSourceFunc               func(name, url string) (string, error)
 	UpgradeSourcesToLatestFunc       func() ([]SourceUpgrade, error)
@@ -65,6 +66,13 @@ func (m *MockBlueprintHandler) SkipValidation() bool {
 func (m *MockBlueprintHandler) SetAllowUninitialized(allow bool) {
 	if m.SetAllowUninitializedFunc != nil {
 		m.SetAllowUninitializedFunc(allow)
+	}
+}
+
+// SetPinSourceDigests calls the mock SetPinSourceDigestsFunc if set.
+func (m *MockBlueprintHandler) SetPinSourceDigests(pin bool) {
+	if m.SetPinSourceDigestsFunc != nil {
+		m.SetPinSourceDigestsFunc(pin)
 	}
 }
 
