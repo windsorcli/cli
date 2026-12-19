@@ -206,10 +206,10 @@ func (s *TerraformStack) kubernetesPointerLocation(terraformVars map[string]stri
 
 // backendConfigDrift reports whether the backend pointer of a component differs from the generated
 // backend-config args in a field that is not part of the state location. The bool is false when the
-// pointer is missing, does not parse, or the configured or pointer backend is not kubernetes. Other
-// backends have location fields, such as bucket and region, that this check does not list.
+// pointer is missing, does not parse, names another backend type than the configured one, or the
+// configured type has no entry in locationBackendFields.
 // It compares each top-level field that the args set once with a scalar value. It ignores the
-// namespace, secret suffix, key fields, and any field the args do not set. A null or missing pointer
+// location fields of the backend type, the legacy key field, and any field the args do not set. A null or missing pointer
 // field differs from a set arg. A relative path in the args equals the absolute form of the path in
 // the pointer, because terraform resolves a relative path from the component directory.
 func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, terraformArgs *envvars.TerraformArgs, componentDir string) bool {
@@ -230,7 +230,11 @@ func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, ter
 			Config map[string]any `json:"config"`
 		} `json:"backend"`
 	}
-	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type != "kubernetes" || s.runtime.ConfigHandler.GetTerraformBackendType() != "kubernetes" {
+	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type == "" || pointer.Backend.Type != s.runtime.ConfigHandler.GetTerraformBackendType() {
+		return false
+	}
+	locationFields, known := locationBackendFields[pointer.Backend.Type]
+	if !known {
 		return false
 	}
 	counts := map[string]int{}
@@ -245,7 +249,7 @@ func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, ter
 		values[field] = value
 	}
 	for field, value := range values {
-		if counts[field] != 1 || locationBackendFields[field] || field == terraformArgs.LegacyKeyField {
+		if counts[field] != 1 || locationFields[field] || field == terraformArgs.LegacyKeyField {
 			continue
 		}
 		switch current := pointer.Backend.Config[field].(type) {
@@ -298,11 +302,17 @@ func (s *TerraformStack) runReconfigureInit(component *blueprintv1alpha1.Terrafo
 // Helpers
 // =============================================================================
 
-// locationBackendFields lists the kubernetes backend fields that name where a state lives. A change of one of
-// them moves the state, so backendConfigDrift leaves them to the namespace and key handling.
-var locationBackendFields = map[string]bool{
-	"namespace":     true,
-	"secret_suffix": true,
+// locationBackendFields lists, for each backend type, the fields that name where a state lives. A
+// change of one of them needs a state move, so backendConfigDrift leaves it to the namespace and
+// key handling or to terraform, which refuses it. Any other field only tells terraform how to reach
+// the same state, so a change of it needs -reconfigure and no state copy. A backend type that is not
+// in the list gets no drift check.
+var locationBackendFields = map[string]map[string]bool{
+	"kubernetes": {"namespace": true, "secret_suffix": true},
+	"s3":         {"bucket": true, "key": true, "region": true, "endpoint": true, "workspace_key_prefix": true},
+	"azurerm":    {"storage_account_name": true, "container_name": true, "key": true, "resource_group_name": true, "subscription_id": true, "environment": true, "endpoint": true},
+	"gcs":        {"bucket": true, "prefix": true, "storage_custom_endpoint": true},
+	"local":      {"path": true, "workspace_dir": true},
 }
 
 // sameBackendValue reports whether a backend-config value from the pointer equals one from the args.

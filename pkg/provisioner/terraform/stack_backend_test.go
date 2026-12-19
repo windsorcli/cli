@@ -482,14 +482,14 @@ contexts:
 func TestTerraformStack_initComponent_BackendConfigDrift(t *testing.T) {
 	// setup returns a stack on the kubernetes backend whose backend pointer holds pointerJSON,
 	// and a func that returns the args of every terraform init it ran.
-	setup := func(t *testing.T, pointerJSON string) (*TerraformStack, func() [][]string) {
+	setupBackend := func(t *testing.T, backendType, pointerJSON string) (*TerraformStack, func() [][]string) {
 		t.Helper()
 		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
 contexts:
   mock-context:
     terraform:
       backend:
-        type: kubernetes`})
+        type: ` + backendType})
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
 		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
@@ -503,6 +503,10 @@ contexts:
 			return "", nil
 		}
 		return stack, func() [][]string { return inits }
+	}
+	setup := func(t *testing.T, pointerJSON string) (*TerraformStack, func() [][]string) {
+		t.Helper()
+		return setupBackend(t, "kubernetes", pointerJSON)
 	}
 	component := &blueprintv1alpha1.TerraformComponent{Path: "cni", FullPath: "/project/terraform/cni"}
 	vars := map[string]string{"TF_DATA_DIR": "/tmp/scratch/.terraform/cni"}
@@ -620,7 +624,7 @@ contexts:
 	})
 
 	t.Run("RunsAPlainInitForAnotherBackendType", func(t *testing.T) {
-		// Given an s3 pointer whose region differs, which moves the state location
+		// Given a kubernetes backend and an s3 pointer whose region differs
 		stack, inits := setup(t, `{"backend":{"type":"s3","config":{"region":"us-east-1"}}}`)
 		s3Args := &envvars.TerraformArgs{InitArgs: []string{"-backend-config=region=us-west-2"}}
 
@@ -634,6 +638,39 @@ contexts:
 			t.Errorf("Expected no -reconfigure, got %v", inits()[0])
 		}
 	})
+
+	for _, tc := range []struct {
+		name        string
+		backendType string
+		pointer     string
+		initArgs    []string
+		reconfigure bool
+	}{
+		{"S3ReconfiguresWhenTheProfileDiffers", "s3", `{"backend":{"type":"s3","config":{"bucket":"b","key":"k","profile":"old"}}}`, []string{"-backend-config=key=k", "-backend-config=bucket=b", "-backend-config=profile=new"}, true},
+		{"S3ReconfiguresWhenAPathDiffers", "s3", `{"backend":{"type":"s3","config":{"bucket":"b","shared_config_files":["x"],"custom_ca_bundle":"/c/old.pem"}}}`, []string{"-backend-config=bucket=b", "-backend-config=custom_ca_bundle=../../c/new.pem"}, true},
+		{"S3KeepsTheStateWhenTheBucketDiffers", "s3", `{"backend":{"type":"s3","config":{"bucket":"old","key":"k"}}}`, []string{"-backend-config=bucket=new", "-backend-config=key=k"}, false},
+		{"S3KeepsTheStateWhenTheRegionDiffers", "s3", `{"backend":{"type":"s3","config":{"bucket":"b","region":"us-east-1"}}}`, []string{"-backend-config=bucket=b", "-backend-config=region=us-west-2"}, false},
+		{"AzurermReconfiguresWhenTheTokenFileDiffers", "azurerm", `{"backend":{"type":"azurerm","config":{"container_name":"c","oidc_token_file_path":"old"}}}`, []string{"-backend-config=container_name=c", "-backend-config=oidc_token_file_path=new"}, true},
+		{"AzurermKeepsTheStateWhenTheContainerDiffers", "azurerm", `{"backend":{"type":"azurerm","config":{"container_name":"old"}}}`, []string{"-backend-config=container_name=new"}, false},
+		{"GcsReconfiguresWhenTheCredentialsDiffer", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","credentials":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=credentials=new"}, true},
+		{"GcsKeepsTheStateWhenThePrefixDiffers", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","prefix":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=prefix=new"}, false},
+		{"LocalNeverReconfigures", "local", `{"backend":{"type":"local","config":{"path":"/old"}}}`, []string{"-backend-config=path=/new"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a pointer for the configured backend type that differs from the args
+			stack, inits := setupBackend(t, tc.backendType, tc.pointer)
+
+			// When an apply path inits the component
+			if err := stack.runTerraformInit(context.Background(), component, vars, nil, &envvars.TerraformArgs{InitArgs: tc.initArgs}, defaultInitFlags...); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+
+			// Then -reconfigure appears only for a field outside the state location
+			if got := slices.Contains(inits()[0], "-reconfigure"); got != tc.reconfigure {
+				t.Errorf("Expected -reconfigure %v, got %v in %v", tc.reconfigure, got, inits()[0])
+			}
+		})
+	}
 
 	t.Run("DoesNotReuseAPlainInitForADriftedPointer", func(t *testing.T) {
 		// Given a plain init that the cache holds
