@@ -7,7 +7,6 @@ package artifact
 
 import (
 	"archive/tar"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -53,7 +52,8 @@ func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string,
 
 // Pull puts each oci:// reference in the disk cache and returns the cache directories by registry/repository:tag.
 // It uses a valid cache entry, and removes a cache directory that is not complete.
-// It downloads and extracts each reference that has no valid cache entry, with one presenter step for each.
+// It downloads and extracts each reference that has no valid cache entry.
+// All downloads that run at the same time show one "Loading OCI sources" step.
 // If NO_CACHE is "true" or "1", it downloads each reference again, unless this builder downloaded it before.
 // Concurrent calls are safe.
 func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
@@ -73,6 +73,14 @@ func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
 		return ociArtifacts, nil
 	}
 
+	holding := false
+	acquire := func() {
+		if !holding {
+			a.loadStep.acquire()
+			holding = true
+		}
+	}
+
 	for _, ref := range slices.Sorted(maps.Keys(uniqueOCIRefs)) {
 		registry, repository, tag, err := a.ParseOCIRef(ref)
 		if err != nil {
@@ -86,12 +94,18 @@ func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
 			return nil, werror.Wrap(err, "failed to get cache directory")
 		}
 
-		if err := a.pullOne(ref, cacheKey, cacheDir, noCache); err != nil {
+		if err := a.pullOne(ref, cacheKey, cacheDir, noCache, acquire); err != nil {
+			if holding {
+				a.loadStep.release(err)
+			}
 			return nil, err
 		}
 		ociArtifacts[cacheKey] = cacheDir
 	}
 
+	if holding {
+		a.loadStep.release(nil)
+	}
 	return ociArtifacts, nil
 }
 
@@ -135,7 +149,8 @@ func (a *ArtifactBuilder) ExtractModulePath(registry, repository, tag, modulePat
 
 // pullOne downloads and extracts ref to cacheDir if cacheDir does not have a usable entry.
 // A lock for each cache key makes concurrent callers of one reference wait for one download.
-func (a *ArtifactBuilder) pullOne(ref, cacheKey, cacheDir string, noCache bool) error {
+// It calls acquire before the first download, so the caller can open the shared presenter step.
+func (a *ArtifactBuilder) pullOne(ref, cacheKey, cacheDir string, noCache bool, acquire func()) error {
 	entry, _ := a.pulls.LoadOrStore(cacheKey, &ociPull{})
 	pull := entry.(*ociPull)
 	pull.mu.Lock()
@@ -158,21 +173,42 @@ func (a *ArtifactBuilder) pullOne(ref, cacheKey, cacheDir string, noCache bool) 
 		return werror.Wrap(err, "failed to parse OCI reference %s", ref)
 	}
 
-	if err := presenter.Track(presenter.Background(), "oci:load:"+cacheKey, "Loading OCI source "+cacheKey, func(context.Context) error {
-		artifactData, digest, err := a.downloadOCIArtifact(registry, repository, tag)
-		if err != nil {
-			return werror.Wrap(err, "failed to download OCI artifact %s", ref)
-		}
-		if err := a.extractArtifactToCache(artifactData, digest, cacheDir); err != nil {
-			return werror.Wrap(err, "failed to extract artifact")
-		}
-		return nil
-	}); err != nil {
-		return err
+	acquire()
+	artifactData, digest, err := a.downloadOCIArtifact(registry, repository, tag)
+	if err != nil {
+		return werror.Wrap(err, "failed to download OCI artifact %s", ref)
+	}
+	if err := a.extractArtifactToCache(artifactData, digest, cacheDir); err != nil {
+		return werror.Wrap(err, "failed to extract artifact")
 	}
 
 	pull.downloaded = true
 	return nil
+}
+
+// acquire counts one Pull as active and opens the shared step when no other Pull holds it.
+func (s *loadStep) acquire() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == 0 {
+		_, s.end = presenter.Begin(presenter.Background(), "oci:load", "Loading OCI sources")
+	}
+	s.active++
+}
+
+// release counts one Pull as finished. It keeps the first error, and closes the shared step when
+// no other Pull holds it.
+func (s *loadStep) release(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		s.err = err
+	}
+	s.active--
+	if s.active == 0 {
+		s.end(s.err)
+		s.end, s.err = nil, nil
+	}
 }
 
 // writeCachedDigest writes digest to the digest file in cacheDir.

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -583,7 +584,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		if *downloadCount != 1 {
 			t.Errorf("Expected 1 download, got %d", *downloadCount)
 		}
-		expected := []string{"Loading OCI source registry.example.com/my-repo:v1.0.0"}
+		expected := []string{"Loading OCI sources"}
 		if !slices.Equal(*steps, expected) {
 			t.Errorf("Expected steps %v, got %v", expected, *steps)
 		}
@@ -594,12 +595,29 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("DownloadsEachReferenceOneTimeForConcurrentCalls", func(t *testing.T) {
-		// Given NO_CACHE is set and a recorder owns the terminal
+		// Given NO_CACHE is set, a recorder owns the terminal, and each download waits for the other
 		builder, mocks := setup(t)
-		downloadCount := countDownloads(t, mocks)
 		setNoCache(mocks)
 		mocks.Shims.Stat = os.Stat
 		steps := recordSteps(t)
+		data := createTestTarGz(t, map[string][]byte{"metadata.yaml": []byte("name: test\nversion: v1.0.0\n")})
+		var mu sync.Mutex
+		downloads := 0
+		bothStarted := make(chan struct{})
+		mocks.Shims.LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
+			mu.Lock()
+			downloads++
+			if downloads == 2 {
+				close(bothStarted)
+			}
+			mu.Unlock()
+			select {
+			case <-bothStarted:
+			case <-time.After(5 * time.Second):
+				return nil, errors.New("the other download did not start")
+			}
+			return io.NopCloser(bytes.NewReader(data)), nil
+		}
 
 		// When goroutines call Pull at the same time with two references
 		refs := []string{
@@ -617,19 +635,20 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		}
 		wg.Wait()
 
-		// Then it downloads each reference one time and shows one step for each
+		// Then it downloads each reference one time and shows one step
 		if err := errors.Join(errs...); err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		if *downloadCount != 2 {
-			t.Errorf("Expected 2 downloads, got %d", *downloadCount)
+		if downloads != 2 {
+			t.Errorf("Expected 2 downloads, got %d", downloads)
 		}
-		if len(*steps) != 2 {
-			t.Errorf("Expected 2 steps, got %v", *steps)
+		expected := []string{"Loading OCI sources"}
+		if !slices.Equal(*steps, expected) {
+			t.Errorf("Expected steps %v, got %v", expected, *steps)
 		}
 	})
 
-	t.Run("ShowsOneStepForEachSource", func(t *testing.T) {
+	t.Run("ShowsOneStepForManyReferences", func(t *testing.T) {
 		// Given a recorder owns the terminal
 		builder, _ := setup(t)
 		steps := recordSteps(t)
@@ -643,11 +662,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
-		// Then each source has its own step, in sorted order
-		expected := []string{
-			"Loading OCI source registry.example.com/repo-a:v1.0.0",
-			"Loading OCI source registry.example.com/repo-b:v1.0.0",
-		}
+		// Then it shows one step
+		expected := []string{"Loading OCI sources"}
 		if !slices.Equal(*steps, expected) {
 			t.Errorf("Expected steps %v, got %v", expected, *steps)
 		}
