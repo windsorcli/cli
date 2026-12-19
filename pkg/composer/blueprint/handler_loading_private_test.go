@@ -274,6 +274,20 @@ func TestPinnedSourceURL(t *testing.T) {
 		}
 	})
 
+	t.Run("RefTagLoadsAsDeclared", func(t *testing.T) {
+		// Given a source whose ref.tag differs from the tag in its URL
+		handler, resolves := setup(t, true)
+		src := blueprintv1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core:latest", Ref: blueprintv1alpha1.Reference{Tag: "v1"}}
+
+		// When the handler picks the URL to load
+		got, err := handler.pinnedSourceURL(src)
+
+		// Then it loads as declared, since the digest would belong to the wrong tag
+		if err != nil || got != src.Url || *resolves != 0 {
+			t.Errorf("Unexpected result %q %v, resolves %d", got, err, *resolves)
+		}
+	})
+
 	t.Run("UnresolvableTagNamesTheSource", func(t *testing.T) {
 		// Given a registry that cannot resolve the tag
 		handler, _ := setup(t, true)

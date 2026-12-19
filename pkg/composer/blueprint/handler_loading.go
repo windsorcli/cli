@@ -311,11 +311,11 @@ func (h *BaseBlueprintHandler) loadLocalTemplate() error {
 // pinnedSourceURL returns the URL that the loader reads for src. Without SetPinSourceDigests it is src.Url.
 // With it, a source whose URL has a tag or no reference resolves to a digest, and the loader reads
 // oci://<repository>@sha256:<hex>, so the cache and the values come from that artifact.
-// A source with ref.semver or ref.commit, or a URL that has a digest, loads as declared. A URL that does not parse loads as declared too, and the loader reports it.
+// A source with ref.semver, ref.commit or ref.tag, or a URL that has a digest, loads as declared. A URL that does not parse loads as declared too, and the loader reports it.
 // The method records the declared URL and the digest for applySourcePins.
 // It does not fall back to a cached digest: a tag that cannot resolve returns an error that names src.
 func (h *BaseBlueprintHandler) pinnedSourceURL(src blueprintv1alpha1.Source) (string, error) {
-	if !h.pinSourceDigests || src.Ref.SemVer != "" || src.Ref.Commit != "" {
+	if !h.pinSourceDigests || src.Ref.SemVer != "" || src.Ref.Commit != "" || src.Ref.Tag != "" {
 		return src.Url, nil
 	}
 	registry, repository, tag, err := h.artifactBuilder.ParseOCIRef(src.Url)

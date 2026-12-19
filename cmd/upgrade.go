@@ -106,7 +106,6 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 		}
 
 		proj.SetToolRequirements(tools.AllRequirements())
-		proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
 		if err := proj.Initialize(false); err != nil {
 			return err
 		}
