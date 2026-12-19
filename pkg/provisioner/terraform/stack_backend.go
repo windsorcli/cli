@@ -8,6 +8,7 @@ package terraform
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -205,7 +206,8 @@ func (s *TerraformStack) kubernetesPointerLocation(terraformVars map[string]stri
 
 // backendConfigDrift reports whether the backend pointer of a component differs from the generated
 // backend-config args in a field that is not part of the state location. The bool is false when the
-// pointer is missing, does not parse, or names another backend type than the configured one.
+// pointer is missing, does not parse, or the configured or pointer backend is not kubernetes. Other
+// backends have location fields, such as bucket and region, that this check does not list.
 // It compares each top-level field that the args set once with a scalar value. It ignores the
 // namespace, secret suffix, key fields, and any field the args do not set. A null or missing pointer
 // field differs from a set arg. A relative path in the args equals the absolute form of the path in
@@ -228,7 +230,7 @@ func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, ter
 			Config map[string]any `json:"config"`
 		} `json:"backend"`
 	}
-	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type == "" || pointer.Backend.Type != s.runtime.ConfigHandler.GetTerraformBackendType() {
+	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type != "kubernetes" || s.runtime.ConfigHandler.GetTerraformBackendType() != "kubernetes" {
 		return false
 	}
 	counts := map[string]int{}
@@ -316,10 +318,11 @@ func sameBackendValue(pointerValue, argValue, dir string) bool {
 		return false
 	}
 	resolve := func(value string) string {
-		if filepath.IsAbs(value) {
-			return filepath.Clean(value)
+		value = filepath.ToSlash(value)
+		if filepath.IsAbs(value) || path.IsAbs(value) {
+			return path.Clean(value)
 		}
-		return filepath.Join(dir, value)
+		return path.Join(filepath.ToSlash(dir), value)
 	}
 	return resolve(pointerValue) == resolve(argValue)
 }
