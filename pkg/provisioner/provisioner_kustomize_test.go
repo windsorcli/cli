@@ -1469,3 +1469,27 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 		}
 	})
 }
+
+func TestProvisioner_SourceDigestInCluster(t *testing.T) {
+	t.Run("ReadsTheOCIRepositoryOfTheGitopsNamespace", func(t *testing.T) {
+		// Given a kubernetes manager that holds a digest for the source
+		mocks := setupProvisionerMocks(t)
+		var gotName, gotNamespace string
+		mocks.KubernetesManager.GetOCIRepositoryDigestFunc = func(name, namespace string) (string, error) {
+			gotName, gotNamespace = name, namespace
+			return "sha256:abc", nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
+
+		// When the digest of the source is read
+		got, err := prov.SourceDigestInCluster("core")
+
+		// Then the manager reads the OCIRepository of that name and returns its digest
+		if err != nil || got != "sha256:abc" {
+			t.Fatalf("Expected sha256:abc, got %q (%v)", got, err)
+		}
+		if gotName != "core" || gotNamespace == "" {
+			t.Errorf("Unexpected read %q in %q", gotName, gotNamespace)
+		}
+	})
+}

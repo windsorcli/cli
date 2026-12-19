@@ -46,6 +46,12 @@ type stepProgress struct {
 // Public Methods
 // =============================================================================
 
+// SourceDigestInCluster returns the digest that spec.ref.digest holds on the OCIRepository of the named source.
+// It returns an empty string when the cluster has no such OCIRepository or the OCIRepository has no digest.
+func (i *Provisioner) SourceDigestInCluster(name string) (string, error) {
+	return i.KubernetesManager.GetOCIRepositoryDigest(name, i.fluxNamespace())
+}
+
 // ApplyKustomize applies one kustomization to the cluster and places its secrets and ConfigMaps.
 // It filters the blueprint to that kustomization and keeps the sources, so Flux creates the correct source.
 // It resolves the secrets and ConfigMaps, applies the kustomization, places them, and waits until it is Ready.

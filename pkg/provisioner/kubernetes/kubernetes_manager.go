@@ -50,6 +50,7 @@ type KubernetesManager interface {
 	GetHelmReleasesForKustomization(name, namespace string) ([]helmv2.HelmRelease, error)
 	GetKustomizationReadiness(names []string) (map[string]bool, error)
 	KustomizationExists(name, namespace string) (bool, error)
+	GetOCIRepositoryDigest(name, namespace string) (string, error)
 	GetKustomization(name, namespace string) (*kustomizev1.Kustomization, error)
 	NamespaceExists(name string) (bool, error)
 	GetKustomizationInventory(name, namespace string) ([]InventoryEntry, error)

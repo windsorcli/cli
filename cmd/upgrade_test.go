@@ -483,6 +483,27 @@ func TestUpgradeCmd_Latest(t *testing.T) {
 		}
 	})
 
+	t.Run("TurnsDigestPinningOn", func(t *testing.T) {
+		// Given a handler that records the pin setting
+		mocks := setupUpgradeTest(t)
+		pinned := false
+		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
+		proj := newApplyAllProject(mocks)
+
+		// When running bare upgrade
+		cmd := createTestUpgradeCmd()
+		ctx := stdcontext.WithValue(stdcontext.Background(), cliCmd.ProjectOverridesKey, proj)
+		cmd.SetContext(ctx)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the handler resolves and pins the digest of each source
+		if !pinned {
+			t.Error("Expected SetPinSourceDigests(true)")
+		}
+	})
+
 	t.Run("ReportsWhenAlreadyLatest", func(t *testing.T) {
 		// Given nothing newer is available
 		mocks := setupUpgradeTest(t)

@@ -10,6 +10,7 @@ type MockBlueprintHandler struct {
 	SetSkipValidationFunc            func(skip bool)
 	SetAllowUninitializedFunc        func(allow bool)
 	SetPinSourceDigestsFunc          func(pin bool)
+	SetSourceDigestLookupFunc        func(lookup func(name string) (string, error))
 	WriteFunc                        func(overwrite ...bool) error
 	RetargetSourceFunc               func(name, url string) (string, error)
 	UpgradeSourcesToLatestFunc       func() ([]SourceUpgrade, error)
@@ -73,6 +74,13 @@ func (m *MockBlueprintHandler) SetAllowUninitialized(allow bool) {
 func (m *MockBlueprintHandler) SetPinSourceDigests(pin bool) {
 	if m.SetPinSourceDigestsFunc != nil {
 		m.SetPinSourceDigestsFunc(pin)
+	}
+}
+
+// SetSourceDigestLookup calls the mock SetSourceDigestLookupFunc if set.
+func (m *MockBlueprintHandler) SetSourceDigestLookup(lookup func(name string) (string, error)) {
+	if m.SetSourceDigestLookupFunc != nil {
+		m.SetSourceDigestLookupFunc(lookup)
 	}
 }
 

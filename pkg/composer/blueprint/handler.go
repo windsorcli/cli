@@ -46,6 +46,7 @@ type BaseBlueprintHandler struct {
 	skipValidation         bool
 	allowUninitialized     bool
 	pinSourceDigests       bool
+	sourceDigestLookup     func(name string) (string, error)
 	pinsMu                 sync.Mutex
 	sourcePins             map[string]sourcePin
 }
@@ -76,6 +77,7 @@ type BlueprintHandler interface {
 	SetSkipValidation(skip bool)
 	SetAllowUninitialized(allow bool)
 	SetPinSourceDigests(pin bool)
+	SetSourceDigestLookup(lookup func(name string) (string, error))
 	Write(overwrite ...bool) error
 	RetargetSource(name, url string) (string, error)
 	UpgradeSourcesToLatest() ([]SourceUpgrade, error)
@@ -210,6 +212,14 @@ func (h *BaseBlueprintHandler) SetAllowUninitialized(allow bool) {
 // Apply, up, bootstrap, and upgrade set it. A source that cannot resolve makes LoadBlueprint fail.
 func (h *BaseBlueprintHandler) SetPinSourceDigests(pin bool) {
 	h.pinSourceDigests = pin
+}
+
+// SetSourceDigestLookup sets a function that returns the digest that the cluster already runs for a source.
+// With SetPinSourceDigests, LoadBlueprint calls it for each source that it would pin, and it pulls the digest that the function returns.
+// An empty digest means the cluster has none, and LoadBlueprint resolves the tag. An error stops LoadBlueprint.
+// Commands that must not move a source, such as apply kustomize, set it.
+func (h *BaseBlueprintHandler) SetSourceDigestLookup(lookup func(name string) (string, error)) {
+	h.sourceDigestLookup = lookup
 }
 
 // SetSkipValidation turns off structural validation and the uninitialized-context check in

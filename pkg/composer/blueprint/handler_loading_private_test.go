@@ -368,3 +368,115 @@ func TestLoadSources_PinFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestPinnedSourceURL_DigestLookup(t *testing.T) {
+	const clusterDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const tagDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	src := blueprintv1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.5.0"}
+	setup := func(t *testing.T, lookup func(string) (string, error)) (*BaseBlueprintHandler, *int) {
+		t.Helper()
+		mocks := setupHandlerMocks(t)
+		resolves := 0
+		mocks.ArtifactBuilder.ParseOCIRefFunc = (&artifact.ArtifactBuilder{}).ParseOCIRef
+		mocks.ArtifactBuilder.ResolveDigestFunc = func(string) (string, error) {
+			resolves++
+			return tagDigest, nil
+		}
+		handler := NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder)
+		handler.sourcePins = make(map[string]sourcePin)
+		handler.SetPinSourceDigests(true)
+		handler.SetSourceDigestLookup(lookup)
+		return handler, &resolves
+	}
+
+	t.Run("UsesTheDigestOfTheClusterAndResolvesNoTag", func(t *testing.T) {
+		// Given a cluster that runs a digest for the source
+		handler, resolves := setup(t, func(name string) (string, error) { return clusterDigest, nil })
+
+		// When the handler picks the URL to load
+		got, err := handler.pinnedSourceURL(src)
+
+		// Then it loads that digest, resolves no tag, and records the pin
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if want := "oci://ghcr.io/windsorcli/core@" + clusterDigest; got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+		if *resolves != 0 {
+			t.Errorf("Expected no tag resolve, got %d", *resolves)
+		}
+		if pin := handler.sourcePins["core"]; pin.url != src.Url || pin.digest != clusterDigest {
+			t.Errorf("Unexpected pin %+v", pin)
+		}
+	})
+
+	t.Run("ResolvesTheTagWhenTheClusterHasNoDigest", func(t *testing.T) {
+		// Given a cluster that has no digest for the source
+		handler, resolves := setup(t, func(name string) (string, error) { return "", nil })
+
+		// When the handler picks the URL to load
+		got, err := handler.pinnedSourceURL(src)
+
+		// Then it resolves the tag as a full apply does
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if want := "oci://ghcr.io/windsorcli/core@" + tagDigest; got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+		if *resolves != 1 {
+			t.Errorf("Expected one resolve, got %d", *resolves)
+		}
+	})
+
+	t.Run("StopsWhenTheLookupFails", func(t *testing.T) {
+		// Given a lookup that cannot read the cluster
+		handler, resolves := setup(t, func(name string) (string, error) { return "", errors.New("cluster unreachable") })
+
+		// When the handler picks the URL to load
+		_, err := handler.pinnedSourceURL(src)
+
+		// Then it returns an error that names the source and does not resolve the tag
+		if err == nil || !strings.Contains(err.Error(), "'core'") {
+			t.Fatalf("Expected an error that names core, got %v", err)
+		}
+		if *resolves != 0 {
+			t.Errorf("Expected no tag resolve, got %d", *resolves)
+		}
+	})
+
+	t.Run("StopsWhenNoDigestAndTheTagDoesNotResolve", func(t *testing.T) {
+		// Given a cluster without a digest and a registry that cannot resolve the tag
+		handler, _ := setup(t, func(name string) (string, error) { return "", nil })
+		handler.artifactBuilder.(*artifact.MockArtifact).ResolveDigestFunc = func(string) (string, error) {
+			return "", errors.New("unreachable")
+		}
+
+		// When the handler picks the URL to load
+		_, err := handler.pinnedSourceURL(src)
+
+		// Then it returns an error and does not fall back to the cache
+		if err == nil || !strings.Contains(err.Error(), "'core'") {
+			t.Fatalf("Expected an error that names core, got %v", err)
+		}
+	})
+
+	t.Run("SkipsTheLookupForADigestURL", func(t *testing.T) {
+		// Given a source that a bare digest holds
+		called := false
+		handler, _ := setup(t, func(name string) (string, error) { called = true; return clusterDigest, nil })
+		held := blueprintv1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core@" + tagDigest}
+
+		// When the handler picks the URL to load
+		got, err := handler.pinnedSourceURL(held)
+
+		// Then it loads the URL as declared and does not call the lookup
+		if err != nil || got != held.Url {
+			t.Fatalf("Expected %q, got %q (%v)", held.Url, got, err)
+		}
+		if called {
+			t.Error("Expected no lookup")
+		}
+	})
+}

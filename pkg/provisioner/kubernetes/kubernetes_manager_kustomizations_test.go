@@ -2410,3 +2410,79 @@ func TestBaseKubernetesManager_GetKustomization(t *testing.T) {
 		}
 	})
 }
+
+func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
+	setup := func(t *testing.T, get func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error)) *kubernetes.BaseKubernetesManager {
+		t.Helper()
+		m := setupKubernetesMocks(t)
+		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = get
+		return kubernetes.NewKubernetesManager(m.KubernetesClient, m.ConfigHandler)
+	}
+
+	t.Run("ReturnsSpecRefDigest", func(t *testing.T) {
+		// Given an OCIRepository that has a digest
+		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			if gvr.Resource != "ocirepositories" || ns != "flux-system" || name != "core" {
+				t.Errorf("Unexpected read %v %s/%s", gvr, ns, name)
+			}
+			return &unstructured.Unstructured{Object: map[string]any{
+				"spec": map[string]any{"ref": map[string]any{"digest": "sha256:abc"}},
+			}}, nil
+		})
+
+		// When reading its digest
+		got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+
+		// Then it returns the digest
+		if err != nil || got != "sha256:abc" {
+			t.Errorf("Expected sha256:abc, got %q (%v)", got, err)
+		}
+	})
+
+	t.Run("ReturnsEmptyWhenTheOCIRepositoryHasNoDigest", func(t *testing.T) {
+		// Given an OCIRepository that has a tag only
+		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return &unstructured.Unstructured{Object: map[string]any{
+				"spec": map[string]any{"ref": map[string]any{"tag": "v0.5.0"}},
+			}}, nil
+		})
+
+		// When reading its digest
+		got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+
+		// Then the digest is empty
+		if err != nil || got != "" {
+			t.Errorf("Expected an empty digest, got %q (%v)", got, err)
+		}
+	})
+
+	t.Run("ReturnsEmptyWhenTheOCIRepositoryIsAbsent", func(t *testing.T) {
+		// Given a cluster that has no such OCIRepository
+		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return nil, apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+		})
+
+		// When reading its digest
+		got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+
+		// Then the digest is empty and there is no error
+		if err != nil || got != "" {
+			t.Errorf("Expected an empty digest, got %q (%v)", got, err)
+		}
+	})
+
+	t.Run("ReturnsAnErrorWhenTheReadFails", func(t *testing.T) {
+		// Given a cluster that cannot be reached
+		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return nil, errors.New("connection refused")
+		})
+
+		// When reading its digest
+		_, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+
+		// Then it returns the error
+		if err == nil {
+			t.Error("Expected an error")
+		}
+	})
+}

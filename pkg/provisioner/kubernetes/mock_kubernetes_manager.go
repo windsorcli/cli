@@ -32,6 +32,7 @@ type MockKubernetesManager struct {
 	GetHelmReleasesForKustomizationFunc func(name, namespace string) ([]helmv2.HelmRelease, error)
 	KustomizationExistsFunc             func(name, namespace string) (bool, error)
 	GetKustomizationFunc                func(name, namespace string) (*kustomizev1.Kustomization, error)
+	GetOCIRepositoryDigestFunc          func(name, namespace string) (string, error)
 	NamespaceExistsFunc                 func(name string) (bool, error)
 	GetKustomizationInventoryFunc       func(name, namespace string) ([]InventoryEntry, error)
 	WaitForKubernetesHealthyFunc        func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error
@@ -176,6 +177,14 @@ func (m *MockKubernetesManager) GetKustomization(name, namespace string) (*kusto
 		return m.GetKustomizationFunc(name, namespace)
 	}
 	return nil, nil
+}
+
+// GetOCIRepositoryDigest implements KubernetesManager interface
+func (m *MockKubernetesManager) GetOCIRepositoryDigest(name, namespace string) (string, error) {
+	if m.GetOCIRepositoryDigestFunc != nil {
+		return m.GetOCIRepositoryDigestFunc(name, namespace)
+	}
+	return "", nil
 }
 
 // NamespaceExists implements KubernetesManager interface

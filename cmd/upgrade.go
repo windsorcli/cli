@@ -90,6 +90,7 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 		if err != nil {
 			return err
 		}
+		proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
 
 		interactive := !upgradeYes && upgradeStdinIsTerminal()
 		if !upgradeYes && !interactive {
