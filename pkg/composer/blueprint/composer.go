@@ -258,8 +258,10 @@ func (c *BaseBlueprintComposer) applyUserBlueprint(result *blueprintv1alpha1.Blu
 }
 
 // dropEmptyCompositionFragments removes template/expr parsing placeholders and empty entries
-// left after facet processing: empty Components, empty-key and empty-value Substitutions/Inputs,
-// and recursively in nested maps and slices. These should not appear in the final composed blueprint.
+// left after facet processing: empty Components, empty-key Substitutions and ConfigMaps entries,
+// and empty-key and empty-value Terraform Inputs, recursively in nested maps and slices. A
+// substitution or ConfigMap value that is an empty string stays, because a Kustomization in strict
+// mode fails on a variable that has no key.
 func (c *BaseBlueprintComposer) dropEmptyCompositionFragments(blueprint *blueprintv1alpha1.Blueprint) {
 	if blueprint == nil {
 		return
@@ -276,7 +278,7 @@ func (c *BaseBlueprintComposer) dropEmptyCompositionFragments(blueprint *bluepri
 		blueprint.Kustomizations[i].Components = components[:n]
 
 		if blueprint.Kustomizations[i].Substitutions != nil {
-			pruneEmptyValue(blueprint.Kustomizations[i].Substitutions)
+			delete(blueprint.Kustomizations[i].Substitutions, "")
 		}
 	}
 	for i := range blueprint.TerraformComponents {
@@ -285,13 +287,11 @@ func (c *BaseBlueprintComposer) dropEmptyCompositionFragments(blueprint *bluepri
 		}
 	}
 	if blueprint.Substitutions != nil {
-		pruneEmptyValue(blueprint.Substitutions)
+		delete(blueprint.Substitutions, "")
 	}
 	if blueprint.ConfigMaps != nil {
 		for _, m := range blueprint.ConfigMaps {
-			if m != nil {
-				pruneEmptyValue(m)
-			}
+			delete(m, "")
 		}
 	}
 }
