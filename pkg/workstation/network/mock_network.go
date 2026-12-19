@@ -24,6 +24,7 @@ type MockNetworkManager struct {
 	FlushDNSFunc                 func() error
 	NeedsPrivilegeForClusterFunc func() bool
 	NeedsPrivilegeForDNSFunc     func() bool
+	GuestNetworkReadyFunc        func() bool
 	IsHostRouteInstalledFunc     func() bool
 	IsResolverInstalledFunc      func() bool
 	DNSChangedFunc               func() bool
@@ -104,6 +105,14 @@ func (m *MockNetworkManager) NeedsPrivilegeForCluster() bool {
 		return m.NeedsPrivilegeForClusterFunc()
 	}
 	return false
+}
+
+// GuestNetworkReady calls the custom GuestNetworkReadyFunc if provided. Otherwise it returns true.
+func (m *MockNetworkManager) GuestNetworkReady() bool {
+	if m.GuestNetworkReadyFunc != nil {
+		return m.GuestNetworkReadyFunc()
+	}
+	return true
 }
 
 // NeedsPrivilegeForDNS calls the custom NeedsPrivilegeForDNSFunc if provided.

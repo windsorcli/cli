@@ -671,6 +671,24 @@ func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 		}
 	})
 
+	t.Run("DoesNothingWhenGuestNetworkIsNotReady", func(t *testing.T) {
+		// Given a first run: a missing host route, no Docker bridge yet, and no cached sudo
+		mocks, ws, calls := setup(t, "kubernetes", true)
+		mocks.NetworkManager.GuestNetworkReadyFunc = func() bool { return false }
+		t.Cleanup(workstation.SetCanElevateNonInteractivelyForTest(func(_ shell.Shell) bool { return false }))
+
+		// When the route check runs
+		reachable, err := ws.RestoreClusterRoute(context.Background())
+
+		// Then it continues without network calls or deferred work
+		if err != nil || !reachable {
+			t.Fatalf("Expected reachable and no error, got %v, %v", reachable, err)
+		}
+		if len(*calls) != 0 || ws.DeferredWork() != nil {
+			t.Errorf("Expected no calls and no deferred work, got %v, %v", *calls, ws.DeferredWork())
+		}
+	})
+
 	t.Run("AddsRouteWhenElevationNeedsNoPrompt", func(t *testing.T) {
 		// Given a missing host route and cached sudo credentials
 		_, ws, calls := setup(t, "kubernetes", true)
