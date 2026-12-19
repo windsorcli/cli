@@ -20,6 +20,7 @@ import (
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -49,6 +50,13 @@ var kustomizationsGVR = schema.GroupVersionResource{
 	Group:    "kustomize.toolkit.fluxcd.io",
 	Version:  "v1",
 	Resource: "kustomizations",
+}
+
+// ociRepositoriesGVR is the Flux OCIRepository resource.
+var ociRepositoriesGVR = schema.GroupVersionResource{
+	Group:    "source.toolkit.fluxcd.io",
+	Version:  "v1",
+	Resource: "ocirepositories",
 }
 
 const (
@@ -463,6 +471,25 @@ func (k *BaseKubernetesManager) GetKustomization(name, namespace string) (*kusto
 		return nil, werror.Wrap(err, "failed to convert kustomization %q", name)
 	}
 	return &kustomization, nil
+}
+
+// GetOCIRepositoryDigest returns spec.url and spec.ref.digest of the OCIRepository with the given name in the given namespace.
+// It returns empty strings when the OCIRepository does not exist, when its CRD is absent, or when it has no digest.
+// Any other read error returns an error.
+func (k *BaseKubernetesManager) GetOCIRepositoryDigest(name, namespace string) (string, string, error) {
+	obj, err := k.client.GetResource(ociRepositoriesGVR, namespace, name)
+	if err != nil {
+		if isNotFoundError(err) || apierrors.IsNotFound(err) {
+			return "", "", nil
+		}
+		return "", "", werror.Wrap(err, "failed to read OCIRepository %q", name)
+	}
+	if obj == nil {
+		return "", "", nil
+	}
+	url, _, _ := unstructured.NestedString(obj.UnstructuredContent(), "spec", "url")
+	digest, _, _ := unstructured.NestedString(obj.UnstructuredContent(), "spec", "ref", "digest")
+	return url, digest, nil
 }
 
 // =============================================================================

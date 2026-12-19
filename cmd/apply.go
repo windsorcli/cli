@@ -171,7 +171,7 @@ windsor apply k8s dns`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		proj, err := prepareProject(cmd, tools.Requirements{Secrets: true, Kubelogin: true})
+		proj, err := prepareProjectKeepingPins(cmd, tools.Requirements{Secrets: true, Kubelogin: true})
 		if err != nil {
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
@@ -45,6 +46,17 @@ type stepProgress struct {
 // =============================================================================
 // Public Methods
 // =============================================================================
+
+// SourceDigestInCluster returns the digest that spec.ref.digest holds on the OCIRepository of the named source.
+// It returns an empty string when the cluster has no such OCIRepository, the OCIRepository has no digest,
+// or its URL is not repository (a URL without a tag). A trailing slash does not matter.
+func (i *Provisioner) SourceDigestInCluster(name, repository string) (string, error) {
+	url, digest, err := i.KubernetesManager.GetOCIRepositoryDigest(name, i.fluxNamespace())
+	if err != nil || strings.TrimSuffix(url, "/") != strings.TrimSuffix(repository, "/") {
+		return "", err
+	}
+	return digest, nil
+}
 
 // ApplyKustomize applies one kustomization to the cluster and places its secrets and ConfigMaps.
 // It filters the blueprint to that kustomization and keeps the sources, so Flux creates the correct source.

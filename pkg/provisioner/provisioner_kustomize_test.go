@@ -1469,3 +1469,46 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 		}
 	})
 }
+
+func TestProvisioner_SourceDigestInCluster(t *testing.T) {
+	const repository = "oci://ghcr.io/windsorcli/core"
+	setup := func(t *testing.T, url string) (*provisioner.Provisioner, *string, *string) {
+		t.Helper()
+		mocks := setupProvisionerMocks(t)
+		gotName, gotNamespace := new(string), new(string)
+		mocks.KubernetesManager.GetOCIRepositoryDigestFunc = func(name, namespace string) (string, string, error) {
+			*gotName, *gotNamespace = name, namespace
+			return url, "sha256:abc", nil
+		}
+		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager}), gotName, gotNamespace
+	}
+
+	t.Run("ReadsTheOCIRepositoryOfTheGitopsNamespace", func(t *testing.T) {
+		// Given a cluster OCIRepository of the same repository that holds a digest
+		prov, gotName, gotNamespace := setup(t, repository)
+
+		// When the digest of the source is read
+		got, err := prov.SourceDigestInCluster("core", repository)
+
+		// Then the manager reads the OCIRepository of that name and returns its digest
+		if err != nil || got != "sha256:abc" {
+			t.Fatalf("Expected sha256:abc, got %q (%v)", got, err)
+		}
+		if *gotName != "core" || *gotNamespace == "" {
+			t.Errorf("Unexpected read %q in %q", *gotName, *gotNamespace)
+		}
+	})
+
+	t.Run("ReturnsEmptyWhenTheClusterURLIsAnotherRepository", func(t *testing.T) {
+		// Given a cluster OCIRepository that points at another repository
+		prov, _, _ := setup(t, "oci://ghcr.io/other/core")
+
+		// When the digest of the source is read
+		got, err := prov.SourceDigestInCluster("core", repository)
+
+		// Then the digest is empty, so the caller resolves the tag
+		if err != nil || got != "" {
+			t.Errorf("Expected an empty digest, got %q (%v)", got, err)
+		}
+	})
+}

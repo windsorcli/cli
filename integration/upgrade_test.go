@@ -5,11 +5,16 @@ package integration
 
 import (
 	"archive/tar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/integration/helpers"
 )
 
@@ -179,8 +184,9 @@ func TestUpgrade_RetargetRegeneratesTerraformModules(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "upgrade-retarget")
 	helpers.MarkAsGitRepo(t, dir)
-	seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
-	seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
+	reg := serveCore(t, dir, "v0.1.0", "v0.2.0")
+	reg.seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
+	reg.seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
 	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -189,7 +195,7 @@ func TestUpgrade_RetargetRegeneratesTerraformModules(t *testing.T) {
 
 	// The retarget moves core to a version that renames the module input. The shim must load the
 	// new version's module before terraform runs; a missing cluster fails the command later.
-	_, stderr, _ := helpers.RunCLI(dir, []string{"upgrade", "--source", "core=oci://ghcr.io/windsorcli/core:v0.2.0", "--yes"}, env)
+	_, stderr, _ := helpers.RunCLI(dir, []string{"upgrade", "--source", "core=oci://" + reg.host + "/windsorcli/core:v0.2.0", "--yes"}, env)
 
 	shimDir := filepath.Join(dir, ".windsor", "contexts", "local", "terraform", "cni", "demo")
 	mainTf, err := os.ReadFile(filepath.Join(shimDir, "main.tf"))
@@ -212,9 +218,10 @@ func TestUpgrade_SourceReportsChangelogOfNewVersion(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "upgrade-retarget")
 	helpers.MarkAsGitRepo(t, dir)
-	seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
-	seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
-	seedCoreMetadata(t, dir, "v0.2.0", "name: core\nversion: v0.2.0\nchangelogUrl: https://github.com/windsorcli/core/releases\n")
+	reg := serveCore(t, dir, "v0.1.0", "v0.2.0")
+	reg.seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
+	reg.seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
+	reg.seedCoreMetadata(t, dir, "v0.2.0", "name: core\nversion: v0.2.0\nchangelogUrl: https://github.com/windsorcli/core/releases\n")
 	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -222,7 +229,7 @@ func TestUpgrade_SourceReportsChangelogOfNewVersion(t *testing.T) {
 	seedUpgradeKubeconfig(t, dir)
 
 	// The new version sets changelogUrl, so upgrade reports it before reconcile fails without a cluster.
-	_, stderr, _ := helpers.RunCLI(dir, []string{"upgrade", "--source", "core=oci://ghcr.io/windsorcli/core:v0.2.0", "--yes"}, env)
+	_, stderr, _ := helpers.RunCLI(dir, []string{"upgrade", "--source", "core=oci://" + reg.host + "/windsorcli/core:v0.2.0", "--yes"}, env)
 	if !strings.Contains(string(stderr), "See https://github.com/windsorcli/core/releases for the changes in core.") {
 		t.Errorf("expected the changelog of core v0.2.0, got: %s", stderr)
 	}
@@ -232,9 +239,10 @@ func TestUpgrade_SourceReportsNoChangelogWhenMetadataSetsNone(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "upgrade-retarget")
 	helpers.MarkAsGitRepo(t, dir)
-	seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
-	seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
-	seedCoreMetadata(t, dir, "v0.2.0", "name: core\nversion: v0.2.0\n")
+	reg := serveCore(t, dir, "v0.1.0", "v0.2.0")
+	reg.seedCoreArtifact(t, dir, "v0.1.0", "cluster_endpoint")
+	reg.seedCoreArtifact(t, dir, "v0.2.0", "k8s_service_host")
+	reg.seedCoreMetadata(t, dir, "v0.2.0", "name: core\nversion: v0.2.0\n")
 	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
 		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
 	}
@@ -242,7 +250,7 @@ func TestUpgrade_SourceReportsNoChangelogWhenMetadataSetsNone(t *testing.T) {
 	seedUpgradeKubeconfig(t, dir)
 
 	// The new version sets no changelogUrl, so upgrade prints no changelog line.
-	stdout, stderr, _ := helpers.RunCLI(dir, []string{"upgrade", "--source", "core=oci://ghcr.io/windsorcli/core:v0.2.0", "--yes"}, env)
+	stdout, stderr, _ := helpers.RunCLI(dir, []string{"upgrade", "--source", "core=oci://" + reg.host + "/windsorcli/core:v0.2.0", "--yes"}, env)
 	if !strings.Contains(string(stdout), "Retargeted core") {
 		t.Fatalf("expected the retarget report, got stdout: %s\nstderr: %s", stdout, stderr)
 	}
@@ -449,12 +457,81 @@ func TestUpgradeNode_RejectsInvalidRebootMode(t *testing.T) {
 	}
 }
 
-// seedCoreArtifact writes a cached ghcr.io/windsorcli/core artifact at tag into the project's OCI
-// cache. The artifact holds one module, terraform/cni/demo, that declares the variable named by
-// variable. A cache hit lets the test retarget between versions without a registry.
-func seedCoreArtifact(t *testing.T, dir, tag, variable string) {
+// coreRegistry is a local registry that serves the core tags of a test, with the digest of each tag.
+type coreRegistry struct {
+	host    string
+	digests map[string]string
+}
+
+// serveCore starts a local registry that serves each tag as core, and points the template blueprint of the
+// project at it. A pinned load resolves each tag against this registry, so it needs no network.
+func serveCore(t *testing.T, dir string, tags ...string) *coreRegistry {
 	t.Helper()
-	cacheDir := filepath.Join(dir, ".windsor", "cache", "oci", "ghcr.io_windsorcli_core_"+tag)
+	server := httptest.NewServer(registry.New())
+	t.Cleanup(server.Close)
+	reg := &coreRegistry{host: strings.TrimPrefix(server.URL, "http://"), digests: make(map[string]string)}
+	for _, tag := range tags {
+		img, err := random.Image(64, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref, err := name.ParseReference(reg.host + "/windsorcli/core:" + tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.Write(ref, img); err != nil {
+			t.Fatalf("push core:%s: %v", tag, err)
+		}
+		digest, err := img.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg.digests[tag] = digest.String()
+	}
+	blueprintPath := filepath.Join(dir, "contexts", "_template", "blueprint.yaml")
+	data, err := os.ReadFile(blueprintPath)
+	if err != nil {
+		t.Fatalf("read blueprint: %v", err)
+	}
+	if err := os.WriteFile(blueprintPath, []byte(strings.ReplaceAll(string(data), "ghcr.io/windsorcli/core", reg.host+"/windsorcli/core")), 0644); err != nil {
+		t.Fatalf("write blueprint: %v", err)
+	}
+	return reg
+}
+
+// coreCacheDirs returns the cache directories of core at tag: one keyed by the tag and one by its digest.
+func (r *coreRegistry) coreCacheDirs(dir, tag string) []string {
+	key := strings.NewReplacer("/", "_", ":", "_", "@", "_")
+	root := filepath.Join(dir, ".windsor", "cache", "oci")
+	return []string{
+		filepath.Join(root, key.Replace(r.host+"/windsorcli/core:"+tag)),
+		filepath.Join(root, key.Replace(r.host+"/windsorcli/core@"+r.digests[tag])),
+	}
+}
+
+// seedCoreArtifact writes a cached core artifact at tag into the project's OCI cache, under the tag and the digest.
+// It has one terraform module whose only variable is variable. A load reads the cache and pulls nothing.
+func (r *coreRegistry) seedCoreArtifact(t *testing.T, dir, tag, variable string) {
+	t.Helper()
+	for _, cacheDir := range r.coreCacheDirs(dir, tag) {
+		writeCoreArtifact(t, cacheDir, tag, variable)
+	}
+}
+
+// seedCoreMetadata writes content as the metadata.yaml of the cached core artifact at tag, where a
+// pull extracts it.
+func (r *coreRegistry) seedCoreMetadata(t *testing.T, dir, tag, content string) {
+	t.Helper()
+	for _, cacheDir := range r.coreCacheDirs(dir, tag) {
+		if err := os.WriteFile(filepath.Join(cacheDir, "metadata.yaml"), []byte(content), 0644); err != nil {
+			t.Fatalf("write metadata.yaml: %v", err)
+		}
+	}
+}
+
+// writeCoreArtifact writes an artifact.tar into cacheDir.
+func writeCoreArtifact(t *testing.T, cacheDir, tag, variable string) {
+	t.Helper()
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		t.Fatalf("create cache dir: %v", err)
 	}
@@ -479,16 +556,6 @@ func seedCoreArtifact(t *testing.T, dir, tag, variable string) {
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatalf("close artifact.tar: %v", err)
-	}
-}
-
-// seedCoreMetadata writes content as the metadata.yaml of the cached core artifact at tag, where a
-// pull extracts it.
-func seedCoreMetadata(t *testing.T, dir, tag, content string) {
-	t.Helper()
-	path := filepath.Join(dir, ".windsor", "cache", "oci", "ghcr.io_windsorcli_core_"+tag, "metadata.yaml")
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatalf("write metadata.yaml: %v", err)
 	}
 }
 

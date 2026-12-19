@@ -823,6 +823,66 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		}
 	})
 
+	t.Run("PinsSourcesToTheDigestOfTheCluster", func(t *testing.T) {
+		// Given a cluster whose OCIRepository of core has a digest
+		mocks := setupApplyTest(t)
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "my-app"}}}
+		}
+		mocks.KubernetesManager.GetOCIRepositoryDigestFunc = func(name, namespace string) (string, string, error) {
+			return "oci://ghcr.io/windsorcli/core", "sha256:abc", nil
+		}
+		pinned := false
+		var lookup func(string, string) (string, error)
+		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
+		mocks.BlueprintHandler.SetSourceDigestLookupFunc = func(l func(string, string) (string, error)) { lookup = l }
+		loads := 0
+		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error { loads++; return nil }
+		proj := newApplyKustomizeProject(mocks)
+
+		// When executing the apply kustomize command
+		cmd := createTestApplyKustomizeCmd()
+		cmd.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the handler pins digests, reads them from the cluster, and loads the blueprint again
+		if !pinned || lookup == nil {
+			t.Fatal("Expected digest pinning and a cluster lookup")
+		}
+		if got, err := lookup("core", "oci://ghcr.io/windsorcli/core"); err != nil || got != "sha256:abc" {
+			t.Errorf("Expected the digest of the cluster, got %q (%v)", got, err)
+		}
+		if loads == 0 {
+			t.Error("Expected the blueprint to load with the pin")
+		}
+	})
+
+	t.Run("ErrorWhenTheBlueprintCannotLoadWithThePin", func(t *testing.T) {
+		// Given a handler that cannot resolve a source when the pin is on
+		mocks := setupApplyTest(t)
+		pinned := false
+		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
+		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
+			if pinned {
+				return fmt.Errorf("failed to resolve the digest of source 'core'")
+			}
+			return nil
+		}
+		proj := newApplyKustomizeProject(mocks)
+
+		// When executing the apply kustomize command
+		cmd := createTestApplyKustomizeCmd()
+		cmd.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
+		err := cmd.Execute()
+
+		// Then the command stops with the error
+		if err == nil || !strings.Contains(err.Error(), "'core'") {
+			t.Errorf("Expected an error that names core, got %v", err)
+		}
+	})
+
 	t.Run("ErrorCheckingTrustedDirectory", func(t *testing.T) {
 		// Given an apply kustomize command with an untrusted directory
 		mocks := setupApplyTest(t)
