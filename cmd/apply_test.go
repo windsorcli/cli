@@ -837,7 +837,13 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
 		mocks.BlueprintHandler.SetSourceDigestLookupFunc = func(l func(string, string) (string, error)) { lookup = l }
 		loads := 0
-		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error { loads++; return nil }
+		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
+			loads++
+			if !pinned || lookup == nil {
+				t.Error("Expected the pin and the lookup before the first load")
+			}
+			return nil
+		}
 		proj := newApplyKustomizeProject(mocks)
 
 		// When executing the apply kustomize command
@@ -847,15 +853,15 @@ func TestApplyKustomizeCmd(t *testing.T) {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
-		// Then the handler pins digests, reads them from the cluster, and loads the blueprint again
+		// Then the handler pins digests and reads them from the cluster, and the blueprint loads once
 		if !pinned || lookup == nil {
 			t.Fatal("Expected digest pinning and a cluster lookup")
 		}
 		if got, err := lookup("core", "oci://ghcr.io/windsorcli/core"); err != nil || got != "sha256:abc" {
 			t.Errorf("Expected the digest of the cluster, got %q (%v)", got, err)
 		}
-		if loads == 0 {
-			t.Error("Expected the blueprint to load with the pin")
+		if loads != 1 {
+			t.Errorf("Expected the blueprint to load once, got %d", loads)
 		}
 	})
 

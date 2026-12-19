@@ -37,6 +37,7 @@ type Project struct {
 	Composer         *composer.Composer
 	Workstation      *workstation.Workstation
 	toolRequirements *tools.Requirements
+	keepSourcePins   bool
 	shims            *shims.Shims
 }
 
@@ -122,6 +123,11 @@ func (p *Project) SetToolRequirements(reqs tools.Requirements) {
 	p.toolRequirements = &reqs
 }
 
+// KeepSourcePins makes Initialize pin each source to the digest that the cluster runs, from the first blueprint load.
+func (p *Project) KeepSourcePins() {
+	p.keepSourcePins = true
+}
+
 // Configure resolves the configuration of the project with flagOverrides and loads the environment variables.
 // It returns an error when resolution or the environment load fails.
 func (p *Project) Configure(flagOverrides map[string]any) error {
@@ -174,6 +180,12 @@ func (p *Project) Initialize(overwrite bool, blueprintURL ...string) error {
 		return werror.Wrap(err, "failed to generate context ID")
 	}
 
+	if p.keepSourcePins {
+		if err := p.prepareClusterLookup(); err != nil {
+			return err
+		}
+	}
+
 	if err := p.Composer.BlueprintHandler.LoadBlueprint(blueprintURL...); err != nil {
 		var reqErr *blueprint.RequirementsError
 		if errors.As(err, &reqErr) {
@@ -190,12 +202,10 @@ func (p *Project) Initialize(overwrite bool, blueprintURL ...string) error {
 		return werror.Wrap(err, "failed to generate infrastructure")
 	}
 
-	reqs := tools.AllRequirements()
-	if p.toolRequirements != nil {
-		reqs = *p.toolRequirements
-	}
-	if err := p.Runtime.PrepareToolsFor(reqs); err != nil {
-		return err
+	if !p.keepSourcePins {
+		if err := p.Runtime.PrepareToolsFor(p.requiredTools()); err != nil {
+			return err
+		}
 	}
 
 	if err := p.Runtime.LoadEnvironment(true); err != nil {
@@ -340,6 +350,30 @@ func (p *Project) PerformCleanup() error {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// requiredTools returns the tool families that Initialize checks.
+func (p *Project) requiredTools() tools.Requirements {
+	if p.toolRequirements != nil {
+		return *p.toolRequirements
+	}
+	return tools.AllRequirements()
+}
+
+// prepareClusterLookup gives the blueprint handler a digest lookup that reads the cluster.
+// It prepares the tools and loads the environment first, so the kubeconfig and its credentials are in place.
+// It turns on digest pinning, so the first blueprint load pulls the digest of each source and never its tag.
+func (p *Project) prepareClusterLookup() error {
+	if err := p.Runtime.PrepareToolsFor(p.requiredTools()); err != nil {
+		return err
+	}
+	if err := p.Runtime.LoadEnvironment(true); err != nil {
+		return werror.Wrap(err, "failed to load environment")
+	}
+	handler := p.Composer.BlueprintHandler
+	handler.SetPinSourceDigests(true)
+	handler.SetSourceDigestLookup(p.Provisioner.SourceDigestInCluster)
+	return nil
+}
 
 // prepareWorkstationForApply starts the workstation and registers its post-apply hook on the provisioner.
 // It returns the apply hook of the workstation, or nil when no workstation exists.
