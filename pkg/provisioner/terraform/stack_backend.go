@@ -8,7 +8,9 @@ package terraform
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
@@ -201,6 +203,69 @@ func (s *TerraformStack) kubernetesPointerLocation(terraformVars map[string]stri
 	return namespace, suffix, true
 }
 
+// backendConfigDrift reports whether the backend pointer of a component differs from the generated
+// backend-config args in a field that is not part of the state location. The bool is false when the
+// pointer is missing, does not parse, or names another backend type than the configured one.
+// It compares each top-level field that the args set once with a scalar value. It ignores the
+// namespace, secret suffix, key fields, and any field the args do not set. A null or missing pointer
+// field differs from a set arg. A relative path in the args equals the absolute form of the path in
+// the pointer, because terraform resolves a relative path from the component directory.
+func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, terraformArgs *envvars.TerraformArgs, componentDir string) bool {
+	if terraformArgs == nil {
+		return false
+	}
+	pointerPath := s.backendPointerPath(terraformVars)
+	if pointerPath == "" {
+		return false
+	}
+	data, err := s.shims.ReadFile(pointerPath)
+	if err != nil {
+		return false
+	}
+	var pointer struct {
+		Backend struct {
+			Type   string         `json:"type"`
+			Config map[string]any `json:"config"`
+		} `json:"backend"`
+	}
+	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type == "" || pointer.Backend.Type != s.runtime.ConfigHandler.GetTerraformBackendType() {
+		return false
+	}
+	counts := map[string]int{}
+	values := map[string]string{}
+	for _, arg := range terraformArgs.InitArgs {
+		setting, isBackendConfig := strings.CutPrefix(arg, "-backend-config=")
+		field, value, hasValue := strings.Cut(setting, "=")
+		if !isBackendConfig || !hasValue || strings.Contains(field, ".") {
+			continue
+		}
+		counts[field]++
+		values[field] = value
+	}
+	for field, value := range values {
+		if counts[field] != 1 || locationBackendFields[field] || field == terraformArgs.LegacyKeyField {
+			continue
+		}
+		switch current := pointer.Backend.Config[field].(type) {
+		case nil:
+			return true
+		case string:
+			if !sameBackendValue(current, value, componentDir) {
+				return true
+			}
+		case bool:
+			if strconv.FormatBool(current) != value {
+				return true
+			}
+		case float64:
+			if strconv.FormatFloat(current, 'f', -1, 64) != value {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // reconfiguredStateSnapshot reads the state of the component with terraform init -reconfigure and
 // terraform state pull. With a location, the init uses its namespace and secret suffix instead of the
 // configured ones. It does not use initComponent, so it moves no state. It puts the backend pointer
@@ -230,6 +295,34 @@ func (s *TerraformStack) runReconfigureInit(component *blueprintv1alpha1.Terrafo
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// locationBackendFields lists the backend fields that name where a state lives. A change of one of
+// them moves the state, so backendConfigDrift leaves them to the namespace and key handling.
+var locationBackendFields = map[string]bool{
+	"namespace":     true,
+	"secret_suffix": true,
+	"key":           true,
+	"prefix":        true,
+	"path":          true,
+}
+
+// sameBackendValue reports whether a backend-config value from the pointer equals one from the args.
+// Equal strings match. Two paths also match when they resolve to the same absolute path from dir.
+func sameBackendValue(pointerValue, argValue, dir string) bool {
+	if pointerValue == argValue {
+		return true
+	}
+	if strings.HasPrefix(pointerValue, "~") || strings.HasPrefix(argValue, "~") {
+		return false
+	}
+	resolve := func(value string) string {
+		if filepath.IsAbs(value) {
+			return filepath.Clean(value)
+		}
+		return filepath.Join(dir, value)
+	}
+	return resolve(pointerValue) == resolve(argValue)
+}
 
 // withBackendArg returns a copy of initArgs with the backend-config argument field set to value.
 func withBackendArg(initArgs []string, field, value string) []string {
