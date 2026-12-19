@@ -189,20 +189,18 @@ func prepareProjectPinned(cmd *cobra.Command, reqs tools.Requirements) (*project
 }
 
 // prepareProjectKeepingPins is prepareProject for a command that must not move a source.
-// Initialize loads the cluster environment after it loads the blueprint, and the lookup needs that environment.
-// So the function loads the blueprint again after Initialize, with digest pinning on and a lookup of the digest in the cluster.
+// Initialize loads the blueprint once, with digest pinning on and a lookup of the digest in the cluster.
 // A source whose OCIRepository has a digest loads that digest. A source without one resolves its tag, as apply does.
 // A lookup error or a tag that cannot resolve stops the command, and the command does not use the cache.
 func prepareProjectKeepingPins(cmd *cobra.Command, reqs tools.Requirements) (*project.Project, error) {
-	proj, err := prepareProject(cmd, reqs)
+	proj, err := configureProject(cmd)
 	if err != nil {
 		return nil, err
 	}
-	handler := proj.Composer.BlueprintHandler
-	handler.SetPinSourceDigests(true)
-	handler.SetSourceDigestLookup(proj.Provisioner.SourceDigestInCluster)
-	if err := handler.LoadBlueprint(); err != nil {
-		return nil, werror.Wrap(err, "failed to load the blueprint with the digests of the cluster")
+	proj.KeepSourcePins()
+	proj.SetToolRequirements(reqs)
+	if err := proj.Initialize(false); err != nil {
+		return nil, err
 	}
 	return proj, nil
 }

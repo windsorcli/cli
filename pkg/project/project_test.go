@@ -1177,6 +1177,96 @@ func TestProject_Initialize(t *testing.T) {
 	})
 }
 
+// TestProject_KeepSourcePins checks that Initialize loads the blueprint once, with the pin and the cluster lookup already on.
+func TestProject_KeepSourcePins(t *testing.T) {
+	setup := func(t *testing.T) (*project.Project, *blueprint.MockBlueprintHandler, *[]string) {
+		t.Helper()
+		mocks := setupProjectMocks(t)
+		handler := mocks.Composer.BlueprintHandler.(*blueprint.MockBlueprintHandler)
+		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime, Composer: mocks.Composer, Provisioner: mocks.Provisioner})
+		events := []string{}
+		mockToolsManager := tools.NewMockToolsManager()
+		mockToolsManager.CheckRequirementsFunc = func(tools.Requirements) error {
+			events = append(events, "tools")
+			return nil
+		}
+		proj.Runtime.ToolsManager = mockToolsManager
+		return proj, handler, &events
+	}
+
+	t.Run("LoadsTheBlueprintOnceWithThePinAndTheLookup", func(t *testing.T) {
+		// Given a project that keeps source pins
+		proj, handler, events := setup(t)
+		pinned := false
+		hasLookup := false
+		loads := 0
+		handler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
+		handler.SetSourceDigestLookupFunc = func(l func(string, string) (string, error)) { hasLookup = l != nil }
+		handler.LoadBlueprintFunc = func(...string) error {
+			loads++
+			if !pinned || !hasLookup {
+				t.Error("Expected the pin and the lookup before the first load")
+			}
+			*events = append(*events, "load")
+			return nil
+		}
+		proj.KeepSourcePins()
+
+		// When Initialize is called
+		if err := proj.Initialize(false); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the blueprint loads once, after the tools are prepared, and the tools are prepared once
+		if loads != 1 {
+			t.Errorf("Expected 1 blueprint load, got %d", loads)
+		}
+		if got := strings.Join(*events, ","); got != "tools,load" {
+			t.Errorf("Expected the tools before the load and only once, got %s", got)
+		}
+	})
+
+	t.Run("ErrorWhenTheToolsCannotBePrepared", func(t *testing.T) {
+		// Given a tools manager that fails
+		proj, handler, _ := setup(t)
+		loaded := false
+		handler.LoadBlueprintFunc = func(...string) error { loaded = true; return nil }
+		mockToolsManager := tools.NewMockToolsManager()
+		mockToolsManager.CheckRequirementsFunc = func(tools.Requirements) error { return fmt.Errorf("missing kubelogin") }
+		proj.Runtime.ToolsManager = mockToolsManager
+		proj.KeepSourcePins()
+
+		// When Initialize is called
+		err := proj.Initialize(false)
+
+		// Then it stops before the blueprint loads
+		if err == nil || !strings.Contains(err.Error(), "missing kubelogin") {
+			t.Errorf("Expected the tools error, got %v", err)
+		}
+		if loaded {
+			t.Error("Expected no blueprint load")
+		}
+	})
+
+	t.Run("LeavesOtherCommandsUnpinned", func(t *testing.T) {
+		// Given a project that does not keep source pins
+		proj, handler, _ := setup(t)
+		touched := false
+		handler.SetPinSourceDigestsFunc = func(bool) { touched = true }
+		handler.SetSourceDigestLookupFunc = func(func(string, string) (string, error)) { touched = true }
+
+		// When Initialize is called
+		if err := proj.Initialize(false); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then Initialize does not pin or look up
+		if touched {
+			t.Error("Expected no pin and no lookup")
+		}
+	})
+}
+
 // TestProject_SetToolRequirements checks that Initialize checks all tools when no requirements are set.
 // A set value, also an empty Requirements, replaces that default.
 func TestProject_SetToolRequirements(t *testing.T) {
