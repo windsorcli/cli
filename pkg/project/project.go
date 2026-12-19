@@ -123,10 +123,7 @@ func (p *Project) SetToolRequirements(reqs tools.Requirements) {
 	p.toolRequirements = &reqs
 }
 
-// KeepSourcePins makes Initialize load the blueprint once, pinned to the digests that the cluster runs.
-// Before the load, Initialize prepares the tools and loads the environment with secrets, because the lookup needs the kubeconfig.
-// A source whose OCIRepository has a digest loads that digest. A source without one resolves its tag.
-// A lookup error or a tag that cannot resolve stops Initialize. Commands that must not move a source call it.
+// KeepSourcePins makes Initialize pin each source to the digest that the cluster runs, from the first blueprint load.
 func (p *Project) KeepSourcePins() {
 	p.keepSourcePins = true
 }
