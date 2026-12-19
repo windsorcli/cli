@@ -314,6 +314,7 @@ func (h *BaseBlueprintHandler) loadLocalTemplate() error {
 // A source with ref.semver, ref.commit or ref.tag, or a URL that has a digest, loads as declared. A URL that does not parse loads as declared too, and the loader reports it.
 // The method records the declared URL and the digest for applySourcePins.
 // When a digest lookup is set and returns a digest for src, the method uses it and resolves no tag.
+// The lookup receives the name of src and its repository URL without a tag.
 // It does not fall back to a cached digest: a tag that cannot resolve returns an error that names src.
 func (h *BaseBlueprintHandler) pinnedSourceURL(src blueprintv1alpha1.Source) (string, error) {
 	if !h.pinSourceDigests || src.Ref.SemVer != "" || src.Ref.Commit != "" || src.Ref.Tag != "" {
@@ -325,7 +326,7 @@ func (h *BaseBlueprintHandler) pinnedSourceURL(src blueprintv1alpha1.Source) (st
 	}
 	var digest string
 	if h.sourceDigestLookup != nil {
-		digest, err = h.sourceDigestLookup(src.Name)
+		digest, err = h.sourceDigestLookup(src.Name, "oci://"+registry+"/"+repository)
 		if err != nil {
 			return "", werror.Wrap(err, "failed to read the digest of source '%s' from the cluster", src.Name)
 		}

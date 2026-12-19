@@ -829,13 +829,13 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
 			return &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "my-app"}}}
 		}
-		mocks.KubernetesManager.GetOCIRepositoryDigestFunc = func(name, namespace string) (string, error) {
-			return "sha256:abc", nil
+		mocks.KubernetesManager.GetOCIRepositoryDigestFunc = func(name, namespace string) (string, string, error) {
+			return "oci://ghcr.io/windsorcli/core", "sha256:abc", nil
 		}
 		pinned := false
-		var lookup func(string) (string, error)
+		var lookup func(string, string) (string, error)
 		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
-		mocks.BlueprintHandler.SetSourceDigestLookupFunc = func(l func(string) (string, error)) { lookup = l }
+		mocks.BlueprintHandler.SetSourceDigestLookupFunc = func(l func(string, string) (string, error)) { lookup = l }
 		loads := 0
 		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error { loads++; return nil }
 		proj := newApplyKustomizeProject(mocks)
@@ -851,7 +851,7 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		if !pinned || lookup == nil {
 			t.Fatal("Expected digest pinning and a cluster lookup")
 		}
-		if got, err := lookup("core"); err != nil || got != "sha256:abc" {
+		if got, err := lookup("core", "oci://ghcr.io/windsorcli/core"); err != nil || got != "sha256:abc" {
 			t.Errorf("Expected the digest of the cluster, got %q (%v)", got, err)
 		}
 		if loads == 0 {

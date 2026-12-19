@@ -373,7 +373,7 @@ func TestPinnedSourceURL_DigestLookup(t *testing.T) {
 	const clusterDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const tagDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	src := blueprintv1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.5.0"}
-	setup := func(t *testing.T, lookup func(string) (string, error)) (*BaseBlueprintHandler, *int) {
+	setup := func(t *testing.T, lookup func(string, string) (string, error)) (*BaseBlueprintHandler, *int) {
 		t.Helper()
 		mocks := setupHandlerMocks(t)
 		resolves := 0
@@ -391,7 +391,12 @@ func TestPinnedSourceURL_DigestLookup(t *testing.T) {
 
 	t.Run("UsesTheDigestOfTheClusterAndResolvesNoTag", func(t *testing.T) {
 		// Given a cluster that runs a digest for the source
-		handler, resolves := setup(t, func(name string) (string, error) { return clusterDigest, nil })
+		handler, resolves := setup(t, func(name, repository string) (string, error) {
+			if name != "core" || repository != "oci://ghcr.io/windsorcli/core" {
+				t.Errorf("Unexpected lookup %q %q", name, repository)
+			}
+			return clusterDigest, nil
+		})
 
 		// When the handler picks the URL to load
 		got, err := handler.pinnedSourceURL(src)
@@ -413,7 +418,7 @@ func TestPinnedSourceURL_DigestLookup(t *testing.T) {
 
 	t.Run("ResolvesTheTagWhenTheClusterHasNoDigest", func(t *testing.T) {
 		// Given a cluster that has no digest for the source
-		handler, resolves := setup(t, func(name string) (string, error) { return "", nil })
+		handler, resolves := setup(t, func(name, repository string) (string, error) { return "", nil })
 
 		// When the handler picks the URL to load
 		got, err := handler.pinnedSourceURL(src)
@@ -432,7 +437,7 @@ func TestPinnedSourceURL_DigestLookup(t *testing.T) {
 
 	t.Run("StopsWhenTheLookupFails", func(t *testing.T) {
 		// Given a lookup that cannot read the cluster
-		handler, resolves := setup(t, func(name string) (string, error) { return "", errors.New("cluster unreachable") })
+		handler, resolves := setup(t, func(name, repository string) (string, error) { return "", errors.New("cluster unreachable") })
 
 		// When the handler picks the URL to load
 		_, err := handler.pinnedSourceURL(src)
@@ -448,7 +453,7 @@ func TestPinnedSourceURL_DigestLookup(t *testing.T) {
 
 	t.Run("StopsWhenNoDigestAndTheTagDoesNotResolve", func(t *testing.T) {
 		// Given a cluster without a digest and a registry that cannot resolve the tag
-		handler, _ := setup(t, func(name string) (string, error) { return "", nil })
+		handler, _ := setup(t, func(name, repository string) (string, error) { return "", nil })
 		handler.artifactBuilder.(*artifact.MockArtifact).ResolveDigestFunc = func(string) (string, error) {
 			return "", errors.New("unreachable")
 		}
@@ -465,7 +470,7 @@ func TestPinnedSourceURL_DigestLookup(t *testing.T) {
 	t.Run("SkipsTheLookupForADigestURL", func(t *testing.T) {
 		// Given a source that a bare digest holds
 		called := false
-		handler, _ := setup(t, func(name string) (string, error) { called = true; return clusterDigest, nil })
+		handler, _ := setup(t, func(name, repository string) (string, error) { called = true; return clusterDigest, nil })
 		held := blueprintv1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core@" + tagDigest}
 
 		// When the handler picks the URL to load

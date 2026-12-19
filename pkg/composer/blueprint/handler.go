@@ -46,7 +46,7 @@ type BaseBlueprintHandler struct {
 	skipValidation         bool
 	allowUninitialized     bool
 	pinSourceDigests       bool
-	sourceDigestLookup     func(name string) (string, error)
+	sourceDigestLookup     func(name, repository string) (string, error)
 	pinsMu                 sync.Mutex
 	sourcePins             map[string]sourcePin
 }
@@ -77,7 +77,7 @@ type BlueprintHandler interface {
 	SetSkipValidation(skip bool)
 	SetAllowUninitialized(allow bool)
 	SetPinSourceDigests(pin bool)
-	SetSourceDigestLookup(lookup func(name string) (string, error))
+	SetSourceDigestLookup(lookup func(name, repository string) (string, error))
 	Write(overwrite ...bool) error
 	RetargetSource(name, url string) (string, error)
 	UpgradeSourcesToLatest() ([]SourceUpgrade, error)
@@ -218,7 +218,7 @@ func (h *BaseBlueprintHandler) SetPinSourceDigests(pin bool) {
 // With SetPinSourceDigests, LoadBlueprint calls it for each source that it would pin, and it pulls the digest that the function returns.
 // An empty digest means the cluster has none, and LoadBlueprint resolves the tag. An error stops LoadBlueprint.
 // Commands that must not move a source, such as apply kustomize, set it.
-func (h *BaseBlueprintHandler) SetSourceDigestLookup(lookup func(name string) (string, error)) {
+func (h *BaseBlueprintHandler) SetSourceDigestLookup(lookup func(name, repository string) (string, error)) {
 	h.sourceDigestLookup = lookup
 }
 

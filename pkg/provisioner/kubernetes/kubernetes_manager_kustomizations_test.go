@@ -2426,16 +2426,16 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 				t.Errorf("Unexpected read %v %s/%s", gvr, ns, name)
 			}
 			return &unstructured.Unstructured{Object: map[string]any{
-				"spec": map[string]any{"ref": map[string]any{"digest": "sha256:abc"}},
+				"spec": map[string]any{"url": "oci://ghcr.io/windsorcli/core", "ref": map[string]any{"digest": "sha256:abc"}},
 			}}, nil
 		})
 
 		// When reading its digest
-		got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+		url, got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
 
-		// Then it returns the digest
-		if err != nil || got != "sha256:abc" {
-			t.Errorf("Expected sha256:abc, got %q (%v)", got, err)
+		// Then it returns the URL and the digest
+		if err != nil || got != "sha256:abc" || url != "oci://ghcr.io/windsorcli/core" {
+			t.Errorf("Expected the URL and sha256:abc, got %q %q (%v)", url, got, err)
 		}
 	})
 
@@ -2448,7 +2448,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 		})
 
 		// When reading its digest
-		got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+		_, got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
 
 		// Then the digest is empty
 		if err != nil || got != "" {
@@ -2463,7 +2463,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 		})
 
 		// When reading its digest
-		got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+		_, got, err := manager.GetOCIRepositoryDigest("core", "flux-system")
 
 		// Then the digest is empty and there is no error
 		if err != nil || got != "" {
@@ -2478,7 +2478,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 		})
 
 		// When reading its digest
-		_, err := manager.GetOCIRepositoryDigest("core", "flux-system")
+		_, _, err := manager.GetOCIRepositoryDigest("core", "flux-system")
 
 		// Then it returns the error
 		if err == nil {

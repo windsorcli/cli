@@ -473,22 +473,23 @@ func (k *BaseKubernetesManager) GetKustomization(name, namespace string) (*kusto
 	return &kustomization, nil
 }
 
-// GetOCIRepositoryDigest returns spec.ref.digest of the OCIRepository with the given name in the given namespace.
-// It returns an empty string when the OCIRepository does not exist, when its CRD is absent, or when it has no digest.
+// GetOCIRepositoryDigest returns spec.url and spec.ref.digest of the OCIRepository with the given name in the given namespace.
+// It returns empty strings when the OCIRepository does not exist, when its CRD is absent, or when it has no digest.
 // Any other read error returns an error.
-func (k *BaseKubernetesManager) GetOCIRepositoryDigest(name, namespace string) (string, error) {
+func (k *BaseKubernetesManager) GetOCIRepositoryDigest(name, namespace string) (string, string, error) {
 	obj, err := k.client.GetResource(ociRepositoriesGVR, namespace, name)
 	if err != nil {
 		if isNotFoundError(err) || apierrors.IsNotFound(err) {
-			return "", nil
+			return "", "", nil
 		}
-		return "", werror.Wrap(err, "failed to read OCIRepository %q", name)
+		return "", "", werror.Wrap(err, "failed to read OCIRepository %q", name)
 	}
 	if obj == nil {
-		return "", nil
+		return "", "", nil
 	}
+	url, _, _ := unstructured.NestedString(obj.UnstructuredContent(), "spec", "url")
 	digest, _, _ := unstructured.NestedString(obj.UnstructuredContent(), "spec", "ref", "digest")
-	return digest, nil
+	return url, digest, nil
 }
 
 // =============================================================================
