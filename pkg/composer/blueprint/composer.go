@@ -353,6 +353,9 @@ func (c *BaseBlueprintComposer) setContextMetadata(blueprint *blueprintv1alpha1.
 
 // orderSources orders source blueprints according to the user blueprint's Sources array, then
 // appends init-loaded blueprints (names in initLoaderNames) that are not listed in the user blueprint.
+// A source that a merged blueprint names in its own Sources, and that the user blueprint does not list,
+// merges just before that blueprint, so a context that lists only "home" takes "core" from the home pin.
+// A source the user lists keeps the user entry and position.
 // OCI sources with install omitted (nil) are merged for backward compatibility; otherwise only
 // sources with install:true are included. If userBlueprint is nil (first-time init), all loaders are included.
 func (c *BaseBlueprintComposer) orderSources(userBlueprint *blueprintv1alpha1.Blueprint, sourceLoaders []BlueprintLoader, initLoaderNames []string) []*blueprintv1alpha1.Blueprint {
@@ -388,8 +391,9 @@ func (c *BaseBlueprintComposer) orderSources(userBlueprint *blueprintv1alpha1.Bl
 			}
 			if loader, exists := loaderMap[source.Name]; exists && !added[source.Name] {
 				if bp := loader.GetBlueprint(); bp != nil {
-					orderedBps = append(orderedBps, bp)
 					added[source.Name] = true
+					orderedBps = c.appendPinnedSources(orderedBps, bp, loaderMap, userSourceNames, added)
+					orderedBps = append(orderedBps, bp)
 				}
 			}
 		}
@@ -425,6 +429,32 @@ func (c *BaseBlueprintComposer) orderSources(userBlueprint *blueprintv1alpha1.Bl
 	}
 
 	return orderedBps
+}
+
+// appendPinnedSources appends the blueprints of the sources that bp names in its Sources, depth first,
+// so each one precedes the blueprint that names it. It skips a source the user blueprint lists, a source
+// that is already added, a source that does not install, and a source with no loader.
+func (c *BaseBlueprintComposer) appendPinnedSources(ordered []*blueprintv1alpha1.Blueprint, bp *blueprintv1alpha1.Blueprint, loaderMap map[string]BlueprintLoader, userSourceNames map[string]bool, added map[string]bool) []*blueprintv1alpha1.Blueprint {
+	for _, source := range bp.Sources {
+		if source.Name == "" || source.Name == "template" || userSourceNames[source.Name] || added[source.Name] {
+			continue
+		}
+		if !c.sourceShouldBeMerged(source) {
+			continue
+		}
+		loader, exists := loaderMap[source.Name]
+		if !exists {
+			continue
+		}
+		pinned := loader.GetBlueprint()
+		if pinned == nil {
+			continue
+		}
+		added[source.Name] = true
+		ordered = c.appendPinnedSources(ordered, pinned, loaderMap, userSourceNames, added)
+		ordered = append(ordered, pinned)
+	}
+	return ordered
 }
 
 // sourceShouldBeMerged returns true if the source's components should be merged into the composed blueprint.
