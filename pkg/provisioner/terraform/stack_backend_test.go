@@ -619,6 +619,22 @@ contexts:
 		}
 	})
 
+	t.Run("RunsAPlainInitForAnotherBackendType", func(t *testing.T) {
+		// Given an s3 pointer whose region differs, which moves the state location
+		stack, inits := setup(t, `{"backend":{"type":"s3","config":{"region":"us-east-1"}}}`)
+		s3Args := &envvars.TerraformArgs{InitArgs: []string{"-backend-config=region=us-west-2"}}
+
+		// When an apply path inits the component
+		if err := stack.runTerraformInit(context.Background(), component, vars, nil, s3Args, defaultInitFlags...); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the check leaves the pointer to terraform
+		if slices.Contains(inits()[0], "-reconfigure") {
+			t.Errorf("Expected no -reconfigure, got %v", inits()[0])
+		}
+	})
+
 	t.Run("DoesNotReuseAPlainInitForADriftedPointer", func(t *testing.T) {
 		// Given a plain init that the cache holds
 		stack, inits := setup(t, pointer(`"../../contexts/home/.kube/admin"`))

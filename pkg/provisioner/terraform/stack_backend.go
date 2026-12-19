@@ -298,14 +298,11 @@ func (s *TerraformStack) runReconfigureInit(component *blueprintv1alpha1.Terrafo
 // Helpers
 // =============================================================================
 
-// locationBackendFields lists the backend fields that name where a state lives. A change of one of
+// locationBackendFields lists the kubernetes backend fields that name where a state lives. A change of one of
 // them moves the state, so backendConfigDrift leaves them to the namespace and key handling.
 var locationBackendFields = map[string]bool{
 	"namespace":     true,
 	"secret_suffix": true,
-	"key":           true,
-	"prefix":        true,
-	"path":          true,
 }
 
 // sameBackendValue reports whether a backend-config value from the pointer equals one from the args.
