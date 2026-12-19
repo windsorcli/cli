@@ -45,6 +45,15 @@ type BaseBlueprintHandler struct {
 	initLoaderNames        []string
 	skipValidation         bool
 	allowUninitialized     bool
+	pinSourceDigests       bool
+	pinsMu                 sync.Mutex
+	sourcePins             map[string]sourcePin
+}
+
+// sourcePin records the digest that apply resolved for an OCI source and the declared URL of that source.
+type sourcePin struct {
+	url    string
+	digest string
 }
 
 // SourceUpgrade records one source moved to a newer version by UpgradeSourcesToLatest.
@@ -66,6 +75,7 @@ type BlueprintHandler interface {
 	LoadBlueprint(blueprintURL ...string) error
 	SetSkipValidation(skip bool)
 	SetAllowUninitialized(allow bool)
+	SetPinSourceDigests(pin bool)
 	Write(overwrite ...bool) error
 	RetargetSource(name, url string) (string, error)
 	UpgradeSourcesToLatest() ([]SourceUpgrade, error)
@@ -146,6 +156,7 @@ func (h *BaseBlueprintHandler) LoadBlueprint(blueprintURL ...string) error {
 	h.deferredPaths = make(map[string]bool)
 	h.deferredPathsMu.Unlock()
 	h.sourceBlueprintLoaders = make(map[string]BlueprintLoader)
+	h.sourcePins = make(map[string]sourcePin)
 
 	if err := h.loadInitBlueprints(); err != nil {
 		return werror.Wrap(err, "failed to load init blueprints")
@@ -192,6 +203,13 @@ func (h *BaseBlueprintHandler) LoadBlueprint(blueprintURL ...string) error {
 // the env vars of a context.
 func (h *BaseBlueprintHandler) SetAllowUninitialized(allow bool) {
 	h.allowUninitialized = allow
+}
+
+// SetPinSourceDigests makes LoadBlueprint resolve the tag of each OCI source to a digest when pin is true.
+// The default is false, so commands that do not deploy make no registry lookup for a tag.
+// Apply, up, bootstrap, and upgrade set it. A source that cannot resolve makes LoadBlueprint fail.
+func (h *BaseBlueprintHandler) SetPinSourceDigests(pin bool) {
+	h.pinSourceDigests = pin
 }
 
 // SetSkipValidation turns off structural validation and the uninitialized-context check in
@@ -244,6 +262,7 @@ func (h *BaseBlueprintHandler) RetargetSource(name, url string) (string, error) 
 			previous := h.composedBlueprint.Sources[i].Url
 			h.composedBlueprint.Sources[i].Url = url
 			h.composedBlueprint.Sources[i].Ref = blueprintv1alpha1.Reference{}
+			h.composedBlueprint.Sources[i].Digest = ""
 			return previous, nil
 		}
 	}
@@ -308,6 +327,7 @@ func (h *BaseBlueprintHandler) UpgradeSourcesToLatest() ([]SourceUpgrade, error)
 	for _, p := range planned {
 		h.composedBlueprint.Sources[p.index].Url = p.newURL
 		h.composedBlueprint.Sources[p.index].Ref = blueprintv1alpha1.Reference{}
+		h.composedBlueprint.Sources[p.index].Digest = ""
 		upgrades = append(upgrades, p.change)
 	}
 	return upgrades, nil
@@ -560,6 +580,7 @@ func (h *BaseBlueprintHandler) processAndCompose() error {
 
 	composedBp, composeErr := h.composer.Compose(loaders, initLoaderNames, userPath, mergedScope)
 	h.composedBlueprint = composedBp
+	h.applySourcePins()
 	h.composedScope = mergedScope
 
 	if h.traceCollector != nil {

@@ -122,6 +122,7 @@ type Artifact interface {
 	ParseOCIRef(ociRef string) (registry, repository, tag string, err error)
 	GetCacheDir(registry, repository, tag string) (string, error)
 	ListTags(ociRef string) ([]string, error)
+	ResolveDigest(ociRef string) (string, error)
 	GetCliVersionConstraint(ociRef string) (string, error)
 	VerifyCliVersionCompatibility(ociRef string) error
 }

@@ -173,6 +173,21 @@ func prepareProject(cmd *cobra.Command, reqs tools.Requirements) (*project.Proje
 	return proj, nil
 }
 
+// prepareProjectPinned is prepareProject with digest pinning on. The blueprint handler resolves the tag
+// of each OCI source to a digest during Initialize, so a deploy command reads and applies the same artifact.
+func prepareProjectPinned(cmd *cobra.Command, reqs tools.Requirements) (*project.Project, error) {
+	proj, err := configureProject(cmd)
+	if err != nil {
+		return nil, err
+	}
+	proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
+	proj.SetToolRequirements(reqs)
+	if err := proj.Initialize(false); err != nil {
+		return nil, err
+	}
+	return proj, nil
+}
+
 // prepareProjectSkipValidation is prepareProject without blueprint structural validation.
 // Teardown and read commands (destroy, down, env) use it, so an operator can destroy a deployed blueprint
 // that the validator rejects. reqs still sets the tool requirements of each command.

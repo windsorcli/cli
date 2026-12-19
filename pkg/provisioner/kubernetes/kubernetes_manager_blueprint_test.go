@@ -1168,6 +1168,49 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 		}
 	})
 
+	t.Run("AddsThePinnedDigestToATagReference", func(t *testing.T) {
+		// Given a blueprint with an OCI source that has a tag and a resolved digest
+		var appliedRepo *sourcev1.OCIRepository
+		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "ocirepositories" {
+				var repo sourcev1.OCIRepository
+				if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &repo); err == nil {
+					appliedRepo = &repo
+				}
+			}
+			return obj, nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("not found")
+		}
+		manager := setup(t, kubernetesClient)
+		const digest = "sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Metadata: blueprintv1alpha1.Metadata{Name: "test-blueprint"},
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v1.2.3", Digest: digest},
+			},
+		}
+
+		// When the blueprint is applied
+		err := manager.ApplyBlueprint(blueprint, "system-gitops")
+
+		// Then the reference keeps the tag and adds the digest
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if appliedRepo == nil || appliedRepo.Spec.Reference == nil {
+			t.Fatal("expected an OCIRepository with a reference")
+		}
+		if appliedRepo.Spec.URL != "oci://ghcr.io/windsorcli/core" {
+			t.Errorf("expected URL without the tag, got %s", appliedRepo.Spec.URL)
+		}
+		if appliedRepo.Spec.Reference.Tag != "v1.2.3" || appliedRepo.Spec.Reference.Digest != digest {
+			t.Errorf("expected tag v1.2.3 and the digest, got %+v", appliedRepo.Spec.Reference)
+		}
+	})
+
 	t.Run("SplitsAnOCIDigestIntoTheReference", func(t *testing.T) {
 		// Given a blueprint with an OCI source pinned by digest
 		var appliedRepo *sourcev1.OCIRepository

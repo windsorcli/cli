@@ -120,6 +120,36 @@ func (a *ArtifactBuilder) ListTags(ociRef string) ([]string, error) {
 	return tags, nil
 }
 
+// ResolveDigest returns the manifest digest that the tag of ociRef points to now, as "sha256:<hex>".
+// It reads the manifest descriptor and does not pull a layer. It does not use the cache.
+// When the context has a mirror for the registry, it resolves the tag on the mirror.
+// If the registry rejects the keychain credentials, it tries again without credentials.
+// It returns an error if the reference is not valid or the registry cannot resolve the tag.
+func (a *ArtifactBuilder) ResolveDigest(ociRef string) (string, error) {
+	registry, repository, tag, err := a.ParseOCIRef(ociRef)
+	if err != nil {
+		return "", err
+	}
+	ref, opts, err := a.pullReference(registry, repository, tag)
+	if err != nil {
+		return "", err
+	}
+	parsedRef, err := a.shims.ParseReference(ref, opts...)
+	if err != nil {
+		return "", werror.Wrap(err, "failed to parse reference %s", ref)
+	}
+	desc, err := a.shims.RemoteGet(parsedRef, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil && IsAuthenticationError(err) {
+		if anonDesc, anonErr := a.shims.RemoteGet(parsedRef, remote.WithAuth(authn.Anonymous)); anonErr == nil {
+			desc, err = anonDesc, nil
+		}
+	}
+	if err != nil {
+		return "", werror.Wrap(err, "failed to resolve %s", FormatOCIRef(registry, repository, tag))
+	}
+	return desc.Digest.String(), nil
+}
+
 // GetCliVersionConstraint returns the cliVersion constraint of ociRef from the manifest annotation.
 // It reads only the manifest and does not pull the layer. An empty string means the artifact sets no constraint.
 // When the context has a mirror for the registry, it reads the manifest from the mirror.

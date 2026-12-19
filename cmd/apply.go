@@ -51,7 +51,7 @@ windsor apply kustomize dns`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		proj, err := prepareProject(cmd, tools.AllRequirements())
+		proj, err := prepareProjectPinned(cmd, tools.AllRequirements())
 		if err != nil {
 			return err
 		}

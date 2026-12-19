@@ -323,6 +323,10 @@ type Source struct {
 
 	// Crds lists the CRD references this source vendors at <source>/kustomize/crds/<ref>.
 	Crds []string `yaml:"crds,omitempty"`
+
+	// Digest is the manifest digest that apply resolved for the tag of Url. It lives in memory and in the
+	// cluster. It is never written to blueprint.yaml.
+	Digest string `yaml:"-" json:"-"`
 }
 
 // IsLocalTemplateSource returns true when the source is the template source with no URL (local context template).
@@ -696,6 +700,7 @@ func (b *Blueprint) DeepCopy() *Blueprint {
 			SecretName: source.SecretName,
 			Install:    source.Install.DeepCopy(),
 			Crds:       slices.Clone(source.Crds),
+			Digest:     source.Digest,
 		}
 	}
 

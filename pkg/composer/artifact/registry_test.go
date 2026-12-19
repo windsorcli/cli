@@ -2877,3 +2877,81 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 		}
 	})
 }
+
+func TestArtifactBuilder_ResolveDigest(t *testing.T) {
+	setup := func(t *testing.T) *ArtifactBuilder {
+		t.Helper()
+		mocks := setupArtifactMocks(t)
+		builder := NewArtifactBuilder(mocks.Runtime)
+		builder.shims = mocks.Shims
+		return builder
+	}
+	hash := v1.Hash{Algorithm: "sha256", Hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+
+	t.Run("ReturnsTheDigestOfTheTag", func(t *testing.T) {
+		// Given a registry that resolves the tag to a manifest descriptor
+		builder := setup(t)
+		var asked string
+		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
+			asked = ref.String()
+			return &remote.Descriptor{Descriptor: v1.Descriptor{Digest: hash}}, nil
+		}
+
+		// When resolving the digest
+		got, err := builder.ResolveDigest("oci://ghcr.io/windsorcli/core:latest")
+
+		// Then it returns the digest of the descriptor
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got != hash.String() {
+			t.Errorf("Expected %q, got %q", hash.String(), got)
+		}
+		if !strings.Contains(asked, "ghcr.io/windsorcli/core:latest") {
+			t.Errorf("Expected the tag reference, got %q", asked)
+		}
+	})
+
+	t.Run("RetriesAnonymouslyAfterAnAuthenticationError", func(t *testing.T) {
+		// Given a registry that rejects the keychain credentials
+		builder := setup(t)
+		calls := 0
+		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
+			calls++
+			if calls == 1 {
+				return nil, &transport.Error{StatusCode: http.StatusUnauthorized}
+			}
+			return &remote.Descriptor{Descriptor: v1.Descriptor{Digest: hash}}, nil
+		}
+
+		// When resolving the digest
+		got, err := builder.ResolveDigest("oci://ghcr.io/windsorcli/core:latest")
+
+		// Then the second call succeeds
+		if err != nil || got != hash.String() || calls != 2 {
+			t.Errorf("Expected a retry that succeeds, got %q, %v, %d calls", got, err, calls)
+		}
+	})
+
+	t.Run("ErrorsWhenTheTagDoesNotResolve", func(t *testing.T) {
+		// Given a registry that has no such tag
+		builder := setup(t)
+		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
+			return nil, fmt.Errorf("manifest unknown")
+		}
+
+		// When resolving the digest
+		_, err := builder.ResolveDigest("oci://ghcr.io/windsorcli/core:nope")
+
+		// Then it returns an error that names the reference
+		if err == nil || !strings.Contains(err.Error(), "ghcr.io/windsorcli/core:nope") {
+			t.Errorf("Expected an error that names the reference, got %v", err)
+		}
+	})
+
+	t.Run("ErrorsOnMalformedReference", func(t *testing.T) {
+		if _, err := setup(t).ResolveDigest("not-an-oci-ref"); err == nil {
+			t.Error("Expected an error for a malformed OCI reference")
+		}
+	})
+}
