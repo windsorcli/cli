@@ -621,7 +621,7 @@ func (k *BaseKubernetesManager) applyBlueprintOCIRepository(source blueprintv1al
 		},
 		Spec: sourcev1.OCIRepositorySpec{
 			URL: ociURL,
-			Interval: metav1.Duration{
+			Interval: &metav1.Duration{
 				Duration: constants.FluxSourceInterval(isPrimary),
 			},
 			Timeout: &metav1.Duration{
