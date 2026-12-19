@@ -8,7 +8,10 @@ package terraform
 import (
 	"encoding/json"
 	"fmt"
+	"path"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
@@ -201,6 +204,74 @@ func (s *TerraformStack) kubernetesPointerLocation(terraformVars map[string]stri
 	return namespace, suffix, true
 }
 
+// backendConfigDrift reports whether the backend pointer of a component differs from the generated
+// backend-config args in a field that is not part of the state location. The bool is false when the
+// pointer is missing, does not parse, names another backend type than the configured one, or the
+// configured type has no entry in locationBackendFields.
+// It compares each top-level field that the args set once with a scalar value. It ignores the
+// location fields of the backend type, the legacy key field, and any field the args do not set. A null or missing pointer
+// field differs from a set arg. A relative path in the args equals the absolute form of the path in
+// the pointer, because terraform resolves a relative path from the component directory.
+func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, terraformArgs *envvars.TerraformArgs, componentDir string) bool {
+	if terraformArgs == nil {
+		return false
+	}
+	pointerPath := s.backendPointerPath(terraformVars)
+	if pointerPath == "" {
+		return false
+	}
+	data, err := s.shims.ReadFile(pointerPath)
+	if err != nil {
+		return false
+	}
+	var pointer struct {
+		Backend struct {
+			Type   string         `json:"type"`
+			Config map[string]any `json:"config"`
+		} `json:"backend"`
+	}
+	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type == "" || pointer.Backend.Type != s.runtime.ConfigHandler.GetTerraformBackendType() {
+		return false
+	}
+	locationFields, known := locationBackendFields[pointer.Backend.Type]
+	if !known {
+		return false
+	}
+	counts := map[string]int{}
+	values := map[string]string{}
+	for _, arg := range terraformArgs.InitArgs {
+		setting, isBackendConfig := strings.CutPrefix(arg, "-backend-config=")
+		field, value, hasValue := strings.Cut(setting, "=")
+		if !isBackendConfig || !hasValue || strings.Contains(field, ".") {
+			continue
+		}
+		counts[field]++
+		values[field] = value
+	}
+	for field, value := range values {
+		if counts[field] != 1 || locationFields[field] || field == terraformArgs.LegacyKeyField {
+			continue
+		}
+		switch current := pointer.Backend.Config[field].(type) {
+		case nil:
+			return true
+		case string:
+			if !sameBackendValue(current, value, componentDir) {
+				return true
+			}
+		case bool:
+			if strconv.FormatBool(current) != value {
+				return true
+			}
+		case float64:
+			if strconv.FormatFloat(current, 'f', -1, 64) != value {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // reconfiguredStateSnapshot reads the state of the component with terraform init -reconfigure and
 // terraform state pull. With a location, the init uses its namespace and secret suffix instead of the
 // configured ones. It does not use initComponent, so it moves no state. It puts the backend pointer
@@ -230,6 +301,38 @@ func (s *TerraformStack) runReconfigureInit(component *blueprintv1alpha1.Terrafo
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// locationBackendFields lists, for each backend type, the fields that name where a state lives. A
+// change of one of them needs a state move, so backendConfigDrift leaves it to the namespace and
+// key handling or to terraform, which refuses it. Any other field only tells terraform how to reach
+// the same state, so a change of it needs -reconfigure and no state copy. A backend type that is not
+// in the list gets no drift check.
+var locationBackendFields = map[string]map[string]bool{
+	"kubernetes": {"namespace": true, "secret_suffix": true},
+	"s3":         {"bucket": true, "key": true, "region": true, "endpoint": true, "workspace_key_prefix": true},
+	"azurerm":    {"storage_account_name": true, "container_name": true, "key": true, "resource_group_name": true, "subscription_id": true, "environment": true, "endpoint": true},
+	"gcs":        {"bucket": true, "prefix": true, "storage_custom_endpoint": true},
+	"local":      {"path": true, "workspace_dir": true},
+}
+
+// sameBackendValue reports whether a backend-config value from the pointer equals one from the args.
+// Equal strings match. Two paths also match when they resolve to the same absolute path from dir.
+func sameBackendValue(pointerValue, argValue, dir string) bool {
+	if pointerValue == argValue {
+		return true
+	}
+	if strings.HasPrefix(pointerValue, "~") || strings.HasPrefix(argValue, "~") {
+		return false
+	}
+	resolve := func(value string) string {
+		value = filepath.ToSlash(value)
+		if filepath.IsAbs(value) || path.IsAbs(value) {
+			return path.Clean(value)
+		}
+		return path.Join(filepath.ToSlash(dir), value)
+	}
+	return resolve(pointerValue) == resolve(argValue)
+}
 
 // withBackendArg returns a copy of initArgs with the backend-config argument field set to value.
 func withBackendArg(initArgs []string, field, value string) []string {
