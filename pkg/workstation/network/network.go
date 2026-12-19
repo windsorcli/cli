@@ -45,6 +45,7 @@ type NetworkManager interface {
 	RevertDNS() error
 	FlushDNS(ctx context.Context) error
 	NeedsPrivilegeForCluster() bool
+	GuestNetworkReady() bool
 	NeedsPrivilegeForDNS() bool
 	IsHostRouteInstalled() bool
 	IsResolverInstalled() bool
@@ -114,6 +115,12 @@ func (n *BaseNetworkManager) NeedsPrivilegeForCluster() bool {
 		return false
 	}
 	return n.needsPrivilegeForHostRoute(guestAddress)
+}
+
+// GuestNetworkReady reports whether the guest has the network that ConfigureGuest forwards to.
+// BaseNetworkManager has no guest, so it always returns true. ColimaNetworkManager overrides it.
+func (n *BaseNetworkManager) GuestNetworkReady() bool {
+	return true
 }
 
 // NeedsPrivilegeForDNS reports whether the host resolver needs a change to send *.dns.domain to the cluster DNS.
