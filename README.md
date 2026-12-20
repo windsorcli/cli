@@ -1,6 +1,7 @@
 # Windsor CLI
 
 [![CI](https://img.shields.io/github/actions/workflow/status/windsorcli/cli/ci.yaml)](https://github.com/windsorcli/cli/actions)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/windsorcli/cli/badge)](https://scorecard.dev/viewer/?uri=github.com/windsorcli/cli)
 
 Windsor is a tool for composing, versioning, and distributing infrastructure blueprints.
 
