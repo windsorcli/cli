@@ -1383,6 +1383,28 @@ func TestProvisioner_Apply_BackendTierBeforeCluster(t *testing.T) {
 		}
 	})
 
+	t.Run("ReturnsAnErrorWhenAHookStopsThePivot", func(t *testing.T) {
+		// Given a kubernetes backend, a kubeconfig, and a hook that stops the apply
+		f := setupMoveFixture(t, "kubernetes")
+		f.pointers["workstation"], f.remote["workstation"] = "kubernetes", snapshot("workstation")
+		f.stack.UpFunc = func(*blueprintv1alpha1.Blueprint, ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
+			return true, nil
+		}
+		bp := componentsBlueprint("workstation", "cluster", "backend", "gitops")
+		bp.Backend = "backend"
+
+		// When Apply is called for the component
+		err := f.prov.Apply(context.Background(), bp, "workstation")
+
+		// Then Apply returns an error and does not move the state back to the cluster
+		if err == nil || !strings.Contains(err.Error(), "a hook stopped the apply of workstation") {
+			t.Fatalf("Expected a stopped apply error, got %v", err)
+		}
+		if slices.Contains(f.ops, "migrate:workstation@kubernetes") {
+			t.Errorf("Expected no move back to the cluster, got %v", f.ops)
+		}
+	})
+
 	t.Run("AppliesTheComponentDirectlyOnAnotherBackendType", func(t *testing.T) {
 		// Given an s3 backend, a kubeconfig, and a tier component with remote state
 		f := setupMoveFixture(t, "s3")

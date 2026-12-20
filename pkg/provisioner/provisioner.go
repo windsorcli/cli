@@ -229,7 +229,8 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 // local state while the context has no kubeconfig, because the cluster that holds the state does not
 // exist yet. The next up migrates that state through the backend pivot. When the context has a
 // kubeconfig, the component applies through the backend pivot, as applyWithBackendPivot describes.
-// An apply that replaces the cluster cannot save state to that cluster.
+// An apply that replaces the cluster cannot save state to that cluster. When a hook stops the pivot,
+// Apply returns an error, because the state stays local.
 func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if blueprint == nil {
 		return fmt.Errorf("blueprint not provided")
@@ -272,8 +273,14 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 			for _, c := range blueprint.BackendComponents() {
 				if c.GetID() == componentID {
 					components := []*blueprintv1alpha1.TerraformComponent{c}
-					_, err := i.applyWithBackendPivot(ctx, blueprintWithComponents(blueprint, components), components)
-					return err
+					halted, err := i.applyWithBackendPivot(ctx, blueprintWithComponents(blueprint, components), components)
+					if err != nil {
+						return err
+					}
+					if halted {
+						return werror.New(fmt.Sprintf("a hook stopped the apply of %s before its terraform state moved to the kubernetes backend", componentID), "Run windsor apply to move the state of every component.", nil)
+					}
+					return nil
 				}
 			}
 		}
