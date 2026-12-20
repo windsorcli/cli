@@ -68,8 +68,9 @@ jobs:
             total=$(gh api "repos/$repo/commits/$head/check-runs" --jq .total_count)
             bad=$(gh api "repos/$repo/commits/$head/check-runs" --paginate \
               | jq -s '[.[].check_runs[] | select(.status != "completed" or (.conclusion | IN("success","skipped","neutral") | not))] | length')
-            if [ "$total" -eq 0 ] || [ "$bad" -ne 0 ]; then
-              echo "::warning::$branch head ${head:0:7} is not green ($bad of $total checks). Skipped."
+            status=$(gh api "repos/$repo/commits/$head/status" --jq 'if .total_count == 0 then "success" else .state end')
+            if [ "$total" -eq 0 ] || [ "$bad" -ne 0 ] || [ "$status" != "success" ]; then
+              echo "::warning::$branch head ${head:0:7} is not green ($bad of $total checks, status $status). Skipped."
               echo "::endgroup::"
               continue
             fi
