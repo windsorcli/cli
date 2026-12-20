@@ -1,0 +1,91 @@
+name: Backport
+
+# A merged PR with the `bug` label goes to each supported patch line.
+# A `/backport` comment from a maintainer on a merged PR does the same for any other PR.
+# The lines come from `baseBranchPatterns` in .github/renovate.json, less `main`.
+# Set the BACKPORT_TOKEN secret to a GitHub App or PAT token. A PR that the default
+# token opens does not start CI, so its required checks never report.
+
+on:
+  pull_request_target:
+    types: [closed]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  select:
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      contains(github.event.pull_request.labels.*.name, 'bug')) ||
+      (github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/backport') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      branches: ${{ steps.lines.outputs.branches }}
+      pr: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Find the source PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          merged_into=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --jq 'select(.merged) | .base.ref')
+          if [ "$merged_into" != "$DEFAULT_BRANCH" ]; then
+            echo "PR $PR_NUMBER did not merge into $DEFAULT_BRANCH. Nothing to backport."
+            exit 0
+          fi
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the default branch
+        if: steps.pr.outputs.number != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Read the supported lines
+        id: lines
+        if: steps.pr.outputs.number != ''
+        run: |
+          branches=$(jq -r '[(.baseBranchPatterns // [])[] | select(startswith("release/"))] | join(" ")' .github/renovate.json)
+          if [ -z "$branches" ]; then
+            echo "baseBranchPatterns lists no release branch. Nothing to backport."
+          fi
+          echo "branches=$branches" >> "$GITHUB_OUTPUT"
+
+  backport:
+    needs: select
+    if: needs.select.outputs.pr != '' && needs.select.outputs.branches != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Open the backport PRs
+        uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f # v5.1.0
+        with:
+          github_token: ${{ secrets.BACKPORT_TOKEN || github.token }}
+          source_pr_number: ${{ needs.select.outputs.pr }}
+          target_branches: ${{ needs.select.outputs.branches }}
+          copy_labels_pattern: '.+'
+          copy_milestone: true
