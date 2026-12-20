@@ -29,9 +29,21 @@ jobs:
       - name: Publish each line that has changes and a green head
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}
         run: |
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
+          run_url="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
+          notify() {
+            if [ -z "$WEBHOOK_URL" ]; then
+              echo "::warning::The secret SLACK_RELEASE_WEBHOOK_URL is not set. No Slack post."
+              return 0
+            fi
+            text=$(printf 'Patch skipped on %s %s: %s\nRun: %s' "$repo" "$1" "$2" "$run_url")
+            jq -n --arg text "$text" '{text: $text}' \
+              | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK_URL" \
+              || echo "::warning::The Slack post failed."
+          }
           gh api "repos/$repo/contents/.github/renovate.json?ref=main" \
             -H "Accept: application/vnd.github.raw+json" > renovate.json
           mapfile -t lines < <(jq -r '.baseBranchPatterns[] | select(startswith("release/v"))' renovate.json | sort -V)
@@ -44,13 +56,6 @@ jobs:
             echo "::group::$branch"
             prefix="${branch#release/}"
             prefix="${prefix%x}"
-            draft=$(gh api "repos/$repo/releases" --paginate \
-              --jq "[.[] | select(.draft and .target_commitish == \"$branch\")][0] | select(. != null) | .tag_name" | head -n 1)
-            if [ -z "$draft" ]; then
-              echo "No draft. Nothing to publish."
-              echo "::endgroup::"
-              continue
-            fi
             last=$(gh api "repos/$repo/releases" --paginate \
               --jq "[.[] | select((.draft | not) and (.tag_name | startswith(\"$prefix\")))][0] | select(. != null) | .tag_name" | head -n 1)
             if [ -z "$last" ]; then
@@ -65,12 +70,21 @@ jobs:
               echo "::endgroup::"
               continue
             fi
+            draft=$(gh api "repos/$repo/releases" --paginate \
+              --jq "[.[] | select(.draft and .target_commitish == \"$branch\")][0] | select(. != null) | .tag_name" | head -n 1)
+            if [ -z "$draft" ]; then
+              echo "::warning::$branch has $ahead commits since $last but no draft release. Skipped."
+              notify "$branch" "$ahead commits since $last, but no draft release exists."
+              echo "::endgroup::"
+              continue
+            fi
             total=$(gh api "repos/$repo/commits/$head/check-runs" --jq .total_count)
             bad=$(gh api "repos/$repo/commits/$head/check-runs" --paginate \
               | jq -s '[.[].check_runs[] | select(.status != "completed" or (.conclusion | IN("success","skipped","neutral") | not))] | length')
             status=$(gh api "repos/$repo/commits/$head/status" --jq 'if .total_count == 0 then "success" else .state end')
             if [ "$total" -eq 0 ] || [ "$bad" -ne 0 ] || [ "$status" != "success" ]; then
               echo "::warning::$branch head ${head:0:7} is not green ($bad of $total checks, status $status). Skipped."
+              notify "$branch" "$ahead commits since $last, but head ${head:0:7} is not green ($bad of $total checks failing or pending, commit status $status)."
               echo "::endgroup::"
               continue
             fi
