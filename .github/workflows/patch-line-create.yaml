@@ -1,0 +1,94 @@
+name: Create patch line
+
+# A GitHub App token starts the workflows on the new branch and on the PR.
+# The GITHUB_TOKEN does not start them.
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: patch-line-create
+  cancel-in-progress: false
+
+jobs:
+  create-line:
+    if: >-
+      !github.event.release.prerelease &&
+      endsWith(github.event.release.tag_name, '.0')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Create the app token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.PATCH_LINE_APP_ID }}
+          private-key: ${{ secrets.PATCH_LINE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Read the line name
+        id: line
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.0$ ]]; then
+            echo "::notice::$TAG is not a vX.Y.0 tag. No line to create."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "branch=release/v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.x" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release branch from the tag
+        if: steps.line.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ steps.line.outputs.branch }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/branches/$BRANCH" --silent 2>/dev/null; then
+            echo "::notice::$BRANCH exists already."
+            exit 0
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/heads/$BRANCH" -f "sha=$sha" --silent
+
+      - name: Check out main
+        if: steps.line.outputs.skip == 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Update the Renovate lines and open the PR
+        if: steps.line.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ steps.line.outputs.branch }}
+        run: |
+          file=.github/renovate.json
+          if ! jq -e '.baseBranchPatterns | type == "array"' "$file" >/dev/null; then
+            echo "::error::$file has no baseBranchPatterns array."
+            exit 1
+          fi
+          lines=$(jq -r '.baseBranchPatterns[] | select(startswith("release/v"))' "$file" \
+            | { cat; echo "$BRANCH"; } | sort -uV | tail -n 2 | jq -R . | jq -s .)
+          jq --argjson lines "$lines" \
+            '.baseBranchPatterns = ([.baseBranchPatterns[] | select(startswith("release/v") | not)] + $lines)' \
+            "$file" > "$file.tmp"
+          mv "$file.tmp" "$file"
+          if git diff --quiet; then
+            echo "::notice::$file lists $BRANCH already."
+            exit 0
+          fi
+          pr_branch="chore/renovate-${BRANCH//\//-}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$pr_branch"
+          git commit -am "chore(release): Add the $BRANCH patch line"
+          git push --force origin "$pr_branch"
+          gh pr create --base main --head "$pr_branch" --label chore \
+            --title "chore(release): Add the $BRANCH patch line" \
+            --body "Adds $BRANCH to baseBranchPatterns in $file and drops the line that leaves the support window."
