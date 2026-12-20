@@ -921,6 +921,89 @@ func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 	})
 }
 
+func TestWorkstation_PendingNetworkReverts(t *testing.T) {
+	t.Run("EmptyWhenNothingInstalled", func(t *testing.T) {
+		// Given a workstation whose network manager reports no host route and no resolver entry
+		mocks := setupWorkstationMocks(t)
+		mocks.NetworkManager.IsHostRouteInstalledFunc = func() bool { return false }
+		mocks.NetworkManager.IsResolverInstalledFunc = func() bool { return false }
+		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: mocks.NetworkManager})
+
+		// When inspecting pending reverts
+		got := ws.PendingNetworkReverts()
+
+		// Then the list is empty
+		if len(got) != 0 {
+			t.Errorf("expected empty revert list, got %v", got)
+		}
+	})
+
+	t.Run("ListsAllInstalledChanges", func(t *testing.T) {
+		// Given an installed host route and resolver entry, and no pending forward changes
+		mocks := setupWorkstationMocks(t)
+		mocks.ConfigHandler.Set("network.cidr_block", "192.168.5.0/24")
+		mocks.ConfigHandler.Set("workstation.address", "192.168.5.10")
+		mocks.ConfigHandler.Set("dns.domain", "local.test")
+		mocks.ConfigHandler.Set("workstation.dns.address", "10.5.0.2")
+		mocks.NetworkManager.NeedsPrivilegeForClusterFunc = func() bool { return false }
+		mocks.NetworkManager.NeedsPrivilegeForDNSFunc = func() bool { return false }
+		mocks.NetworkManager.IsHostRouteInstalledFunc = func() bool { return true }
+		mocks.NetworkManager.IsResolverInstalledFunc = func() bool { return true }
+		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: mocks.NetworkManager})
+
+		// When inspecting pending reverts
+		got := ws.PendingNetworkReverts()
+
+		// Then the host route, the in-VM forwarding, and the resolver entry appear
+		want := []workstation.NetworkChange{
+			{Kind: "host-route", Detail: "192.168.5.0/24 via 192.168.5.10"},
+			{Kind: "vm-forward", Detail: "col0 -> docker bridge"},
+			{Kind: "dns-resolver", Detail: "*.local.test -> 10.5.0.2"},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("expected %d entries, got %d (%+v)", len(want), len(got), got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("entry %d: expected %+v, got %+v", i, want[i], got[i])
+			}
+		}
+	})
+
+	t.Run("ListsOnlyResolverWhenHostRouteAbsent", func(t *testing.T) {
+		// Given only the resolver entry is installed
+		mocks := setupWorkstationMocks(t)
+		mocks.ConfigHandler.Set("dns.domain", "local.test")
+		mocks.ConfigHandler.Set("workstation.dns.address", "10.5.0.2")
+		mocks.NetworkManager.IsHostRouteInstalledFunc = func() bool { return false }
+		mocks.NetworkManager.IsResolverInstalledFunc = func() bool { return true }
+		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: mocks.NetworkManager})
+
+		// When inspecting pending reverts
+		got := ws.PendingNetworkReverts()
+
+		// Then only the resolver entry appears
+		want := workstation.NetworkChange{Kind: "dns-resolver", Detail: "*.local.test -> 10.5.0.2"}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("expected [%+v], got %+v", want, got)
+		}
+	})
+
+	t.Run("ReturnsNilWhenNetworkManagerNil", func(t *testing.T) {
+		// Given a workstation with no NetworkManager
+		mocks := setupWorkstationMocks(t)
+		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: nil})
+
+		// When inspecting pending reverts
+		got := ws.PendingNetworkReverts()
+
+		// Then a nil slice is returned
+		if got != nil {
+			t.Errorf("expected nil, got %v", got)
+		}
+	})
+}
+
 func TestWorkstation_MakeApplyHook(t *testing.T) {
 	t.Run("ReturnsNilWhenDeferHostGuestSetupFalse", func(t *testing.T) {
 		mocks := setupWorkstationMocks(t)
