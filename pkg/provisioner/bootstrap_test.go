@@ -746,7 +746,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 		}
 	})
 
-	runUp := func(t *testing.T, hasRemote func(id string) (bool, error)) []string {
+	runUp := func(t *testing.T, backendType string, hasRemote func(id string) (bool, error)) []string {
 		t.Helper()
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -760,7 +760,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
 		mockCH.GetStringFunc = func(key string, defaultValue ...string) string {
 			if key == "terraform.backend.type" {
-				return "s3"
+				return backendType
 			}
 			if len(defaultValue) > 0 {
 				return defaultValue[0]
@@ -797,7 +797,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	t.Run("SkipsPivotWhenRemoteHoldsStateOfEveryBackendComponent", func(t *testing.T) {
 		// Given remote state for every backend component
 		// When Up runs
-		ops := runUp(t, func(string) (bool, error) { return true, nil })
+		ops := runUp(t, "s3", func(string) (bool, error) { return true, nil })
 
 		// Then Up applies the whole blueprint once against the remote backend
 		if want := []string{"up:3"}; !slices.Equal(ops, want) {
@@ -805,10 +805,22 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 		}
 	})
 
+	t.Run("PivotsOnTheKubernetesBackendWhenItHoldsStateOfEveryBackendComponent", func(t *testing.T) {
+		// Given a kubernetes backend that holds state for every backend component
+		// When Up runs
+		ops := runUp(t, "kubernetes", func(string) (bool, error) { return true, nil })
+
+		// Then Up applies the backend components with local state before it applies the rest
+		want := []string{"set:local", "migrate", "up:2", "set:kubernetes", "migrate", "up:1"}
+		if !slices.Equal(ops, want) {
+			t.Errorf("Expected %v, got %v", want, ops)
+		}
+	})
+
 	t.Run("PivotsWhenABackendComponentHasNoRemoteState", func(t *testing.T) {
 		// Given remote state for the backend component but not for the component before it
 		// When Up runs
-		ops := runUp(t, func(id string) (bool, error) { return id == "backend", nil })
+		ops := runUp(t, "s3", func(id string) (bool, error) { return id == "backend", nil })
 
 		// Then Up runs the pivot
 		if len(ops) == 0 || ops[0] != "set:local" {
@@ -819,7 +831,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	t.Run("PivotsWhenTheRemoteProbeFails", func(t *testing.T) {
 		// Given a probe that fails, as it does when the bucket does not exist
 		// When Up runs
-		ops := runUp(t, func(string) (bool, error) { return false, fmt.Errorf("bucket not found") })
+		ops := runUp(t, "s3", func(string) (bool, error) { return false, fmt.Errorf("bucket not found") })
 
 		// Then Up runs the pivot
 		if len(ops) == 0 || ops[0] != "set:local" {
