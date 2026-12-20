@@ -46,9 +46,10 @@
     },
     {
       "matchUpdateTypes": [
-        "major",
         "minor",
-        "patch"
+        "patch",
+        "digest",
+        "pinDigest"
       ],
       "enabled": true,
       "automerge": true,
@@ -56,7 +57,8 @@
       "automergeStrategy": "squash",
       "labels": [
         "dependencies"
-      ]
+      ],
+      "description": "Automerge minor, patch, and digest updates when CI passes"
     },
     {
       "description": "Update Go modules",
@@ -121,6 +123,82 @@
       ],
       "automerge": false,
       "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Update windsorcli packages at once, with no release age and no schedule",
+      "matchPackageNames": [
+        "windsorcli/**",
+        "github.com/windsorcli/**",
+        "ghcr.io/windsorcli/**"
+      ],
+      "minimumReleaseAge": null,
+      "schedule": [
+        "at any time"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "A person reviews each major update",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Move Talos and Kubernetes one minor at a time, on main only",
+      "matchPackageNames": [
+        "siderolabs/talos",
+        "github.com/siderolabs/talos/**",
+        "kubernetes/kubectl",
+        "k8s.io/**"
+      ],
+      "separateMultipleMinor": true
+    },
+    {
+      "description": "A patch line takes only patch, digest, and pinDigest updates, and windsorcli patches",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "A patch line does not update Terraform providers",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "matchManagers": [
+        "terraform"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "A patch line does not run lock file maintenance",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "A patch line does not change the Talos or Kubernetes version",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "matchPackageNames": [
+        "siderolabs/talos",
+        "github.com/siderolabs/talos/**",
+        "kubernetes/kubectl",
+        "k8s.io/**"
+      ],
+      "enabled": false
     }
   ],
   "lockFileMaintenance": {
@@ -128,7 +206,7 @@
     "minimumReleaseAge": "7 days"
   },
   "internalChecksFilter": "strict",
-  "platformAutomerge": true,
+  "platformAutomerge": false,
   "customManagers": [
     {
       "customType": "regex",
@@ -181,5 +259,21 @@
   ],
   "postUpdateOptions": [
     "gomodTidy"
-  ]
+  ],
+  "baseBranchPatterns": [
+    "main",
+    "release/v0.10.x"
+  ],
+  "minimumReleaseAge": "7 days",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "dependencies",
+      "bug"
+    ]
+  }
 }
