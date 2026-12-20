@@ -486,3 +486,10 @@ jobs:
             dist/*.zip
             dist/*_checksums.txt
             dist/*.sbom.cdx.json
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+        shell: bash

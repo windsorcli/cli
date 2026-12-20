@@ -59,7 +59,11 @@ release:
   github:
     owner: windsorcli
     name: cli
-  draft: false
+  # Add the assets to the draft that Release Drafter made and keep its notes.
+  # The CI release job publishes the draft after the attestation step.
+  draft: true
+  use_existing_draft: true
+  mode: keep-existing
   prerelease: auto
 
 signs:
