@@ -34,15 +34,17 @@ jobs:
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
           run_url="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
-          notify() {
+          post() {
             if [ -z "$WEBHOOK_URL" ]; then
               echo "::warning::The secret SLACK_RELEASE_WEBHOOK_URL is not set. No Slack post."
               return 0
             fi
-            text=$(printf 'Patch skipped on %s %s: %s\nRun: %s' "$repo" "$1" "$2" "$run_url")
-            jq -n --arg text "$text" '{text: $text}' \
+            jq -n --arg text "$1" '{text: $text}' \
               | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK_URL" \
               || echo "::warning::The Slack post failed."
+          }
+          notify() {
+            post "$(printf 'Patch skipped on %s %s: %s\nRun: %s' "$repo" "$1" "$2" "$run_url")"
           }
           gh api "repos/$repo/contents/.github/renovate.json?ref=main" \
             -H "Accept: application/vnd.github.raw+json" > renovate.json
@@ -92,5 +94,7 @@ jobs:
             [ "$branch" = "$newest" ] && latest=true
             echo "Publish $draft from $branch ($ahead commits since $last, latest=$latest)."
             gh release edit "$draft" --repo "$repo" --draft=false --latest="$latest"
+            release_url=$(gh release view "$draft" --repo "$repo" --json url --jq .url)
+            post "$(printf 'Patch published on %s %s: %s\nRelease: %s' "$repo" "$branch" "$draft" "$release_url")"
             echo "::endgroup::"
           done
