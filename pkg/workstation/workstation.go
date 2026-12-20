@@ -56,7 +56,7 @@ type DeferredWorkItem struct {
 	Command  string
 }
 
-// NetworkChange is one host change from PendingNetworkChanges.
+// NetworkChange is one host change from PendingNetworkChanges or PendingNetworkReverts.
 // Kind is host-route, vm-forward, or dns-resolver. Detail is the value, for example "192.168.5.0/24 via 192.168.5.10".
 // Callers show the changes as aligned columns.
 type NetworkChange struct {
@@ -504,23 +504,28 @@ func (w *Workstation) PendingNetworkChanges() []NetworkChange {
 	}
 	var changes []NetworkChange
 	if w.NetworkManager.NeedsPrivilegeForCluster() {
-		cidr := w.configHandler.GetString("network.cidr_block")
-		if cidr == "" {
-			cidr = constants.DefaultNetworkCIDR
-		}
-		gateway := w.configHandler.GetString("workstation.address")
-		changes = append(changes,
-			NetworkChange{Kind: "host-route", Detail: fmt.Sprintf("%s via %s", cidr, gateway)},
-			NetworkChange{Kind: "vm-forward", Detail: "col0 -> docker bridge"},
-		)
+		changes = append(changes, w.clusterNetworkChanges()...)
 	}
 	if w.NetworkManager.NeedsPrivilegeForDNS() {
-		domain := w.configHandler.GetString("dns.domain")
-		address := w.configHandler.GetString("workstation.dns.address")
-		changes = append(changes, NetworkChange{
-			Kind:   "dns-resolver",
-			Detail: fmt.Sprintf("*.%s -> %s", domain, address),
-		})
+		changes = append(changes, w.resolverNetworkChange())
+	}
+	return changes
+}
+
+// PendingNetworkReverts returns the installed host changes that 'windsor configure network --revert' would remove.
+// It lists the host route and the in-VM forwarding when the host route is present, because they are installed together.
+// It lists the resolver entry when it is present.
+// It returns nil when nothing is installed or when NetworkManager is nil.
+func (w *Workstation) PendingNetworkReverts() []NetworkChange {
+	if w.NetworkManager == nil {
+		return nil
+	}
+	var changes []NetworkChange
+	if w.NetworkManager.IsHostRouteInstalled() {
+		changes = append(changes, w.clusterNetworkChanges()...)
+	}
+	if w.NetworkManager.IsResolverInstalled() {
+		changes = append(changes, w.resolverNetworkChange())
 	}
 	return changes
 }
@@ -532,4 +537,24 @@ func (w *Workstation) PendingNetworkChanges() []NetworkChange {
 // appendDeferredWork adds item to the deferred work.
 func (w *Workstation) appendDeferredWork(item DeferredWorkItem) {
 	w.deferredWork = append(w.deferredWork, item)
+}
+
+// clusterNetworkChanges returns the host-route and vm-forward changes for the network CIDR and the guest address.
+func (w *Workstation) clusterNetworkChanges() []NetworkChange {
+	cidr := w.configHandler.GetString("network.cidr_block")
+	if cidr == "" {
+		cidr = constants.DefaultNetworkCIDR
+	}
+	gateway := w.configHandler.GetString("workstation.address")
+	return []NetworkChange{
+		{Kind: "host-route", Detail: fmt.Sprintf("%s via %s", cidr, gateway)},
+		{Kind: "vm-forward", Detail: "col0 -> docker bridge"},
+	}
+}
+
+// resolverNetworkChange returns the dns-resolver change for dns.domain and the DNS address.
+func (w *Workstation) resolverNetworkChange() NetworkChange {
+	domain := w.configHandler.GetString("dns.domain")
+	address := w.configHandler.GetString("workstation.dns.address")
+	return NetworkChange{Kind: "dns-resolver", Detail: fmt.Sprintf("*.%s -> %s", domain, address)}
 }

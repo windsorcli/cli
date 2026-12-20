@@ -114,6 +114,30 @@ func TestConfigureNetwork_DryRunTakesPrecedenceOverRevert(t *testing.T) {
 	}
 }
 
+// TestConfigureNetwork_RevertDryRunListsOnlyInstalledChanges checks that --revert changes the dry-run plan.
+// A change is either pending or installed on the host, so no change kind appears in both plans.
+// The plans depend on the host, so the test does not expect specific rows.
+func TestConfigureNetwork_RevertDryRunListsOnlyInstalledChanges(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "default")
+	forward, stderr, err := helpers.RunCLI(dir, []string{"configure", "network", "--dry-run"}, env)
+	if err != nil {
+		t.Fatalf("configure network --dry-run: %v\nstderr: %s", err, stderr)
+	}
+	revert, stderr, err := helpers.RunCLI(dir, []string{"configure", "network", "--revert", "--dry-run"}, env)
+	if err != nil {
+		t.Fatalf("configure network --revert --dry-run: %v\nstderr: %s", err, stderr)
+	}
+	if !isDryRunPlan(string(revert)) {
+		t.Fatalf("expected a dry-run plan, got stdout=%q stderr=%q", revert, stderr)
+	}
+	for _, kind := range []string{"host-route", "vm-forward", "dns-resolver"} {
+		if strings.Contains(string(forward), kind) && strings.Contains(string(revert), kind) {
+			t.Errorf("expected %s in only one plan, got forward=%q revert=%q", kind, forward, revert)
+		}
+	}
+}
+
 // isDryRunPlan reports whether out is a 'configure network --dry-run' plan: the "nothing pending"
 // sentinel or a tabwriter row keyed by a known change kind. Used to assert dry-run behavior
 // without depending on which host the test runs on.
