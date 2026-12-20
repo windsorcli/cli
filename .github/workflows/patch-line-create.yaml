@@ -42,6 +42,7 @@ jobs:
           echo "branch=release/v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.x" >> "$GITHUB_OUTPUT"
 
       - name: Create the release branch from the tag
+        id: branch
         if: steps.line.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -54,6 +55,23 @@ jobs:
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
           gh api "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/heads/$BRANCH" -f "sha=$sha" --silent
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Post to Slack
+        if: steps.branch.outputs.created == 'true'
+        env:
+          WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}
+          BRANCH: ${{ steps.line.outputs.branch }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::warning::The secret SLACK_RELEASE_WEBHOOK_URL is not set. No Slack post."
+            exit 0
+          fi
+          text=$(printf 'Patch line created on %s: %s from %s\nRelease: %s' "$GITHUB_REPOSITORY" "$BRANCH" "$TAG" "$RELEASE_URL")
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK_URL" \
+            || echo "::warning::The Slack post failed."
 
       - name: Check out main
         if: steps.line.outputs.skip == 'false'
