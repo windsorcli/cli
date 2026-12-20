@@ -1,0 +1,39 @@
+name: Notify a security patch
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - 'release/**'
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.event.pull_request.merged &&
+      contains(github.event.pull_request.title, '[SECURITY]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Post to Slack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}
+          BRANCH: ${{ github.event.pull_request.base.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::The secret SLACK_RELEASE_WEBHOOK_URL is not set."
+            exit 1
+          fi
+          draft_url=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq "[.[] | select(.draft and .target_commitish == \"$BRANCH\")][0] | select(. != null) | .html_url" | head -n 1)
+          draft_url="${draft_url:-https://github.com/$GITHUB_REPOSITORY/releases}"
+          text=$(printf 'Security fix merged on %s %s: %s\nPR: %s\nDraft release: %s\nPublish within 72 hours for a critical fix.' \
+            "$GITHUB_REPOSITORY" "$BRANCH" "$PR_TITLE" "$PR_URL" "$draft_url")
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK_URL"
