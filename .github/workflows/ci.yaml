@@ -326,6 +326,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       issues: read
       pull-requests: read
     concurrency:
@@ -356,14 +358,32 @@ jobs:
           # SBOM generation is also skipped to keep the snapshot path fast —
           # nightlies are for live-on-the-edge users, not procurement review.
           # Real releases run on a tag with a SemVer version, so chocolatey
-          # + SBOMs + SLSA attestation all ship via the separate `release` job below.
+          # + SBOMs ship via the separate `release` job below. Nightlies sign and attest
+          # the checksums and archives in their own steps.
           args: release --snapshot --clean --skip=sign,chocolatey,sbom
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_SHA: ${{ github.sha }}
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the nightly checksums
+        run: cosign sign-blob --yes --bundle=dist/checksums.txt.sigstore.json dist/checksums.txt
+        shell: bash
+
+      - name: Attest nightly artifacts
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/windsor_nightly_*.tar.gz
+            dist/windsor_nightly_*.zip
+            dist/checksums.txt
+
       - name: Replace nightly release
         env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.sha }}
         run: |
@@ -376,6 +396,8 @@ jobs:
             exit 1
           fi
 
+          cp "$BUNDLE" dist/windsor_nightly_provenance.intoto.jsonl
+
           gh release delete nightly --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create nightly \
             --repo "$GITHUB_REPOSITORY" \
@@ -383,7 +405,7 @@ jobs:
             --target "$SHA" \
             --title "Nightly (latest main)" \
             --notes "Rolling build from \`main\` @ ${SHA:0:7}. Unstable — for users living on the edge." \
-            "${artifacts[@]}" dist/checksums.txt
+            "${artifacts[@]}" dist/checksums.txt dist/checksums.txt.sigstore.json dist/windsor_nightly_provenance.intoto.jsonl
         shell: bash
 
   release:
@@ -479,6 +501,7 @@ jobs:
       # workflow's OIDC token and published to the repository's /attestations
       # endpoint, where it can be verified with `gh attestation verify`.
       - name: Attest release artifacts
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -486,6 +509,18 @@ jobs:
             dist/*.zip
             dist/*_checksums.txt
             dist/*.sbom.cdx.json
+
+      # OpenSSF Scorecard looks for a *.intoto.jsonl release asset as proof of
+      # provenance. Upload the attestation bundle before the draft is published.
+      - name: Upload provenance to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" "dist/windsor_${TAG#v}_provenance.intoto.jsonl"
+          gh release upload "$TAG" "dist/windsor_${TAG#v}_provenance.intoto.jsonl" --repo "$GITHUB_REPOSITORY"
+        shell: bash
 
       - name: Publish the release
         env:
