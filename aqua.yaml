@@ -24,6 +24,6 @@ packages:
 - name: goreleaser/goreleaser@v2.20.3
 - name: helm/helm@v4.3.2
 - name: 1password/cli@v2.30.3
-- name: fluxcd/flux2@v2.10.1
+- name: fluxcd/flux2@v2.10.2
 - name: aws/aws-cli@2.42.4
 - name: twistedpair/google-cloud-sdk@562.0.0
