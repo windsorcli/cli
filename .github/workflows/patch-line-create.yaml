@@ -9,7 +9,7 @@ permissions: {}
 jobs:
   create:
     permissions: {}
-    uses: windsorcli/.github/.github/workflows/patch-line-create.yaml@3da2f83bcce5713c0f062b91913844454ac21256 # v1.0.1
+    uses: windsorcli/.github/.github/workflows/patch-line-create.yaml@7200007fae1a94fb1013433f6e98de302a7338f6 # v1.0.2
     secrets:
       PATCH_LINE_APP_ID: ${{ secrets.PATCH_LINE_APP_ID }}
       PATCH_LINE_APP_PRIVATE_KEY: ${{ secrets.PATCH_LINE_APP_PRIVATE_KEY }}
