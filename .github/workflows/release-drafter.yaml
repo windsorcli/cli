@@ -8,38 +8,11 @@ on:
   pull_request:
     types: [opened, reopened, synchronize]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  update-release-draft:
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+  release-drafter:
     permissions:
       contents: write
-      pull-requests: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
-        with:
-          commitish: main
-          filter-by-commitish: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  update-patch-release-draft:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
-    permissions:
-      contents: write
-      pull-requests: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
-        with:
-          config-name: release-drafter-patch.yml
-          commitish: ${{ github.ref_name }}
-          filter-by-commitish: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      pull-requests: read
+    uses: windsorcli/.github/.github/workflows/release-drafter.yaml@3da2f83bcce5713c0f062b91913844454ac21256 # v1.0.1
