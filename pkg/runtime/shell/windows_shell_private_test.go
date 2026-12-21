@@ -12,53 +12,6 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// TestDefaultShell_quoteValueForPowerShell tests the quoteValueForPowerShell method
-func TestDefaultShell_quoteValueForPowerShell(t *testing.T) {
-	setup := func(t *testing.T) *DefaultShell {
-		t.Helper()
-		mocks := setupShellMocks(t)
-		shell := NewDefaultShell()
-		shell.shims = mocks.Shims
-		return shell
-	}
-
-	t.Run("QuotesValuesWithSpecialCharacters", func(t *testing.T) {
-		shell := setup(t)
-
-		testCases := []struct {
-			name     string
-			value    string
-			expected string
-		}{
-			{"JSONArray", `["item1","item2"]`, `'["item1","item2"]'`},
-			{"JSONObject", `{"key": "value"}`, `'{"key": "value"}'`},
-			{"WithSpaces", "value with spaces", "'value with spaces'"},
-			{"WithDollars", "value$test", "'value$test'"},
-			{"WithBrackets", "[test]", "'[test]'"},
-			{"SimpleValue", "simple", "'simple'"},
-		}
-
-		for _, tc := range testCases {
-			t.Run(tc.name, func(t *testing.T) {
-				result := shell.quoteValueForPowerShell(tc.value)
-				if result != tc.expected {
-					t.Errorf("Expected %q, got %q", tc.expected, result)
-				}
-			})
-		}
-	})
-
-	t.Run("EscapesSingleQuotesByDoubling", func(t *testing.T) {
-		shell := setup(t)
-
-		result := shell.quoteValueForPowerShell("value'with'quotes")
-		expected := `'value''with''quotes'`
-		if result != expected {
-			t.Errorf("Expected %q, got %q", expected, result)
-		}
-	})
-}
-
 // TestDefaultShell_renderEnvVarsWithExport_PowerShell tests renderEnvVarsWithExport with special characters
 func TestDefaultShell_renderEnvVarsWithExport_PowerShell(t *testing.T) {
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
@@ -111,6 +64,24 @@ func TestDefaultShell_renderEnvVarsWithExport_PowerShellUnset(t *testing.T) {
 
 		// Then the removal ignores an absent variable
 		want := "Remove-Item Env:GONE -ErrorAction SilentlyContinue\n"
+		if result != want {
+			t.Errorf("Expected %q, got %q", want, result)
+		}
+	})
+}
+
+// TestDefaultShell_renderEnvVarsWithExport_PowerShellNames tests the names that renderEnvVarsWithExport writes
+func TestDefaultShell_renderEnvVarsWithExport_PowerShellNames(t *testing.T) {
+	t.Run("SkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given variables with valid and invalid names
+		shell := NewDefaultShell()
+		envVars := map[string]string{"GOOD": "one", "GONE": "", "not a name": "two", "also;not": ""}
+
+		// When rendering the variables
+		result := shell.renderEnvVarsWithExport(envVars)
+
+		// Then only the valid names are in the output
+		want := "Remove-Item Env:GONE -ErrorAction SilentlyContinue\n$env:GOOD='one'\n"
 		if result != want {
 			t.Errorf("Expected %q, got %q", want, result)
 		}

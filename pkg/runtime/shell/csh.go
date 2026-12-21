@@ -18,9 +18,13 @@ import (
 // RenderCsh returns envVars as setenv commands and aliases as alias commands in tcsh syntax.
 // An empty value gives unsetenv or unalias. Keys are in sorted order, env vars first.
 // A newline in a value becomes a space, because a tcsh command substitution cannot keep it.
+// It skips an env var name that isEnvName rejects and an alias name that isAliasName rejects.
 func RenderCsh(envVars, aliases map[string]string) string {
 	var result strings.Builder
 	for _, k := range sortedKeys(envVars) {
+		if !isEnvName(k) {
+			continue
+		}
 		if envVars[k] == "" {
 			fmt.Fprintf(&result, "unsetenv %s;\n", k)
 		} else {
@@ -28,6 +32,9 @@ func RenderCsh(envVars, aliases map[string]string) string {
 		}
 	}
 	for _, k := range sortedKeys(aliases) {
+		if !isAliasName(k) {
+			continue
+		}
 		if aliases[k] == "" {
 			fmt.Fprintf(&result, "unalias %s;\n", k)
 		} else {
@@ -65,9 +72,10 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // quoteCsh puts value in single quotes for tcsh. It escapes single quotes and the history character.
+// It writes each backslash outside the quotes, because the tcsh option backslash_quote changes
+// how tcsh reads a backslash inside them.
 func quoteCsh(value string) string {
 	value = strings.ReplaceAll(value, "\n", " ")
-	value = strings.ReplaceAll(value, "'", `'\''`)
-	value = strings.ReplaceAll(value, "!", `\!`)
+	value = strings.NewReplacer("'", `'\''`, `\`, `'\\'`, "!", `\!`).Replace(value)
 	return "'" + value + "'"
 }

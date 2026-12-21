@@ -44,6 +44,48 @@ func TestRenderCsh(t *testing.T) {
 		}
 	})
 
+	t.Run("WritesBackslashesOutsideTheQuotes", func(t *testing.T) {
+		// Given a value with a backslash before a quote and a backslash at the end
+		envVars := map[string]string{"V": `a\'b\`}
+
+		// When rendering it for tcsh
+		got := shell.RenderCsh(envVars, nil)
+
+		// Then each backslash is escaped outside the quotes
+		want := `setenv V 'a'\\''\''b'\\'';` + "\n"
+		if got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+	})
+
+	t.Run("SkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given variables with valid and invalid names
+		envVars := map[string]string{"GOOD": "one", "GONE": "", "not a name": "two", "also;not": ""}
+
+		// When rendering them for tcsh
+		got := shell.RenderCsh(envVars, nil)
+
+		// Then only the valid names are in the output
+		want := "unsetenv GONE;\nsetenv GOOD 'one';\n"
+		if got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+	})
+
+	t.Run("SkipsAliasNamesWithOtherCharacters", func(t *testing.T) {
+		// Given aliases with valid and invalid names
+		aliases := map[string]string{"dc": "docker-compose", "old": "", "not a name": "two", "also;not": ""}
+
+		// When rendering them for tcsh
+		got := shell.RenderCsh(nil, aliases)
+
+		// Then only the valid names are in the output
+		want := "alias dc 'docker-compose';\nunalias old;\n"
+		if got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+	})
+
 	t.Run("ReturnsEmptyForNoValues", func(t *testing.T) {
 		// Given no env vars and no aliases
 		// When rendering them for tcsh
