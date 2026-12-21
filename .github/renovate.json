@@ -1,9 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
     "github>aquaproj/aqua-renovate-config#2.16.0",
-    ":dependencyDashboard",
+    "github>windsorcli/.github//renovate/default#v1.0.1",
     "docker:pinDigests"
   ],
   "packageRules": [
@@ -32,7 +31,7 @@
       "allowedVersions": "1.34.3"
     },
     {
-      "description": "Pin GitHub Actions to specific commit SHAs",
+      "description": "Pin and automerge GitHub Actions. The preset has the windsorcli rule.",
       "matchManagers": [
         "github-actions"
       ],
@@ -41,24 +40,20 @@
       "automergeType": "pr",
       "automergeStrategy": "squash",
       "matchPackageNames": [
-        "/.*/"
+        "!windsorcli/**"
       ]
     },
     {
+      "description": "Automerge minor, patch, and digest updates when CI passes",
       "matchUpdateTypes": [
         "minor",
         "patch",
         "digest",
         "pinDigest"
       ],
-      "enabled": true,
       "automerge": true,
       "automergeType": "pr",
-      "automergeStrategy": "squash",
-      "labels": [
-        "dependencies"
-      ],
-      "description": "Automerge minor, patch, and digest updates when CI passes"
+      "automergeStrategy": "squash"
     },
     {
       "description": "Update Go modules",
@@ -67,11 +62,7 @@
       ],
       "automerge": true,
       "automergeType": "pr",
-      "automergeStrategy": "squash",
-      "labels": [
-        "go",
-        "dependencies"
-      ]
+      "automergeStrategy": "squash"
     },
     {
       "description": "Enable Go version updates",
@@ -85,27 +76,9 @@
       "matchFileNames": [
         "Taskfile.yaml"
       ],
-      "enabled": true,
       "automerge": true,
       "automergeType": "pr",
-      "automergeStrategy": "squash",
-      "labels": [
-        "dependencies"
-      ]
-    },
-    {
-      "description": "Wait 7 days for a new GitHub Action release",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "minimumReleaseAge": "7 days"
-    },
-    {
-      "description": "Wait 7 days for aqua packages",
-      "matchFileNames": [
-        "aqua.yaml"
-      ],
-      "minimumReleaseAge": "7 days"
+      "automergeStrategy": "squash"
     },
     {
       "description": "A person reviews each Terraform and Terraform provider update",
@@ -113,31 +86,14 @@
         "hashicorp/terraform",
         "hashicorp/null"
       ],
-      "automerge": false,
-      "minimumReleaseAge": "7 days"
+      "automerge": false
     },
     {
       "description": "A person reviews each Terraform provider and lock file update",
       "matchManagers": [
         "terraform"
       ],
-      "automerge": false,
-      "minimumReleaseAge": "7 days"
-    },
-    {
-      "description": "Update windsorcli packages at once, with no release age and no schedule",
-      "matchPackageNames": [
-        "windsorcli/**",
-        "github.com/windsorcli/**",
-        "ghcr.io/windsorcli/**"
-      ],
-      "minimumReleaseAge": null,
-      "schedule": [
-        "at any time"
-      ],
-      "automerge": true,
-      "automergeType": "pr",
-      "automergeStrategy": "squash"
+      "automerge": false
     },
     {
       "description": "A person reviews each major update",
@@ -157,33 +113,12 @@
       "separateMultipleMinor": true
     },
     {
-      "description": "A patch line takes only patch, digest, and pinDigest updates, and windsorcli patches",
-      "matchBaseBranches": [
-        "/^release\\//"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "major"
-      ],
-      "enabled": false
-    },
-    {
       "description": "A patch line does not update Terraform providers",
       "matchBaseBranches": [
         "/^release\\//"
       ],
       "matchManagers": [
         "terraform"
-      ],
-      "enabled": false
-    },
-    {
-      "description": "A patch line does not run lock file maintenance",
-      "matchBaseBranches": [
-        "/^release\\//"
-      ],
-      "matchUpdateTypes": [
-        "lockFileMaintenance"
       ],
       "enabled": false
     },
@@ -206,7 +141,6 @@
     "minimumReleaseAge": "7 days"
   },
   "internalChecksFilter": "strict",
-  "platformAutomerge": false,
   "customManagers": [
     {
       "customType": "regex",
@@ -254,9 +188,6 @@
       "versioningTemplate": "semver"
     }
   ],
-  "labels": [
-    "dependencies"
-  ],
   "postUpdateOptions": [
     "gomodTidy"
   ],
@@ -264,16 +195,7 @@
     "main",
     "release/v0.10.x"
   ],
-  "minimumReleaseAge": "7 days",
-  "schedule": [
-    "before 6am on monday"
-  ],
-  "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "enabled": true,
-    "labels": [
-      "dependencies",
-      "bug"
-    ]
+    "enabled": true
   }
 }
