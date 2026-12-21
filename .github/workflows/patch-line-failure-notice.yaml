@@ -14,6 +14,6 @@ permissions: {}
 jobs:
   notify:
     permissions: {}
-    uses: windsorcli/.github/.github/workflows/patch-line-failure-notice.yaml@3da2f83bcce5713c0f062b91913844454ac21256 # v1.0.1
+    uses: windsorcli/.github/.github/workflows/patch-line-failure-notice.yaml@7200007fae1a94fb1013433f6e98de302a7338f6 # v1.0.2
     secrets:
       SLACK_RELEASE_WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}

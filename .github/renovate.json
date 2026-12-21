@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>aquaproj/aqua-renovate-config#2.16.0",
-    "github>windsorcli/.github//renovate/default#v1.0.1",
+    "github>windsorcli/.github//renovate/default#v1.0.2",
     "docker:pinDigests"
   ],
   "packageRules": [

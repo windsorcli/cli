@@ -15,4 +15,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    uses: windsorcli/.github/.github/workflows/release-drafter.yaml@3da2f83bcce5713c0f062b91913844454ac21256 # v1.0.1
+    uses: windsorcli/.github/.github/workflows/release-drafter.yaml@7200007fae1a94fb1013433f6e98de302a7338f6 # v1.0.2
