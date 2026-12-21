@@ -52,6 +52,21 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 		}
 	})
 
+	t.Run("SkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given variables with valid and invalid names
+		shell, _ := setup(t)
+		envVars := map[string]string{"GOOD": "one", "GONE": "", "not a name": "two", "also;not": ""}
+
+		// When rendering environment variables with export
+		result := shell.renderEnvVarsWithExport(envVars)
+
+		// Then only the valid names are in the output
+		want := "unset GONE\nexport GOOD=\"one\"\n"
+		if result != want {
+			t.Errorf("Expected %q, got %q", want, result)
+		}
+	})
+
 	t.Run("RendersEmptyEnvVars", func(t *testing.T) {
 		// Given a shell with empty environment variables map
 		shell, _ := setup(t)

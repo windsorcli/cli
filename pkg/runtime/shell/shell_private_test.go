@@ -347,6 +347,71 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 	})
 }
 
+// TestIsEnvName tests the names that isEnvName accepts and rejects
+func TestIsEnvName(t *testing.T) {
+	testCases := []struct {
+		name     string
+		envName  string
+		expected bool
+	}{
+		{"Uppercase", "AWS_PROFILE", true},
+		{"LowercaseWithDigits", "TF_VAR_zone2", true},
+		{"LeadingUnderscore", "_X", true},
+		{"NonASCIILetter", "CAF\u00C9", false},
+		{"LeadingDigit", "1A", false},
+		{"Empty", "", false},
+		{"Space", "A B", false},
+		{"Hyphen", "A-B", false},
+		{"Newline", "A\nB", false},
+		{"Semicolon", "A;B", false},
+		{"Brackets", "A[0]", false},
+		{"QuotationMark", "A\u2019", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a name
+			// When checking it
+			got := isEnvName(tc.envName)
+
+			// Then the result is true only for a name that each shell can assign
+			if got != tc.expected {
+				t.Errorf("Expected %v for %q, got %v", tc.expected, tc.envName, got)
+			}
+		})
+	}
+}
+
+// TestIsAliasName tests the names that isAliasName accepts and rejects
+func TestIsAliasName(t *testing.T) {
+	testCases := []struct {
+		name      string
+		aliasName string
+		expected  bool
+	}{
+		{"Hyphen", "docker-compose", true},
+		{"DotAndUnderscore", "my_tool.sh", true},
+		{"Empty", "", false},
+		{"LeadingHyphen", "-a", false},
+		{"Space", "a b", false},
+		{"Semicolon", "a;b", false},
+		{"Newline", "a\n", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a name
+			// When checking it
+			got := isAliasName(tc.aliasName)
+
+			// Then the result is true only for the supported characters
+			if got != tc.expected {
+				t.Errorf("Expected %v for %q, got %v", tc.expected, tc.aliasName, got)
+			}
+		})
+	}
+}
+
 // =============================================================================
 // Test Helpers
 // =============================================================================

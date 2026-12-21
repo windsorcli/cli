@@ -227,6 +227,22 @@ func TestDefaultShell_UnsetEnvs(t *testing.T) {
 		}
 	})
 
+	t.Run("UnsetEnvsSkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given valid and invalid names
+		subject, _ := setup(t)
+
+		// When capturing the output of UnsetEnvs
+		output := captureStdout(t, func() {
+			subject.UnsetEnvs([]string{"not a name", "GOOD", "also;not"})
+		})
+
+		// Then only the valid name is in the output
+		want := "Remove-Item Env:GOOD -ErrorAction SilentlyContinue\n"
+		if output != want {
+			t.Errorf("Expected %q, got %q", want, output)
+		}
+	})
+
 	t.Run("UnsetEnvsWithEmptyList", func(t *testing.T) {
 		// Given an empty list of environment variables
 		subject, _ := setup(t)
@@ -270,6 +286,22 @@ func TestDefaultShell_UnsetAlias(t *testing.T) {
 		}
 	})
 
+	t.Run("UnsetAliasSkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given valid and invalid names
+		subject, _ := setup(t)
+
+		// When capturing the output of UnsetAlias
+		output := captureStdout(t, func() {
+			subject.UnsetAlias([]string{"not a name", "docker-compose", "also;not"})
+		})
+
+		// Then only the valid name is in the output
+		want := "Remove-Item Alias:docker-compose -ErrorAction SilentlyContinue\n"
+		if output != want {
+			t.Errorf("Expected %q, got %q", want, output)
+		}
+	})
+
 	t.Run("UnsetAliasWithEmptyList", func(t *testing.T) {
 		// Given an empty list of aliases
 		subject, _ := setup(t)
@@ -282,6 +314,46 @@ func TestDefaultShell_UnsetAlias(t *testing.T) {
 		// Then the output should be empty
 		if output != "" {
 			t.Errorf("UnsetAlias() with empty list should produce no output, got %v", output)
+		}
+	})
+}
+
+// TestDefaultShell_RenderAliases tests the RenderAliases method on Windows systems
+func TestDefaultShell_RenderAliases(t *testing.T) {
+	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
+		t.Helper()
+		mocks := setupShellMocks(t)
+		subject := shell.NewDefaultShell()
+		subject.SetShims(mocks.Shims)
+		return subject, mocks
+	}
+
+	t.Run("QuotesAliasValues", func(t *testing.T) {
+		// Given an alias with a quote in its value
+		subject, _ := setup(t)
+
+		// When rendering aliases
+		result := subject.RenderAliases(map[string]string{"dc": "it's"})
+
+		// Then the value is one quoted string
+		want := "Set-Alias dc 'it''s'\n"
+		if result != want {
+			t.Errorf("Expected %q, got %q", want, result)
+		}
+	})
+
+	t.Run("SkipsAliasNamesWithOtherCharacters", func(t *testing.T) {
+		// Given aliases with valid and invalid names
+		subject, _ := setup(t)
+		aliases := map[string]string{"dc": "docker-compose", "old": "", "not a name": "two", "also;not": ""}
+
+		// When rendering aliases
+		result := subject.RenderAliases(aliases)
+
+		// Then only the valid names are in the output
+		want := "Set-Alias dc 'docker-compose'\nRemove-Item Alias:old -ErrorAction SilentlyContinue\n"
+		if result != want {
+			t.Errorf("Expected %q, got %q", want, result)
 		}
 	})
 }

@@ -1194,6 +1194,60 @@ func TestEnvCmd_SecretErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("HookNamesSkippedVariables", func(t *testing.T) {
+		// Given a variable with a name that the shells cannot assign
+		_, stderr, _ := setup(t, map[string]string{"MY-VAR": "secret-value", "GOOD": "x"})
+
+		// When running env --hook
+		cliCmd.RootCmd().SetArgs([]string{"env", "--hook"})
+		err := cliCmd.Execute()
+
+		// Then stderr has one line with the name and without the value
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		want := "windsor: skipped env vars with invalid names: \"MY-VAR\". Use only ASCII letters, digits, and underscores, and do not start with a digit.\n"
+		if stderr.String() != want {
+			t.Errorf("Expected %q, got: %q", want, stderr.String())
+		}
+	})
+
+	t.Run("ExportWarnsAboutSkippedVariables", func(t *testing.T) {
+		for _, args := range [][]string{{"env", "--export"}, {"env", "--shell", "tcsh"}} {
+			// Given a variable with a name that the shells cannot assign
+			_, stderr, _ := setup(t, map[string]string{"MY-VAR": "secret-value"})
+
+			// When printing the shell commands
+			cliCmd.RootCmd().SetArgs(args)
+			err := cliCmd.Execute()
+
+			// Then stderr has a warning with the name and without the value
+			if err != nil {
+				t.Fatalf("Expected success for %v, got error: %v", args, err)
+			}
+			if !strings.HasPrefix(stderr.String(), "Warning: skipped env vars with invalid names: \"MY-VAR\".") || strings.Contains(stderr.String(), "secret-value") {
+				t.Errorf("Expected a warning for %v, got: %q", args, stderr.String())
+			}
+		}
+	})
+
+	t.Run("PlainOutputDoesNotWarnAboutNames", func(t *testing.T) {
+		// Given a variable with a name that the shells cannot assign
+		stdout, stderr, _ := setup(t, map[string]string{"MY-VAR": "value"})
+
+		// When running env without --export
+		cliCmd.RootCmd().SetArgs([]string{"env"})
+		err := cliCmd.Execute()
+
+		// Then the pair prints and stderr is empty
+		if err != nil {
+			t.Fatalf("Expected success, got error: %v", err)
+		}
+		if !strings.Contains(stdout.String(), "MY-VAR=value") || stderr.String() != "" {
+			t.Errorf("Expected the pair and no warning, got stdout %q and stderr %q", stdout.String(), stderr.String())
+		}
+	})
+
 	t.Run("HookPrintsTheSameErrorOnce", func(t *testing.T) {
 		// Given a variable with an error marker and a shell that keeps the exported hash
 		vars := map[string]string{"DB_PASSWORD": "<ERROR: no value>"}

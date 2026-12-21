@@ -27,27 +27,37 @@ import (
 
 // UnsetEnvs generates a single unset command for multiple environment variables in Unix shells.
 // It prints a single 'unset' command with all provided variable names separated by spaces.
-// If the input slice is empty, no output is produced.
+// It skips a name that isEnvName rejects. If no name is left, no output is produced.
 func (s *DefaultShell) UnsetEnvs(envVars []string) {
-	if len(envVars) == 0 {
+	names := make([]string, 0, len(envVars))
+	for _, name := range envVars {
+		if isEnvName(name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
 		return
 	}
-	fmt.Printf("unset %s\n", strings.Join(envVars, " "))
+	fmt.Printf("unset %s\n", strings.Join(names, " "))
 }
 
 // UnsetAlias generates individual unalias commands for each alias in Unix shells.
 // It prints a separate 'unalias' command for each alias name provided.
-// If the input slice is empty, no output is produced.
+// It skips a name that isAliasName rejects. If the input slice is empty, no output is produced.
 func (s *DefaultShell) UnsetAlias(aliases []string) {
 	if len(aliases) == 0 {
 		return
 	}
 	for _, alias := range aliases {
+		if !isAliasName(alias) {
+			continue
+		}
 		fmt.Printf("unalias %s\n", alias)
 	}
 }
 
-// RenderAliases returns the rendered aliases as a string using Unix shell syntax
+// RenderAliases returns the rendered aliases as a string using Unix shell syntax.
+// It skips a name that isAliasName rejects.
 func (s *DefaultShell) RenderAliases(aliases map[string]string) string {
 	keys := make([]string, 0, len(aliases))
 	for k := range aliases {
@@ -57,6 +67,9 @@ func (s *DefaultShell) RenderAliases(aliases map[string]string) string {
 
 	var result strings.Builder
 	for _, k := range keys {
+		if !isAliasName(k) {
+			continue
+		}
 		if aliases[k] == "" {
 			result.WriteString(fmt.Sprintf("unalias %s\n", k))
 		} else {
@@ -126,6 +139,7 @@ func (s *DefaultShell) ExecSudo(message string, command string, args ...string) 
 // renderEnvVarsWithExport returns environment variables in sorted order using export commands as a string.
 // If a variable's value is empty, it returns an unset command instead.
 // Values containing special characters are quoted with single quotes to ensure safe shell evaluation.
+// It skips a name that isEnvName rejects.
 func (s *DefaultShell) renderEnvVarsWithExport(envVars map[string]string) string {
 	keys := make([]string, 0, len(envVars))
 	for k := range envVars {
@@ -135,6 +149,9 @@ func (s *DefaultShell) renderEnvVarsWithExport(envVars map[string]string) string
 
 	var result strings.Builder
 	for _, k := range keys {
+		if !isEnvName(k) {
+			continue
+		}
 		if envVars[k] == "" {
 			result.WriteString(fmt.Sprintf("unset %s\n", k))
 		} else {

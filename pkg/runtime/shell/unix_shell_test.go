@@ -99,6 +99,22 @@ func TestDefaultShell_UnsetEnvs(t *testing.T) {
 		}
 	})
 
+	t.Run("UnsetEnvsSkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given valid and invalid names
+		subject, _ := setup(t)
+
+		// When capturing the output of UnsetEnvs
+		output := captureStdout(t, func() {
+			subject.UnsetEnvs([]string{"not a name", "GOOD", "also;not"})
+		})
+
+		// Then only the valid name is in the output
+		want := "unset GOOD\n"
+		if output != want {
+			t.Errorf("Expected %q, got %q", want, output)
+		}
+	})
+
 	t.Run("UnsetEnvsWithEmptyList", func(t *testing.T) {
 		// Given an empty list of environment variables
 		subject, _ := setup(t)
@@ -139,6 +155,22 @@ func TestDefaultShell_UnsetAlias(t *testing.T) {
 		// Then the output should match the expected output
 		if output != expectedOutput {
 			t.Errorf("UnsetAlias() output = %v, want %v", output, expectedOutput)
+		}
+	})
+
+	t.Run("UnsetAliasSkipsNamesWithOtherCharacters", func(t *testing.T) {
+		// Given valid and invalid names
+		subject, _ := setup(t)
+
+		// When capturing the output of UnsetAlias
+		output := captureStdout(t, func() {
+			subject.UnsetAlias([]string{"not a name", "docker-compose", "also;not"})
+		})
+
+		// Then only the valid name is in the output
+		want := "unalias docker-compose\n"
+		if output != want {
+			t.Errorf("Expected %q, got %q", want, output)
 		}
 	})
 
@@ -189,6 +221,21 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 		}
 		if !strings.Contains(result, "alias ll=\"ls -la\"\n") {
 			t.Errorf("Expected alias for ll, got: %s", result)
+		}
+	})
+
+	t.Run("SkipsAliasNamesWithOtherCharacters", func(t *testing.T) {
+		// Given aliases with valid and invalid names
+		subject, _ := setup(t)
+		aliases := map[string]string{"dc": "docker-compose", "old": "", "not a name": "two", "also;not": ""}
+
+		// When rendering aliases
+		result := subject.RenderAliases(aliases)
+
+		// Then only the valid names are in the output
+		want := "alias dc=\"docker-compose\"\nunalias old\n"
+		if result != want {
+			t.Errorf("Expected %q, got %q", want, result)
 		}
 	})
 
