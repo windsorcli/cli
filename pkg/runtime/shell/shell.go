@@ -164,6 +164,18 @@ func (s *DefaultShell) RenderEnvVars(envVars map[string]string, export bool) str
 	}
 }
 
+// SkippedEnvNames returns the sorted names in envVars that the env var commands of each shell skip.
+func SkippedEnvNames(envVars map[string]string) []string {
+	var names []string
+	for name := range envVars {
+		if !isEnvName(name) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // PrintEnvVars is a platform-specific method that will be implemented by Unix/Windows-specific files
 // The export parameter controls whether to use OS-specific export commands or plain KEY=value format
 func (s *DefaultShell) PrintEnvVars(envVars map[string]string, export bool) {
