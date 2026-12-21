@@ -4,24 +4,15 @@ on:
   push:
     branches:
       - main
+      - 'release/**'
   pull_request:
     types: [opened, reopened, synchronize]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  update-release-draft:
-    if: >-
-      github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+  release-drafter:
     permissions:
       contents: write
-      pull-requests: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
-        with:
-          commitish: main
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      pull-requests: read
+    uses: windsorcli/.github/.github/workflows/release-drafter.yaml@7200007fae1a94fb1013433f6e98de302a7338f6 # v1.0.2

@@ -7,17 +7,19 @@ on:
 permissions: {}
 
 jobs:
+  labels:
+    permissions: {}
+    uses: windsorcli/.github/.github/workflows/pr-labels.yaml@7200007fae1a94fb1013433f6e98de302a7338f6 # v1.0.2
+
+  # Reports the result as check-labels. GitHub names the called job `labels / validate`.
   check-labels:
+    needs: labels
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Check for required labels
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        with:
-          script: |
-            const requiredLabels = ['bug', 'chore', 'feature', 'enhancement', 'documentation', 'dependencies'];
-            const prLabels = context.payload.pull_request.labels.map(label => label.name);
-            const hasRequiredLabel = prLabels.some(label => requiredLabels.includes(label));
-            
-            if (!hasRequiredLabel) {
-              core.setFailed('Your PR must have at least one of these labels: ' + requiredLabels.join(', '));
-            }
+      - name: Report the result of the label check
+        env:
+          RESULT: ${{ needs.labels.result }}
+        run: |
+          echo "Label check: $RESULT"
+          [ "$RESULT" = success ]
