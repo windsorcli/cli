@@ -1,5 +1,6 @@
 name: Notify a patch line failure
 
+# Each entry in workflows MUST match the name of the workflow it watches.
 on:
   workflow_run:
     workflows:
@@ -12,20 +13,7 @@ permissions: {}
 
 jobs:
   notify:
-    if: github.event.workflow_run.conclusion == 'failure'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Post to Slack
-        env:
-          WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}
-          WORKFLOW: ${{ github.event.workflow_run.name }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
-        run: |
-          set -euo pipefail
-          if [ -z "$WEBHOOK_URL" ]; then
-            echo "::error::The secret SLACK_RELEASE_WEBHOOK_URL is not set."
-            exit 1
-          fi
-          text=$(printf 'Workflow failed on %s: %s\nRun: %s' "$GITHUB_REPOSITORY" "$WORKFLOW" "$RUN_URL")
-          jq -n --arg text "$text" '{text: $text}' \
-            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK_URL"
+    permissions: {}
+    uses: windsorcli/.github/.github/workflows/patch-line-failure-notice.yaml@3da2f83bcce5713c0f062b91913844454ac21256 # v1.0.1
+    secrets:
+      SLACK_RELEASE_WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}
