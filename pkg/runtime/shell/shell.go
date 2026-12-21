@@ -8,6 +8,7 @@ package shell
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -22,6 +23,12 @@ import (
 // shared by GetProjectRoot and the EnsureGitRepository / EnsureProjectAnchor
 // helpers so all walk-up traversals stop at the same boundary.
 const MaxFolderSearchDepth = 10
+
+// envNamePattern matches the env var names that every supported shell can assign.
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// aliasNamePattern matches the alias names that the alias commands can write without quotes.
+var aliasNamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 // =============================================================================
 // Types
@@ -239,6 +246,22 @@ func (s *DefaultShell) quoteValueForShell(value string, useDoubleQuotes bool) st
 	quoted := strings.ReplaceAll(value, "'", "'\"'\"'")
 	quoted = strings.ReplaceAll(quoted, `\`, `'\\'`)
 	return "'" + quoted + "'"
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// isEnvName reports whether each supported shell can assign an env var with this name.
+// The env var commands write the name without quotes. zsh stops at the first name that it cannot assign.
+func isEnvName(name string) bool {
+	return envNamePattern.MatchString(name)
+}
+
+// isAliasName reports whether name has only ASCII letters, digits, underscores, dots, and hyphens.
+// The alias commands write the name without quotes. The name cannot start with a dot or a hyphen.
+func isAliasName(name string) bool {
+	return aliasNamePattern.MatchString(name)
 }
 
 // =============================================================================
