@@ -1,0 +1,36 @@
+name-template: 'v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+categories:
+  - title: 'Breaking Changes'
+    labels:
+      - 'breaking'
+  - title: 'Features'
+    labels:
+      - 'feature'
+      - 'enhancement'
+  - title: 'Bug Fixes'
+    label: 'bug'
+  - title: 'Documentation'
+    label: 'documentation'
+  - title: 'Maintenance'
+    label: 'chore'
+  - title: 'Dependencies'
+    collapse-after: 3
+    label: 'dependencies'
+change-template: '- $TITLE @$AUTHOR (#$NUMBER)'
+change-title-escapes: '\<*_&'
+version-resolver:
+  patch:
+    labels:
+      - 'breaking'
+      - 'feature'
+      - 'enhancement'
+      - 'bug'
+      - 'chore'
+      - 'documentation'
+      - 'dependencies'
+  default: patch
+template: |
+  ## Changes
+
+  $CHANGES
