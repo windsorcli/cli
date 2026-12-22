@@ -1,0 +1,17 @@
+name: Notify a security patch
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - 'release/**'
+
+permissions: {}
+
+jobs:
+  notify:
+    permissions:
+      contents: read
+    uses: windsorcli/.github/.github/workflows/patch-line-security-notice.yaml@7200007fae1a94fb1013433f6e98de302a7338f6 # v1.0.2
+    secrets:
+      SLACK_RELEASE_WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_WEBHOOK_URL }}

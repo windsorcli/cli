@@ -5,6 +5,7 @@ on:
   workflow_run:
     workflows:
       - Create patch line
+      - Notify a security patch
     types: [completed]
 
 permissions: {}
