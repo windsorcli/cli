@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/1password/onepassword-sdk-go"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 )
 
@@ -322,6 +324,22 @@ type fakeChecker struct {
 func (f *fakeChecker) Account() string { return f.account }
 func (f *fakeChecker) Check() error    { f.calls++; return f.err }
 
+// terminalChecker writes a line to the terminal during Check, as the op CLI does. It records the
+// terminal output that was present before the write.
+type terminalChecker struct {
+	MockProvider
+	account string
+	out     *syncBuffer
+	before  string
+}
+
+func (t *terminalChecker) Account() string { return t.account }
+func (t *terminalChecker) Check() error {
+	t.before = t.out.String()
+	_, _ = t.out.Write([]byte("op output\n"))
+	return nil
+}
+
 func TestResolver_CheckReachable(t *testing.T) {
 	t.Run("ChecksEachAccountOnce", func(t *testing.T) {
 		a := &fakeChecker{account: "a.1password.com"}
@@ -343,6 +361,22 @@ func TestResolver_CheckReachable(t *testing.T) {
 		err := r.CheckReachable(context.Background())
 		if err == nil || !strings.Contains(err.Error(), "a down") || !strings.Contains(err.Error(), "b down") {
 			t.Fatalf("expected both failures, got %v", err)
+		}
+	})
+
+	t.Run("ErasesTheSpinnerBeforeAnotherProcessWrites", func(t *testing.T) {
+		var out syncBuffer
+		c := presenter.NewConsole(&out, presenter.ConsoleOptions{Level: slog.LevelInfo, Interactive: true})
+		presenter.SetDefault(c)
+		defer presenter.SetDefault(nil)
+		tc := &terminalChecker{account: "a.1password.com", out: &out}
+		r := NewResolver([]Provider{tc}, nil)
+		ctx := presenter.NewContext(context.Background(), c)
+		if err := r.CheckReachable(ctx); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.HasSuffix(tc.before, "\x1b[2K\r") {
+			t.Errorf("got %q, want the live region erased before another process writes", tc.before)
 		}
 	})
 
