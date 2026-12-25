@@ -283,6 +283,7 @@ func TestDynamicKubernetesClient_ensureClient(t *testing.T) {
 	})
 
 	t.Run("RebuildsWhenTheEndpointOverrideChanges", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose CheckHealth call set an explicit endpoint
 		var hitsA, hitsB int32
 		serverA := newCountingServer(t, &hitsA)
@@ -311,6 +312,7 @@ func TestDynamicKubernetesClient_ensureClient(t *testing.T) {
 	})
 
 	t.Run("DoesNotFallBackWhenANewEndpointFailsToBuild", func(t *testing.T) {
+		t.Parallel()
 		// Given a client already checked against a valid endpoint
 		var hits int32
 		server := newCountingServer(t, &hits)
@@ -365,7 +367,9 @@ func TestDynamicKubernetesClient_ensureClient(t *testing.T) {
 }
 
 func TestWarningHandlerFor(t *testing.T) {
+	t.Parallel()
 	t.Run("SuppressesWhenNotVerbose", func(t *testing.T) {
+		t.Parallel()
 		mockShell := shell.NewMockShell()
 		mockShell.IsVerboseFunc = func() bool { return false }
 
@@ -377,6 +381,7 @@ func TestWarningHandlerFor(t *testing.T) {
 	})
 
 	t.Run("PassesThroughWhenVerbose", func(t *testing.T) {
+		t.Parallel()
 		mockShell := shell.NewMockShell()
 		mockShell.IsVerboseFunc = func() bool { return true }
 
@@ -388,6 +393,7 @@ func TestWarningHandlerFor(t *testing.T) {
 	})
 
 	t.Run("SuppressesWhenShellNil", func(t *testing.T) {
+		t.Parallel()
 		handler := warningHandlerFor(nil)
 
 		if _, ok := handler.(rest.NoWarnings); !ok {

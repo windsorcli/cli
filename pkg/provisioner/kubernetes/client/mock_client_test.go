@@ -18,6 +18,7 @@ import (
 // =============================================================================
 
 func TestMockKubernetesClient_GetResource(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -27,6 +28,7 @@ func TestMockKubernetesClient_GetResource(t *testing.T) {
 	obj := &unstructured.Unstructured{}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		errVal := fmt.Errorf("err")
 		client.GetResourceFunc = func(g schema.GroupVersionResource, n, nm string) (*unstructured.Unstructured, error) {
@@ -42,6 +44,7 @@ func TestMockKubernetesClient_GetResource(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		res, err := client.GetResource(gvr, ns, name)
 		if res != nil {
@@ -54,6 +57,7 @@ func TestMockKubernetesClient_GetResource(t *testing.T) {
 }
 
 func TestMockKubernetesClient_WatchResources(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -61,6 +65,7 @@ func TestMockKubernetesClient_WatchResources(t *testing.T) {
 	gvr := schema.GroupVersionResource{Group: "g", Version: "v", Resource: "r"}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with WatchResourcesFunc set
 		client := setup(t)
 		fake := watch.NewFake()
@@ -86,6 +91,7 @@ func TestMockKubernetesClient_WatchResources(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without WatchResourcesFunc
 		client := setup(t)
 
@@ -103,6 +109,7 @@ func TestMockKubernetesClient_WatchResources(t *testing.T) {
 }
 
 func TestMockKubernetesClient_ListResources(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -112,6 +119,7 @@ func TestMockKubernetesClient_ListResources(t *testing.T) {
 	list := &unstructured.UnstructuredList{Items: []unstructured.Unstructured{{}}}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		errVal := fmt.Errorf("err")
 		client.ListResourcesFunc = func(g schema.GroupVersionResource, n string) (*unstructured.UnstructuredList, error) {
@@ -127,6 +135,7 @@ func TestMockKubernetesClient_ListResources(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		res, err := client.ListResources(gvr, ns)
 		if !reflect.DeepEqual(res, &unstructured.UnstructuredList{}) {
@@ -139,6 +148,7 @@ func TestMockKubernetesClient_ListResources(t *testing.T) {
 }
 
 func TestMockKubernetesClient_ApplyResource(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -148,6 +158,7 @@ func TestMockKubernetesClient_ApplyResource(t *testing.T) {
 	opts := metav1.ApplyOptions{}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		errVal := fmt.Errorf("err")
 		client.ApplyResourceFunc = func(g schema.GroupVersionResource, o *unstructured.Unstructured, op metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -163,6 +174,7 @@ func TestMockKubernetesClient_ApplyResource(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		res, err := client.ApplyResource(gvr, obj, opts)
 		if res != obj {
@@ -175,6 +187,7 @@ func TestMockKubernetesClient_ApplyResource(t *testing.T) {
 }
 
 func TestMockKubernetesClient_DeleteResource(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -184,6 +197,7 @@ func TestMockKubernetesClient_DeleteResource(t *testing.T) {
 	opts := metav1.DeleteOptions{}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		errVal := fmt.Errorf("err")
 		client.DeleteResourceFunc = func(g schema.GroupVersionResource, n, nm string, o metav1.DeleteOptions) error {
@@ -196,6 +210,7 @@ func TestMockKubernetesClient_DeleteResource(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		err := client.DeleteResource(gvr, ns, name, opts)
 		if err != nil {
@@ -205,6 +220,7 @@ func TestMockKubernetesClient_DeleteResource(t *testing.T) {
 }
 
 func TestMockKubernetesClient_ResourceFor(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -212,6 +228,7 @@ func TestMockKubernetesClient_ResourceFor(t *testing.T) {
 	gvk := schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		want := schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways"}
 		errVal := fmt.Errorf("err")
@@ -231,6 +248,7 @@ func TestMockKubernetesClient_ResourceFor(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		got, err := client.ResourceFor(gvk)
 		if got != (schema.GroupVersionResource{}) {
@@ -243,6 +261,7 @@ func TestMockKubernetesClient_ResourceFor(t *testing.T) {
 }
 
 func TestMockKubernetesClient_PatchResource(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -255,6 +274,7 @@ func TestMockKubernetesClient_PatchResource(t *testing.T) {
 	obj := &unstructured.Unstructured{}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		errVal := fmt.Errorf("err")
 		client.PatchResourceFunc = func(c context.Context, g schema.GroupVersionResource, n, nm string, p types.PatchType, d []byte, o metav1.PatchOptions) (*unstructured.Unstructured, error) {
@@ -270,6 +290,7 @@ func TestMockKubernetesClient_PatchResource(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		res, err := client.PatchResource(context.Background(), gvr, ns, name, pt, data, opts)
 		if res != nil {
@@ -282,6 +303,7 @@ func TestMockKubernetesClient_PatchResource(t *testing.T) {
 }
 
 func TestMockKubernetesClient_CheckHealth(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *MockKubernetesClient {
 		t.Helper()
 		return NewMockKubernetesClient()
@@ -290,6 +312,7 @@ func TestMockKubernetesClient_CheckHealth(t *testing.T) {
 	endpoint := "https://kubernetes.example.com:6443"
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		errVal := fmt.Errorf("health check failed")
 		client.CheckHealthFunc = func(c context.Context, e string) error {
@@ -308,6 +331,7 @@ func TestMockKubernetesClient_CheckHealth(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		err := client.CheckHealth(ctx, endpoint)
 		if err != nil {
