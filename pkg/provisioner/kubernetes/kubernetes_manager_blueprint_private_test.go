@@ -17,6 +17,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_waitForResumeReconcile(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -37,6 +38,7 @@ func TestBaseKubernetesManager_waitForResumeReconcile(t *testing.T) {
 	}
 
 	t.Run("ReturnsAsSoonAsGenerationSettles", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization whose observedGeneration catches up on the second read
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -62,6 +64,7 @@ func TestBaseKubernetesManager_waitForResumeReconcile(t *testing.T) {
 	})
 
 	t.Run("GivesUpAfterTheBudgetWithoutSettling", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization whose observedGeneration never catches up
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -81,6 +84,7 @@ func TestBaseKubernetesManager_waitForResumeReconcile(t *testing.T) {
 	})
 
 	t.Run("ReturnsImmediatelyOnAReadError", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization that cannot be read
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -105,7 +109,9 @@ func TestBaseKubernetesManager_waitForResumeReconcile(t *testing.T) {
 // =============================================================================
 
 func TestReconcileGenerationSettled(t *testing.T) {
+	t.Parallel()
 	t.Run("FalseForNilObject", func(t *testing.T) {
+		t.Parallel()
 		// Given a nil object
 		var obj *unstructured.Unstructured
 
@@ -119,6 +125,7 @@ func TestReconcileGenerationSettled(t *testing.T) {
 	})
 
 	t.Run("FalseWhenObservedGenerationMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given an object with no status.observedGeneration
 		obj := &unstructured.Unstructured{Object: map[string]any{
 			"metadata": map[string]any{"generation": int64(2)},
@@ -134,6 +141,7 @@ func TestReconcileGenerationSettled(t *testing.T) {
 	})
 
 	t.Run("FalseWhenObservedGenerationLagsBehind", func(t *testing.T) {
+		t.Parallel()
 		// Given an object whose observedGeneration is behind its generation
 		obj := &unstructured.Unstructured{Object: map[string]any{
 			"metadata": map[string]any{"generation": int64(3)},
@@ -150,6 +158,7 @@ func TestReconcileGenerationSettled(t *testing.T) {
 	})
 
 	t.Run("TrueWhenObservedGenerationCaughtUp", func(t *testing.T) {
+		t.Parallel()
 		// Given an object whose observedGeneration matches its generation
 		obj := &unstructured.Unstructured{Object: map[string]any{
 			"metadata": map[string]any{"generation": int64(3)},
@@ -167,7 +176,9 @@ func TestReconcileGenerationSettled(t *testing.T) {
 }
 
 func TestReverseTopologicalKustomizations(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsEmptyForEmptyInput", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty input slice
 		input := []blueprintv1alpha1.Kustomization{}
 
@@ -184,6 +195,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReturnsSingleNodeUnchanged", func(t *testing.T) {
+		t.Parallel()
 		// Given a single kustomization with no dependencies
 		input := []blueprintv1alpha1.Kustomization{{Name: "only"}}
 
@@ -200,6 +212,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReversesIndependentNodesByInputOrder", func(t *testing.T) {
+		t.Parallel()
 		// Given three independent kustomizations with no dependency relation
 		input := []blueprintv1alpha1.Kustomization{{Name: "a"}, {Name: "b"}, {Name: "c"}}
 
@@ -218,6 +231,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("PutsDependentBeforeDependencyWhenInputAlreadyTopological", func(t *testing.T) {
+		t.Parallel()
 		// Given input in apply order: dependency b first, dependent a second
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "b"},
@@ -239,6 +253,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("PutsDependentBeforeDependencyWhenInputOutOfOrder", func(t *testing.T) {
+		t.Parallel()
 		// Given input in non-topological order: dependent a first, dependency b second
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "a", DependsOn: []string{"b"}},
@@ -260,6 +275,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("OrdersDiamondDestroyDependentsFirst", func(t *testing.T) {
+		t.Parallel()
 		// Given a diamond where a depends on b and c, and b and c depend on d
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "d"},
@@ -283,6 +299,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("HandlesDisconnectedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given two chains: x depends on y, and p depends on q
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "y"},
@@ -306,6 +323,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("IgnoresMissingDependencyName", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that depends on a name not present in the slice
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "a", DependsOn: []string{"missing"}},
@@ -327,6 +345,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("DetectsTwoNodeCycle", func(t *testing.T) {
+		t.Parallel()
 		// Given a two-node cycle: a depends on b, b depends on a
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "a", DependsOn: []string{"b"}},
@@ -346,6 +365,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReturnsSingleNodeSelfLoopWithoutError", func(t *testing.T) {
+		t.Parallel()
 		// Given a single kustomization that depends on itself
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "a", DependsOn: []string{"a"}},
@@ -364,6 +384,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("DetectsLargerCycle", func(t *testing.T) {
+		t.Parallel()
 		// Given a three-node cycle: a → b → c → a
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "a", DependsOn: []string{"b"}},
@@ -384,6 +405,7 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 	})
 
 	t.Run("DoesNotMutateInput", func(t *testing.T) {
+		t.Parallel()
 		// Given an input slice
 		input := []blueprintv1alpha1.Kustomization{
 			{Name: "b"},
@@ -406,7 +428,9 @@ func TestReverseTopologicalKustomizations(t *testing.T) {
 }
 
 func TestDependencyClosure(t *testing.T) {
+	t.Parallel()
 	t.Run("IncludesStartWithNoDependencies", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with no DependsOn
 		ks := []blueprintv1alpha1.Kustomization{{Name: "solo"}}
 
@@ -420,6 +444,7 @@ func TestDependencyClosure(t *testing.T) {
 	})
 
 	t.Run("IncludesADirectDependency", func(t *testing.T) {
+		t.Parallel()
 		// Given app depends on controller
 		ks := []blueprintv1alpha1.Kustomization{
 			{Name: "app", DependsOn: []string{"controller"}},
@@ -436,6 +461,7 @@ func TestDependencyClosure(t *testing.T) {
 	})
 
 	t.Run("FollowsATransitiveChain", func(t *testing.T) {
+		t.Parallel()
 		// Given app depends on controller, which depends on crds
 		ks := []blueprintv1alpha1.Kustomization{
 			{Name: "app", DependsOn: []string{"controller"}},
@@ -453,6 +479,7 @@ func TestDependencyClosure(t *testing.T) {
 	})
 
 	t.Run("TreatsAMissingDependsOnNameAsNoEdge", func(t *testing.T) {
+		t.Parallel()
 		// Given app depends on a name absent from the blueprint
 		ks := []blueprintv1alpha1.Kustomization{
 			{Name: "app", DependsOn: []string{"not-in-blueprint"}},
@@ -468,6 +495,7 @@ func TestDependencyClosure(t *testing.T) {
 	})
 
 	t.Run("DoesNotIncludeAnUnrelatedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a third kustomization with no path from app
 		ks := []blueprintv1alpha1.Kustomization{
 			{Name: "app", DependsOn: []string{"controller"}},

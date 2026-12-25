@@ -23,6 +23,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubernetesClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -54,6 +55,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	}
 
 	t.Run("AppliesNewConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a client with no existing ConfigMap
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -74,6 +76,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RefusesUnresolvedExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records whether anything is applied
 		kubernetesClient := client.NewMockKubernetesClient()
 		var applied bool
@@ -101,6 +104,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("DeletesAndRecreatesImmutableConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing immutable ConfigMap
 		kubernetesClient, deleted := existingConfigMap(map[string]any{"kind": "ConfigMap", "immutable": true})
 		manager := setup(t, kubernetesClient)
@@ -118,6 +122,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("KeepsExistingObjectOfOtherKind", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing object of another kind with immutable set to true
 		kubernetesClient, deleted := existingConfigMap(map[string]any{"kind": "Deployment", "immutable": true})
 		manager := setup(t, kubernetesClient)
@@ -135,6 +140,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("KeepsConfigMapWithoutImmutableField", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing ConfigMap with no immutable field
 		kubernetesClient, deleted := existingConfigMap(map[string]any{"kind": "ConfigMap"})
 		manager := setup(t, kubernetesClient)
@@ -152,6 +158,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("KeepsConfigMapWithImmutableFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing ConfigMap with immutable set to false
 		kubernetesClient, deleted := existingConfigMap(map[string]any{"kind": "ConfigMap", "immutable": false})
 		manager := setup(t, kubernetesClient)
@@ -169,6 +176,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("ApplyError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose apply fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -189,6 +197,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsNilData", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		manager := setup(t, nil)
 
@@ -202,6 +211,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsEmptyData", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		manager := setup(t, nil)
 
@@ -215,6 +225,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsEmptyName", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		manager := setup(t, nil)
 
@@ -228,6 +239,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsBlankName", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		manager := setup(t, nil)
 
@@ -241,6 +253,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("AppliesWhenGetReturnsNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose get returns a not-found error
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -261,6 +274,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("AppliesWhenGetReturnsOtherError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose get returns another error
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -281,6 +295,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("DeleteErrorOnImmutableConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing immutable ConfigMap whose delete fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -301,6 +316,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("ToUnstructuredError", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing ConfigMap and a conversion that fails
 		manager := setup(t, nil)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -318,6 +334,7 @@ func TestBaseKubernetesManager_ApplyConfigMap(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetKustomizationStatusReadiness(t *testing.T) {
+	t.Parallel()
 	// listing returns a client whose kustomization list holds one k1 item with the given Ready condition.
 	listing := func(condition map[string]any) *client.MockKubernetesClient {
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -337,6 +354,7 @@ func TestBaseKubernetesManager_GetKustomizationStatusReadiness(t *testing.T) {
 	}
 
 	t.Run("FromUnstructuredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready kustomization and a conversion that fails
 		mocks := setupKubernetesMocks(t)
 		manager := kubernetes.NewKubernetesManager(listing(map[string]any{"type": "Ready", "status": "True"}), mocks.ConfigHandler)
@@ -360,6 +378,7 @@ func TestBaseKubernetesManager_GetKustomizationStatusReadiness(t *testing.T) {
 	})
 
 	t.Run("KustomizationNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose Ready condition is False
 		mocks := setupKubernetesMocks(t)
 		manager := kubernetes.NewKubernetesManager(listing(map[string]any{"type": "Ready", "status": "False"}), mocks.ConfigHandler)
@@ -377,6 +396,7 @@ func TestBaseKubernetesManager_GetKustomizationStatusReadiness(t *testing.T) {
 	})
 
 	t.Run("KustomizationFailed", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose reconcile failed
 		mocks := setupKubernetesMocks(t)
 		manager := kubernetes.NewKubernetesManager(listing(map[string]any{
@@ -402,6 +422,7 @@ func TestBaseKubernetesManager_GetKustomizationStatusReadiness(t *testing.T) {
 	})
 
 	t.Run("KustomizationMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a list that holds k1 but not k2
 		mocks := setupKubernetesMocks(t)
 		manager := kubernetes.NewKubernetesManager(listing(map[string]any{"type": "Ready", "status": "True"}), mocks.ConfigHandler)
@@ -423,6 +444,7 @@ func TestBaseKubernetesManager_GetKustomizationStatusReadiness(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubernetesClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -472,6 +494,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	}
 
 	t.Run("AppliesOpaqueSecretWithStringData", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records the applied object and its resource
 		var appliedGVR schema.GroupVersionResource
 		kubernetesClient, applied := recording()
@@ -512,6 +535,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("EmptyNameFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		manager := setup(t, client.NewMockKubernetesClient())
 
@@ -525,6 +549,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("SynthesizesDockerConfigJSONFromDockerCredentials", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records the applied object
 		kubernetesClient, applied := recording()
 		manager := setup(t, kubernetesClient)
@@ -573,6 +598,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("SynthesizesDockerConfigJSONWithDefaultServer", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records the applied object
 		kubernetesClient, applied := recording()
 		manager := setup(t, kubernetesClient)
@@ -597,6 +623,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("PassesThroughExistingDockerConfigJSON", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records the applied object
 		kubernetesClient, applied := recording()
 		manager := setup(t, kubernetesClient)
@@ -619,6 +646,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("StaysOpaqueWhenOnlyDockerUsernameSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records the applied object
 		kubernetesClient, applied := recording()
 		manager := setup(t, kubernetesClient)
@@ -640,6 +668,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("DoesNotMutateInputStringDataMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a caller-owned stringData map with docker credentials
 		kubernetesClient, _ := recording()
 		manager := setup(t, kubernetesClient)
@@ -661,6 +690,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("DeletesAndRecreatesWhenResolvedTypeChanges", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing Opaque Secret
 		kubernetesClient, deleted, applied := existingSecret(map[string]any{"kind": "Secret", "type": "Opaque"})
 		manager := setup(t, kubernetesClient)
@@ -681,6 +711,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("SkipsDeleteWhenResolvedTypeUnchanged", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing dockerconfigjson Secret
 		kubernetesClient, deleted, _ := existingSecret(map[string]any{"kind": "Secret", "type": "kubernetes.io/dockerconfigjson"})
 		manager := setup(t, kubernetesClient)
@@ -698,6 +729,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("SkipsDeleteWhenExistingTypeMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing Secret with no type
 		kubernetesClient, deleted, _ := existingSecret(map[string]any{"kind": "Secret"})
 		manager := setup(t, kubernetesClient)
@@ -715,6 +747,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("DeleteErrorOnTypeChangeIsPropagated", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing Opaque Secret whose delete fails
 		kubernetesClient, _, _ := existingSecret(map[string]any{"kind": "Secret", "type": "Opaque"})
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, ns, name string, opts metav1.DeleteOptions) error {
@@ -736,6 +769,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
+	t.Parallel()
 	// secretObj builds a CLI-placed Secret list item with the context id and the secret-owner label.
 	secretObj := func(name, namespace string) unstructured.Unstructured {
 		return unstructured.Unstructured{Object: map[string]any{
@@ -771,6 +805,7 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 	}
 
 	t.Run("DeletesOrphansAndKeepsDesired", func(t *testing.T) {
+		t.Parallel()
 		// Given the same secret placed in two namespaces
 		manager, deleted, selector := setup(t,
 			secretObj("hetzner-dns", "system-pki"),
@@ -793,6 +828,7 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("EmptyDesiredReclaimsEveryCLISecret", func(t *testing.T) {
+		t.Parallel()
 		// Given two CLI-placed secrets
 		manager, deleted, _ := setup(t, secretObj("a", "ns1"), secretObj("b", "ns2"))
 
@@ -809,6 +845,7 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("EmptyContextIDFailsClosed", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with no context id
 		mocks := setupKubernetesMocks(t, func(m *KubernetesTestMocks) {
 			m.ConfigHandler.(*config.MockConfigHandler).GetStringFunc = func(key string, defaultValue ...string) string {
@@ -830,6 +867,7 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("InvalidContextIDFailsClosed", func(t *testing.T) {
+		t.Parallel()
 		// Given a context id that is not a valid label value
 		mocks := setupKubernetesMocks(t, func(m *KubernetesTestMocks) {
 			m.ConfigHandler.(*config.MockConfigHandler).GetStringFunc = func(key string, defaultValue ...string) string {
@@ -863,6 +901,7 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("DeleteErrorIsPropagated", func(t *testing.T) {
+		t.Parallel()
 		// Given one CLI-placed secret whose delete fails
 		mocks := setupKubernetesMocks(t)
 		c := client.NewMockKubernetesClient()
@@ -885,6 +924,7 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
+	t.Parallel()
 	const secretName = "alertmanager-slack"
 	const annotationKey = "checksum.windsorcli.dev/" + secretName
 
@@ -955,6 +995,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	}
 
 	t.Run("RollsOnlyReferencingWorkloadsAcrossKinds", func(t *testing.T) {
+		t.Parallel()
 		// Given one referencing workload of each kind, each through another path, and a bystander
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
 			"deployments":  {workload("Deployment", "env-consumer", envRef, nil), workload("Deployment", "bystander", noRef, nil)},
@@ -985,6 +1026,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("IdempotentWhenDigestUnchanged", func(t *testing.T) {
+		t.Parallel()
 		// Given a referencing workload that already has the current digest
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
 			"deployments": {workload("Deployment", "env-consumer", envRef, map[string]any{annotationKey: "digest-1"})},
@@ -1003,6 +1045,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("UsesShortSecretNameVerbatimInAnnotationKey", func(t *testing.T) {
+		t.Parallel()
 		// Given a referencing workload
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
 			"deployments": {workload("Deployment", "env-consumer", envRef, nil)},
@@ -1021,6 +1064,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("LongSecretNameKeyStaysWithinLimitDeterministicAndUnique", func(t *testing.T) {
+		t.Parallel()
 		// Given workloads that consume two distinct secret names longer than 63 characters
 		long := strings.Repeat("a", 80)
 		other := strings.Repeat("a", 79) + "b"
@@ -1055,6 +1099,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("ListErrorSurfaces", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose workload list fails
 		mocks := setupKubernetesMocks(t)
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -1074,6 +1119,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
+	t.Parallel()
 	// recording returns a manager whose client has no existing ConfigMap and records the last applied object.
 	recording := func(t *testing.T) (*kubernetes.BaseKubernetesManager, **unstructured.Unstructured) {
 		t.Helper()
@@ -1091,6 +1137,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 	}
 
 	t.Run("SetsOwnerAndContextLabels", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with no existing ConfigMap
 		manager, applied := recording(t)
 
@@ -1118,6 +1165,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 	})
 
 	t.Run("KeepsExpressionTextInData", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with no existing ConfigMap
 		manager, applied := recording(t)
 
@@ -1135,6 +1183,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 	})
 
 	t.Run("AppliesEmptyData", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with no existing ConfigMap
 		manager, applied := recording(t)
 
@@ -1152,6 +1201,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsBlankName", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		manager, applied := recording(t)
 
@@ -1168,6 +1218,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 	})
 
 	t.Run("RefusesConfigMapWithoutOwnerLabel", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that has a ConfigMap of the same name without the owner label
 		mocks := setupKubernetesMocks(t)
 		applied := false
@@ -1201,6 +1252,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 	})
 
 	t.Run("UpdatesConfigMapWithOwnerLabel", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that has a ConfigMap of the same name with the owner label
 		mocks := setupKubernetesMocks(t)
 		var applied *unstructured.Unstructured
@@ -1232,6 +1284,7 @@ func TestBaseKubernetesManager_ApplyOwnedConfigMap(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_PruneConfigMaps(t *testing.T) {
+	t.Parallel()
 	// configMapObj builds a CLI-placed ConfigMap list item with the context id and the configmap-owner label.
 	configMapObj := func(name, namespace string) unstructured.Unstructured {
 		return unstructured.Unstructured{Object: map[string]any{
@@ -1268,6 +1321,7 @@ func TestBaseKubernetesManager_PruneConfigMaps(t *testing.T) {
 	}
 
 	t.Run("DeletesOrphansAndKeepsDesired", func(t *testing.T) {
+		t.Parallel()
 		// Given one ConfigMap placed in two namespaces
 		manager, deleted, selector, resource := setup(t,
 			configMapObj("grafana-dashboards", "system-observability"),
@@ -1293,6 +1347,7 @@ func TestBaseKubernetesManager_PruneConfigMaps(t *testing.T) {
 	})
 
 	t.Run("EmptyContextIDFailsClosed", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with no context id
 		mocks := setupKubernetesMocks(t, func(m *KubernetesTestMocks) {
 			m.ConfigHandler.(*config.MockConfigHandler).GetStringFunc = func(key string, defaultValue ...string) string {
@@ -1311,6 +1366,7 @@ func TestBaseKubernetesManager_PruneConfigMaps(t *testing.T) {
 	})
 
 	t.Run("DeleteErrorIsPropagated", func(t *testing.T) {
+		t.Parallel()
 		// Given one CLI-placed ConfigMap whose delete fails
 		mocks := setupKubernetesMocks(t)
 		c := client.NewMockKubernetesClient()
@@ -1333,6 +1389,7 @@ func TestBaseKubernetesManager_PruneConfigMaps(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_RollWorkloadsForConfigMap(t *testing.T) {
+	t.Parallel()
 	const configMapName = "grafana-dashboards"
 	const annotationKey = "configmap.checksum.windsorcli.dev/" + configMapName
 
@@ -1376,6 +1433,7 @@ func TestBaseKubernetesManager_RollWorkloadsForConfigMap(t *testing.T) {
 	}
 
 	t.Run("RollsEachReadPath", func(t *testing.T) {
+		t.Parallel()
 		// Given workloads that read the ConfigMap through a volume, envFrom, and a configMapKeyRef
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
 			"deployments":  {workload("Deployment", "volume-reader", volumeRef, nil)},
@@ -1403,6 +1461,7 @@ func TestBaseKubernetesManager_RollWorkloadsForConfigMap(t *testing.T) {
 	})
 
 	t.Run("SkipsSecretOfSameName", func(t *testing.T) {
+		t.Parallel()
 		// Given a workload that mounts a Secret with the same name as the ConfigMap
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
 			"deployments": {workload("Deployment", "secret-reader", secretVolume, nil)},
@@ -1421,6 +1480,7 @@ func TestBaseKubernetesManager_RollWorkloadsForConfigMap(t *testing.T) {
 	})
 
 	t.Run("SkipsOptedOutWorkload", func(t *testing.T) {
+		t.Parallel()
 		// Given a reading workload with the roll opt-out annotation and one without it
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
 			"deployments": {

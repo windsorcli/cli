@@ -16,6 +16,7 @@ import (
 // =============================================================================
 
 func TestMockKubernetesManager_DeleteKustomization(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
@@ -23,6 +24,7 @@ func TestMockKubernetesManager_DeleteKustomization(t *testing.T) {
 	name, ns := "n", "ns"
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with DeleteKustomizationFunc set
 		manager := setup(t)
 		manager.DeleteKustomizationFunc = func(n, ns string) error { return fmt.Errorf("err") }
@@ -37,6 +39,7 @@ func TestMockKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no DeleteKustomizationFunc set
 		manager := setup(t)
 
@@ -51,12 +54,14 @@ func TestMockKubernetesManager_DeleteKustomization(t *testing.T) {
 }
 
 func TestMockKubernetesManager_WaitForKustomizations(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
 	}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with WaitForKustomizationsFunc set
 		manager := setup(t)
 		manager.WaitForKustomizationsFunc = func(ctx context.Context, b *blueprintv1alpha1.Blueprint, layers kubernetes.KustomizationReporter) error {
@@ -73,6 +78,7 @@ func TestMockKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no WaitForKustomizationsFunc set
 		manager := setup(t)
 
@@ -87,6 +93,7 @@ func TestMockKubernetesManager_WaitForKustomizations(t *testing.T) {
 }
 
 func TestMockKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
@@ -95,6 +102,7 @@ func TestMockKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	releases := []helmv2.HelmRelease{{}}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with GetHelmReleasesForKustomizationFunc set
 		manager := setup(t)
 		manager.GetHelmReleasesForKustomizationFunc = func(n, ns string) ([]helmv2.HelmRelease, error) { return releases, fmt.Errorf("err") }
@@ -112,6 +120,7 @@ func TestMockKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no GetHelmReleasesForKustomizationFunc set
 		manager := setup(t)
 
@@ -129,6 +138,7 @@ func TestMockKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 }
 
 func TestMockKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
@@ -137,6 +147,7 @@ func TestMockKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	endpoint := "https://kubernetes.example.com:6443"
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with WaitForKubernetesHealthyFunc set
 		manager := setup(t)
 		errVal := fmt.Errorf("kubernetes health check failed")
@@ -160,6 +171,7 @@ func TestMockKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no WaitForKubernetesHealthyFunc set
 		manager := setup(t)
 
@@ -174,6 +186,7 @@ func TestMockKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 }
 
 func TestMockKubernetesManager_GetNodeReadyStatus(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
@@ -182,6 +195,7 @@ func TestMockKubernetesManager_GetNodeReadyStatus(t *testing.T) {
 	nodeNames := []string{"node1", "node2"}
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with GetNodeReadyStatusFunc set
 		manager := setup(t)
 		expectedStatus := map[string]bool{
@@ -211,6 +225,7 @@ func TestMockKubernetesManager_GetNodeReadyStatus(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no GetNodeReadyStatusFunc set
 		manager := setup(t)
 
@@ -231,6 +246,7 @@ func TestMockKubernetesManager_GetNodeReadyStatus(t *testing.T) {
 }
 
 func TestMockKubernetesManager_ApplyBlueprint(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
@@ -243,6 +259,7 @@ func TestMockKubernetesManager_ApplyBlueprint(t *testing.T) {
 	namespace := "test-namespace"
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with ApplyBlueprintFunc set
 		manager := setup(t)
 		manager.ApplyBlueprintFunc = func(b *blueprintv1alpha1.Blueprint, ns string) error {
@@ -265,6 +282,7 @@ func TestMockKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no ApplyBlueprintFunc set
 		manager := setup(t)
 
@@ -279,6 +297,7 @@ func TestMockKubernetesManager_ApplyBlueprint(t *testing.T) {
 }
 
 func TestMockKubernetesManager_DeleteBlueprint(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *kubernetes.MockKubernetesManager {
 		t.Helper()
 		return kubernetes.NewMockKubernetesManager()
@@ -291,6 +310,7 @@ func TestMockKubernetesManager_DeleteBlueprint(t *testing.T) {
 	namespace := "test-namespace"
 
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with DeleteBlueprintFunc set
 		manager := setup(t)
 		manager.DeleteBlueprintFunc = func(b *blueprintv1alpha1.Blueprint, ns string) error {
@@ -313,6 +333,7 @@ func TestMockKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no DeleteBlueprintFunc set
 		manager := setup(t)
 

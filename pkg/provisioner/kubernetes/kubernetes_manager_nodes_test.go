@@ -79,7 +79,9 @@ func nodeTestManager(t *testing.T, nodes []unstructured.Unstructured, deleted *[
 // =============================================================================
 
 func TestBaseKubernetesManager_GetNodeNamesByAddress(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNamesOfNodesAtAddress", func(t *testing.T) {
+		t.Parallel()
 		// Given an old and a new node at one address, and another node at a second address
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{
 			nodeObject("old", "10.0.0.1", false),
@@ -100,6 +102,7 @@ func TestBaseKubernetesManager_GetNodeNamesByAddress(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenListFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that cannot list nodes
 		manager, kubeClient := nodeTestManager(t, nil, nil)
 		kubeClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
@@ -117,7 +120,9 @@ func TestBaseKubernetesManager_GetNodeNamesByAddress(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
+	t.Parallel()
 	t.Run("DeletesNotReadyNodeReplacedByReadyNodeAtSameAddress", func(t *testing.T) {
+		t.Parallel()
 		// Given a NotReady node under its old name and a Ready node at the same address under a new name
 		var deleted []string
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{
@@ -138,6 +143,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("DoesNothingWhenNodeKeptItsName", func(t *testing.T) {
+		t.Parallel()
 		// Given one Ready node that has the previous name
 		var deleted []string
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{nodeObject("worker-1", "10.0.0.1", true)}, &deleted)
@@ -152,6 +158,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("NeverDeletesReadyNode", func(t *testing.T) {
+		t.Parallel()
 		// Given an old node that is still Ready next to a new Ready node
 		var deleted []string
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{
@@ -169,6 +176,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("KeepsSoleNotReadyNodeWhenNoReplacementRegisters", func(t *testing.T) {
+		t.Parallel()
 		// Given a NotReady node and no replacement
 		var deleted []string
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{nodeObject("old", "10.0.0.1", false)}, &deleted)
@@ -183,6 +191,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("WaitsForReplacementToRegister", func(t *testing.T) {
+		t.Parallel()
 		// Given a replacement that appears on the third list
 		var deleted []string
 		manager, kubeClient := nodeTestManager(t, nil, &deleted)
@@ -206,6 +215,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("DoesNotTouchNodesAtOtherAddresses", func(t *testing.T) {
+		t.Parallel()
 		// Given a NotReady node at another address that has a previous name
 		var deleted []string
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{
@@ -223,6 +233,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenDeleteFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a stale node whose delete fails
 		manager, kubeClient := nodeTestManager(t, []unstructured.Unstructured{
 			nodeObject("old", "10.0.0.1", false),
@@ -242,6 +253,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 	})
 
 	t.Run("ReturnsNothingForEmptyPreviousNames", func(t *testing.T) {
+		t.Parallel()
 		// Given no previous names
 		var deleted []string
 		manager, _ := nodeTestManager(t, []unstructured.Unstructured{nodeObject("old", "10.0.0.1", false)}, &deleted)
@@ -257,6 +269,7 @@ func TestBaseKubernetesManager_RemoveStaleNodes(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testing.T) {
+	t.Parallel()
 	// stuckSetup builds a manager whose kustomization never disappears and whose inventory holds one Namespace.
 	stuckSetup := func(t *testing.T, nodes []unstructured.Unstructured, pods []unstructured.Unstructured, nsTerminating bool) *kubernetes.BaseKubernetesManager {
 		t.Helper()
@@ -287,6 +300,7 @@ func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testin
 	}
 
 	t.Run("FailsEarlyNamingTheUnreachableNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a terminating namespace whose only pods are deleting on NotReady nodes
 		manager := stuckSetup(t,
 			[]unstructured.Unstructured{nodeObject("ghost-1", "10.0.0.1", false), nodeObject("ghost-2", "10.0.0.2", false), nodeObject("live", "10.0.0.3", true)},
@@ -315,6 +329,7 @@ func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testin
 	})
 
 	t.Run("CapsTheNamedPods", func(t *testing.T) {
+		t.Parallel()
 		// Given twelve pods that are deleting on one NotReady node
 		var pods []unstructured.Unstructured
 		for i := 0; i < 12; i++ {
@@ -332,6 +347,7 @@ func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testin
 	})
 
 	t.Run("IgnoresPodsOnNodesThatNoLongerExist", func(t *testing.T) {
+		t.Parallel()
 		// Given a pod on a deleted node next to a pod on a NotReady node
 		manager := stuckSetup(t,
 			[]unstructured.Unstructured{nodeObject("ghost-1", "10.0.0.1", false)},
@@ -348,6 +364,7 @@ func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testin
 	})
 
 	t.Run("KeepsWaitingWhenAPodRunsOnAReadyNode", func(t *testing.T) {
+		t.Parallel()
 		// Given a pod that is deleting on a Ready node
 		manager := stuckSetup(t,
 			[]unstructured.Unstructured{nodeObject("ghost-1", "10.0.0.1", false), nodeObject("live", "10.0.0.3", true)},
@@ -364,6 +381,7 @@ func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testin
 	})
 
 	t.Run("KeepsWaitingWhenAPodIsNotBeingDeleted", func(t *testing.T) {
+		t.Parallel()
 		// Given a pod on a NotReady node that has no deletion timestamp
 		manager := stuckSetup(t,
 			[]unstructured.Unstructured{nodeObject("ghost-1", "10.0.0.1", false)},
@@ -380,6 +398,7 @@ func TestBaseKubernetesManager_DeleteKustomization_UnreachableNodePods(t *testin
 	})
 
 	t.Run("KeepsWaitingWhenNamespaceIsNotTerminating", func(t *testing.T) {
+		t.Parallel()
 		// Given a namespace with no deletion timestamp
 		manager := stuckSetup(t,
 			[]unstructured.Unstructured{nodeObject("ghost-1", "10.0.0.1", false)},

@@ -12,6 +12,7 @@ import (
 // =============================================================================
 
 func TestValidateFields(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		object  map[string]any
@@ -45,6 +46,7 @@ func TestValidateFields(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given an object that breaks one validation rule
 			obj := &unstructured.Unstructured{Object: tt.object}
 

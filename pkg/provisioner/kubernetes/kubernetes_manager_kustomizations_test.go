@@ -29,6 +29,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_ApplyKustomization(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		manager := kubernetes.NewKubernetesManager(kubeClient, setupKubernetesMocks(t).ConfigHandler)
@@ -50,6 +51,7 @@ func TestBaseKubernetesManager_ApplyKustomization(t *testing.T) {
 	}
 
 	t.Run("AppliesKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with a client that accepts applies
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 
@@ -63,6 +65,7 @@ func TestBaseKubernetesManager_ApplyKustomization(t *testing.T) {
 	})
 
 	t.Run("UnstructuredConversionError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose conversion to unstructured fails
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -82,6 +85,7 @@ func TestBaseKubernetesManager_ApplyKustomization(t *testing.T) {
 	})
 
 	t.Run("ApplyWithRetryError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that cannot find the object and rejects the apply
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -102,6 +106,7 @@ func TestBaseKubernetesManager_ApplyKustomization(t *testing.T) {
 	})
 
 	t.Run("ApplyWithRetryExistingResourceConversionError", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing object whose conversion to unstructured fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		existingObj := &unstructured.Unstructured{
@@ -143,6 +148,7 @@ func TestBaseKubernetesManager_ApplyKustomization(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		manager := kubernetes.NewKubernetesManager(kubeClient, setupKubernetesMocks(t).ConfigHandler)
@@ -163,6 +169,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	}
 
 	t.Run("SucceedsWhenKustomizationIsReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that is Ready
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -183,6 +190,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReportsEachKustomizationToTheCallersGroup", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready kustomization and a recording presenter
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -215,6 +223,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ShowsADependentLayerOnlyAfterItsDependencyIsReady", func(t *testing.T) {
+		t.Parallel()
 		// Given "a" Ready from the second list and "b", which depends on it, Ready from the third
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		lists := 0
@@ -258,6 +267,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("LeavesUnreadyLayersOpenOnTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes ready and a recording presenter
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -290,6 +300,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("SurvivesPeriodicReconcileFlipOnceObservedReady", func(t *testing.T) {
+		t.Parallel()
 		// Given "a" Ready on the first list and not Ready later, and "b" Ready from the second list
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		listCalls := 0
@@ -323,6 +334,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("NotFoundKeepsPollingUntilReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that is absent from the first list and Ready later
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -351,6 +363,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("CRDNotYetRegisteredIsToleratedForFullTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a list that fails not-found past the error floor and then shows a Ready kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -377,6 +390,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("NilListWithNoErrorIsTreatedAsEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that returns a nil list with no error before the kustomization is Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -402,6 +416,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("AuthErrorGetsTheSameBudgetAsAnyOtherError", func(t *testing.T) {
+		t.Parallel()
 		// Given a list that returns a typed auth error on every poll
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -434,6 +449,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("BuildFailedConditionFailsImmediately", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a Ready=False/BuildFailed condition on every poll
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -473,6 +489,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("FailsTheStepOfTheFailedKustomizationOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given "a" with a BuildFailed condition, "b" still progressing, and a recording presenter
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -504,6 +521,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ArtifactFailedRecoversWithinBudgetSucceeds", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that reports ArtifactFailed for two ticks and then Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -532,6 +550,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ArtifactFailedExceedingBudgetFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that reports ArtifactFailed on every poll
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -558,6 +577,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReconciliationFailedRecoversWithinBudgetSucceeds", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that reports ReconciliationFailed for two ticks and then Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -586,6 +606,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReconciliationFailedExceedingBudgetFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that reports ReconciliationFailed on every poll
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -615,6 +636,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReconciliationFailedStreakSurvivesReadyFlippingToUnknown", func(t *testing.T) {
+		t.Parallel()
 		// Given a Ready condition that alternates between ReconciliationFailed and Unknown/Progressing
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -646,6 +668,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("FailureBudgetUsesTheFailingKustomizationsOwnTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a large total timeout and a failing dependent kustomization with a short timeout
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -677,6 +700,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("FailureBudgetNeverDropsBelowTheMinimum", func(t *testing.T) {
+		t.Parallel()
 		// Given a failing kustomization whose own timeout is shorter than the minimum error duration
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -709,6 +733,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("FailureStreakRestartsAfterAFullBudgetWithoutFailures", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that fails, progresses past the budget, fails again, and becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -737,6 +762,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ProgressingConditionKeepsPollingUntilReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that reports Ready=False/Progressing before it becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -767,6 +793,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReportsMultiLineFailureMessageOnOneLine", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a multi-line ReconciliationFailed message before it becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -795,6 +822,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TruncatesLongFailureMessageInProgress", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a failure message longer than the limit before it becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -823,6 +851,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TransientErrorIsToleratedThenSucceeds", func(t *testing.T) {
+		t.Parallel()
 		// Given a list that fails five times and then recovers within the error budget
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -848,6 +877,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TransientErrorStreakExceedingBudgetEventuallyFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a list that fails on every poll with an error budget below the total timeout
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -883,6 +913,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ErrorStreakResetsAfterAnIntermediateSuccess", func(t *testing.T) {
+		t.Parallel()
 		// Given short error streaks split by clean ticks, and Ready from the tenth call
 		kubernetesClient := client.NewMockKubernetesClient()
 		calls := 0
@@ -915,6 +946,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ContextCancelledInterruptsWait", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes Ready and a cancelled context
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -937,6 +969,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("BecomesReadyFromAWatchEventWithoutAPollTick", func(t *testing.T) {
+		t.Parallel()
 		// Given a listed kustomization that is not Ready and a watch that reports it Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		listCalls := 0
@@ -977,6 +1010,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("BuildFailedWatchEventFailsImmediately", func(t *testing.T) {
+		t.Parallel()
 		// Given a watch that reports a BuildFailed condition
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1002,6 +1036,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReconnectsWithANewListAfterTheWatchCloses", func(t *testing.T) {
+		t.Parallel()
 		// Given a first watch that closes and a second list that reports Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		listCalls := 0
@@ -1035,6 +1070,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReconnectsWithANewListAfterAnExpiredWatch", func(t *testing.T) {
+		t.Parallel()
 		// Given a first watch that reports an expired resource version
 		kubernetesClient := client.NewMockKubernetesClient()
 		listCalls := 0
@@ -1069,6 +1105,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("FallsBackToAListWhenTheWatchCannotOpen", func(t *testing.T) {
+		t.Parallel()
 		// Given a watch that fails to open and a second list that reports Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		listCalls := 0
@@ -1098,6 +1135,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReconciliationFailedBudgetExpiresWhileTheWatchIsQuiet", func(t *testing.T) {
+		t.Parallel()
 		// Given a ReconciliationFailed kustomization and an open watch that sends no events
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1120,6 +1158,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ContextCancelledDuringAWatchStopsTheWatch", func(t *testing.T) {
+		t.Parallel()
 		// Given an open watch that sends no events and a context that ends during the wait
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1149,6 +1188,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutNamesTheStuckKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1175,6 +1215,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutSurfacesNotReadyCondition", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization stuck not-Ready with a diagnostic Flux condition
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1205,6 +1246,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutNamesKustomizationsWithoutProbingOnceDescribeBudgetIsSpent", func(t *testing.T) {
+		t.Parallel()
 		// Given two kustomizations that never become Ready and a describe budget of zero
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1268,6 +1310,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	}
 
 	t.Run("TimeoutWithAFailedHelmReleaseFailsTheKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes Ready, with a HelmRelease that failed to install
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1294,6 +1337,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ExhaustedBudgetWithAFailedHelmReleaseFailsTheKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a HelmRelease that failed to install, and a second kustomization
 		// that reports ReconciliationFailed until its error budget runs out
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -1326,6 +1370,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithAStalledHelmReleaseFailsTheKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes Ready, with a Stalled HelmRelease
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1353,6 +1398,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithAProgressingHelmReleaseIsNotAFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes Ready, with a HelmRelease that is still in progress
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1380,6 +1426,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutSharesOneDescribeBudgetAcrossTheHelmReleaseCheck", func(t *testing.T) {
+		t.Parallel()
 		// Given a slow API and a HelmRelease check that uses up the whole describe budget
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1411,6 +1458,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("TimeoutSkipsTheHelmReleasesOfAReadyKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a Ready kustomization with a failed HelmRelease, and a kustomization that never becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1446,6 +1494,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("MissingStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with no status
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1466,6 +1515,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("MissingConditions", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with an empty status
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1489,6 +1539,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ConditionTypeNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with only a NotReady condition
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1516,6 +1567,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ConditionReadyFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with Ready=False and no reason
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1536,6 +1588,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("SucceedsForADependencyChain", func(t *testing.T) {
+		t.Parallel()
 		// Given two Ready kustomizations where k2 depends on k1
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1562,6 +1615,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("WithBlueprintNilReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager and no blueprint
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 
@@ -1578,6 +1632,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("SkipsDestroyOnlyKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a Ready regular kustomization and a destroy-only kustomization with a terminal failure
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1605,6 +1660,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("DuplicateNameCompletesOnceBothTicksObserveReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that declares "crds-core" twice and a Ready cluster object
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -1627,6 +1683,7 @@ func TestBaseKubernetesManager_WaitForKustomizations(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		return kubernetes.NewKubernetesManager(kubeClient, setupKubernetesMocks(t).ConfigHandler)
@@ -1648,6 +1705,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	}
 
 	t.Run("ReturnsHelmReleasesFromInventory", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose inventory holds one HelmRelease
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1693,6 +1751,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("GetResourceError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that fails to get the kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1713,6 +1772,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenHelmReleaseGetFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a HelmRelease that the client fails to get
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1736,6 +1796,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("NilKustomizationReturnsNoReleases", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that returns no kustomization object and no error
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1756,6 +1817,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("KustomizationNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that reports the kustomization as not found
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1776,6 +1838,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("FromUnstructuredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose conversion from unstructured fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1797,6 +1860,7 @@ func TestBaseKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		return kubernetes.NewKubernetesManager(kubeClient, setupKubernetesMocks(t).ConfigHandler)
@@ -1828,6 +1892,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	}
 
 	t.Run("AppliesGitRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that accepts the apply
 		manager := setup(t, notFoundClient(nil))
 
@@ -1841,6 +1906,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	})
 
 	t.Run("ToUnstructuredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose conversion to unstructured fails
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -1857,6 +1923,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	})
 
 	t.Run("ValidateFieldsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a conversion that returns empty metadata and spec
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -1876,6 +1943,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	})
 
 	t.Run("ApplyWithRetryError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that cannot find the object and rejects the apply
 		kubernetesClient := notFoundClient(nil)
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -1893,6 +1961,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	})
 
 	t.Run("NilRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with the production conversion
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 
@@ -1909,6 +1978,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	})
 
 	t.Run("SuccessWithSecretRef", func(t *testing.T) {
+		t.Parallel()
 		// Given a GitRepository with a secretRef
 		var appliedObj *unstructured.Unstructured
 		manager := setup(t, notFoundClient(&appliedObj))
@@ -1947,6 +2017,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 	})
 
 	t.Run("SuccessWithoutSecretRef", func(t *testing.T) {
+		t.Parallel()
 		// Given a GitRepository with no secretRef
 		var appliedObj *unstructured.Unstructured
 		manager := setup(t, notFoundClient(&appliedObj))
@@ -1977,6 +2048,7 @@ func TestBaseKubernetesManager_ApplyGitRepository(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		return kubernetes.NewKubernetesManager(kubeClient, setupKubernetesMocks(t).ConfigHandler)
@@ -1994,6 +2066,7 @@ func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
 	}
 
 	t.Run("AppliesOCIRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that cannot find the object and accepts the apply
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -2027,6 +2100,7 @@ func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
 	})
 
 	t.Run("ToUnstructuredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose conversion to unstructured fails
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -2046,6 +2120,7 @@ func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
 	})
 
 	t.Run("ValidationError", func(t *testing.T) {
+		t.Parallel()
 		// Given a conversion that returns an empty name
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -2069,6 +2144,7 @@ func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
 	})
 
 	t.Run("ValidationErrorForNilObject", func(t *testing.T) {
+		t.Parallel()
 		// Given a conversion that returns a nil object
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -2088,6 +2164,7 @@ func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
 	})
 
 	t.Run("ValidationErrorForMissingMetadata", func(t *testing.T) {
+		t.Parallel()
 		// Given a conversion that returns no metadata
 		manager := setup(t, setupKubernetesMocks(t).KubernetesClient)
 		manager.Shims.ToUnstructured = func(obj any) (map[string]any, error) {
@@ -2112,6 +2189,7 @@ func TestBaseKubernetesManager_ApplyOCIRepository(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		return kubernetes.NewKubernetesManager(kubeClient, setupKubernetesMocks(t).ConfigHandler)
@@ -2137,6 +2215,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	}
 
 	t.Run("ReportsReadyKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a Ready kustomization
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{"type": "Ready", "status": "True"})))
 
@@ -2153,6 +2232,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("ListResourcesError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that fails to list kustomizations
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
@@ -2176,6 +2256,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("FromUnstructuredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose conversion from unstructured fails
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{"type": "Ready", "status": "True"})))
 		manager.Shims.FromUnstructured = func(obj map[string]any, target any) error {
@@ -2198,6 +2279,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("KustomizationNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with Ready=False and no reason
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{"type": "Ready", "status": "False"})))
 
@@ -2214,6 +2296,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("KustomizationFailed", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a ReconciliationFailed condition
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{
 			"type":    "Ready",
@@ -2238,6 +2321,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("KustomizationArtifactFailed", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with an ArtifactFailed condition
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{
 			"type":    "Ready",
@@ -2262,6 +2346,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("KustomizationBuildFailed", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with a BuildFailed condition
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{
 			"type":    "Ready",
@@ -2286,6 +2371,7 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("KustomizationMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that holds k1 Ready and no k2
 		manager := setup(t, clientWith(kustomization("k1", map[string]any{"type": "Ready", "status": "True"})))
 
@@ -2306,7 +2392,9 @@ func TestBaseKubernetesManager_GetKustomizationStatus(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_KustomizationExists(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTrueWhenExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose client returns a resource successfully
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -2327,6 +2415,7 @@ func TestBaseKubernetesManager_KustomizationExists(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose client returns a not-found error
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -2347,6 +2436,7 @@ func TestBaseKubernetesManager_KustomizationExists(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorOnOtherAPIError", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose client returns an unexpected API error
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -2368,7 +2458,9 @@ func TestBaseKubernetesManager_KustomizationExists(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetKustomization(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsDecodedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that returns a Kustomization with components
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -2394,6 +2486,7 @@ func TestBaseKubernetesManager_GetKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenClientFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that fails
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -2412,6 +2505,7 @@ func TestBaseKubernetesManager_GetKustomization(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, get func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error)) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		m := setupKubernetesMocks(t)
@@ -2420,6 +2514,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 	}
 
 	t.Run("ReturnsSpecRefDigest", func(t *testing.T) {
+		t.Parallel()
 		// Given an OCIRepository that has a digest
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			if gvr.Resource != "ocirepositories" || ns != "flux-system" || name != "core" {
@@ -2440,6 +2535,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenTheOCIRepositoryHasNoDigest", func(t *testing.T) {
+		t.Parallel()
 		// Given an OCIRepository that has a tag only
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			return &unstructured.Unstructured{Object: map[string]any{
@@ -2457,6 +2553,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenTheOCIRepositoryIsAbsent", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that has no such OCIRepository
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			return nil, apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
@@ -2472,6 +2569,7 @@ func TestBaseKubernetesManager_GetOCIRepositoryDigest(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnErrorWhenTheReadFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that cannot be reached
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			return nil, errors.New("connection refused")

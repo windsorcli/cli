@@ -24,6 +24,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -38,6 +39,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	}
 
 	t.Run("SucceedsWhenKustomizationIsGone", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that is gone right after the delete
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -58,6 +60,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DeleteError", func(t *testing.T) {
+		t.Parallel()
 		// Given a delete request that fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -75,6 +78,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("KustomizationNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a delete request that reports NotFound
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -92,6 +96,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWaitingForDeletion", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never disappears
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -120,6 +125,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutSurfacesStatusCondition", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization whose status condition gives the reason
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -159,6 +165,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutFlattensMultilineConditionMessage", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization whose condition message has several lines
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -202,6 +209,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutSurfacesHelmReleaseCondition", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization whose inventory names a stalled HelmRelease
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -271,6 +279,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutHelmReleaseLookupErrorIsSwallowed", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization whose HelmRelease lookup fails
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -301,6 +310,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("ErrorCheckingDeletionStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given status reads that fail and no read-failure tolerance
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -327,6 +337,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("UsesCorrectDeleteOptions", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that records the delete options
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		var capturedOptions metav1.DeleteOptions
@@ -354,6 +365,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithoutConfirmedReasonIsHonestAboutUncertainty", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with no diagnostic condition
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -382,6 +394,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithConfirmedReasonKeepsStuckFinalizerWording", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with a condition that confirms the stuck state
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -421,6 +434,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithMirrorPruneDoesNotClaimStuckFinalizer", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck MirrorPrune kustomization with no diagnostic condition
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -451,6 +465,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithMirrorPruneAndConfirmedReasonNamesConditionNotInventory", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck MirrorPrune kustomization with a suspended-reconcile condition
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -491,6 +506,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWindowScalesWithInventorySize", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with a 100-entry inventory
 		inventoryEntries := make([]any, 100)
 		for i := range inventoryEntries {
@@ -530,6 +546,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWindowScalesEvenWhenFirstReadHasNoInventory", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory that is empty on the first read and has 100 entries later
 		inventoryEntries := make([]any, 100)
 		for i := range inventoryEntries {
@@ -574,6 +591,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWindowRespectsSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a spec.timeout of 150ms, larger than the 20ms base window
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -606,6 +624,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWindowCapsSpecTimeoutAtCeiling", func(t *testing.T) {
+		t.Parallel()
 		// Given a spec.timeout far larger than the 100ms ceiling
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -636,6 +655,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutIgnoresUnparseableSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a malformed spec.timeout
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -684,6 +704,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	}
 
 	t.Run("TimeoutReportsDrainedKustomizationAsStuckFinalizer", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization whose inventory entries are all gone
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -710,6 +731,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutDoesNotClaimDrainedWhenEntryStillLive", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with one live, blocking inventory entry
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -739,6 +761,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutTriggersReconcileOnTheBlockingEntryBeforeReporting", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with an entry that stays live and blocking
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -788,6 +811,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutSucceedsWhenTheKustomizationDisappearsDuringTheRecheck", func(t *testing.T) {
+		t.Parallel()
 		// Given a blocking entry and kustomization that both go away during the post-timeout recheck
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -827,6 +851,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutWithMirrorPruneSkipsTheRecheckTrigger", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck MirrorPrune kustomization with a live, blocking entry
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -872,6 +897,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutFallsBackWhenInventoryCheckInconclusive", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory entry whose lookup fails with an API error
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -898,6 +924,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutTreatsDeletedResourceTypeAsGone", func(t *testing.T) {
+		t.Parallel()
 		// Given inventory entries whose resource types no longer exist
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -927,6 +954,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("TimeoutIgnoresInventoryNeverReported", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization that never reported an inventory
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -950,6 +978,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedReportsAbandonedInventoryWhenEntryStillLive", func(t *testing.T) {
+		t.Parallel()
 		// Given a WaitForTermination kustomization that disappears while an entry stays live
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -987,6 +1016,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedTriggersReconcileOnTheBlockingEntry", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that disappears while a blocking entry stays live
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1038,6 +1068,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedRecoversWhenEntrySettlesDuringGracePeriod", func(t *testing.T) {
+		t.Parallel()
 		// Given a live entry that goes away within the grace retries
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1072,6 +1103,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedGraceWindowScalesWithInventorySize", func(t *testing.T) {
+		t.Parallel()
 		// Given a live entry that settles after more polls than the 3-poll grace floor
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1135,6 +1167,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	}
 	for _, tc := range otherOwnerCases {
 		t.Run("Disappeared/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a WaitForTermination kustomization that disappears while entry-one stays live
 			kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 			kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1181,6 +1214,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	}
 
 	t.Run("TimeoutSkipsAnObjectThatAHelmReleaseOwns", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization whose only live entry is a CRD that a HelmRelease owns
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1221,6 +1255,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedIsCleanWhenPolicyIsMirrorPrune", func(t *testing.T) {
+		t.Parallel()
 		// Given a MirrorPrune kustomization that disappears while an entry stays live
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1252,6 +1287,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedIsCleanWhenLastKnownInventoryIsDrained", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that disappears with every inventory entry gone
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1279,6 +1315,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedFailsWhenInventoryCheckInconclusive", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that disappears while its entry lookup fails with an API error
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1313,6 +1350,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DisappearedIsCleanWhenNoInventoryWasEverReported", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that is gone on the first read
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1336,6 +1374,7 @@ func TestBaseKubernetesManager_DeleteKustomization(t *testing.T) {
 // TestBaseKubernetesManager_DeleteKustomizationDuringADestroy covers the DeleteBlueprint path,
 // where a live object with no finalizer is residue that does not block the delete.
 func TestBaseKubernetesManager_DeleteKustomizationDuringADestroy(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -1368,6 +1407,7 @@ func TestBaseKubernetesManager_DeleteKustomizationDuringADestroy(t *testing.T) {
 	}
 
 	t.Run("TimeoutNamesResidueInsteadOfClaimingFullyDrained", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with one entry gone and one live with no finalizer
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1401,6 +1441,7 @@ func TestBaseKubernetesManager_DeleteKustomizationDuringADestroy(t *testing.T) {
 	})
 
 	t.Run("DisappearedSucceedsWhenOnlyResidueSurvives", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that disappears while its entries stay live with no finalizer
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		deleted := false
@@ -1438,6 +1479,7 @@ func TestBaseKubernetesManager_DeleteKustomizationDuringADestroy(t *testing.T) {
 // path: the public DeleteKustomization, run while the cluster stays up. There a finalizer-free
 // object still blocks, unlike during an actual destroy.
 func TestBaseKubernetesManager_DeleteKustomizationOutsideADestroy(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -1454,6 +1496,7 @@ func TestBaseKubernetesManager_DeleteKustomizationOutsideADestroy(t *testing.T) 
 	}
 
 	t.Run("StillBlocksOnALiveObjectWithNoFinalizer", func(t *testing.T) {
+		t.Parallel()
 		// Given an orphaned kustomization whose inventory names a live object with no finalizer
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1493,6 +1536,7 @@ func TestBaseKubernetesManager_DeleteKustomizationOutsideADestroy(t *testing.T) 
 }
 
 func TestBaseKubernetesManager_DeleteKustomizationReconcileTrigger(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -1548,6 +1592,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReconcileTrigger(t *testing.T)
 	}
 
 	t.Run("UsesFluxAnnotationForAKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a blocking inventory entry that is a Kustomization
 		var calls []patchCall
 		kubernetesClient := clientWithBlockingEntry("system-gitops_crds_kustomize.toolkit.fluxcd.io_Kustomization", "crds", nil, &calls)
@@ -1571,6 +1616,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReconcileTrigger(t *testing.T)
 	})
 
 	t.Run("UsesWindsorAnnotationForANonFluxObject", func(t *testing.T) {
+		t.Parallel()
 		// Given a blocking inventory entry outside the flux kinds
 		var calls []patchCall
 		kubernetesClient := clientWithBlockingEntry("demo-database_provider-sql-demo-db_postgresql.sql.m.crossplane.io_ProviderConfig", "provider-sql-demo-db", nil, &calls)
@@ -1594,6 +1640,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReconcileTrigger(t *testing.T)
 	})
 
 	t.Run("NeverTouchesFinalizers", func(t *testing.T) {
+		t.Parallel()
 		// Given any blocking inventory entry
 		var calls []patchCall
 		kubernetesClient := clientWithBlockingEntry("demo-database_provider-sql-demo-db_postgresql.sql.m.crossplane.io_ProviderConfig", "provider-sql-demo-db", nil, &calls)
@@ -1614,6 +1661,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReconcileTrigger(t *testing.T)
 	})
 
 	t.Run("IgnoresAPatchFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a blocking inventory entry whose reconcile patch fails
 		var calls []patchCall
 		kubernetesClient := clientWithBlockingEntry("demo-database_provider-sql-demo-db_postgresql.sql.m.crossplane.io_ProviderConfig", "provider-sql-demo-db", fmt.Errorf("forbidden"), &calls)
@@ -1639,6 +1687,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReconcileTrigger(t *testing.T)
 }
 
 func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -1713,6 +1762,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	}
 
 	t.Run("AdoptsUninstallTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease whose uninstall budget exceeds the reconcile timeout
 		hr := helmRelease("", "45m")
 
@@ -1726,6 +1776,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	})
 
 	t.Run("FallsBackToHelmReleaseSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease that declares only spec.timeout
 		hr := helmRelease("45m", "")
 
@@ -1739,6 +1790,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	})
 
 	t.Run("PrefersUninstallTimeoutOverSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease with a shorter uninstall timeout than its spec.timeout
 		hr := helmRelease("45m", "25m")
 
@@ -1752,6 +1804,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	})
 
 	t.Run("TakesTheLongestAcrossHelmReleases", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that wraps two HelmReleases
 		twoReleases := &unstructured.Unstructured{Object: map[string]any{
 			"status": map[string]any{"inventory": map[string]any{"entries": []any{
@@ -1770,6 +1823,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	})
 
 	t.Run("IgnoresHelmReleaseDeclaringNoTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease that declares neither timeout
 		hr := helmRelease("", "")
 
@@ -1783,6 +1837,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	})
 
 	t.Run("SurvivesUnreadableHelmRelease", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease entry that cannot be read
 		var hr *unstructured.Unstructured
 
@@ -1796,6 +1851,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 	})
 
 	t.Run("ExplicitDeleteTimeoutBoundsTheChartBudget", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint DeleteTimeout of 10m on a kustomization whose chart declares 45m
 		manager := setup(t, neverDeletedClient(helmRelease("", "45m"), kustomizationWithHelmRelease))
 		blueprint := &blueprintv1alpha1.Blueprint{
@@ -1820,6 +1876,7 @@ func TestBaseKubernetesManager_DeleteKustomizationHelmUninstallTimeout(t *testin
 }
 
 func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -1831,6 +1888,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
 	}
 
 	t.Run("ToleratesTransientReadFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given two failed status reads, then two live reads, then a gone kustomization
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1872,6 +1930,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
 	})
 
 	t.Run("FailsWhenKustomizationDisappearsBeforeAnySuccessfulRead", func(t *testing.T) {
+		t.Parallel()
 		// Given status reads that fail until the kustomization is gone
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1903,6 +1962,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
 	})
 
 	t.Run("FailsAfterMaxConsecutiveReadFailures", func(t *testing.T) {
+		t.Parallel()
 		// Given status reads that always fail and a tolerance of 2
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1932,6 +1992,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
 	})
 
 	t.Run("ResetsToleranceAfterASuccessfulRead", func(t *testing.T) {
+		t.Parallel()
 		// Given status reads that alternate failure and success, then a gone kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1962,6 +2023,7 @@ func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -2006,6 +2068,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	const chartWebhook = "system-pki_cert-manager-webhook__dynamic-serving_rbac.authorization.k8s.io_Role"
 
 	t.Run("ReportsAChartResourceLeftBehindByAVanishedHelmRelease", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization and HelmRelease that disappear while a chart resource stays live
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2044,6 +2107,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("AcceptsADeleteWhoseChartResourcesAreAllGone", func(t *testing.T) {
+		t.Parallel()
 		// Given the same teardown with every chart resource gone
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2079,6 +2143,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("FailsWhenAHelmReleaseWasNeverReadable", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease whose reads fail with a transient API error
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2114,6 +2179,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("FailsWhenAHelmReleaseWasAlreadyGoneBeforeTheFirstPoll", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease that is already gone on the first poll
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2144,6 +2210,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("AcceptsAHelmReleaseThatPublishesNoInventory", func(t *testing.T) {
+		t.Parallel()
 		// Given a live HelmRelease that reports no inventory
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2180,6 +2247,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("FailsWhenAChartInventoryOnlyPartlyDecodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease inventory with an entry that cannot be decoded
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2215,6 +2283,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("ReportsALiveNestedHelmRelease", func(t *testing.T) {
+		t.Parallel()
 		// Given a chart whose nested HelmRelease stays live after the outer release is gone
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2253,6 +2322,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("AcceptsAHelmReleaseThatDeletesBeforeTheFirstPoll", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease that is live before the delete and gone right after it
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		deleted := false
@@ -2290,6 +2360,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("WillNotClaimDrainedWhenAnEntryCannotBeDecoded", func(t *testing.T) {
+		t.Parallel()
 		// Given a stuck kustomization with an inventory entry that cannot be decoded
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2321,6 +2392,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 	})
 
 	t.Run("RemembersChartResourcesAfterTheInventoryShrinks", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease inventory that empties while an earlier listed resource stays live
 		kubernetesClient := withGVRs(client.NewMockKubernetesClient())
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2363,6 +2435,7 @@ func TestBaseKubernetesManager_DeleteKustomizationVerifiesChartResources(t *test
 }
 
 func TestBaseKubernetesManager_DeleteBlueprintDeleteTimeoutOverride(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -2389,6 +2462,7 @@ func TestBaseKubernetesManager_DeleteBlueprintDeleteTimeoutOverride(t *testing.T
 	}
 
 	t.Run("OverrideRaisesWaitPastSmallerSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a 150ms DeleteTimeout and a 30ms live spec.timeout
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2417,6 +2491,7 @@ func TestBaseKubernetesManager_DeleteBlueprintDeleteTimeoutOverride(t *testing.T
 	})
 
 	t.Run("OverrideNotClampedByInstallCeiling", func(t *testing.T) {
+		t.Parallel()
 		// Given a 150ms DeleteTimeout and a 50ms spec-timeout ceiling
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2444,6 +2519,7 @@ func TestBaseKubernetesManager_DeleteBlueprintDeleteTimeoutOverride(t *testing.T
 	})
 
 	t.Run("OverrideCapsAtCeiling", func(t *testing.T) {
+		t.Parallel()
 		// Given a DeleteTimeout far larger than the 100ms delete-timeout ceiling
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2471,6 +2547,7 @@ func TestBaseKubernetesManager_DeleteBlueprintDeleteTimeoutOverride(t *testing.T
 	})
 
 	t.Run("NoOverrideFallsBackToSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given no DeleteTimeout and a 150ms live spec.timeout
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {

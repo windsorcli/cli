@@ -24,6 +24,7 @@ func mkdirs(t *testing.T, root string, dirs ...string) {
 }
 
 func TestCheckKustomizePaths(t *testing.T) {
+	t.Parallel()
 	newBlueprint := func(ks ...blueprintv1alpha1.Kustomization) *blueprintv1alpha1.Blueprint {
 		return &blueprintv1alpha1.Blueprint{
 			Metadata:       blueprintv1alpha1.Metadata{Name: "app"},
@@ -33,6 +34,7 @@ func TestCheckKustomizePaths(t *testing.T) {
 	}
 
 	t.Run("PassesWhenPathAndComponentsExist", func(t *testing.T) {
+		t.Parallel()
 		// Given a project with kustomize/copia/install/chart
 		root := t.TempDir()
 		mkdirs(t, root, "kustomize/copia/install/chart")
@@ -48,6 +50,7 @@ func TestCheckKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ReportsMissingPath", func(t *testing.T) {
+		t.Parallel()
 		// Given a project with no kustomize directory
 		root := t.TempDir()
 		bp := newBlueprint(blueprintv1alpha1.Kustomization{Name: "copia-install", Path: "copia/install"})
@@ -67,6 +70,7 @@ func TestCheckKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ReportsMissingComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization directory without its component directory
 		root := t.TempDir()
 		mkdirs(t, root, "kustomize/copia/install")
@@ -82,6 +86,7 @@ func TestCheckKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("SkipsRemoteSources", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that reads a remote OCI source
 		root := t.TempDir()
 		bp := newBlueprint(blueprintv1alpha1.Kustomization{Name: "dns", Path: "dns", Source: "remote"})
@@ -96,6 +101,7 @@ func TestCheckKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ChecksFluxSystemTiers", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux system whose install tier has a component
 		root := t.TempDir()
 		bp := newBlueprint()
@@ -111,6 +117,7 @@ func TestCheckKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ResolvesAgainstTheBaseDirectory", func(t *testing.T) {
+		t.Parallel()
 		// Given a project whose base is infra
 		root := t.TempDir()
 		mkdirs(t, root, "infra/kustomize/dns")
@@ -127,7 +134,9 @@ func TestCheckKustomizePaths(t *testing.T) {
 }
 
 func TestFindMisplacedKustomizeDirs(t *testing.T) {
+	t.Parallel()
 	t.Run("FindsKustomizeUnderTemplate", func(t *testing.T) {
+		t.Parallel()
 		// Given manifests under contexts/_template/kustomize
 		root := t.TempDir()
 		mkdirs(t, root, "contexts/_template/kustomize/copia/install", "kustomize/ok")
@@ -145,6 +154,7 @@ func TestFindMisplacedKustomizeDirs(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWithoutContexts", func(t *testing.T) {
+		t.Parallel()
 		if got := kubernetes.FindMisplacedKustomizeDirs(t.TempDir(), ""); got != nil {
 			t.Errorf("expected nil, got %v", got)
 		}

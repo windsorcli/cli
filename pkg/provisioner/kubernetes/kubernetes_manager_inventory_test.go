@@ -32,7 +32,9 @@ func inventoryKustomization(ids ...string) *unstructured.Unstructured {
 // =============================================================================
 
 func TestBaseKubernetesManager_GetKustomizationInventory(t *testing.T) {
+	t.Parallel()
 	t.Run("DecodesEntriesFromInventoryStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose inventory holds namespaced, core, and cluster-scoped entries
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -67,6 +69,7 @@ func TestBaseKubernetesManager_GetKustomizationInventory(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenKustomizationAbsent", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that does not exist
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -87,6 +90,7 @@ func TestBaseKubernetesManager_GetKustomizationInventory(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptySliceWhenInventoryAbsent", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that exists but has no inventory
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -107,6 +111,7 @@ func TestBaseKubernetesManager_GetKustomizationInventory(t *testing.T) {
 	})
 
 	t.Run("DropsMalformedEntries", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory with one malformed ID and one well-formed ID
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -128,6 +133,7 @@ func TestBaseKubernetesManager_GetKustomizationInventory(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetKustomizationInventoryIDDecoding(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		id        string
@@ -184,6 +190,7 @@ func TestBaseKubernetesManager_GetKustomizationInventoryIDDecoding(t *testing.T)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a kustomization whose inventory holds only this flux inventory ID
 			m := setupKubernetesMocks(t)
 			m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {

@@ -64,7 +64,9 @@ func suspendTestClient(patches *[]patchCall, annotated map[string]bool) *client.
 }
 
 func TestBaseKubernetesManager_SuspendBlueprint(t *testing.T) {
+	t.Parallel()
 	t.Run("SuspendsKustomizationsOnce", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a duplicate name and a destroy-only Kustomization
 		var patches []patchCall
 		mocks := setupKubernetesMocks(t)
@@ -87,6 +89,7 @@ func TestBaseKubernetesManager_SuspendBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsPatchError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose patch fails
 		var patches []patchCall
 		kubeClient := suspendTestClient(&patches, nil)
@@ -107,7 +110,9 @@ func TestBaseKubernetesManager_SuspendBlueprint(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_resumeSuspended(t *testing.T) {
+	t.Parallel()
 	t.Run("ResumesOnlyAnnotatedKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given one annotated and one user-suspended Kustomization in the blueprint
 		var patches []patchCall
 		mocks := setupKubernetesMocks(t)
@@ -131,6 +136,7 @@ func TestBaseKubernetesManager_resumeSuspended(t *testing.T) {
 	})
 
 	t.Run("DoesNothingWhenNothingIsAnnotated", func(t *testing.T) {
+		t.Parallel()
 		// Given no annotated Kustomization
 		var patches []patchCall
 		mocks := setupKubernetesMocks(t)
@@ -146,6 +152,7 @@ func TestBaseKubernetesManager_resumeSuspended(t *testing.T) {
 	})
 
 	t.Run("ReturnsListError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose list fails
 		var patches []patchCall
 		kubeClient := suspendTestClient(&patches, nil)

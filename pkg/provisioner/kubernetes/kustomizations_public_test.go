@@ -20,6 +20,7 @@ import (
 // =============================================================================
 
 func TestKubernetesManager_ApplyKustomization(t *testing.T) {
+	t.Parallel()
 	kustomization := func(name string) kustomizev1.Kustomization {
 		return kustomizev1.Kustomization{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "kustomize.toolkit.fluxcd.io/v1", Kind: "Kustomization"},
@@ -29,6 +30,7 @@ func TestKubernetesManager_ApplyKustomization(t *testing.T) {
 	}
 
 	t.Run("WritesTheKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -46,6 +48,7 @@ func TestKubernetesManager_ApplyKustomization(t *testing.T) {
 	})
 
 	t.Run("RejectsAKustomizationWithoutAName", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -59,6 +62,7 @@ func TestKubernetesManager_ApplyKustomization(t *testing.T) {
 	})
 
 	t.Run("ReportsWhetherAKustomizationExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster with one Kustomization
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", nil, nil))
@@ -75,7 +79,9 @@ func TestKubernetesManager_ApplyKustomization(t *testing.T) {
 }
 
 func TestKubernetesManager_KustomizationStatus(t *testing.T) {
+	t.Parallel()
 	t.Run("ReportsReadinessForEachNameAndFalseForAMissingOne", func(t *testing.T) {
+		t.Parallel()
 		// Given one ready and one progressing Kustomization
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", nil, nil, "Ready=True:ReconciliationSucceeded"))
@@ -92,6 +98,7 @@ func TestKubernetesManager_KustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("FailsOnAFailedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization whose build failed
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("dns", nil, nil, "Ready=False:BuildFailed"))
@@ -106,6 +113,7 @@ func TestKubernetesManager_KustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("ReadinessReportsAFailedKustomizationAsNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given one ready and one failed Kustomization
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", nil, nil, "Ready=True:ReconciliationSucceeded"))
@@ -122,6 +130,7 @@ func TestKubernetesManager_KustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("ReadsTheConfiguredGitopsNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready Kustomization in a custom gitops namespace
 		f := newFixture(t)
 		f.values["gitops.namespace"] = "gitops"
@@ -139,6 +148,7 @@ func TestKubernetesManager_KustomizationStatus(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheListError", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster whose list fails
 		f := newFixture(t)
 		f.cluster.fail = failOn("list", "", errors.New("forbidden"))
@@ -157,7 +167,9 @@ func TestKubernetesManager_KustomizationStatus(t *testing.T) {
 }
 
 func TestKubernetesManager_GetKustomizationInventory(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilForAMissingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -171,6 +183,7 @@ func TestKubernetesManager_GetKustomizationInventory(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnEmptyListBeforeTheFirstReconcile", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization with no inventory
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", nil, nil))
@@ -185,6 +198,7 @@ func TestKubernetesManager_GetKustomizationInventory(t *testing.T) {
 	})
 
 	t.Run("DecodesEntriesAndDropsMalformedOnes", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory with a namespaced entry, a cluster-scoped RBAC entry, and a malformed one
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, withInventory(kustomizationObject("cluster", nil, nil),
@@ -208,7 +222,9 @@ func TestKubernetesManager_GetKustomizationInventory(t *testing.T) {
 }
 
 func TestKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTheHelmReleasesInTheInventory", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization whose inventory holds a HelmRelease and a Deployment
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, withInventory(kustomizationObject("ingress", nil, nil),
@@ -227,6 +243,7 @@ func TestKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnEmptyListForAMissingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -240,6 +257,7 @@ func TestKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 	})
 
 	t.Run("FailsWhenAListedHelmReleaseIsMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory that names a HelmRelease the cluster does not hold
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, withInventory(kustomizationObject("ingress", nil, nil), "system-ingress_nginx_helm.toolkit.fluxcd.io_HelmRelease"))
@@ -255,7 +273,9 @@ func TestKubernetesManager_GetHelmReleasesForKustomization(t *testing.T) {
 }
 
 func TestKubernetesManager_DeleteKustomization(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilForAMissingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -269,6 +289,7 @@ func TestKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("DeletesAKustomizationThatDisappears", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization with no inventory
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", nil, nil))
@@ -283,6 +304,7 @@ func TestKubernetesManager_DeleteKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheDeleteError", func(t *testing.T) {
+		t.Parallel()
 		// Given a Kustomization whose delete fails
 		f := newFixture(t)
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", nil, nil))
@@ -299,7 +321,9 @@ func TestKubernetesManager_DeleteKustomization(t *testing.T) {
 }
 
 func TestKubernetesManager_WaitForKustomizations(t *testing.T) {
+	t.Parallel()
 	t.Run("RejectsANilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		f := newFixture(t)
 
@@ -313,6 +337,7 @@ func TestKubernetesManager_WaitForKustomizations(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheContextErrorWhenCancelled", func(t *testing.T) {
+		t.Parallel()
 		// Given a cancelled context
 		f := newFixture(t)
 		ctx, cancel := context.WithCancel(context.Background())
@@ -330,6 +355,7 @@ func TestKubernetesManager_WaitForKustomizations(t *testing.T) {
 }
 
 func TestKubernetesManager_PruneBlueprint(t *testing.T) {
+	t.Parallel()
 	seedContext := func(f *fixture) {
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("cluster", contextLabels(), nil))
 		f.cluster.seed(kustomizationsGVR, kustomizationObject("old-base", contextLabels(), nil))
@@ -345,6 +371,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 	}}
 
 	t.Run("ListsThisContextsOrphansDependentsFirst", func(t *testing.T) {
+		t.Parallel()
 		// Given this context's Kustomizations, one from another context, and an unlabeled one
 		f := newFixture(t)
 		seedContext(f)
@@ -363,6 +390,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("DeletesThisContextsOrphansDependentsFirst", func(t *testing.T) {
+		t.Parallel()
 		// Given this context's Kustomizations, one from another context, and an unlabeled one
 		f := newFixture(t)
 		seedContext(f)
@@ -381,6 +409,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("ResumesSuspendedOrphansBeforeDeleting", func(t *testing.T) {
+		t.Parallel()
 		// Given an orphan that a run-once apply suspended
 		f := newFixture(t)
 		seedContext(f)
@@ -401,6 +430,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("CollectsEachDeleteFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given orphans whose deletes fail for one of them
 		f := newFixture(t)
 		seedContext(f)
@@ -419,6 +449,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("FailsWithoutAContextID", func(t *testing.T) {
+		t.Parallel()
 		// Given a context without an id
 		f := newFixture(t)
 		f.values["id"] = ""
@@ -436,6 +467,7 @@ func TestKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("RejectsANilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager
 		f := newFixture(t)
 

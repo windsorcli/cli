@@ -28,6 +28,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient, registries ...map[string]cliconfig.Registry) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -48,6 +49,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	}
 
 	t.Run("AppliesASourceAndAKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with one git source and one kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -86,6 +88,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("PreservesGitSchemeForSourceURL", func(t *testing.T) {
+		t.Parallel()
 		// Given a source whose URL uses the git scheme
 		var appliedRepo *sourcev1.GitRepository
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -126,6 +129,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("PrefixesHTTPSForInvalidSourceURLScheme", func(t *testing.T) {
+		t.Parallel()
 		// Given a source whose URL has an invalid scheme
 		var appliedRepo *sourcev1.GitRepository
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -166,6 +170,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessSkipsLocalTemplateSource", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose only source is the local template
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -202,6 +207,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SkipsSourceWithNoURL", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a source that declares a secretName but no URL
 		kubernetesClient := client.NewMockKubernetesClient()
 		var appliedSources []string
@@ -237,6 +243,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessSkipsDestroyOnlyKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with one destroy-only and one regular kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -287,6 +294,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnCreateNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects the namespace
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -319,6 +327,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a primary repository
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -354,6 +363,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithRepositoryAndSecretName", func(t *testing.T) {
+		t.Parallel()
 		// Given a primary repository with a secret name
 		secretName := "test-secret"
 		var appliedRepo *sourcev1.GitRepository
@@ -407,6 +417,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithRepositoryAndNilSecretName", func(t *testing.T) {
+		t.Parallel()
 		// Given a primary repository with a nil secret name
 		var appliedRepo *sourcev1.GitRepository
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -457,6 +468,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithRepositoryAndEmptySecretName", func(t *testing.T) {
+		t.Parallel()
 		// Given a primary repository with an empty secret name
 		emptySecretName := ""
 		var appliedRepo *sourcev1.GitRepository
@@ -508,6 +520,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnApplyBlueprintRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects the primary GitRepository
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -543,6 +556,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnApplySource", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects the source GitRepository
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -581,6 +595,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnApplyConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects ConfigMaps and a kustomization with substitutions
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -621,6 +636,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnApplyKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects Kustomizations
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -659,6 +675,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithOCISource", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with an untagged OCI source
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -696,6 +713,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithBlueprintConfigMaps", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with one ConfigMap and one kustomization
 		configMapApplied := false
 		kustomizationApplied := false
@@ -761,6 +779,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithBlueprintConfigMapsAndKustomizationSubstitutions", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint ConfigMap and a kustomization with its own substitutions
 		commonConfigMapApplied := false
 		kustomizationConfigMapApplied := false
@@ -850,6 +869,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMultipleBlueprintConfigMaps", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with two ConfigMaps
 		configMapsApplied := make(map[string]bool)
 		var appliedKustomization kustomizev1.Kustomization
@@ -928,6 +948,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithKustomizationSubstitutions", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization with its own substitutions
 		kustomizationConfigMapApplied := false
 		kustomizationApplied := false
@@ -991,6 +1012,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("RegularKustomizationHasCommonMetadataLabels", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with one regular kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1061,6 +1083,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("RegularKustomizationHasObjectMetaOwnershipLabels", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager applying a blueprint with one kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1100,6 +1123,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("PrimaryRepositoryGetsShortIntervalVendorSourceGetsLong", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a primary repository, a vendor source, and a kustomization with no source
 		appliedRepos := map[string]*sourcev1.GitRepository{}
 		var appliedKust *kustomizev1.Kustomization
@@ -1169,6 +1193,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("AddsThePinnedDigestToATagReference", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with an OCI source that has a tag and a resolved digest
 		var appliedRepo *sourcev1.OCIRepository
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -1212,6 +1237,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SplitsAnOCIDigestIntoTheReference", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with an OCI source pinned by digest
 		var appliedRepo *sourcev1.OCIRepository
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -1260,6 +1286,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("PointsAnOCISourceAtItsMirror", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			endpoint string
 			insecure bool
@@ -1309,6 +1336,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTheRegistriesGiveOneHostTwoMirrors", func(t *testing.T) {
+		t.Parallel()
 		// Given two entries that give ghcr.io different mirrors
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -1334,6 +1362,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SplitsTheLatestOCITagIntoTheReference", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with an OCI source tagged latest
 		var appliedRepo *sourcev1.OCIRepository
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -1377,6 +1406,7 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -1388,6 +1418,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	}
 
 	t.Run("DeletesEveryKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with two kustomizations
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1432,6 +1463,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DeleteTimeoutOverrideSurvivesDeleteLongerThanSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that outlives its 30ms spec.timeout but sets a 150ms DeleteTimeout
 		clock := newFakeClock()
 
@@ -1476,6 +1508,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessSkipsDestroyFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint where one kustomization sets destroy false
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1523,6 +1556,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuspendsEligibleKustomizationsBeforeDeleting", func(t *testing.T) {
+		t.Parallel()
 		// Given two eligible kustomizations and one that sets destroy false
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1593,6 +1627,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("AbortsWhenSuspendFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that fails every suspend patch
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1627,6 +1662,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("ToleratesNotFoundOnSuspend", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that reports not-found on every suspend patch
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1661,6 +1697,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("ResumesEachKustomizationImmediatelyBeforeDeletingIt", func(t *testing.T) {
+		t.Parallel()
 		// Given two eligible kustomizations and a client that records patches and deletes in order
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1733,6 +1770,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("StillResumesAndDeletesAnUnrelatedKustomizationAfterAFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given two independent kustomizations where the first one in destroy order fails to delete
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1789,6 +1827,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuccessWithDestroyOnlyKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready destroy-only kustomization and a regular one
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -1870,6 +1909,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyBecomesReadyFromAWatchEvent", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that a watch event reports Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		var deleteCalls []string
@@ -1913,6 +1953,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyFailsOnAFailureWatchEvent", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that a watch event reports as BuildFailed
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -1947,6 +1988,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyDeleteTimeoutOverrideSurvivesDeleteLongerThanSpecTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that outlives its 15ms spec.timeout but sets a 150ms DeleteTimeout
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
@@ -2009,6 +2051,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyProcessedBeforeRegular", func(t *testing.T) {
+		t.Parallel()
 		// Given a regular kustomization listed before a destroy-only one
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2110,6 +2153,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyFailsWhenNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that never becomes ready
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2171,6 +2215,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyWithSubstitutions", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization with substitutions
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2245,6 +2290,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyWithBlueprintConfigMaps", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization and a blueprint ConfigMap
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2333,6 +2379,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyBecomesReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that reports ready
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2396,6 +2443,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyErrorApplyingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects the destroy-only Kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2434,6 +2482,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyErrorDeletingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready destroy-only kustomization whose delete fails
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2493,6 +2542,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyErrorCreatingConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that rejects the values ConfigMap of a destroy-only kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2532,6 +2582,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyCleansUpOnApplyFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given two destroy-only kustomizations where the second apply fails
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2604,6 +2655,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyCleansUpOnConfigMapFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given two destroy-only kustomizations where the second ConfigMap fails
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2674,6 +2726,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyWithDependencyOnAnotherDestroyOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that depends on another destroy-only one
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2779,6 +2832,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyFiltersDependencyOnRegularKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a destroy-only kustomization that depends on a regular one
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2870,6 +2924,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorDeleteKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that fails every delete
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -2905,6 +2960,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("AbandonedInventoryUsesCurrentDestroySettingNotStaleLiveField", func(t *testing.T) {
+		t.Parallel()
 		// Given a live kustomization with a stale MirrorPrune policy whose blueprint entry now sets destroy true
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -2962,6 +3018,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("ContinuesPastAnUnrelatedFailureButSkipsAFailedKustomizationsOwnDependency", func(t *testing.T) {
+		t.Parallel()
 		// Given an unrelated kustomization and a failing one with its own dependency
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -3013,6 +3070,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyKustomizationHasCommonMetadataLabels", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready destroy-only kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 
@@ -3118,6 +3176,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("AbortStopsAfterTheFirstResumeTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a failed suspend and a request timeout on every resume
 		var resumed []string
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -3153,6 +3212,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("AbortContinuesPastANonTimeoutResumeFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a failed suspend and a non-timeout rejection on every resume
 		var resumed []string
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -3182,6 +3242,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("WarnsWithPluralWhenAFailureSkipsTwoDependencies", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that depends on two others and fails to delete
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -3215,6 +3276,7 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("WarnsWithSingularWhenAFailureSkipsOneDependency", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that depends on one other and fails to delete
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {

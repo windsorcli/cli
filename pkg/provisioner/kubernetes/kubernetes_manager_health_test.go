@@ -18,6 +18,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, kubernetesClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -29,6 +30,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	}
 
 	t.Run("SucceedsWhenAPIHealthy", func(t *testing.T) {
+		t.Parallel()
 		// Given an API that is healthy
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -48,6 +50,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("ClientNotInitialized", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with no client
 		manager := &kubernetes.BaseKubernetesManager{Shims: kubernetes.NewShims(), Timing: kubernetes.DefaultTiming()}
 		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
@@ -66,6 +69,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("ContextCancelled", func(t *testing.T) {
+		t.Parallel()
 		// Given a failing health check and a cancelled context
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -93,6 +97,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("HealthCheckFailsThenSucceeds", func(t *testing.T) {
+		t.Parallel()
 		// Given a health check that fails once and then succeeds
 		kubernetesClient := client.NewMockKubernetesClient()
 		var mu sync.Mutex
@@ -125,6 +130,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("SettlesBeforeReturningHealthy", func(t *testing.T) {
+		t.Parallel()
 		// Given an API that is healthy on the first check
 		kubernetesClient := client.NewMockKubernetesClient()
 		var mu sync.Mutex
@@ -159,6 +165,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("FailureDuringSettleWindowResetsTheClock", func(t *testing.T) {
+		t.Parallel()
 		// Given a health check that succeeds, fails once, and then succeeds
 		kubernetesClient := client.NewMockKubernetesClient()
 		var mu sync.Mutex
@@ -198,6 +205,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("SettleDurationBoundedByCallerDeadline", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and a context budget equal to the settle duration
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -219,6 +227,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("TimeoutWaitingForHealth", func(t *testing.T) {
+		t.Parallel()
 		// Given a health check that always fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -244,6 +253,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("TimeoutDistinguishesNodeReadinessPhase", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and a node that never becomes Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -275,6 +285,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("SucceedsWithReadyNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and two Ready nodes
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -303,6 +314,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("HealthCheckSucceedsButNodesNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and a node that is not Ready
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -328,6 +340,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 	})
 
 	t.Run("HealthCheckSucceedsButNodeStatusFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and a node status call that always fails
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.CheckHealthFunc = func(ctx context.Context, endpoint string) error {
@@ -354,6 +367,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthy(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, nodeStatus func(ctx context.Context, nodeNames []string) (map[string]bool, error)) *kubernetes.BaseKubernetesManager {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
@@ -385,6 +399,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	}
 
 	t.Run("ReportsTimeoutForMissingNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a status that lacks node2
 		manager := setup(t, func(ctx context.Context, nodeNames []string) (map[string]bool, error) {
 			return map[string]bool{"node1": true}, nil
@@ -405,6 +420,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsTimeoutForNotReadyNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given two nodes that are not Ready
 		manager := setup(t, func(ctx context.Context, nodeNames []string) (map[string]bool, error) {
 			return map[string]bool{"node1": false, "node2": false}, nil
@@ -425,6 +441,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("SucceedsWithoutContextDeadline", func(t *testing.T) {
+		t.Parallel()
 		// Given two Ready nodes
 		manager := setup(t, func(ctx context.Context, nodeNames []string) (map[string]bool, error) {
 			return map[string]bool{"node1": true, "node2": true}, nil
@@ -441,6 +458,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("RetriesAfterNodeStatusError", func(t *testing.T) {
+		t.Parallel()
 		// Given a node status call that fails once and then reports Ready nodes
 		var mu sync.Mutex
 		callCount := 0
@@ -471,6 +489,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsEachStatusTransition", func(t *testing.T) {
+		t.Parallel()
 		// Given a node that is missing, then not Ready, then Ready
 		var mu sync.Mutex
 		callCount := 0
@@ -522,6 +541,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsUnchangedStatusOnce", func(t *testing.T) {
+		t.Parallel()
 		// Given a node that stays not Ready
 		manager := setup(t, func(ctx context.Context, nodeNames []string) (map[string]bool, error) {
 			return map[string]bool{"node1": false}, nil
@@ -549,6 +569,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsFinalNodeStatusError", func(t *testing.T) {
+		t.Parallel()
 		// Given a node that is not Ready, then a node status call that always fails
 		var mu sync.Mutex
 		callCount := 0
@@ -577,6 +598,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsMissingNodesBeforeNotReadyNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given node1 not Ready and node2 missing
 		manager := setup(t, func(ctx context.Context, nodeNames []string) (map[string]bool, error) {
 			return map[string]bool{"node1": false}, nil
@@ -597,6 +619,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsNodeTimeoutWhenOneNodeNeverAppears", func(t *testing.T) {
+		t.Parallel()
 		// Given node1 Ready and node2 missing
 		manager := setup(t, func(ctx context.Context, nodeNames []string) (map[string]bool, error) {
 			return map[string]bool{"node1": true}, nil
@@ -617,6 +640,7 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 	})
 
 	t.Run("ReportsNotReadyNodeAmongMixedStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given node1 not Ready on the first check and both nodes Ready afterward
 		var mu sync.Mutex
 		callCount := 0
@@ -653,7 +677,9 @@ func TestBaseKubernetesManager_WaitForKubernetesHealthyNodeReadiness(t *testing.
 }
 
 func TestBaseKubernetesManager_GetNodeReadyStatus(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsClientStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given a client that reports one Ready and one not Ready node
 		mocks := setupKubernetesMocks(t)
 		kubernetesClient := client.NewMockKubernetesClient()
@@ -676,6 +702,7 @@ func TestBaseKubernetesManager_GetNodeReadyStatus(t *testing.T) {
 	})
 
 	t.Run("ClientNotInitialized", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager with no client
 		manager := &kubernetes.BaseKubernetesManager{Shims: kubernetes.NewShims(), Timing: kubernetes.DefaultTiming()}
 
@@ -692,6 +719,7 @@ func TestBaseKubernetesManager_GetNodeReadyStatus(t *testing.T) {
 	})
 
 	t.Run("ClientError", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose node status call fails
 		mocks := setupKubernetesMocks(t)
 		kubernetesClient := client.NewMockKubernetesClient()

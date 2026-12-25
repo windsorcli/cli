@@ -26,6 +26,7 @@ func kustomizationsPrivWithTimeout(name string, d time.Duration, dependsOn ...st
 // =============================================================================
 
 func TestBaseKubernetesManager_calculateTotalWaitTime(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		kustomizations []blueprintv1alpha1.Kustomization
@@ -109,6 +110,7 @@ func TestBaseKubernetesManager_calculateTotalWaitTime(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a manager and a blueprint with the case kustomizations
 			mocks := setupKubernetesMocks(t)
 			manager := NewKubernetesManager(mocks.KubernetesClient, mocks.ConfigHandler)

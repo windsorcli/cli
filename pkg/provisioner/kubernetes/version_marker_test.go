@@ -19,7 +19,9 @@ import (
 // =============================================================================
 
 func TestBuildVersionMarker(t *testing.T) {
+	t.Parallel()
 	t.Run("CapturesRepositoryAndRemoteSourcesWithResolvedRefs", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a repository, a remote source, and a local template source
 		blueprint := &blueprintv1alpha1.Blueprint{
 			Metadata:   blueprintv1alpha1.Metadata{Name: "local"},
@@ -57,6 +59,7 @@ func TestBuildVersionMarker(t *testing.T) {
 	})
 
 	t.Run("ResolvesRefInCommitSemverTagBranchPriority", func(t *testing.T) {
+		t.Parallel()
 		// Given a source pinned by both a commit and a tag
 		blueprint := &blueprintv1alpha1.Blueprint{
 			Metadata: blueprintv1alpha1.Metadata{Name: "bp"},
@@ -78,6 +81,7 @@ func TestBuildVersionMarker(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnDuplicateSourceName", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose repository name collides with a declared source name
 		blueprint := &blueprintv1alpha1.Blueprint{
 			Metadata:   blueprintv1alpha1.Metadata{Name: "core"},
@@ -97,6 +101,7 @@ func TestBuildVersionMarker(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintYieldsIdleMarkerWithNoSources", func(t *testing.T) {
+		t.Parallel()
 		// Given a nil blueprint
 		var blueprint *blueprintv1alpha1.Blueprint
 
@@ -117,7 +122,9 @@ func TestBuildVersionMarker(t *testing.T) {
 }
 
 func TestVersionMarker_ConfigMapRoundTrip(t *testing.T) {
+	t.Parallel()
 	t.Run("EncodesAndDecodesToTheSameMarker", func(t *testing.T) {
+		t.Parallel()
 		// Given an in-flight marker carrying both applied and target source sets
 		original := kubernetes.VersionMarker{
 			SchemaVersion:  1,
@@ -146,6 +153,7 @@ func TestVersionMarker_ConfigMapRoundTrip(t *testing.T) {
 	})
 
 	t.Run("ParseReportsAbsentWhenNoMarkerKey", func(t *testing.T) {
+		t.Parallel()
 		// Given ConfigMap data without the marker key
 		data := map[string]string{"other": "value"}
 
@@ -162,6 +170,7 @@ func TestVersionMarker_ConfigMapRoundTrip(t *testing.T) {
 	})
 
 	t.Run("RejectsUnknownSchemaVersion", func(t *testing.T) {
+		t.Parallel()
 		// Given ConfigMap data holding a marker with an unknown schema version
 		data := map[string]string{"marker": `{"schemaVersion":999,"phase":"idle"}`}
 
@@ -176,7 +185,9 @@ func TestVersionMarker_ConfigMapRoundTrip(t *testing.T) {
 }
 
 func TestBuildTransitionMarker(t *testing.T) {
+	t.Parallel()
 	t.Run("PreservesAppliedAndRecordsTargetUnderUpgradingPhase", func(t *testing.T) {
+		t.Parallel()
 		// Given the applied source set and a blueprint pinned to a newer ref
 		applied := map[string]kubernetes.SourceRef{"core": {URL: "oci://example/core", Ref: "v1.0.0"}}
 		blueprint := &blueprintv1alpha1.Blueprint{
@@ -203,6 +214,7 @@ func TestBuildTransitionMarker(t *testing.T) {
 	})
 
 	t.Run("PropagatesBlueprintReductionError", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose repository name collides with a declared source
 		blueprint := &blueprintv1alpha1.Blueprint{
 			Metadata:   blueprintv1alpha1.Metadata{Name: "core"},
@@ -221,9 +233,11 @@ func TestBuildTransitionMarker(t *testing.T) {
 }
 
 func TestSourcesEqual(t *testing.T) {
+	t.Parallel()
 	base := map[string]kubernetes.SourceRef{"core": {URL: "u", Ref: "v1"}}
 
 	t.Run("EqualForIdenticalSets", func(t *testing.T) {
+		t.Parallel()
 		// Given a set identical to base
 		other := map[string]kubernetes.SourceRef{"core": {URL: "u", Ref: "v1"}}
 
@@ -237,6 +251,7 @@ func TestSourcesEqual(t *testing.T) {
 	})
 
 	t.Run("UnequalWhenRefDiffers", func(t *testing.T) {
+		t.Parallel()
 		// Given a set whose ref differs from base
 		other := map[string]kubernetes.SourceRef{"core": {URL: "u", Ref: "v2"}}
 
@@ -250,6 +265,7 @@ func TestSourcesEqual(t *testing.T) {
 	})
 
 	t.Run("UnequalWhenKeyMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a set with a different key than base
 		other := map[string]kubernetes.SourceRef{"other": {URL: "u", Ref: "v1"}}
 
@@ -263,6 +279,7 @@ func TestSourcesEqual(t *testing.T) {
 	})
 
 	t.Run("UnequalWhenLengthDiffers", func(t *testing.T) {
+		t.Parallel()
 		// Given a set with one more entry than base
 		other := map[string]kubernetes.SourceRef{"core": {URL: "u", Ref: "v1"}, "extra": {URL: "x", Ref: "v1"}}
 
@@ -277,6 +294,7 @@ func TestSourcesEqual(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_GetVersionMarker(t *testing.T) {
+	t.Parallel()
 	// setup returns a manager whose client answers GetResource with getResource.
 	setup := func(t *testing.T, getResource func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error)) *kubernetes.BaseKubernetesManager {
 		t.Helper()
@@ -287,6 +305,7 @@ func TestBaseKubernetesManager_GetVersionMarker(t *testing.T) {
 	}
 
 	t.Run("ReturnsParsedMarkerWhenPresent", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker ConfigMap present in the gitops namespace
 		marker := kubernetes.VersionMarker{
 			SchemaVersion:  1,
@@ -326,6 +345,7 @@ func TestBaseKubernetesManager_GetVersionMarker(t *testing.T) {
 	})
 
 	t.Run("ReportsAbsentWhenConfigMapNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given no marker ConfigMap
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			return nil, fmt.Errorf("configmaps %q not found", name)
@@ -344,6 +364,7 @@ func TestBaseKubernetesManager_GetVersionMarker(t *testing.T) {
 	})
 
 	t.Run("ReportsAbsentWhenConfigMapHasNoData", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker ConfigMap that carries no data
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			return &unstructured.Unstructured{Object: map[string]any{
@@ -366,6 +387,7 @@ func TestBaseKubernetesManager_GetVersionMarker(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnReadFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that is unreachable
 		manager := setup(t, func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
 			return nil, fmt.Errorf("connection refused")
@@ -382,7 +404,9 @@ func TestBaseKubernetesManager_GetVersionMarker(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_ApplyVersionMarker(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesMarkerConfigMapWithEncodedMarker", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager capturing applied ConfigMaps
 		kubernetesClient := client.NewMockKubernetesClient()
 		var appliedName, appliedNamespace string

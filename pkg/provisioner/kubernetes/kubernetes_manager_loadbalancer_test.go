@@ -23,6 +23,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing.T) {
+	t.Parallel()
 	// finishAfterRemediation lets DeleteBlueprint run to the end after load balancer remediation.
 	// Remediation ends at the first resume patch. After it, each object reads as gone and each list is empty.
 	finishAfterRemediation := func(c *client.MockKubernetesClient) {
@@ -154,6 +155,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	twoKustomizations := []blueprintv1alpha1.Kustomization{{Name: "gateway-install"}, {Name: "gateway-resources"}}
 
 	t.Run("ForegroundDeletesGatewayOwningLoadBalancer", func(t *testing.T) {
+		t.Parallel()
 		// Given a LoadBalancer Service owned by a Gateway in the inventory
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayInventoryID)
@@ -187,6 +189,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("ForegroundDeletesDirectlyOwnedLoadBalancerService", func(t *testing.T) {
+		t.Parallel()
 		// Given a LoadBalancer Service that is itself in the inventory
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly("system-lb_my-lb__Service")
@@ -212,6 +215,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("ForegroundDeletesClusterScopedOwner", func(t *testing.T) {
+		t.Parallel()
 		// Given a LoadBalancer Service owned by a cluster-scoped GatewayClass in the inventory
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayClassInventoryID)
@@ -245,6 +249,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("PropagatesTransientIsNamespacedError", func(t *testing.T) {
+		t.Parallel()
 		// Given an owner whose scope lookup fails with a transient error
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayInventoryID)
@@ -276,6 +281,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("SkipsForeignLoadBalancer", func(t *testing.T) {
+		t.Parallel()
 		// Given a LoadBalancer Service whose owner is not in the inventory
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly("system-gateway_other_gateway.networking.k8s.io_Gateway")
@@ -301,6 +307,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("PropagatesTransientResourceForError", func(t *testing.T) {
+		t.Parallel()
 		// Given an owner whose resource lookup fails with a transient error
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayInventoryID)
@@ -331,6 +338,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("SkipsWhenOwnerKindHasNoMatch", func(t *testing.T) {
+		t.Parallel()
 		// Given an owner kind that discovery does not know
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayInventoryID)
@@ -358,6 +366,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("NoOpWhenNoLoadBalancerServices", func(t *testing.T) {
+		t.Parallel()
 		// Given only a ClusterIP Service
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayInventoryID)
@@ -386,6 +395,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("NoOpWhenInventoryEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given eligible kustomizations with no inventory
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -413,6 +423,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("ErrorsWhenLoadBalancerServiceNeverReleases", func(t *testing.T) {
+		t.Parallel()
 		// Given a LoadBalancer Service that never disappears
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -446,6 +457,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("UsesLoadBalancerTeardownTimeoutNotKustomizationReconcileTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a long reconcile timeout, a short teardown timeout, and a Service that never disappears
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -478,6 +490,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("ErrorsWhenOwnedRootStaysTerminatingAfterServiceReleases", func(t *testing.T) {
+		t.Parallel()
 		// Given a Service that disappears and an owning Gateway that never does
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -511,6 +524,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("ErrorsAndNamesBothStuckObjects", func(t *testing.T) {
+		t.Parallel()
 		// Given a Service and an owning Gateway that never disappear
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -547,6 +561,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("ClearsBlockingGatewayFromAnotherKustomizationBeforeDeletingGatewayClass", func(t *testing.T) {
+		t.Parallel()
 		// Given a GatewayClass-owned Service and a Gateway of that class in another kustomization
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -590,6 +605,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("LeavesGatewayForADifferentGatewayClassUntouched", func(t *testing.T) {
+		t.Parallel()
 		// Given a Gateway in the inventory that names another GatewayClass
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
@@ -630,6 +646,7 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("SkipsGatewayClearingForNonGatewayClassOwner", func(t *testing.T) {
+		t.Parallel()
 		// Given a LoadBalancer Service whose owned root is a Gateway
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = inventoryOnly(gatewayInventoryID)

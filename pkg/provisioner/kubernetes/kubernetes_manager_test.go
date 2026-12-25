@@ -165,7 +165,9 @@ func newManager(mocks *KubernetesTestMocks, kubeClient client.KubernetesClient) 
 // =============================================================================
 
 func TestBaseKubernetesManager_CreateNamespace(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
 			return obj, nil
@@ -182,6 +184,7 @@ func TestBaseKubernetesManager_CreateNamespace(t *testing.T) {
 	})
 
 	t.Run("ApplyError", func(t *testing.T) {
+		t.Parallel()
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
 			return nil, fmt.Errorf("apply error")
@@ -199,7 +202,9 @@ func TestBaseKubernetesManager_CreateNamespace(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_NamespaceExists(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTrueWhenExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose client returns the namespace successfully
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -220,6 +225,7 @@ func TestBaseKubernetesManager_NamespaceExists(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose client returns a not-found error
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
@@ -240,6 +246,7 @@ func TestBaseKubernetesManager_NamespaceExists(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorOnOtherAPIError", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose client returns an unexpected API error
 		m := setupKubernetesMocks(t)
 		m.KubernetesClient.(*client.MockKubernetesClient).GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {

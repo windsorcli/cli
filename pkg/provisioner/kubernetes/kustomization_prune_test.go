@@ -21,6 +21,7 @@ import (
 // =============================================================================
 
 func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
+	t.Parallel()
 	// setup returns a manager over kubeClient with real unstructured conversion shims.
 	setup := func(t *testing.T, kubeClient client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
@@ -76,6 +77,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	}
 
 	t.Run("PrunesOrphansAndKeepsDesired", func(t *testing.T) {
+		t.Parallel()
 		// Given a desired kustomization and an orphan, both owned by this context
 		manager, deleted := wire(t,
 			kustomizationObj("app", "test-context-id"),
@@ -108,6 +110,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("IgnoresOtherContextsAndUnlabeledKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given orphans owned by another context and by no context
 		manager, deleted := wire(t,
 			kustomizationObj("other-orphan", "different-context-id"),
@@ -128,6 +131,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("DeletesOrphansInReverseDependencyOrder", func(t *testing.T) {
+		t.Parallel()
 		// Given two orphans where 'leaf' dependsOn 'base'
 		manager, deleted := wire(t,
 			kustomizationObj("base", "test-context-id"),
@@ -148,6 +152,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("DestroyOnlyKustomizationsAreNotDesired", func(t *testing.T) {
+		t.Parallel()
 		// Given a live kustomization whose blueprint entry is DestroyOnly
 		destroyOnly := true
 		manager, deleted := wire(t, kustomizationObj("backup", "test-context-id"))
@@ -168,6 +173,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager over an empty cluster
 		manager, _ := wire(t)
 
@@ -181,6 +187,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("EmptyContextIDReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose config handler reports no context id
 		mocks := setupKubernetesMocks(t, func(m *KubernetesTestMocks) {
 			m.ConfigHandler.(*config.MockConfigHandler).GetStringFunc = func(key string, defaultValue ...string) string {
@@ -203,6 +210,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 	})
 
 	t.Run("ListResourcesErrorIsPropagated", func(t *testing.T) {
+		t.Parallel()
 		// Given a client whose kustomization list fails
 		c := client.NewMockKubernetesClient()
 		c.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
@@ -222,6 +230,7 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 }
 
 func TestBaseKubernetesManager_ListPrunableKustomizations(t *testing.T) {
+	t.Parallel()
 	ctxItem := func(name string) unstructured.Unstructured {
 		return unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": "kustomize.toolkit.fluxcd.io/v1",
@@ -245,6 +254,7 @@ func TestBaseKubernetesManager_ListPrunableKustomizations(t *testing.T) {
 	}
 
 	t.Run("ReturnsOrphanNames", func(t *testing.T) {
+		t.Parallel()
 		// Given a desired kustomization and an orphan, both owned by this context
 		manager := wire(t, ctxItem("app"), ctxItem("old-thing"))
 		blueprint := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app"}}}
@@ -262,6 +272,7 @@ func TestBaseKubernetesManager_ListPrunableKustomizations(t *testing.T) {
 	})
 
 	t.Run("EmptyWhenNothingOrphaned", func(t *testing.T) {
+		t.Parallel()
 		// Given only a desired kustomization
 		manager := wire(t, ctxItem("app"))
 		blueprint := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app"}}}
@@ -279,6 +290,7 @@ func TestBaseKubernetesManager_ListPrunableKustomizations(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager over an empty cluster
 		manager := wire(t)
 

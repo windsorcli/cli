@@ -18,7 +18,9 @@ import (
 // =============================================================================
 
 func TestKubernetesManager_Namespaces(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesTheNamespaceWithTheManagedByLabel", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -36,6 +38,7 @@ func TestKubernetesManager_Namespaces(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheApplyErrorUnwrapped", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that rejects the apply
 		f := newFixture(t)
 		boom := errors.New("apply rejected")
@@ -51,6 +54,7 @@ func TestKubernetesManager_Namespaces(t *testing.T) {
 	})
 
 	t.Run("ReportsWhetherANamespaceExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster with one namespace
 		f := newFixture(t)
 		f.cluster.seed(namespacesGVR, map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "apps"}})
@@ -66,6 +70,7 @@ func TestKubernetesManager_Namespaces(t *testing.T) {
 	})
 
 	t.Run("PropagatesANamespaceReadError", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster whose read fails
 		f := newFixture(t)
 		boom := errors.New("connection refused")
@@ -82,7 +87,9 @@ func TestKubernetesManager_Namespaces(t *testing.T) {
 }
 
 func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesTheData", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -100,6 +107,7 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("ReplacesTheDataOfAnExistingConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a ConfigMap with an old key
 		f := newFixture(t)
 		f.cluster.seed(configMapsGVR, map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "values-common", "namespace": "flux-system"}, "data": map[string]any{"OLD": "1"}})
@@ -118,6 +126,7 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RecreatesAnImmutableConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given an immutable ConfigMap
 		f := newFixture(t)
 		f.cluster.seed(configMapsGVR, map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "immutable": true, "metadata": map[string]any{"name": "values-common", "namespace": "flux-system"}, "data": map[string]any{"OLD": "1"}})
@@ -139,6 +148,7 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsAnUnresolvedExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given data that still holds an expression
 		f := newFixture(t)
 
@@ -156,6 +166,7 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsEmptyData", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -169,6 +180,7 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 	})
 
 	t.Run("RejectsAnEmptyName", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -183,7 +195,9 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 }
 
 func TestKubernetesManager_ApplySecret(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesAnOpaqueSecretWithOwnershipLabels", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -208,6 +222,7 @@ func TestKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("WritesTheExplicitTypeWithDataUnchanged", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -230,6 +245,7 @@ func TestKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("BuildsADockerConfigSecretFromDockerCredentials", func(t *testing.T) {
+		t.Parallel()
 		// Given docker credentials without a server
 		f := newFixture(t)
 
@@ -262,6 +278,7 @@ func TestKubernetesManager_ApplySecret(t *testing.T) {
 	})
 
 	t.Run("RecreatesASecretWhoseTypeChanged", func(t *testing.T) {
+		t.Parallel()
 		// Given an Opaque secret
 		f := newFixture(t)
 		f.cluster.seed(secretsGVR, map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": map[string]any{"name": "pull", "namespace": "apps"}})
@@ -283,12 +300,14 @@ func TestKubernetesManager_ApplySecret(t *testing.T) {
 }
 
 func TestKubernetesManager_PruneSecrets(t *testing.T) {
+	t.Parallel()
 	secret := func(name, namespace string, labels map[string]any) map[string]any {
 		return map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": name, "namespace": namespace, "labels": labels}}
 	}
 	owned := map[string]any{"windsorcli.dev/context-id": "ctx-1", "windsorcli.dev/secret-owner": "cluster"}
 
 	t.Run("DeletesOnlyThisContextsPlacedSecretsOutsideTheDesiredSet", func(t *testing.T) {
+		t.Parallel()
 		// Given placed secrets, a secret from another context, and a Flux secret with context labels
 		f := newFixture(t)
 		f.cluster.seed(secretsGVR, secret("keep", "apps", owned))
@@ -309,6 +328,7 @@ func TestKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("FailsWithoutAContextID", func(t *testing.T) {
+		t.Parallel()
 		// Given a context without an id
 		f := newFixture(t)
 		f.values["id"] = ""
@@ -323,6 +343,7 @@ func TestKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("FailsOnAContextIDThatIsNotALabelValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a context id with a space
 		f := newFixture(t)
 		f.values["id"] = "bad id"
@@ -337,6 +358,7 @@ func TestKubernetesManager_PruneSecrets(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheDeleteError", func(t *testing.T) {
+		t.Parallel()
 		// Given a stale secret whose delete fails
 		f := newFixture(t)
 		f.cluster.seed(secretsGVR, secret("stale", "apps", owned))
@@ -353,6 +375,7 @@ func TestKubernetesManager_PruneSecrets(t *testing.T) {
 }
 
 func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
+	t.Parallel()
 	workload := func(kind, name string, podSpec map[string]any, annotations map[string]any) map[string]any {
 		return map[string]any{
 			"apiVersion": "apps/v1",
@@ -367,6 +390,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	unrelated := map[string]any{"containers": []any{map[string]any{"name": "app"}}}
 
 	t.Run("StampsTheDigestOnEveryWorkloadThatReferencesTheSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given workloads that reference the secret by env, volume, and init envFrom, and one that does not
 		f := newFixture(t)
 		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, nil))
@@ -396,6 +420,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("LeavesAWorkloadThatAlreadyCarriesTheDigest", func(t *testing.T) {
+		t.Parallel()
 		// Given a workload already annotated with the digest
 		f := newFixture(t)
 		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, map[string]any{"checksum.windsorcli.dev/api-token": "abc123"}))
@@ -410,6 +435,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("ShortensTheAnnotationKeyForALongSecretName", func(t *testing.T) {
+		t.Parallel()
 		// Given a workload that references a secret with a 70-character name
 		f := newFixture(t)
 		long := strings.Repeat("a", 70)
@@ -435,6 +461,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheListError", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster whose list fails
 		f := newFixture(t)
 		f.cluster.fail = func(op string, gvr schema.GroupVersionResource, _, _ string) error {
@@ -455,7 +482,9 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 }
 
 func TestKubernetesManager_VersionMarker(t *testing.T) {
+	t.Parallel()
 	t.Run("ReadsBackTheMarkerItWrites", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker with one applied source
 		f := newFixture(t)
 		marker := kubernetes.VersionMarker{SchemaVersion: 1, Phase: "idle", AppliedSources: map[string]kubernetes.SourceRef{"core": {URL: "oci://ghcr.io/windsorcli/core", Ref: "v1.0.0"}}}
@@ -474,6 +503,7 @@ func TestKubernetesManager_VersionMarker(t *testing.T) {
 	})
 
 	t.Run("ReportsNoMarkerOnAFreshCluster", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 
@@ -487,6 +517,7 @@ func TestKubernetesManager_VersionMarker(t *testing.T) {
 	})
 
 	t.Run("ReportsNoMarkerForAConfigMapWithoutData", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker ConfigMap with no data
 		f := newFixture(t)
 		f.cluster.seed(configMapsGVR, map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": kubernetes.VersionMarkerConfigMapName, "namespace": "flux-system"}})
@@ -501,6 +532,7 @@ func TestKubernetesManager_VersionMarker(t *testing.T) {
 	})
 
 	t.Run("ReturnsAReadError", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster whose read fails
 		f := newFixture(t)
 		f.cluster.fail = failOn("get", kubernetes.VersionMarkerConfigMapName, errors.New("connection refused"))

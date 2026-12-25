@@ -20,7 +20,9 @@ import (
 // =============================================================================
 
 func TestKubernetesManager_Sources(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesAGitRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty cluster
 		f := newFixture(t)
 		repo := &sourcev1.GitRepository{
@@ -43,6 +45,7 @@ func TestKubernetesManager_Sources(t *testing.T) {
 	})
 
 	t.Run("RejectsAnOCIRepositoryWithoutAName", func(t *testing.T) {
+		t.Parallel()
 		// Given an OCIRepository with no name
 		f := newFixture(t)
 		repo := &sourcev1.OCIRepository{TypeMeta: metav1.TypeMeta{APIVersion: "source.toolkit.fluxcd.io/v1", Kind: "OCIRepository"}}
@@ -59,6 +62,7 @@ func TestKubernetesManager_Sources(t *testing.T) {
 }
 
 func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
+	t.Parallel()
 	destroyOnly := true
 	blueprint := func() *blueprintv1alpha1.Blueprint {
 		return &blueprintv1alpha1.Blueprint{
@@ -78,6 +82,7 @@ func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
 	}
 
 	t.Run("AppliesTheNamespaceSourcesConfigMapsAndKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a repository, a remote and a local source, and three kustomizations
 		f := newFixture(t)
 
@@ -106,6 +111,7 @@ func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("SplitsTheOCITagIntoTheReference", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a tagged OCI source
 		f := newFixture(t)
 
@@ -124,6 +130,7 @@ func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("LabelsEachKustomizationAndItsManagedResources", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint
 		f := newFixture(t)
 
@@ -146,6 +153,7 @@ func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("StopsAtTheFirstFailedStep", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that rejects the OCI source
 		f := newFixture(t)
 		f.cluster.fail = failOn("apply", "core", errors.New("forbidden"))
@@ -163,6 +171,7 @@ func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
 	})
 
 	t.Run("WrapsANamespaceFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster that rejects the namespace
 		f := newFixture(t)
 		f.cluster.fail = failOn("apply", "system-gitops", errors.New("forbidden"))
@@ -178,6 +187,7 @@ func TestKubernetesManager_ApplyBlueprint(t *testing.T) {
 }
 
 func TestKubernetesManager_DeleteBlueprint(t *testing.T) {
+	t.Parallel()
 	keep := false
 	blueprint := &blueprintv1alpha1.Blueprint{
 		Metadata: blueprintv1alpha1.Metadata{Name: "local"},
@@ -195,6 +205,7 @@ func TestKubernetesManager_DeleteBlueprint(t *testing.T) {
 	}
 
 	t.Run("DeletesDependentsFirstAndSkipsAKeptKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a deployed blueprint with one kustomization marked to keep
 		f := newFixture(t)
 		seed(f)
@@ -213,6 +224,7 @@ func TestKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("SuspendsEachKustomizationThenResumesItBeforeItsDelete", func(t *testing.T) {
+		t.Parallel()
 		// Given a deployed blueprint
 		f := newFixture(t)
 		seed(f)
@@ -237,6 +249,7 @@ func TestKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("LeavesTheDependenciesOfAFailedDeleteInPlace", func(t *testing.T) {
+		t.Parallel()
 		// Given a deployed blueprint whose ingress delete fails
 		f := newFixture(t)
 		seed(f)
@@ -255,6 +268,7 @@ func TestKubernetesManager_DeleteBlueprint(t *testing.T) {
 	})
 
 	t.Run("AbortsAndResumesWhenASuspendFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a deployed blueprint whose ingress suspend fails
 		f := newFixture(t)
 		seed(f)
@@ -282,6 +296,7 @@ func TestKubernetesManager_DeleteBlueprint(t *testing.T) {
 }
 
 func TestKubernetesManager_Health(t *testing.T) {
+	t.Parallel()
 	shortContext := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		t.Cleanup(cancel)
@@ -289,6 +304,7 @@ func TestKubernetesManager_Health(t *testing.T) {
 	}
 
 	t.Run("ReturnsOnceTheAPIAndNodesAreReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and two ready nodes
 		f := newFixture(t)
 		f.cluster.nodes = map[string]bool{"cp-1": true, "worker-1": true}
@@ -305,6 +321,7 @@ func TestKubernetesManager_Health(t *testing.T) {
 	})
 
 	t.Run("ReportsTheLastHealthCheckFailureOnTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given an API that fails its health check
 		f := newFixture(t)
 		f.cluster.health = func(string) error { return errors.New("connection refused") }
@@ -320,6 +337,7 @@ func TestKubernetesManager_Health(t *testing.T) {
 	})
 
 	t.Run("ReportsAMissingNodeOnTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a healthy API and no nodes
 		f := newFixture(t)
 
@@ -334,6 +352,7 @@ func TestKubernetesManager_Health(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheNodeReadyStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given one ready and one not-ready node
 		f := newFixture(t)
 		f.cluster.nodes = map[string]bool{"cp-1": true, "worker-1": false}
