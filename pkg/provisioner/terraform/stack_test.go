@@ -1947,7 +1947,9 @@ contexts:
 // =============================================================================
 
 func TestIsScratchComponent(t *testing.T) {
+	t.Parallel()
 	t.Run("TrueWhenNameSet", func(t *testing.T) {
+		t.Parallel()
 		c := &blueprintv1alpha1.TerraformComponent{Name: "cluster"}
 		if !isScratchComponent(c) {
 			t.Error("Expected true when Name is set")
@@ -1955,6 +1957,7 @@ func TestIsScratchComponent(t *testing.T) {
 	})
 
 	t.Run("TrueWhenSourceSet", func(t *testing.T) {
+		t.Parallel()
 		c := &blueprintv1alpha1.TerraformComponent{Source: "core"}
 		if !isScratchComponent(c) {
 			t.Error("Expected true when Source is set")
@@ -1962,6 +1965,7 @@ func TestIsScratchComponent(t *testing.T) {
 	})
 
 	t.Run("FalseWhenNeitherSet", func(t *testing.T) {
+		t.Parallel()
 		c := &blueprintv1alpha1.TerraformComponent{Path: "local/path"}
 		if isScratchComponent(c) {
 			t.Error("Expected false when neither Name nor Source is set")
@@ -1970,7 +1974,9 @@ func TestIsScratchComponent(t *testing.T) {
 }
 
 func TestMissingComponentDirError(t *testing.T) {
+	t.Parallel()
 	t.Run("ScratchComponentHintsAtWindsorInit", func(t *testing.T) {
+		t.Parallel()
 		// Given a component with a name
 		c := &blueprintv1alpha1.TerraformComponent{Name: "cluster", Path: "cluster", FullPath: "/scratch/cluster"}
 
@@ -1987,6 +1993,7 @@ func TestMissingComponentDirError(t *testing.T) {
 	})
 
 	t.Run("LocalComponentHintsAtComponentPath", func(t *testing.T) {
+		t.Parallel()
 		// Given a local component with no name or source
 		c := &blueprintv1alpha1.TerraformComponent{Path: "network", FullPath: "/project/terraform/network"}
 
@@ -2001,13 +2008,16 @@ func TestMissingComponentDirError(t *testing.T) {
 }
 
 func TestIsStaleProviderLockError(t *testing.T) {
+	t.Parallel()
 	t.Run("NilError", func(t *testing.T) {
+		t.Parallel()
 		if isStaleProviderLockError(nil) {
 			t.Error("Expected false for nil error")
 		}
 	})
 
 	t.Run("MatchesTerraformsStaleLockSignature", func(t *testing.T) {
+		t.Parallel()
 		err := fmt.Errorf("Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider hashicorp/aws: locked provider registry.terraform.io/hashicorp/aws 6.47.0 does not match configured version constraint 6.57.1; must use terraform init -upgrade to allow selection of new versions")
 		if !isStaleProviderLockError(err) {
 			t.Error("Expected true for terraform's stale-provider-lock error text")
@@ -2015,6 +2025,7 @@ func TestIsStaleProviderLockError(t *testing.T) {
 	})
 
 	t.Run("UnrelatedErrorDoesNotMatch", func(t *testing.T) {
+		t.Parallel()
 		err := fmt.Errorf("mock error running terraform init")
 		if isStaleProviderLockError(err) {
 			t.Error("Expected false for an unrelated init failure")
@@ -2022,6 +2033,7 @@ func TestIsStaleProviderLockError(t *testing.T) {
 	})
 
 	t.Run("PartialMarkerMatchDoesNotMatch", func(t *testing.T) {
+		t.Parallel()
 		// Only one of the two markers present — must not false-positive.
 		err := fmt.Errorf("does not match configured version constraint, but no upgrade hint here")
 		if isStaleProviderLockError(err) {
@@ -2030,6 +2042,7 @@ func TestIsStaleProviderLockError(t *testing.T) {
 	})
 
 	t.Run("MatchesWhenTerraformWrapsTheMarkerAcrossLines", func(t *testing.T) {
+		t.Parallel()
 		// Terraform's diagnostic renderer word-wraps at a fixed column width; here that
 		// wrap lands between "terraform" and "init -upgrade", splitting the second marker.
 		err := fmt.Errorf("Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider\nhashicorp/azurerm: locked provider registry.terraform.io/hashicorp/azurerm\n5.0.1 does not match configured version constraint 5.4.0; must use terraform\ninit -upgrade to allow selection of new versions")
@@ -2040,7 +2053,9 @@ func TestIsStaleProviderLockError(t *testing.T) {
 }
 
 func TestNoColorArgs(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNoColorFlagUnconditionally", func(t *testing.T) {
+		t.Parallel()
 		if got := noColorArgs(); !slices.Equal(got, []string{"-no-color"}) {
 			t.Errorf("Expected [-no-color], got %v", got)
 		}

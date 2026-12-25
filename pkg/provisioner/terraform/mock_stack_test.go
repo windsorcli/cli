@@ -18,9 +18,11 @@ import (
 // =============================================================================
 
 func TestMockStack_Up(t *testing.T) {
+	t.Parallel()
 	mockUpErr := fmt.Errorf("mock up error")
 
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a new MockStack with a custom UpFunc that returns an error
 		mock := NewMockStack()
 		mock.UpFunc = func(blueprint *blueprintv1alpha1.Blueprint, onApply ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
@@ -38,6 +40,7 @@ func TestMockStack_Up(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a new MockStack without a custom UpFunc
 		mock := NewMockStack()
 
@@ -53,9 +56,11 @@ func TestMockStack_Up(t *testing.T) {
 }
 
 func TestMockStack_DestroyAll(t *testing.T) {
+	t.Parallel()
 	mockDownErr := fmt.Errorf("mock down error")
 
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a new MockStack with a custom DestroyAllFunc that returns an error
 		mock := NewMockStack()
 		mock.DestroyAllFunc = func(blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error) {
@@ -73,6 +78,7 @@ func TestMockStack_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a new MockStack without a custom DestroyAllFunc
 		mock := NewMockStack()
 

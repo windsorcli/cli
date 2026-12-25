@@ -2315,7 +2315,9 @@ func TestStack_destroyBehaviorDrift(t *testing.T) {
 // =============================================================================
 
 func TestParseDestroyBehaviorDrift(t *testing.T) {
+	t.Parallel()
 	t.Run("ReportsACuratedAttributeThatDisagreesWithState", func(t *testing.T) {
+		t.Parallel()
 		// Given a plan JSON showing deletion_policy changing on an update action
 		output := `{"resource_changes":[{"address":"module.main.google_service_networking_connection.cloudsql","change":{"actions":["update"],"before":{"deletion_policy":"DELETE"},"after":{"deletion_policy":"REMOVE_PEERING"}}}]}`
 
@@ -2338,6 +2340,7 @@ func TestParseDestroyBehaviorDrift(t *testing.T) {
 	})
 
 	t.Run("IgnoresAttributesOutsideTheCuratedList", func(t *testing.T) {
+		t.Parallel()
 		// Given an update that changes an attribute we don't track
 		output := `{"resource_changes":[{"address":"aws_s3_bucket.logs","change":{"actions":["update"],"before":{"tags":{"env":"old"}},"after":{"tags":{"env":"new"}}}}]}`
 
@@ -2349,6 +2352,7 @@ func TestParseDestroyBehaviorDrift(t *testing.T) {
 	})
 
 	t.Run("IgnoresResourcesNotBeingUpdated", func(t *testing.T) {
+		t.Parallel()
 		// Given a create action carrying a curated attribute (before is absent, not drifted)
 		output := `{"resource_changes":[{"address":"aws_db_instance.new","change":{"actions":["create"],"before":null,"after":{"deletion_protection":true}}}]}`
 
@@ -2360,6 +2364,7 @@ func TestParseDestroyBehaviorDrift(t *testing.T) {
 	})
 
 	t.Run("IgnoresAnUnchangedCuratedAttribute", func(t *testing.T) {
+		t.Parallel()
 		// Given an update where the curated attribute itself did not change
 		output := `{"resource_changes":[{"address":"aws_db_instance.primary","change":{"actions":["update"],"before":{"deletion_protection":true,"other":"a"},"after":{"deletion_protection":true,"other":"b"}}}]}`
 
@@ -2371,6 +2376,7 @@ func TestParseDestroyBehaviorDrift(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForMalformedInput", func(t *testing.T) {
+		t.Parallel()
 		if drifted := parseDestroyBehaviorDrift("not json"); drifted != nil {
 			t.Errorf("expected nil for malformed input, got %#v", drifted)
 		}
@@ -2381,7 +2387,9 @@ func TestParseDestroyBehaviorDrift(t *testing.T) {
 }
 
 func TestFilterDriftToDestroyed(t *testing.T) {
+	t.Parallel()
 	t.Run("KeepsOnlyDriftOnResourcesBeingDeleted", func(t *testing.T) {
+		t.Parallel()
 		drifted := []DestroyAttributeDrift{
 			{Address: "aws_db_instance.primary", Attribute: "deletion_protection"},
 			{Address: "aws_s3_bucket.untouched", Attribute: "force_destroy"},
@@ -2399,6 +2407,7 @@ func TestFilterDriftToDestroyed(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNothingMatches", func(t *testing.T) {
+		t.Parallel()
 		drifted := []DestroyAttributeDrift{{Address: "aws_db_instance.orphan"}}
 		if filtered := filterDriftToDestroyed(drifted, nil); filtered != nil {
 			t.Errorf("expected nil, got %#v", filtered)
@@ -2407,7 +2416,9 @@ func TestFilterDriftToDestroyed(t *testing.T) {
 }
 
 func TestExtractPreventDestroyAddresses(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilForEmptyOrNonDiagnosticOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given an event stream with only planned_change and change_summary events
 		output := strings.Join([]string{
 			`{"type":"planned_change","change":{"resource":{"addr":"module.main.aws_s3_bucket.x"},"action":"delete"}}`,
@@ -2430,6 +2441,7 @@ func TestExtractPreventDestroyAddresses(t *testing.T) {
 	})
 
 	t.Run("ExtractsAddressesAndStripsModuleMainPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a stream with two prevent_destroy diagnostics and other noise
 		output := strings.Join([]string{
 			`Initialising backend...`,
@@ -2457,6 +2469,7 @@ func TestExtractPreventDestroyAddresses(t *testing.T) {
 	})
 
 	t.Run("IgnoresNonPreventDestroyDiagnostics", func(t *testing.T) {
+		t.Parallel()
 		// Given diagnostics that aren't the prevent_destroy signal — wrong severity,
 		// wrong summary, or wrong type entirely
 		output := strings.Join([]string{
@@ -2476,6 +2489,7 @@ func TestExtractPreventDestroyAddresses(t *testing.T) {
 	})
 
 	t.Run("FallsBackToDetailWhenAddressFieldIsMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given the diagnostic shape that real terraform emits — no `address` field
 		// but `detail` opens with "Resource <addr> has lifecycle.prevent_destroy set"
 		output := strings.Join([]string{
@@ -2500,6 +2514,7 @@ func TestExtractPreventDestroyAddresses(t *testing.T) {
 	})
 
 	t.Run("SkipsDiagnosticsWithNoExtractableAddress", func(t *testing.T) {
+		t.Parallel()
 		// Given a malformed diagnostic — no address, no parseable detail
 		output := strings.Join([]string{
 			`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Instance cannot be destroyed","detail":"some unrelated message"}}`,

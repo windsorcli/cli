@@ -1221,7 +1221,9 @@ func TestTerraformStack_PlanComponentSummary(t *testing.T) {
 // =============================================================================
 
 func TestParseTerraformPlanJSON(t *testing.T) {
+	t.Parallel()
 	t.Run("ParsesCountsAndResourcesFromEventStream", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform plan -json event stream with summary + planned changes
 		output := strings.Join([]string{
 			`{"type":"planned_change","change":{"resource":{"addr":"module.main.aws_s3_bucket.logs[0]"},"action":"create"}}`,
@@ -1261,6 +1263,7 @@ func TestParseTerraformPlanJSON(t *testing.T) {
 	})
 
 	t.Run("SetsNoChangesWhenSummaryReportsZero", func(t *testing.T) {
+		t.Parallel()
 		// Given a stream with only an all-zero change_summary
 		output := `{"type":"change_summary","changes":{"add":0,"change":0,"remove":0}}` + "\n"
 
@@ -1280,6 +1283,7 @@ func TestParseTerraformPlanJSON(t *testing.T) {
 	})
 
 	t.Run("DropsNoopAndUnknownActions", func(t *testing.T) {
+		t.Parallel()
 		// Given planned changes with noop and a made-up action
 		output := strings.Join([]string{
 			`{"type":"planned_change","change":{"resource":{"addr":"aws_s3_bucket.foo"},"action":"noop"}}`,
@@ -1297,6 +1301,7 @@ func TestParseTerraformPlanJSON(t *testing.T) {
 	})
 
 	t.Run("IgnoresNonJSONLines", func(t *testing.T) {
+		t.Parallel()
 		// Given mixed text and JSON
 		output := "Initialising...\n" +
 			`{"type":"change_summary","changes":{"add":1,"change":0,"remove":0}}` + "\n" +
@@ -1315,6 +1320,7 @@ func TestParseTerraformPlanJSON(t *testing.T) {
 	})
 
 	t.Run("LeavesNoChangesFalseForEmptyOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given empty output (no events at all)
 		_, _, _, noChanges, _ := parseTerraformPlanJSON("")
 
@@ -1326,7 +1332,9 @@ func TestParseTerraformPlanJSON(t *testing.T) {
 }
 
 func TestExtractPlanErrorDiagnostics(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilForEmptyOrNonDiagnosticOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given an event stream with only planned_change and change_summary events
 		output := strings.Join([]string{
 			`{"type":"planned_change","change":{"resource":{"addr":"module.main.aws_s3_bucket.x"},"action":"delete"}}`,
@@ -1347,6 +1355,7 @@ func TestExtractPlanErrorDiagnostics(t *testing.T) {
 	})
 
 	t.Run("ExtractsSummaryAndDetailForEveryErrorDiagnostic", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider error diagnostic like a real destroy-plan failure would emit
 		output := strings.Join([]string{
 			`Initialising backend...`,
@@ -1368,6 +1377,7 @@ func TestExtractPlanErrorDiagnostics(t *testing.T) {
 	})
 
 	t.Run("OmitsDetailWhenAbsent", func(t *testing.T) {
+		t.Parallel()
 		// Given a diagnostic with only a summary
 		output := `{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Provider produced inconsistent result"}}`
 
@@ -1381,6 +1391,7 @@ func TestExtractPlanErrorDiagnostics(t *testing.T) {
 	})
 
 	t.Run("IgnoresNonErrorSeverityAndNonDiagnosticEvents", func(t *testing.T) {
+		t.Parallel()
 		// Given a warning and a differently-typed event carrying a diagnostic field
 		output := strings.Join([]string{
 			`{"type":"diagnostic","diagnostic":{"severity":"warning","summary":"deprecated argument"}}`,
@@ -1398,6 +1409,7 @@ func TestExtractPlanErrorDiagnostics(t *testing.T) {
 	})
 
 	t.Run("CollapsesDuplicateMessages", func(t *testing.T) {
+		t.Parallel()
 		// Given the same diagnostic repeated, e.g. once per affected resource instance
 		output := strings.Join([]string{
 			`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Error 500","detail":"internal error"}}`,
@@ -1415,6 +1427,7 @@ func TestExtractPlanErrorDiagnostics(t *testing.T) {
 	})
 
 	t.Run("FlattensEmbeddedNewlinesToOneLine", func(t *testing.T) {
+		t.Parallel()
 		// Given a detail that spans multiple lines — callers render each returned
 		// line as its own bullet, so an unflattened detail would look like
 		// several distinct diagnostics

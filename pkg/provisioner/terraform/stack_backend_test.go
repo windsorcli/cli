@@ -821,9 +821,11 @@ contexts:
 // =============================================================================
 
 func TestBackendArgValue(t *testing.T) {
+	t.Parallel()
 	initArgs := []string{"-backend=true", "-backend-config=secret_suffix=dns", "-backend-config=namespace="}
 
 	t.Run("ReturnsTheValueOfASetField", func(t *testing.T) {
+		t.Parallel()
 		// When backendArgValue reads a field that initArgs sets
 		value, ok := backendArgValue(initArgs, "secret_suffix")
 
@@ -834,6 +836,7 @@ func TestBackendArgValue(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnEmptyValueThatIsSet", func(t *testing.T) {
+		t.Parallel()
 		// When backendArgValue reads a field that initArgs sets to an empty value
 		value, ok := backendArgValue(initArgs, "namespace")
 
@@ -844,6 +847,7 @@ func TestBackendArgValue(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForAMissingField", func(t *testing.T) {
+		t.Parallel()
 		// When backendArgValue reads a field that initArgs does not set
 		_, ok := backendArgValue(initArgs, "config_path")
 

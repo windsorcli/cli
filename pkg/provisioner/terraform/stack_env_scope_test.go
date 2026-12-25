@@ -127,6 +127,7 @@ func TestTerraformStack_setupTerraformEnvironment_InputScope(t *testing.T) {
 // TestSelectTerraformCommandEnv_UnsetMarker checks that a removal marker passes through for
 // every command, including those that skip TF_VAR_* inputs.
 func TestSelectTerraformCommandEnv_UnsetMarker(t *testing.T) {
+	t.Parallel()
 	for _, includeTFVars := range []bool{true, false} {
 		selected := selectTerraformCommandEnv(map[string]string{
 			"TF_VAR_api_token": shell.UnsetEnvValue,
