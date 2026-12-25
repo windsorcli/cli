@@ -11,6 +11,8 @@ import (
 // =============================================================================
 
 func TestParseGitopsMode(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]constants.GitopsMode{
 		"push":       constants.GitopsModePush,
 		"pull":       constants.GitopsModePull,
@@ -22,6 +24,8 @@ func TestParseGitopsMode(t *testing.T) {
 	}
 	for in, want := range cases {
 		t.Run("Parses"+in, func(t *testing.T) {
+			t.Parallel()
+
 			// Given the config value in
 
 			// When ParseGitopsMode is called
@@ -36,7 +40,11 @@ func TestParseGitopsMode(t *testing.T) {
 }
 
 func TestFluxKustomizationInterval(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsPrimaryIntervalForPrimarySource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Kustomization of the blueprint repository
 
 		// When FluxKustomizationInterval is called
@@ -49,6 +57,8 @@ func TestFluxKustomizationInterval(t *testing.T) {
 	})
 
 	t.Run("ReturnsVendorIntervalForVendorSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Kustomization of a vendor source
 
 		// When FluxKustomizationInterval is called
@@ -62,7 +72,11 @@ func TestFluxKustomizationInterval(t *testing.T) {
 }
 
 func TestFluxSourceInterval(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsPrimaryIntervalForPrimaryRepository", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the repository of the blueprint
 
 		// When FluxSourceInterval is called
@@ -75,6 +89,8 @@ func TestFluxSourceInterval(t *testing.T) {
 	})
 
 	t.Run("ReturnsVendorIntervalForVendorSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a vendor source
 
 		// When FluxSourceInterval is called
