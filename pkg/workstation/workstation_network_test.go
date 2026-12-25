@@ -37,7 +37,11 @@ type recorder struct {
 // =============================================================================
 
 func TestWorkstation_Prepare(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesColimaComponentsForDockerPlatform", func(t *testing.T) {
+		t.Parallel()
+
 		// Given workstation runtime colima and platform docker
 		mocks := setupWorkstationMocks(t)
 		_ = mocks.ConfigHandler.Set("platform", "docker")
@@ -62,6 +66,8 @@ func TestWorkstation_Prepare(t *testing.T) {
 	})
 
 	t.Run("UsesTheColimaVMOfIncus", func(t *testing.T) {
+		t.Parallel()
+
 		// Given workstation runtime colima and platform incus
 		mocks := setupWorkstationMocks(t)
 		_ = mocks.ConfigHandler.Set("platform", "incus")
@@ -84,6 +90,8 @@ func TestWorkstation_Prepare(t *testing.T) {
 	})
 
 	t.Run("CreatesOnlyABaseNetworkManagerWithoutColima", func(t *testing.T) {
+		t.Parallel()
+
 		// Given workstation runtime docker-desktop and no platform
 		mocks := setupWorkstationMocks(t)
 		_ = mocks.ConfigHandler.Set("workstation.runtime", "docker-desktop")
@@ -105,6 +113,8 @@ func TestWorkstation_Prepare(t *testing.T) {
 	})
 
 	t.Run("KeepsComponentsFromOptions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given components passed to the constructor
 		mocks := setupWorkstationMocks(t)
 		_ = mocks.ConfigHandler.Set("platform", "docker")
@@ -130,6 +140,8 @@ func TestWorkstation_Prepare(t *testing.T) {
 }
 
 func TestWorkstation_ConfigureNetwork(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*WorkstationTestMocks, *workstation.Workstation, *recorder, context.Context) {
 		t.Helper()
 		mocks := setupWorkstationMocks(t)
@@ -139,6 +151,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	}
 
 	t.Run("DoesNothingWithoutNetworkManager", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation without a network manager
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime)
@@ -153,6 +167,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 
 	t.Run("ConfiguresGuestRouteAndDNSOnColima", func(t *testing.T) {
+		t.Parallel()
+
 		// Given colima with a DNS domain and a DNS address
 		mocks, ws, rec, ctx := setup(t)
 		_ = mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -179,6 +195,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 
 	t.Run("DNSAddressOverrideReplacesConfig", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a DNS domain and no DNS address
 		mocks, ws, rec, ctx := setup(t)
 		_ = mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -199,6 +217,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 
 	t.Run("SkipsRouteOffColimaAndDNSWithoutDomain", func(t *testing.T) {
+		t.Parallel()
+
 		// Given workstation runtime docker-desktop and no DNS domain
 		mocks, ws, rec, ctx := setup(t)
 		_ = mocks.ConfigHandler.Set("workstation.runtime", "docker-desktop")
@@ -223,6 +243,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 
 	t.Run("SendsNoMessagesWithoutStatus", func(t *testing.T) {
+		t.Parallel()
+
 		// Given colima with a DNS domain and a DNS address
 		mocks, ws, rec, ctx := setup(t)
 		_ = mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -241,6 +263,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenHostRouteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a host route step that fails
 		mocks, ws, _, ctx := setup(t)
 		mocks.NetworkManager.ConfigureHostRouteFunc = func() error { return fmt.Errorf("route failed") }
@@ -255,6 +279,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenDNSFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a DNS step that fails
 		mocks, ws, _, ctx := setup(t)
 		_ = mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -273,6 +299,8 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 
 func TestWorkstation_DeferredWork(t *testing.T) {
 	t.Run("ReturnsNilWhenNothingAppended", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a fresh workstation with no deferred work recorded
 		mocks := setupWorkstationMocks(t)
 		w := workstation.NewWorkstation(mocks.Runtime)
@@ -287,6 +315,8 @@ func TestWorkstation_DeferredWork(t *testing.T) {
 	})
 
 	t.Run("ApplyHookAccumulatesItemsInOrder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a deferred setup whose cluster and DNS both need privilege
 		mocks := setupWorkstationMocks(t)
 		_ = mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -343,7 +373,11 @@ func TestWorkstation_DeferredWork(t *testing.T) {
 }
 
 func TestWorkstation_IsProvisioned(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsFalseWhenStateFileMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project root with no .windsor/contexts/<context>/workstation.yaml
 		tmpDir := t.TempDir()
 		mocks := setupWorkstationMocks(t)
@@ -364,6 +398,8 @@ func TestWorkstation_IsProvisioned(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenStateFilePresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project root with the workstation state file present (typical post-up state,
 		// preserved across windsor down by PerformCleanup so up→down→up cycles can resume)
 		tmpDir := t.TempDir()
@@ -392,6 +428,8 @@ func TestWorkstation_IsProvisioned(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenProjectRootCannotBeResolved", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a shell that fails to resolve project root (e.g. operator outside any project)
 		mocks := setupWorkstationMocks(t)
 		mocks.Shell.GetProjectRootFunc = func() (string, error) {
@@ -409,6 +447,8 @@ func TestWorkstation_IsProvisioned(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenStateFileCannotBeChecked", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Stat shim that fails with an error other than not-exist
 		mocks := setupWorkstationMocks(t)
 		w := workstation.NewWorkstation(mocks.Runtime)
@@ -432,7 +472,11 @@ func TestWorkstation_IsProvisioned(t *testing.T) {
 }
 
 func TestWorkstation_FlushDNS(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CallsFlushDNSWhenDNSConfigured", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation with DNS domain and address configured
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "test.example")
@@ -462,6 +506,8 @@ func TestWorkstation_FlushDNS(t *testing.T) {
 	})
 
 	t.Run("SkipsFlushWhenDNSDomainNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation with no DNS domain
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.dns.address", "10.5.0.2")
@@ -487,6 +533,8 @@ func TestWorkstation_FlushDNS(t *testing.T) {
 	})
 
 	t.Run("PropagatesNetworkManagerError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation where NetworkManager.FlushDNS returns an error
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "test.example")
@@ -511,6 +559,8 @@ func TestWorkstation_FlushDNS(t *testing.T) {
 	})
 
 	t.Run("NoopWhenNetworkManagerNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation with no network manager
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime)
@@ -526,7 +576,11 @@ func TestWorkstation_FlushDNS(t *testing.T) {
 }
 
 func TestWorkstation_PrepareForUp(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ClearsDeferHostGuestSetupWhenBlueprintNil", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime)
 		ws.DeferHostGuestSetup = true
@@ -539,6 +593,8 @@ func TestWorkstation_PrepareForUp(t *testing.T) {
 	})
 
 	t.Run("LeavesDeferHostGuestSetupFalseWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetBoolFunc = func(key string, defaultValue ...bool) bool {
 			if key == "terraform.enabled" {
@@ -562,6 +618,8 @@ func TestWorkstation_PrepareForUp(t *testing.T) {
 	})
 
 	t.Run("SetsDeferHostGuestSetupWhenBlueprintHasWorkstationComponentAndTerraformEnabled", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetBoolFunc = func(key string, defaultValue ...bool) bool {
 			if key == "terraform.enabled" {
@@ -585,6 +643,8 @@ func TestWorkstation_PrepareForUp(t *testing.T) {
 	})
 
 	t.Run("LeavesDeferHostGuestSetupFalseWhenBlueprintHasNoWorkstationComponent", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetBoolFunc = func(key string, defaultValue ...bool) bool {
 			if key == "terraform.enabled" {
@@ -623,6 +683,8 @@ func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 	}
 
 	t.Run("DoesNothingWhenBackendIsNotKubernetes", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a local backend and a missing host route
 		_, ws, calls := setup(t, "local", true)
 
@@ -639,6 +701,8 @@ func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 	})
 
 	t.Run("DoesNothingWhenHostGuestSetupIsNotDeferred", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kubernetes backend and a workstation that configures the network in Up
 		_, ws, calls := setup(t, "kubernetes", true)
 		ws.DeferHostGuestSetup = false
@@ -656,6 +720,8 @@ func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 	})
 
 	t.Run("DoesNothingWhenRouteIsPresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kubernetes backend and a host route that is present
 		_, ws, calls := setup(t, "kubernetes", false)
 
@@ -747,7 +813,11 @@ func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 }
 
 func TestWorkstation_RevertNetwork(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NoOpWhenNetworkManagerNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation without a NetworkManager
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: nil})
@@ -762,6 +832,8 @@ func TestWorkstation_RevertNetwork(t *testing.T) {
 	})
 
 	t.Run("SkipsClusterRevertOnNonColima", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a docker-desktop runtime
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.runtime", "docker-desktop")
@@ -783,6 +855,8 @@ func TestWorkstation_RevertNetwork(t *testing.T) {
 	})
 
 	t.Run("RevertsGuestThenRouteThenDNSOnColima", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a colima runtime
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.runtime", "colima")
@@ -811,6 +885,8 @@ func TestWorkstation_RevertNetwork(t *testing.T) {
 	})
 
 	t.Run("BubblesGuestRevertError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given colima with RevertGuest failing
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.runtime", "colima")
@@ -827,6 +903,8 @@ func TestWorkstation_RevertNetwork(t *testing.T) {
 	})
 
 	t.Run("BubblesDNSRevertErrorOnDockerDesktop", func(t *testing.T) {
+		t.Parallel()
+
 		// Given docker-desktop with RevertDNS failing
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.runtime", "docker-desktop")
@@ -844,7 +922,11 @@ func TestWorkstation_RevertNetwork(t *testing.T) {
 }
 
 func TestWorkstation_PendingNetworkChanges(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmptyWhenNothingPending", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation whose network manager reports neither cluster nor DNS work pending
 		mocks := setupWorkstationMocks(t)
 		mocks.NetworkManager.NeedsPrivilegeForClusterFunc = func() bool { return false }
@@ -861,6 +943,8 @@ func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 	})
 
 	t.Run("ListsHostRouteAndVMForwardWhenClusterPending", func(t *testing.T) {
+		t.Parallel()
+
 		// Given cluster privilege is pending with concrete CIDR + guest address in config
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("network.cidr_block", "192.168.5.0/24")
@@ -888,6 +972,8 @@ func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 	})
 
 	t.Run("ListsResolverEntryWhenDNSPending", func(t *testing.T) {
+		t.Parallel()
+
 		// Given DNS privilege is pending with concrete domain + resolver address in config
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -907,6 +993,8 @@ func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNetworkManagerNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation with no NetworkManager (atypical, but the helper must not panic)
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: nil})
@@ -922,7 +1010,11 @@ func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 }
 
 func TestWorkstation_PendingNetworkReverts(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmptyWhenNothingInstalled", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation whose network manager reports no host route and no resolver entry
 		mocks := setupWorkstationMocks(t)
 		mocks.NetworkManager.IsHostRouteInstalledFunc = func() bool { return false }
@@ -939,6 +1031,8 @@ func TestWorkstation_PendingNetworkReverts(t *testing.T) {
 	})
 
 	t.Run("ListsAllInstalledChanges", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an installed host route and resolver entry, and no pending forward changes
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("network.cidr_block", "192.168.5.0/24")
@@ -971,6 +1065,8 @@ func TestWorkstation_PendingNetworkReverts(t *testing.T) {
 	})
 
 	t.Run("ListsOnlyResolverWhenHostRouteAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given only the resolver entry is installed
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -990,6 +1086,8 @@ func TestWorkstation_PendingNetworkReverts(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNetworkManagerNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation with no NetworkManager
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{NetworkManager: nil})
@@ -1005,7 +1103,11 @@ func TestWorkstation_PendingNetworkReverts(t *testing.T) {
 }
 
 func TestWorkstation_MakeApplyHook(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenDeferHostGuestSetupFalse", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime)
 		ws.DeferHostGuestSetup = false
@@ -1018,6 +1120,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackIgnoresNonWorkstationComponent", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{
 			VirtualMachine:   mocks.VirtualMachine,
@@ -1049,6 +1153,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackReturnsNilWhenClusterPrivilegeNotNeeded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a docker-desktop runtime (no cluster privilege ever needed) with no other privileged work
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.runtime", "docker-desktop")
@@ -1077,6 +1183,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackHaltsAndAppendsRequiredDeferredWorkWhenClusterPrivilegeNeeded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given cluster privilege is needed (host route + in-VM forwarding missing)
 		mocks := setupWorkstationMocks(t)
 		mocks.NetworkManager.NeedsPrivilegeForClusterFunc = func() bool { return true }
@@ -1115,6 +1223,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackAppendsOptionalDeferredWorkWhenOnlyDNSPrivilegeNeeded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given only DNS privilege is needed (cluster reachable; host resolver not pointed at cluster DNS)
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -1153,6 +1263,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackAppendsBothItemsAndHaltsWhenClusterAndDNSPrivilegeNeeded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given both cluster and DNS privilege are needed (typical first-run colima case)
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "local.test")
@@ -1188,6 +1300,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackSurfacesGetTerraformOutputsError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform provider that fails to read workstation outputs (e.g. corrupted
 		// state file). The hook cannot reason about DNS state without the outputs and must
 		// surface the failure rather than silently proceeding with stale config.
@@ -1221,6 +1335,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackSurfacesConfigSetError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform provider that returns a dns_address, but the config handler refuses
 		// to persist it (read-only state, IO error, etc.). The hook must not call WriteState
 		// with a stale value masquerading as fresh — surface the error instead.
@@ -1257,7 +1373,11 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 }
 
 func TestWorkstation_MakePostApplyHook(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenDeferHostGuestSetupFalse", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime)
 		ws.DeferHostGuestSetup = false
@@ -1270,6 +1390,8 @@ func TestWorkstation_MakePostApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackIgnoresNonWorkstationComponent", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "test.example")
 		mocks.ConfigHandler.Set("workstation.dns.address", "10.5.0.2")
@@ -1299,6 +1421,8 @@ func TestWorkstation_MakePostApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackFlushDNSForWorkstationComponent", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "test.example")
 		mocks.ConfigHandler.Set("workstation.dns.address", "10.5.0.2")
@@ -1332,6 +1456,8 @@ func TestWorkstation_MakePostApplyHook(t *testing.T) {
 	})
 
 	t.Run("CallbackSkipsFlushDNSWhenDNSUnchanged", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("dns.domain", "test.example")
 		mocks.ConfigHandler.Set("workstation.dns.address", "10.5.0.2")

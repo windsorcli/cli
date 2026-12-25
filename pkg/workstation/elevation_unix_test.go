@@ -72,7 +72,11 @@ func TestCanElevateNonInteractivelyImpl_Unix(t *testing.T) {
 }
 
 func TestPreflightConfigureNetwork_Unix(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilSoPerOpSudoHandlesElevation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a unix host
 
 		// When running the preflight check

@@ -179,7 +179,11 @@ func setupWorkstationMocks(t *testing.T, opts ...func(*WorkstationTestMocks)) *W
 // =============================================================================
 
 func TestNewWorkstation(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a properly configured runtime with all required dependencies
 		mocks := setupWorkstationMocks(t)
 
@@ -196,6 +200,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("NilContext", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil runtime is provided
 		_ = setupWorkstationMocks(t)
 
@@ -210,6 +216,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("NilConfigHandler", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime with nil ConfigHandler
 		mocks := setupWorkstationMocks(t)
 		rt := &ctxpkg.Runtime{
@@ -227,6 +235,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("NilShell", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime with nil Shell
 		mocks := setupWorkstationMocks(t)
 		rt := &ctxpkg.Runtime{
@@ -244,6 +254,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("NoErrorWhenShellIsProvided", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime with Shell
 		mocks := setupWorkstationMocks(t)
 		rt := mocks.Runtime
@@ -258,6 +270,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("NilRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil runtime is provided
 		_ = setupWorkstationMocks(t)
 
@@ -272,6 +286,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("NoErrorWhenRuntimeIsProvided", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a valid runtime
 		mocks := setupWorkstationMocks(t)
 
@@ -285,6 +301,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("CreatesDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a properly configured runtime
 		mocks := setupWorkstationMocks(t)
 
@@ -307,6 +325,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("UsesExistingDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		opts := &workstation.Workstation{
 			NetworkManager:   mocks.NetworkManager,
@@ -331,6 +351,8 @@ func TestNewWorkstation(t *testing.T) {
 	})
 
 	t.Run("DoesNotBackfillWorkstationAddressFromVmAddress", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupWorkstationMocks(t)
 		recorded := make(map[string]any)
 		mockHandler := config.NewMockConfigHandler()
@@ -384,7 +406,11 @@ func TestNewWorkstation(t *testing.T) {
 // =============================================================================
 
 func TestWorkstation_AnnotateApplyError(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsErrorUnchangedWhenRuntimeHasNoHint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation whose container runtime offers no hint
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{
@@ -402,6 +428,8 @@ func TestWorkstation_AnnotateApplyError(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorUnchangedWithoutContainerRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation without a container runtime
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{})
@@ -601,6 +629,8 @@ func TestWorkstation_Up(t *testing.T) {
 	})
 
 	t.Run("ErrorSettingNoCache", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation whose Setenv shim fails
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime, &workstation.Workstation{
@@ -678,6 +708,8 @@ func TestWorkstation_Up(t *testing.T) {
 	})
 
 	t.Run("ConfigureNetworkPropagatesHostRouteError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation with network manager where ConfigureHostRoute fails
 		mocks := setupWorkstationMocks(t)
 		mocks.ConfigHandler.Set("workstation.runtime", "colima")
@@ -804,6 +836,8 @@ func TestWorkstation_Up(t *testing.T) {
 
 func TestWorkstation_Down(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mocks := setupWorkstationMocks(t)
 		ws := workstation.NewWorkstation(mocks.Runtime)
@@ -818,6 +852,8 @@ func TestWorkstation_Down(t *testing.T) {
 	})
 
 	t.Run("StopsContainerRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mocks := setupWorkstationMocks(t)
 		containerDownCalled := false
@@ -842,6 +878,8 @@ func TestWorkstation_Down(t *testing.T) {
 	})
 
 	t.Run("StopsVirtualMachine", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mocks := setupWorkstationMocks(t)
 		vmDownCalled := false
@@ -866,6 +904,8 @@ func TestWorkstation_Down(t *testing.T) {
 	})
 
 	t.Run("ContainerRuntimeDownError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mocks := setupWorkstationMocks(t)
 		mocks.ContainerRuntime.DownFunc = func() error {
@@ -888,6 +928,8 @@ func TestWorkstation_Down(t *testing.T) {
 	})
 
 	t.Run("VirtualMachineDownError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mocks := setupWorkstationMocks(t)
 		mocks.VirtualMachine.DownFunc = func() error {
@@ -910,6 +952,8 @@ func TestWorkstation_Down(t *testing.T) {
 	})
 
 	t.Run("NoRevertOrHintWhenNothingInstalled", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a NetworkManager that reports no installed state
 		mocks := setupWorkstationMocks(t)
 		mocks.NetworkManager.IsHostRouteInstalledFunc = func() bool { return false }
