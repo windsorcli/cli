@@ -15,7 +15,11 @@ import (
 // =============================================================================
 
 func TestRenderPlanSummary(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ListsTerraformResourcesUnderComponentSortedDestructiveFirst", func(t *testing.T) {
+		t.Parallel()
+
 		// Operators read top-down — destructive changes (delete, replace)
 		// deserve to surface above creates and updates.
 		var buf strings.Builder
@@ -51,6 +55,8 @@ func TestRenderPlanSummary(t *testing.T) {
 	})
 
 	t.Run("ListsKustomizeResourcesWithKindNamespaceName", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		plan.Summary(&buf, nil,
 			[]fluxinfra.KustomizePlan{{
@@ -77,6 +83,8 @@ func TestRenderPlanSummary(t *testing.T) {
 	})
 
 	t.Run("HeaderCountMatchesResourceListCountForReplaceOnly", func(t *testing.T) {
+		t.Parallel()
+
 		// Regression test for the original confusion: a single replace was
 		// reported as "+1 ~0 -1" (two changes from terraform's accounting)
 		// but only one indented "± ..." line. The header now derives counts
@@ -102,6 +110,8 @@ func TestRenderPlanSummary(t *testing.T) {
 	})
 
 	t.Run("EmitsFooterHintWhenChangesPresent", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		plan.Summary(&buf,
 			[]terraforminfra.TerraformComponentPlan{{ComponentID: "vpc", Add: 1}},
@@ -113,6 +123,8 @@ func TestRenderPlanSummary(t *testing.T) {
 	})
 
 	t.Run("OmitsFooterHintWhenNoChanges", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		plan.Summary(&buf,
 			[]terraforminfra.TerraformComponentPlan{{ComponentID: "vpc", NoChanges: true}},
@@ -125,6 +137,8 @@ func TestRenderPlanSummary(t *testing.T) {
 	})
 
 	t.Run("EmitsFooterHintForNewComponents", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		plan.Summary(&buf,
 			[]terraforminfra.TerraformComponentPlan{{ComponentID: "vpc", IsNew: true}},
@@ -136,6 +150,8 @@ func TestRenderPlanSummary(t *testing.T) {
 	})
 
 	t.Run("CapsLongResourceListsWithSummaryLine", func(t *testing.T) {
+		t.Parallel()
+
 		resources := make([]fluxinfra.ResourceChange, 0, 25)
 		for i := 0; i < 25; i++ {
 			resources = append(resources, fluxinfra.ResourceChange{
@@ -158,7 +174,11 @@ func TestRenderPlanSummary(t *testing.T) {
 }
 
 func TestRenderPlanSummaryJSON(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmitsIsNewFlag", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		err := plan.SummaryJSON(&buf, []terraforminfra.TerraformComponentPlan{
 			{ComponentID: "vpc", IsNew: true},
@@ -174,6 +194,8 @@ func TestRenderPlanSummaryJSON(t *testing.T) {
 	})
 
 	t.Run("EmitsResourcesForBothLayers", func(t *testing.T) {
+		t.Parallel()
+
 		// Resource enumeration is the whole point of this output — both
 		// terraform and flux entries serialize their per-resource changes
 		// with the shared action vocabulary.
@@ -219,7 +241,11 @@ func TestRenderPlanSummaryJSON(t *testing.T) {
 }
 
 func TestSummary_TerraformRow(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RendersNewWhenIsNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan for a component with no state
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -236,6 +262,8 @@ func TestSummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("ErrorTakesPrecedenceOverIsNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new terraform plan that also failed
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -253,6 +281,8 @@ func TestSummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("RendersRawCountsWhenResourcesEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with summary counts and no resources
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -272,6 +302,8 @@ func TestSummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("DerivesCountsFromResourcesAndShowsReplaceBucket", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan whose only resource change is a replace
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "cluster",
@@ -294,6 +326,8 @@ func TestSummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("OmitsReplaceBucketWhenZero", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with a create and an update
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -316,6 +350,8 @@ func TestSummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("PrefersPathAsDisplayName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with a component ID and a path
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "cluster",
@@ -333,6 +369,8 @@ func TestSummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("FallsBackToComponentIDAsDisplayName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with no path
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "backend",
@@ -350,7 +388,11 @@ func TestSummary_TerraformRow(t *testing.T) {
 }
 
 func TestSummary_KustomizeRow(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NewKustomizationRendersBareNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new kustomization plan with added lines
 		p := fluxinfra.KustomizePlan{
 			Name:  "policy-base",
@@ -368,6 +410,8 @@ func TestSummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("DerivesCountsFromResources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan with line counts and resources
 		p := fluxinfra.KustomizePlan{
 			Name:  "monitoring",
@@ -391,6 +435,8 @@ func TestSummary_KustomizeRow(t *testing.T) {
 		}
 	})
 	t.Run("RendersFirstErrorLine", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan with a multi-line error
 		p := fluxinfra.KustomizePlan{
 			Name: "monitoring",
@@ -407,6 +453,8 @@ func TestSummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("RendersNewWhenDegradedAndNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a degraded plan for a new kustomization
 		p := fluxinfra.KustomizePlan{
 			Name:     "monitoring",
@@ -424,6 +472,8 @@ func TestSummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("RendersExistingWhenDegraded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a degraded plan for a deployed kustomization
 		p := fluxinfra.KustomizePlan{
 			Name:     "monitoring",
@@ -441,6 +491,8 @@ func TestSummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("RendersLineCountsWithoutResources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan with line counts and no resources
 		p := fluxinfra.KustomizePlan{
 			Name:    "monitoring",
@@ -458,6 +510,8 @@ func TestSummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("RendersNoChanges", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan with no changes
 		p := fluxinfra.KustomizePlan{
 			Name: "monitoring",
@@ -474,7 +528,11 @@ func TestSummary_KustomizeRow(t *testing.T) {
 }
 
 func TestSummary_Color(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ColorsCountsAndResourceSymbols", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with one change of each action
 		tfPlans := []terraforminfra.TerraformComponentPlan{{
 			ComponentID: "cluster",
@@ -500,6 +558,8 @@ func TestSummary_Color(t *testing.T) {
 	})
 
 	t.Run("ColorsStatusTextAndErrors", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new terraform plan, a failed kustomization plan, and a kustomization with line counts
 		tfPlans := []terraforminfra.TerraformComponentPlan{{ComponentID: "vpc", IsNew: true}}
 		k8sPlans := []fluxinfra.KustomizePlan{
@@ -526,7 +586,11 @@ func TestSummary_Color(t *testing.T) {
 }
 
 func TestSummary_Footer(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RendersDiffHintAndCallerHints", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan with changes and a two-line hint
 		k8sPlans := []fluxinfra.KustomizePlan{{Name: "monitoring", Added: 1}}
 		hints := []string{"first hint\nsecond hint"}
@@ -545,6 +609,8 @@ func TestSummary_Footer(t *testing.T) {
 	})
 
 	t.Run("OmitsDiffHintWhenOnlyFailures", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a failed terraform plan and a degraded kustomization plan
 		tfPlans := []terraforminfra.TerraformComponentPlan{{ComponentID: "vpc", Add: 1, Err: fmt.Errorf("boom")}}
 		k8sPlans := []fluxinfra.KustomizePlan{{Name: "monitoring", Added: 1, Degraded: true}}

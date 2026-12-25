@@ -15,7 +15,11 @@ import (
 // =============================================================================
 
 func TestDestroySummary(t *testing.T) {
+	t.Parallel()
+
 	t.Run("HeaderReadsDestroyPlanNotPlanSummary", func(t *testing.T) {
+		t.Parallel()
+
 		// The header text disambiguates apply-vs-destroy at a glance for the
 		// operator. Distinct from Summary's "Windsor Plan Summary".
 		var buf strings.Builder
@@ -30,6 +34,8 @@ func TestDestroySummary(t *testing.T) {
 	})
 
 	t.Run("RendersIsNewAsNoStateForTerraform", func(t *testing.T) {
+		t.Parallel()
+
 		// End-to-end check that a destroy-side TerraformComponentPlan with
 		// IsNew=true does not regress to the apply-side "(new)" string.
 		var buf strings.Builder
@@ -46,6 +52,8 @@ func TestDestroySummary(t *testing.T) {
 	})
 
 	t.Run("RendersIsNewAsNotDeployedForKustomize", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		plan.DestroySummary(&buf, nil,
 			[]fluxinfra.KustomizePlan{{Name: "monitoring", IsNew: true}},
@@ -60,6 +68,8 @@ func TestDestroySummary(t *testing.T) {
 	})
 
 	t.Run("EnumeratesDeleteResourcesUnderEachComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Operators see the same "- <address>" list shape they get on the apply
 		// side, just with delete-only entries.
 		var buf strings.Builder
@@ -92,7 +102,11 @@ func TestDestroySummary(t *testing.T) {
 }
 
 func TestDestroySummaryJSON(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmitsResourcesWithDeleteAction", func(t *testing.T) {
+		t.Parallel()
+
 		var buf strings.Builder
 		err := plan.DestroySummaryJSON(&buf,
 			[]terraforminfra.TerraformComponentPlan{{
@@ -132,7 +146,11 @@ func TestDestroySummaryJSON(t *testing.T) {
 }
 
 func TestDestroySummary_TerraformRow(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RendersNoStateWhenIsNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan for a component with no state
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -149,6 +167,8 @@ func TestDestroySummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("ErrorTakesPrecedenceOverIsNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new terraform plan that also failed
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -166,6 +186,8 @@ func TestDestroySummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("RendersDestroyCountFromResources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with a destroy count and two deleted resources
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "cluster",
@@ -186,6 +208,8 @@ func TestDestroySummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("FallsBackToDestroyFieldWhenResourcesEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with a destroy count and no resources
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -202,6 +226,8 @@ func TestDestroySummary_TerraformRow(t *testing.T) {
 	})
 
 	t.Run("RendersNothingToDestroyWhenZero", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with state and zero deletions
 		p := terraforminfra.TerraformComponentPlan{
 			ComponentID: "vpc",
@@ -218,7 +244,11 @@ func TestDestroySummary_TerraformRow(t *testing.T) {
 }
 
 func TestDestroySummary_KustomizeRow(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RendersNotDeployedWhenIsNew", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan that is absent from the cluster
 		p := fluxinfra.KustomizePlan{
 			Name:  "monitoring",
@@ -235,6 +265,8 @@ func TestDestroySummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("RendersDestroyCountFromResources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization plan with a removed-line count and three deleted resources
 		p := fluxinfra.KustomizePlan{
 			Name:    "monitoring",
@@ -256,6 +288,8 @@ func TestDestroySummary_KustomizeRow(t *testing.T) {
 	})
 
 	t.Run("RendersNothingToDestroyForEmptyKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a deployed kustomization plan with an empty inventory
 		p := fluxinfra.KustomizePlan{
 			Name: "monitoring",
@@ -272,7 +306,11 @@ func TestDestroySummary_KustomizeRow(t *testing.T) {
 }
 
 func TestDestroySummary_Color(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ColorsCountsAndErrors", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform plan with a destroy count and a failed kustomization plan
 		tfPlans := []terraforminfra.TerraformComponentPlan{{ComponentID: "vpc", Destroy: 3}}
 		k8sPlans := []fluxinfra.KustomizePlan{
@@ -294,6 +332,8 @@ func TestDestroySummary_Color(t *testing.T) {
 	})
 
 	t.Run("RendersKustomizeErrorWithoutColor", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a failed kustomization plan
 		p := fluxinfra.KustomizePlan{Name: "monitoring", Err: fmt.Errorf("boom")}
 
