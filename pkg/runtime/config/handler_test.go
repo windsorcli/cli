@@ -117,6 +117,7 @@ func TestConfigHandler_GetConfigRoot(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenShellFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with shell that fails
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -157,6 +158,7 @@ func TestConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenShellFails", func(t *testing.T) {
+		t.Parallel()
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
 			return "", os.ErrPermission

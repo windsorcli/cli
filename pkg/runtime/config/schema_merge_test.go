@@ -12,6 +12,7 @@ import (
 // =============================================================================
 
 func TestSchemaValidator_ConservativeKeywordMerge(t *testing.T) {
+	t.Parallel()
 	// loadMerged loads each fragment in turn and returns the resulting validator, so a test
 	// can assert the merged constraints without pinning to fragment load order.
 	loadMerged := func(t *testing.T, fragments ...string) *config.SchemaValidator {
@@ -41,6 +42,7 @@ additionalProperties: true
 `
 
 	t.Run("AdditionalPropertiesFalseSurvivesRegardlessOfLoadOrder", func(t *testing.T) {
+		t.Parallel()
 		// Given fragments that disagree on additionalProperties, loaded in each order
 		for _, order := range [][]string{{closed, open}, {open, closed}} {
 			validator := loadMerged(t, order...)
@@ -65,6 +67,7 @@ additionalProperties: true
 	})
 
 	t.Run("NumericBoundsKeepTighterValue", func(t *testing.T) {
+		t.Parallel()
 		// Given fragments that widen and narrow the same numeric bounds
 		loose := `$schema: https://json-schema.org/draft/2020-12/schema
 type: object
@@ -118,6 +121,7 @@ additionalProperties: true
 	})
 
 	t.Run("EnumIntersectsAcrossFragments", func(t *testing.T) {
+		t.Parallel()
 		// Given fragments whose enums overlap but are not identical
 		first := `$schema: https://json-schema.org/draft/2020-12/schema
 type: object
@@ -169,6 +173,7 @@ additionalProperties: true
 	})
 
 	t.Run("SchemaObjectAdditionalPropertiesMergeConservatively", func(t *testing.T) {
+		t.Parallel()
 		// Given fragments whose additionalProperties are schema objects, not booleans:
 		// one constrains extra keys to strings, the other requires a minimum length
 		strings := `$schema: https://json-schema.org/draft/2020-12/schema
@@ -206,6 +211,7 @@ additionalProperties:
 	})
 
 	t.Run("DisjointEnumsRejectEveryValue", func(t *testing.T) {
+		t.Parallel()
 		// Given fragments whose enums share no members
 		first := `$schema: https://json-schema.org/draft/2020-12/schema
 type: object

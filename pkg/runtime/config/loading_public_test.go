@@ -17,6 +17,7 @@ import (
 
 func TestNewConfigHandler(t *testing.T) {
 	t.Run("PanicsWithoutAShell", func(t *testing.T) {
+		t.Parallel()
 		// Given no shell
 		var sh shell.Shell
 
@@ -316,6 +317,7 @@ func TestLoadConfig(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnErrorWhenTheProjectRootFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that cannot find the project root
 		sh := shell.NewMockShell()
 		sh.GetProjectRootFunc = func() (string, error) { return "", errors.New("no root") }

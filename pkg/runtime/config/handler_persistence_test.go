@@ -129,6 +129,7 @@ custom_key: custom_value
 	})
 
 	t.Run("PanicsWhenShellNotInitialized", func(t *testing.T) {
+		t.Parallel()
 		// When NewConfigHandler is called with nil shell
 		// Then it should panic
 		defer func() {

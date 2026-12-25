@@ -62,6 +62,7 @@ properties:
 	})
 
 	t.Run("HandlesReadFileError", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler and non-existent schema file
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -75,6 +76,7 @@ properties:
 	})
 
 	t.Run("HandlesInvalidSchemaContent", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler and invalid schema content
 		handler, tmpDir := setupPrivateTestHandler(t)
 
@@ -91,6 +93,7 @@ properties:
 	})
 
 	t.Run("ReturnsErrorWhenSchemaValidatorIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with nil schema validator
 		handler, _ := setupPrivateTestHandler(t)
 		handler.schemaValidator = nil
@@ -134,6 +137,7 @@ properties:
 	})
 
 	t.Run("ReturnsErrorWhenSchemaValidatorIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with nil schema validator
 		handler, _ := setupPrivateTestHandler(t)
 		handler.schemaValidator = nil
@@ -151,6 +155,7 @@ properties:
 	})
 
 	t.Run("HandlesInvalidSchemaBytes", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler and invalid schema bytes
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -164,6 +169,7 @@ properties:
 	})
 
 	t.Run("HandlesValidSchemaBytes", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler and valid schema bytes
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -185,7 +191,9 @@ properties:
 }
 
 func TestConfigHandler_ValidateContextValues(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilWhenSchemaNotLoaded", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		handler.schemaValidator.Schema = nil
 		handler.data = map[string]any{"dynamic_key": "value"}
@@ -196,6 +204,7 @@ func TestConfigHandler_ValidateContextValues(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenContextValuesFailValidation", func(t *testing.T) {
+		t.Parallel()
 		handler, tmpDir := setupPrivateTestHandler(t)
 		schemaPath := filepath.Join(tmpDir, "schema.yaml")
 		schemaContent := `$schema: https://json-schema.org/draft/2020-12/schema
@@ -221,6 +230,7 @@ additionalProperties: false
 	})
 
 	t.Run("RefersBackToWarningWhenSameErrorsAlreadyReported", func(t *testing.T) {
+		t.Parallel()
 		handler, tmpDir := setupPrivateTestHandler(t)
 		schemaPath := filepath.Join(tmpDir, "schema.yaml")
 		schemaContent := `$schema: https://json-schema.org/draft/2020-12/schema
@@ -257,6 +267,7 @@ additionalProperties: false
 	})
 
 	t.Run("ValidatesStaticFieldsAgainstSchema", func(t *testing.T) {
+		t.Parallel()
 		handler, tmpDir := setupPrivateTestHandler(t)
 		schemaPath := filepath.Join(tmpDir, "schema.yaml")
 		schemaContent := `$schema: https://json-schema.org/draft/2020-12/schema
@@ -282,6 +293,7 @@ properties:
 	})
 
 	t.Run("RejectsExplicitIDNotMatchingRequiredShapeEvenWithNoSchemaLoaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded (e.g. a fresh `windsor init` before any
 		// blueprint schema exists) and an id set outside GenerateContextID's own safe-shape path
 		handler, _ := setupPrivateTestHandler(t)
@@ -300,6 +312,7 @@ properties:
 	})
 
 	t.Run("AcceptsIDMatchingRequiredShapeWithNoSchemaLoaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and an id matching the required shape
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "wabc1234"}
@@ -314,6 +327,7 @@ properties:
 	})
 
 	t.Run("AcceptsIDContainingHyphens", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and a hyphenated, user-chosen id
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "my-plant"}
@@ -328,6 +342,7 @@ properties:
 	})
 
 	t.Run("RejectsIDEndingInHyphen", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and an id ending in a hyphen
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "my-plant-"}
@@ -345,6 +360,7 @@ properties:
 	})
 
 	t.Run("RejectsIDWithRepeatedHyphen", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and an id containing a repeated hyphen
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "my--plant"}
@@ -362,6 +378,7 @@ properties:
 	})
 
 	t.Run("AcceptsIDAtMaximumLength", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and a 63-character id with hyphens
 		handler, _ := setupPrivateTestHandler(t)
 		id := "a" + strings.Repeat("-b", 31)
@@ -380,6 +397,7 @@ properties:
 	})
 
 	t.Run("RejectsIDLongerThanMaximumLength", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and a 64-character id
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "a" + strings.Repeat("b", 63)}
@@ -397,6 +415,7 @@ properties:
 	})
 
 	t.Run("AcceptsSingleCharacterID", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema loaded and a one-letter id
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "a"}
@@ -411,6 +430,7 @@ properties:
 	})
 
 	t.Run("RejectsIDThatViolatesCharsetRules", func(t *testing.T) {
+		t.Parallel()
 		cases := map[string]string{
 			"LeadingHyphen":  "-plant",
 			"LeadingDigit":   "1plant",
@@ -423,6 +443,7 @@ properties:
 		}
 		for name, id := range cases {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				// Given a handler with no schema loaded and an id that is not a DNS label
 				handler, _ := setupPrivateTestHandler(t)
 				handler.data = map[string]any{"id": id}
@@ -442,6 +463,7 @@ properties:
 	})
 
 	t.Run("FiresCrossFieldRuleSpanningStaticAndDynamic", func(t *testing.T) {
+		t.Parallel()
 		handler, tmpDir := setupPrivateTestHandler(t)
 		schemaPath := filepath.Join(tmpDir, "schema.yaml")
 		// gateway (dynamic) requires dns (static) when access is private — exercises a rule that
@@ -513,6 +535,7 @@ allOf:
 }
 
 func TestConfigHandler_SensitivePaths(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *configHandler {
 		t.Helper()
 		handler, _ := setupPrivateTestHandler(t)
@@ -547,6 +570,7 @@ func TestConfigHandler_SensitivePaths(t *testing.T) {
 	}
 
 	t.Run("GetSensitivePathsDelegatesSorted", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with sensitive markers at a nested path and under a map region
 		handler := setup(t)
 
@@ -561,6 +585,7 @@ func TestConfigHandler_SensitivePaths(t *testing.T) {
 	})
 
 	t.Run("IsSensitivePathExactMatch", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with a sensitive nested property
 		handler := setup(t)
 
@@ -574,6 +599,7 @@ func TestConfigHandler_SensitivePaths(t *testing.T) {
 	})
 
 	t.Run("IsSensitivePathWildcardSegment", func(t *testing.T) {
+		t.Parallel()
 		// Given a sensitive leaf under a free-form map region
 		handler := setup(t)
 
@@ -588,6 +614,7 @@ func TestConfigHandler_SensitivePaths(t *testing.T) {
 	})
 
 	t.Run("NilValidatorReturnsEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no schema validator
 		handler, _ := setupPrivateTestHandler(t)
 		handler.schemaValidator = nil

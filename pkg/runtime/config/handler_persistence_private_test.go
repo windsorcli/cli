@@ -126,6 +126,7 @@ custom_field: user_data
 	})
 
 	t.Run("ReturnsErrorWhenShellIsNil", func(t *testing.T) {
+		t.Parallel()
 		handler := &configHandler{}
 		err := handler.LoadConfig()
 		if err == nil {
@@ -137,6 +138,7 @@ custom_field: user_data
 	})
 
 	t.Run("ReturnsErrorWhenProjectRootUnavailable", func(t *testing.T) {
+		t.Parallel()
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
 			return "", fmt.Errorf("project root error")
@@ -273,6 +275,7 @@ custom_key: custom_value
 	})
 
 	t.Run("HandlesUnmarshalError", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler and invalid YAML string
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -286,6 +289,7 @@ custom_key: custom_value
 	})
 
 	t.Run("HandlesEmptyString", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler and empty string
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -581,6 +585,7 @@ properties:
 	})
 
 	t.Run("ReturnsErrorWhenProjectRootUnavailable", func(t *testing.T) {
+		t.Parallel()
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
 			return "", fmt.Errorf("project root error")

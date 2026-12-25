@@ -33,7 +33,9 @@ func setupMockConfigHandlerMocks(t *testing.T) *config.MockConfigHandler {
 
 // TestMockConfigHandler_NewMockConfigHandler tests the constructor for MockConfigHandler
 func TestMockConfigHandler_NewMockConfigHandler(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -46,7 +48,9 @@ func TestMockConfigHandler_NewMockConfigHandler(t *testing.T) {
 
 // TestMockConfigHandler tests that MockConfigHandler implements ConfigHandler interface
 func TestMockConfigHandler(t *testing.T) {
+	t.Parallel()
 	t.Run("ImplementsInterface", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -59,7 +63,9 @@ func TestMockConfigHandler(t *testing.T) {
 
 // TestMockConfigHandler_LoadConfig tests the LoadConfig method of MockConfigHandler
 func TestMockConfigHandler_LoadConfig(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadConfigFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.LoadConfigFunc = func() error {
@@ -76,6 +82,7 @@ func TestMockConfigHandler_LoadConfig(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadConfigFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock load config error")
@@ -96,6 +103,7 @@ func TestMockConfigHandler_LoadConfig(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadConfigFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -111,7 +119,9 @@ func TestMockConfigHandler_LoadConfig(t *testing.T) {
 
 // TestMockConfigHandler_LoadConfigString tests the LoadConfigString method of MockConfigHandler
 func TestMockConfigHandler_LoadConfigString(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadConfigStringFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.LoadConfigStringFunc = func(content string) error {
@@ -128,6 +138,7 @@ func TestMockConfigHandler_LoadConfigString(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadConfigStringFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock load config string error")
@@ -148,6 +159,7 @@ func TestMockConfigHandler_LoadConfigString(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadConfigStringFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -163,7 +175,9 @@ func TestMockConfigHandler_LoadConfigString(t *testing.T) {
 
 // TestMockConfigHandler_IsLoaded tests the IsLoaded method of MockConfigHandler
 func TestMockConfigHandler_IsLoaded(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with IsLoadedFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := true
@@ -181,6 +195,7 @@ func TestMockConfigHandler_IsLoaded(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with IsLoadedFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -196,7 +211,9 @@ func TestMockConfigHandler_IsLoaded(t *testing.T) {
 
 // TestMockConfigHandler_GetString tests the GetString method of MockConfigHandler
 func TestMockConfigHandler_GetString(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := "mock-string-value"
@@ -214,6 +231,7 @@ func TestMockConfigHandler_GetString(t *testing.T) {
 	})
 
 	t.Run("WithDefaultValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := "mock-string-value"
@@ -231,6 +249,7 @@ func TestMockConfigHandler_GetString(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -245,6 +264,7 @@ func TestMockConfigHandler_GetString(t *testing.T) {
 	})
 
 	t.Run("NotImplementedWithDefault", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -261,7 +281,9 @@ func TestMockConfigHandler_GetString(t *testing.T) {
 
 // TestMockConfigHandler_GetInt tests the GetInt method of MockConfigHandler
 func TestMockConfigHandler_GetInt(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetIntFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := 123
@@ -279,6 +301,7 @@ func TestMockConfigHandler_GetInt(t *testing.T) {
 	})
 
 	t.Run("WithDefaultValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetIntFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := 456
@@ -296,6 +319,7 @@ func TestMockConfigHandler_GetInt(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetIntFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -310,6 +334,7 @@ func TestMockConfigHandler_GetInt(t *testing.T) {
 	})
 
 	t.Run("NotImplementedWithDefault", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetIntFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -326,7 +351,9 @@ func TestMockConfigHandler_GetInt(t *testing.T) {
 
 // TestMockConfigHandler_GetBool tests the GetBool method of MockConfigHandler
 func TestMockConfigHandler_GetBool(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetBoolFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := false
@@ -344,6 +371,7 @@ func TestMockConfigHandler_GetBool(t *testing.T) {
 	})
 
 	t.Run("WithDefaultValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetBoolFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := false
@@ -361,6 +389,7 @@ func TestMockConfigHandler_GetBool(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetBoolFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -375,6 +404,7 @@ func TestMockConfigHandler_GetBool(t *testing.T) {
 	})
 
 	t.Run("NotImplementedWithDefault", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetBoolFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -391,7 +421,9 @@ func TestMockConfigHandler_GetBool(t *testing.T) {
 
 // TestMockConfigHandler_GetStringSlice tests the GetStringSlice method of MockConfigHandler
 func TestMockConfigHandler_GetStringSlice(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringSliceFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := []string{"item1", "item2"}
@@ -412,6 +444,7 @@ func TestMockConfigHandler_GetStringSlice(t *testing.T) {
 	})
 
 	t.Run("WithDefaultValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringSliceFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := []string{"custom1", "custom2"}
@@ -432,6 +465,7 @@ func TestMockConfigHandler_GetStringSlice(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringSliceFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -445,6 +479,7 @@ func TestMockConfigHandler_GetStringSlice(t *testing.T) {
 	})
 
 	t.Run("NotImplementedWithDefault", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringSliceFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -464,7 +499,9 @@ func TestMockConfigHandler_GetStringSlice(t *testing.T) {
 
 // TestMockConfigHandler_GetStringMap tests the GetStringMap method of MockConfigHandler
 func TestMockConfigHandler_GetStringMap(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringMapFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := map[string]string{"key1": "value1", "key2": "value2"}
@@ -485,6 +522,7 @@ func TestMockConfigHandler_GetStringMap(t *testing.T) {
 	})
 
 	t.Run("WithDefaultValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringMapFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := map[string]string{"custom1": "custom2"}
@@ -505,6 +543,7 @@ func TestMockConfigHandler_GetStringMap(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringMapFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -518,6 +557,7 @@ func TestMockConfigHandler_GetStringMap(t *testing.T) {
 	})
 
 	t.Run("NotImplementedWithDefault", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetStringMapFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -537,7 +577,9 @@ func TestMockConfigHandler_GetStringMap(t *testing.T) {
 
 // TestMockConfigHandler_Set tests the Set method of MockConfigHandler
 func TestMockConfigHandler_Set(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.SetFunc = func(key string, value any) error {
@@ -554,6 +596,7 @@ func TestMockConfigHandler_Set(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock set error")
@@ -574,6 +617,7 @@ func TestMockConfigHandler_Set(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -589,7 +633,9 @@ func TestMockConfigHandler_Set(t *testing.T) {
 
 // TestMockConfigHandler_Get tests the Get method of MockConfigHandler
 func TestMockConfigHandler_Get(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := "mock-get-value"
@@ -607,6 +653,7 @@ func TestMockConfigHandler_Get(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -623,7 +670,9 @@ func TestMockConfigHandler_Get(t *testing.T) {
 
 // TestMockConfigHandler_SaveConfig tests the SaveConfig method of MockConfigHandler
 func TestMockConfigHandler_SaveConfig(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SaveConfigFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.SaveConfigFunc = func(overwrite ...bool) error {
@@ -640,6 +689,7 @@ func TestMockConfigHandler_SaveConfig(t *testing.T) {
 	})
 
 	t.Run("WithOverwrite", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SaveConfigFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.SaveConfigFunc = func(overwrite ...bool) error {
@@ -656,6 +706,7 @@ func TestMockConfigHandler_SaveConfig(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SaveConfigFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock save config error")
@@ -676,6 +727,7 @@ func TestMockConfigHandler_SaveConfig(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SaveConfigFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -691,7 +743,9 @@ func TestMockConfigHandler_SaveConfig(t *testing.T) {
 
 // TestMockConfigHandler_SetDefault tests the SetDefault method of MockConfigHandler
 func TestMockConfigHandler_SetDefault(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetDefaultFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.SetDefaultFunc = func(context cliconfig.Context) error {
@@ -708,6 +762,7 @@ func TestMockConfigHandler_SetDefault(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetDefaultFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock set default error")
@@ -728,6 +783,7 @@ func TestMockConfigHandler_SetDefault(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetDefaultFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -743,7 +799,9 @@ func TestMockConfigHandler_SetDefault(t *testing.T) {
 
 // TestMockConfigHandler_GetHeader tests the GetHeader method of MockConfigHandler
 func TestMockConfigHandler_GetHeader(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetHeaderFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := &cliconfig.Context{ID: "test-context"}
@@ -761,6 +819,7 @@ func TestMockConfigHandler_GetHeader(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetHeaderFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -779,7 +838,9 @@ func TestMockConfigHandler_GetHeader(t *testing.T) {
 
 // TestMockConfigHandler_GetContext tests the GetContext method of MockConfigHandler
 func TestMockConfigHandler_GetContext(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetContextFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := "test-context"
@@ -797,6 +858,7 @@ func TestMockConfigHandler_GetContext(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetContextFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -813,7 +875,9 @@ func TestMockConfigHandler_GetContext(t *testing.T) {
 
 // TestMockConfigHandler_SetContext tests the SetContext method of MockConfigHandler
 func TestMockConfigHandler_SetContext(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetContextFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.SetContextFunc = func(context string) error {
@@ -830,6 +894,7 @@ func TestMockConfigHandler_SetContext(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetContextFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock set context error")
@@ -850,6 +915,7 @@ func TestMockConfigHandler_SetContext(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with SetContextFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -865,7 +931,9 @@ func TestMockConfigHandler_SetContext(t *testing.T) {
 
 // TestMockConfigHandler_GetConfigRoot tests the GetConfigRoot method of MockConfigHandler
 func TestMockConfigHandler_GetConfigRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetConfigRootFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := "/mock/config/root"
@@ -886,6 +954,7 @@ func TestMockConfigHandler_GetConfigRoot(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetConfigRootFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock get config root error")
@@ -909,6 +978,7 @@ func TestMockConfigHandler_GetConfigRoot(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetConfigRootFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -928,7 +998,9 @@ func TestMockConfigHandler_GetConfigRoot(t *testing.T) {
 
 // TestMockConfigHandler_GetWindsorScratchPath tests the GetWindsorScratchPath method of MockConfigHandler
 func TestMockConfigHandler_GetWindsorScratchPath(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := "/mock/windsor/scratch/path"
 		mockConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
@@ -946,6 +1018,7 @@ func TestMockConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock get windsor scratch path error")
 		mockConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
@@ -966,6 +1039,7 @@ func TestMockConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
 		result, err := mockConfigHandler.GetWindsorScratchPath()
@@ -982,7 +1056,9 @@ func TestMockConfigHandler_GetWindsorScratchPath(t *testing.T) {
 
 // TestMockConfigHandler_Clean tests the Clean method of MockConfigHandler
 func TestMockConfigHandler_Clean(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with CleanFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.CleanFunc = func() error {
@@ -999,6 +1075,7 @@ func TestMockConfigHandler_Clean(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with CleanFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock clean error")
@@ -1019,6 +1096,7 @@ func TestMockConfigHandler_Clean(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with CleanFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -1034,7 +1112,9 @@ func TestMockConfigHandler_Clean(t *testing.T) {
 
 // TestMockConfigHandler_GenerateContextID tests the GenerateContextID method of MockConfigHandler
 func TestMockConfigHandler_GenerateContextID(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GenerateContextIDFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.GenerateContextIDFunc = func() error {
@@ -1051,6 +1131,7 @@ func TestMockConfigHandler_GenerateContextID(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GenerateContextIDFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock generate context id error")
@@ -1071,6 +1152,7 @@ func TestMockConfigHandler_GenerateContextID(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GenerateContextIDFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -1086,7 +1168,9 @@ func TestMockConfigHandler_GenerateContextID(t *testing.T) {
 
 // TestMockConfigHandler_LoadSchema tests the LoadSchema method of MockConfigHandler
 func TestMockConfigHandler_LoadSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadSchemaFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.LoadSchemaFunc = func(schemaPath string) error {
@@ -1103,6 +1187,7 @@ func TestMockConfigHandler_LoadSchema(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadSchemaFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock load schema error")
@@ -1123,6 +1208,7 @@ func TestMockConfigHandler_LoadSchema(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadSchemaFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -1142,7 +1228,9 @@ func TestMockConfigHandler_LoadSchema(t *testing.T) {
 
 // TestMockConfigHandler_LoadSchemaFromBytes tests the LoadSchemaFromBytes method of MockConfigHandler
 func TestMockConfigHandler_LoadSchemaFromBytes(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadSchemaFromBytesFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.LoadSchemaFromBytesFunc = func(schemaContent []byte) error {
@@ -1159,6 +1247,7 @@ func TestMockConfigHandler_LoadSchemaFromBytes(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadSchemaFromBytesFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock load schema from bytes error")
@@ -1179,6 +1268,7 @@ func TestMockConfigHandler_LoadSchemaFromBytes(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with LoadSchemaFromBytesFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -1198,7 +1288,9 @@ func TestMockConfigHandler_LoadSchemaFromBytes(t *testing.T) {
 
 // TestMockConfigHandler_GetContextValues tests the GetContextValues method of MockConfigHandler
 func TestMockConfigHandler_CheckRegistriesKeys(t *testing.T) {
+	t.Parallel()
 	t.Run("CallsTheFunc", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with CheckRegistriesKeysFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		mockConfigHandler.CheckRegistriesKeysFunc = func() (bool, error) { return true, nil }
@@ -1213,6 +1305,7 @@ func TestMockConfigHandler_CheckRegistriesKeys(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseByDefault", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no CheckRegistriesKeysFunc
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 
@@ -1227,7 +1320,9 @@ func TestMockConfigHandler_CheckRegistriesKeys(t *testing.T) {
 }
 
 func TestMockConfigHandler_GetContextValues(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetContextValuesFunc set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedResult := map[string]any{"key1": "value1", "key2": 42}
@@ -1251,6 +1346,7 @@ func TestMockConfigHandler_GetContextValues(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetContextValuesFunc set to return an error
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 		expectedError := fmt.Errorf("mock get context values error")
@@ -1274,6 +1370,7 @@ func TestMockConfigHandler_GetContextValues(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock config handler with GetContextValuesFunc not set
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
 

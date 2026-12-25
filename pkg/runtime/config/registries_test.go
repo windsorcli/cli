@@ -23,7 +23,9 @@ func endpoint(value string) cliconfig.Registry {
 // =============================================================================
 
 func TestNewMirrors(t *testing.T) {
+	t.Parallel()
 	t.Run("RemovesTheSchemeAndTheTrailingSlash", func(t *testing.T) {
+		t.Parallel()
 		for _, value := range []string{"harbor.example.com:8443/windsor", "https://harbor.example.com:8443/windsor/"} {
 			// Given an entry with an endpoint
 			registries := map[string]cliconfig.Registry{"ghcr.io": endpoint(value)}
@@ -42,6 +44,7 @@ func TestNewMirrors(t *testing.T) {
 	})
 
 	t.Run("MarksAnHTTPEndpointInsecure", func(t *testing.T) {
+		t.Parallel()
 		// Given an entry with an http endpoint
 		registries := map[string]cliconfig.Registry{"ghcr.io": endpoint("http://registry.test:5000")}
 
@@ -58,6 +61,7 @@ func TestNewMirrors(t *testing.T) {
 	})
 
 	t.Run("UsesTheLocalHostAsTheUpstream", func(t *testing.T) {
+		t.Parallel()
 		// Given an entry whose local value names a different host than its key
 		local := "docker.io"
 		entry := endpoint("harbor.example.com/docker")
@@ -76,6 +80,7 @@ func TestNewMirrors(t *testing.T) {
 	})
 
 	t.Run("FailsWhenTwoEntriesGiveOneHostDifferentMirrors", func(t *testing.T) {
+		t.Parallel()
 		// Given two entries for docker.io with different endpoints
 		local := "docker.io"
 		second := endpoint("b.example.com")
@@ -97,7 +102,9 @@ func TestNewMirrors(t *testing.T) {
 // =============================================================================
 
 func TestMirrors_For(t *testing.T) {
+	t.Parallel()
 	t.Run("UsesTheCatchAllForAHostWithNoEntry", func(t *testing.T) {
+		t.Parallel()
 		// Given a catch-all mirror
 		mirrors, _ := config.NewMirrors(map[string]cliconfig.Registry{"*": endpoint("harbor.example.com")})
 
@@ -111,6 +118,7 @@ func TestMirrors_For(t *testing.T) {
 	})
 
 	t.Run("AnEntryWithNoEndpointTurnsOffTheCatchAll", func(t *testing.T) {
+		t.Parallel()
 		// Given a catch-all mirror and a proxy entry with no endpoint
 		remote := "https://ghcr.io"
 		mirrors, _ := config.NewMirrors(map[string]cliconfig.Registry{
@@ -128,6 +136,7 @@ func TestMirrors_For(t *testing.T) {
 	})
 
 	t.Run("GivesNoMirrorForTheMirrorHost", func(t *testing.T) {
+		t.Parallel()
 		// Given a catch-all mirror
 		mirrors, _ := config.NewMirrors(map[string]cliconfig.Registry{"*": endpoint("harbor.example.com/windsor")})
 
@@ -142,7 +151,9 @@ func TestMirrors_For(t *testing.T) {
 }
 
 func TestMirrors_OCIURL(t *testing.T) {
+	t.Parallel()
 	t.Run("RewritesTheHostAndKeepsThePathAndTag", func(t *testing.T) {
+		t.Parallel()
 		// Given a mirror for ghcr.io
 		mirrors, _ := config.NewMirrors(map[string]cliconfig.Registry{"ghcr.io": endpoint("https://harbor.example.com/windsor")})
 
@@ -156,6 +167,7 @@ func TestMirrors_OCIURL(t *testing.T) {
 	})
 
 	t.Run("ReportsAnHTTPMirror", func(t *testing.T) {
+		t.Parallel()
 		// Given an http mirror
 		mirrors, _ := config.NewMirrors(map[string]cliconfig.Registry{"*": endpoint("http://registry.test:5000")})
 
@@ -169,6 +181,7 @@ func TestMirrors_OCIURL(t *testing.T) {
 	})
 
 	t.Run("KeepsAURLWithNoMirror", func(t *testing.T) {
+		t.Parallel()
 		// Given no mirrors
 		mirrors, _ := config.NewMirrors(nil)
 

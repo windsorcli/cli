@@ -15,7 +15,9 @@ import (
 // =============================================================================
 
 func TestSchemaValidator_LoadSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -55,6 +57,7 @@ additionalProperties: true
 	})
 
 	t.Run("ErrorInvalidSchemaVersion", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -87,6 +90,7 @@ type: object
 	})
 
 	t.Run("ErrorLegacyWindsorURIPointsAtMigration", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -120,6 +124,7 @@ type: object
 	})
 
 	t.Run("ErrorMissingSchemaField", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -148,6 +153,7 @@ type: object
 	})
 
 	t.Run("ErrorFileRead", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -166,6 +172,7 @@ type: object
 	})
 
 	t.Run("MergesSchemasOnMultipleLoads", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -258,6 +265,7 @@ additionalProperties: false
 	})
 
 	t.Run("MergesRequiredArraysOnMultipleLoads", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -336,6 +344,7 @@ additionalProperties: false
 	})
 
 	t.Run("OverridesNonMergedKeywordsOnMultipleLoads", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -398,7 +407,9 @@ additionalProperties: false
 }
 
 func TestSchemaValidator_ExtractDefaults(t *testing.T) {
+	t.Parallel()
 	t.Run("SuccessSimpleDefaults", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with loaded schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -437,6 +448,7 @@ func TestSchemaValidator_ExtractDefaults(t *testing.T) {
 	})
 
 	t.Run("SuccessNestedDefaults", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with nested schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -486,7 +498,9 @@ func TestSchemaValidator_ExtractDefaults(t *testing.T) {
 }
 
 func TestSchemaValidator_Validate(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with loaded schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -534,6 +548,7 @@ func TestSchemaValidator_Validate(t *testing.T) {
 	})
 
 	t.Run("ErrorMissingRequiredField", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with required fields
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -573,6 +588,7 @@ func TestSchemaValidator_Validate(t *testing.T) {
 	})
 
 	t.Run("ErrorTypeMismatch", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -611,6 +627,7 @@ func TestSchemaValidator_Validate(t *testing.T) {
 	})
 
 	t.Run("ErrorEnumConstraint", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with enum constraint
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -650,6 +667,7 @@ func TestSchemaValidator_Validate(t *testing.T) {
 	})
 
 	t.Run("OmitsErrorsFromConditionsThatEvaluatedAsDesigned", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with a false "if" and a passing "not", and one invalid secrets key
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -709,6 +727,7 @@ func TestSchemaValidator_Validate(t *testing.T) {
 	})
 
 	t.Run("ErrorNoSchemaLoaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with no schema loaded
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -733,7 +752,9 @@ func TestSchemaValidator_Validate(t *testing.T) {
 }
 
 func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {
+	t.Parallel()
 	t.Run("NotReportedInitially", func(t *testing.T) {
+		t.Parallel()
 		// Given a fresh validator
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 
@@ -744,6 +765,7 @@ func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {
 	})
 
 	t.Run("ReportsTrueForIdenticalErrorSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a validator that already reported a specific error set
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		errs := []string{"/: required: x is missing", "/cluster: const: bad value"}
@@ -757,6 +779,7 @@ func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {
 	})
 
 	t.Run("ReportsFalseForDifferentErrorSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a validator that already reported one error set
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.MarkErrorsReported([]string{"/: required: x is missing"})
@@ -769,7 +792,9 @@ func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {
 }
 
 func TestFormatValidationErrors(t *testing.T) {
+	t.Parallel()
 	t.Run("FormatsEachErrorOnItsOwnIndentedLine", func(t *testing.T) {
+		t.Parallel()
 		got := config.FormatValidationErrors([]string{"/a: required: a is missing", "/b: const: bad value"})
 		want := "\n  - /a: required: a is missing\n  - /b: const: bad value"
 		if got != want {
@@ -778,6 +803,7 @@ func TestFormatValidationErrors(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyStringForNoErrors", func(t *testing.T) {
+		t.Parallel()
 		if got := config.FormatValidationErrors(nil); got != "" {
 			t.Errorf("Expected empty string, got %q", got)
 		}
@@ -785,7 +811,9 @@ func TestFormatValidationErrors(t *testing.T) {
 }
 
 func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
+	t.Parallel()
 	t.Run("ErrorNoSchemaLoaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with no schema loaded
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -805,6 +833,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 
 	t.Run("SuccessNoProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with schema but no properties
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -828,6 +857,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 
 	t.Run("SuccessInvalidPropertiesType", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with invalid properties type
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -852,6 +882,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 
 	t.Run("SuccessInvalidPropertySchema", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with invalid property schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -886,6 +917,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 
 	t.Run("SuccessNestedObjectWithoutDefaults", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with nested object without defaults
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -920,6 +952,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenShellIsNil", func(t *testing.T) {
+		t.Parallel()
 		// When NewSchemaValidator is called with nil shell
 		// Then it should panic
 		defer func() {
@@ -931,6 +964,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 
 	t.Run("HandlesNestedObjectWithEmptyDefaults", func(t *testing.T) {
+		t.Parallel()
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 		validator.Schema = map[string]any{
@@ -961,7 +995,9 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 }
 
 func TestSchemaValidator_ValidateString(t *testing.T) {
+	t.Parallel()
 	t.Run("SuccessPatternMatch", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -996,6 +1032,7 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 	})
 
 	t.Run("ErrorPatternMismatch", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with pattern constraint
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1034,6 +1071,7 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidRegexPattern", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with an unparseable regex in pattern. The legacy hand-rolled validator
 		// surfaced this as a per-value validation error; kaptinlin rejects the pattern at schema
 		// compile time, which fails fast and stops the bad schema from ever being used.
@@ -1063,6 +1101,7 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 	})
 
 	t.Run("SuccessNonStringValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1097,7 +1136,9 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 }
 
 func TestSchemaValidator_ValidateObject_AdditionalProperties(t *testing.T) {
+	t.Parallel()
 	t.Run("ErrorAdditionalPropertiesNotAllowed", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with additionalProperties: false
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1137,6 +1178,7 @@ func TestSchemaValidator_ValidateObject_AdditionalProperties(t *testing.T) {
 	})
 
 	t.Run("SuccessAdditionalPropertiesAllowed", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with additionalProperties: true
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1172,6 +1214,7 @@ func TestSchemaValidator_ValidateObject_AdditionalProperties(t *testing.T) {
 	})
 
 	t.Run("SuccessNoAdditionalPropertiesSpec", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator without additionalProperties specified
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1207,7 +1250,9 @@ func TestSchemaValidator_ValidateObject_AdditionalProperties(t *testing.T) {
 }
 
 func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
+	t.Parallel()
 	t.Run("SuccessArrayType", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with array type
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1241,6 +1286,7 @@ func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("SuccessNoTypeSpecified", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator without type specified
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1274,6 +1320,7 @@ func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidTypeFormat", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema whose property "type" is a number rather than a string. The legacy
 		// hand-rolled validator silently ignored malformed type specs and let validation pass;
 		// kaptinlin rejects the schema at compile and fails fast so a buggy schema can't quietly
@@ -1302,7 +1349,9 @@ func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
 }
 
 func TestSchemaValidator_NestedValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("ErrorNestedObjectValidation", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with nested object validation
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1357,6 +1406,7 @@ func TestSchemaValidator_NestedValidation(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidRequiredType", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema whose "required" is a string rather than an array of strings. The
 		// legacy validator silently ignored this and continued; kaptinlin rejects the schema
 		// at compile so malformed required specs surface immediately.
@@ -1382,6 +1432,7 @@ func TestSchemaValidator_NestedValidation(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidRequiredFieldType", func(t *testing.T) {
+		t.Parallel()
 		// Given a "required" array whose entries are numbers, not strings. Same rationale as
 		// ErrorInvalidRequiredType — the legacy validator tolerated it; kaptinlin's compile
 		// step now catches it.
@@ -1408,7 +1459,9 @@ func TestSchemaValidator_NestedValidation(t *testing.T) {
 }
 
 func TestSchemaValidator_ComplexSchemaInterpretation(t *testing.T) {
+	t.Parallel()
 	t.Run("SuccessComplexWindsorSchema", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with complex Windsor schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1566,6 +1619,7 @@ additionalProperties: false
 	})
 
 	t.Run("SuccessValidateComplexValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with complex schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1615,6 +1669,7 @@ additionalProperties: false
 	})
 
 	t.Run("ErrorComplexValidationFailures", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with complex schema
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1671,7 +1726,9 @@ additionalProperties: false
 }
 
 func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
+	t.Parallel()
 	t.Run("ExplicitFalse_RejectsAdditionalProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with additionalProperties: false
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1715,6 +1772,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("ExplicitTrue_AllowsAdditionalProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with additionalProperties: true
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1753,6 +1811,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("NotSpecified_DefaultAllowsAdditionalProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema WITHOUT additionalProperties specified
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1791,6 +1850,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("InvalidTypeRejectedAtCompile", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with additionalProperties: "invalid" — a bare string where the spec
 		// requires a boolean or schema object. The legacy validator silently ignored this and
 		// defaulted to "allow"; kaptinlin's compile step catches it so a typo doesn't quietly
@@ -1817,6 +1877,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("NestedObjectsRespectAdditionalProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with nested objects having different additionalProperties settings
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1883,6 +1944,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("OnlyChecksForUndefinedProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with defined properties
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -1926,6 +1988,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("SchemaObjectAdditionalProperties_ValidatesAgainstSchema", func(t *testing.T) {
+		t.Parallel()
 		// Given additionalProperties as a schema object (the JSON Schema spec form), each
 		// undefined key is validated against that schema. The legacy hand-rolled validator
 		// could not handle this form; kaptinlin handles it natively.
@@ -1968,7 +2031,9 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 }
 
 func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
+	t.Parallel()
 	t.Run("DebugRootLevelAdditionalProperties", func(t *testing.T) {
+		t.Parallel()
 		// Test root-level additionalProperties (like the working limitation test)
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2016,6 +2081,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("DebugDirectValidation", func(t *testing.T) {
+		t.Parallel()
 		// Test direct validation of the object that should fail
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2050,6 +2116,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("SuccessArbitraryKeysWithTypedValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with additionalProperties as schema object
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2106,6 +2173,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("WorkingExample_DatabasesWithValidation", func(t *testing.T) {
+		t.Parallel()
 		// Given a working schema for databases with arbitrary keys
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2175,6 +2243,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("ErrorArbitraryKeysInvalidValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with additionalProperties schema validation
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2228,6 +2297,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("SuccessNestedArbitraryKeys", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with deeply nested arbitrary keys
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2288,6 +2358,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("ErrorNestedArbitraryKeysInvalidTypes", func(t *testing.T) {
+		t.Parallel()
 		// Given nested arbitrary keys with type constraints
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2327,6 +2398,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 
 	t.Run("SuccessMixedDefinedAndArbitraryProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with both defined properties and arbitrary additional properties
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
@@ -2374,6 +2446,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 }
 
 func TestSchemaValidator_ArrayAndIntegerValidation(t *testing.T) {
+	t.Parallel()
 	mockShell := shell.NewMockShell()
 	validator := config.NewSchemaValidator(mockShell)
 
@@ -2550,7 +2623,9 @@ additionalProperties:
 }
 
 func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
+	t.Parallel()
 	t.Run("NilWhenNoSchemaLoaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator with no schema loaded
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 
@@ -2564,6 +2639,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("CollectsAtEveryDepthAndSorts", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema with sensitive markers at depth 1 and depth 2, plus non-sensitive siblings
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.Schema = map[string]any{
@@ -2593,6 +2669,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("DescendsAdditionalPropertiesWithWildcard", func(t *testing.T) {
+		t.Parallel()
 		// Given a sensitive leaf under a free-form map region (additionalProperties)
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.Schema = map[string]any{
@@ -2628,6 +2705,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("FalseAndAbsentYieldNoPath", func(t *testing.T) {
+		t.Parallel()
 		// Given properties with sensitive:false and no sensitive marker
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.Schema = map[string]any{
@@ -2649,6 +2727,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("DescendsCompositionBranches", func(t *testing.T) {
+		t.Parallel()
 		// Given sensitive leaves nested under allOf and oneOf composition keywords
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.Schema = map[string]any{
@@ -2685,6 +2764,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("PatternPropertiesUseWildcard", func(t *testing.T) {
+		t.Parallel()
 		// Given a sensitive leaf under a patternProperties (regex-keyed map) region
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.Schema = map[string]any{
@@ -2716,6 +2796,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("DeduplicatesPathsFromMultipleBranches", func(t *testing.T) {
+		t.Parallel()
 		// Given the same sensitive path declared in two anyOf branches
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		validator.Schema = map[string]any{
@@ -2745,6 +2826,7 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	})
 
 	t.Run("CachesResultAndInvalidatesOnSchemaLoad", func(t *testing.T) {
+		t.Parallel()
 		// Given a loaded schema with one sensitive property
 		validator := config.NewSchemaValidator(shell.NewMockShell())
 		first := []byte(`

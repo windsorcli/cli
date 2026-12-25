@@ -27,7 +27,9 @@ func loadArtifactValidator(t *testing.T, artifact string) *config.SchemaValidato
 // TestSchemaArtifacts_ConfigurationFieldsPresent guards against a field of the v1alpha2 context
 // header that the configuration schema artifact does not document with the same type.
 func TestSchemaArtifacts_ConfigurationFieldsPresent(t *testing.T) {
+	t.Parallel()
 	t.Run("azure.region validates", func(t *testing.T) {
+		t.Parallel()
 		// Given the production configuration schema artifact
 		validator := loadArtifactValidator(t, "configuration.yaml")
 
@@ -46,6 +48,7 @@ func TestSchemaArtifacts_ConfigurationFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("azure.region rejects a non-string value", func(t *testing.T) {
+		t.Parallel()
 		// Given the production configuration schema artifact
 		validator := loadArtifactValidator(t, "configuration.yaml")
 
@@ -64,6 +67,7 @@ func TestSchemaArtifacts_ConfigurationFieldsPresent(t *testing.T) {
 // TestSchemaArtifacts_BlueprintFieldsPresent guards against the same drift on the strict
 // blueprint schema artifact for fields on FluxSystem that are real on the Go struct.
 func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
+	t.Parallel()
 	baseBlueprint := func(fluxEntry map[string]any) map[string]any {
 		return map[string]any{
 			"apiVersion": "blueprints.windsorcli.dev/v1alpha1",
@@ -74,6 +78,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	}
 
 	t.Run("flux.globalDependency validates", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 
@@ -93,6 +98,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("flux.secrets validates with namespaces and data", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 
@@ -117,6 +123,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("flux.secrets entry rejects unknown fields", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 
@@ -135,6 +142,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("flux.configMaps validates with data, files, and input", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 
@@ -161,6 +169,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("flux.configMaps entry rejects unknown fields", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 
@@ -179,6 +188,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("top-level configMaps validates the data form and the flat form", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact and a blueprint with both forms
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 		bp := baseBlueprint(map[string]any{"name": "policy"})
@@ -200,6 +210,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("top-level configMaps rejects a files list", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact and a top-level entry with files
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 		bp := baseBlueprint(map[string]any{"name": "policy"})
@@ -217,6 +228,7 @@ func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	})
 
 	t.Run("flux rejects unknown fields", func(t *testing.T) {
+		t.Parallel()
 		// Given the production blueprint schema artifact
 		validator := loadArtifactValidator(t, "blueprint.yaml")
 

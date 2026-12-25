@@ -16,6 +16,7 @@ import (
 
 func TestValuesSource_Load(t *testing.T) {
 	t.Run("ReturnsNotFoundWhenValuesYamlMissing", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 
@@ -32,6 +33,7 @@ func TestValuesSource_Load(t *testing.T) {
 	})
 
 	t.Run("LoadsValuesYamlWhenPresent", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -116,7 +118,9 @@ func TestValuesSource_Load(t *testing.T) {
 }
 
 func TestValuesSource_Save(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesOnlyValuesPartitionForDevInput", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -144,6 +148,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("LeavesExistingValuesUntouchedWhenNotOverwrite", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -176,6 +181,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("PatchesOnlyTheOverriddenPathLeavingSiblingsIntact", func(t *testing.T) {
+		t.Parallel()
 		// backend.type must patch in without disturbing backend.bucket or component.
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
@@ -215,6 +221,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("PatchPreservesKeyOrderAndComments", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -244,6 +251,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("PatchAppendsANewTopLevelKey", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -272,6 +280,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("PatchRoutesPlatformAwayWhileStillWritingOtherOverrides", func(t *testing.T) {
+		t.Parallel()
 		// platform must not land in values.yaml even alongside a real override.
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
@@ -304,6 +313,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("PatchRemovesADeletedTopLevelKey", func(t *testing.T) {
+		t.Parallel()
 		// A merge alone can't remove a key; deletes must.
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
@@ -336,6 +346,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("SkipsTheWriteWhenNothingIsOverriddenOrDeleted", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -368,6 +379,7 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 
 	t.Run("FallsBackToAFullRewriteWhenTheExistingFileIsUnparseable", func(t *testing.T) {
+		t.Parallel()
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"

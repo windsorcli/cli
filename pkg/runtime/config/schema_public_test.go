@@ -671,7 +671,9 @@ func TestGetSetValues(t *testing.T) {
 // =============================================================================
 
 func TestRenderValuesWithDescriptionsOutput(t *testing.T) {
+	t.Parallel()
 	t.Run("AnnotatesSetKeysAndListsUnsetOnes", func(t *testing.T) {
+		t.Parallel()
 		// Given values and a schema with descriptions and an unset key
 		values := map[string]any{"dns": map[string]any{"domain": "test"}, "id": "abc"}
 		schema := map[string]any{"properties": map[string]any{
@@ -691,6 +693,7 @@ func TestRenderValuesWithDescriptionsOutput(t *testing.T) {
 	})
 
 	t.Run("PutsHeaderKeysFirstAtEveryLevel", func(t *testing.T) {
+		t.Parallel()
 		// Given values with header and blueprint keys at two levels
 		values := map[string]any{
 			"addons":   map[string]any{"enabled": true},
@@ -710,6 +713,7 @@ func TestRenderValuesWithDescriptionsOutput(t *testing.T) {
 	})
 
 	t.Run("RendersPlainYAMLWithoutASchema", func(t *testing.T) {
+		t.Parallel()
 		// Given values and no schema
 		values := map[string]any{"names": []any{"a", "b"}, "empty": map[string]any{}}
 
@@ -725,7 +729,9 @@ func TestRenderValuesWithDescriptionsOutput(t *testing.T) {
 }
 
 func TestRedactSensitiveValuesInPlace(t *testing.T) {
+	t.Parallel()
 	t.Run("RedactsExistingPathsOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given values with a nested secret and a map of tokens
 		values := map[string]any{
 			"dns":    map[string]any{"token": "s1", "domain": "test"},
@@ -747,7 +753,9 @@ func TestRedactSensitiveValuesInPlace(t *testing.T) {
 }
 
 func TestDefaultTerraformBackendTypeByPlatform(t *testing.T) {
+	t.Parallel()
 	t.Run("MapsEachPlatform", func(t *testing.T) {
+		t.Parallel()
 		// Given each platform
 		cases := map[string]string{
 			"aws": "s3", "azure": "azurerm", "gcp": "gcs", "metal": "kubernetes", "docker": "kubernetes",

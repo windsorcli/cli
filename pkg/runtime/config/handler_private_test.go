@@ -110,6 +110,7 @@ func TestConfigHandler_SetDefault(t *testing.T) {
 	})
 
 	t.Run("HandlesMarshalError", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with failing marshal
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -127,6 +128,7 @@ func TestConfigHandler_SetDefault(t *testing.T) {
 	})
 
 	t.Run("HandlesUnmarshalError", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with failing unmarshal
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -145,7 +147,9 @@ func TestConfigHandler_SetDefault(t *testing.T) {
 }
 
 func TestConfigHandler_GetHeader(t *testing.T) {
+	t.Parallel()
 	t.Run("HandlesMarshalError", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with failing marshal
 		handler, _ := setupPrivateTestHandler(t)
 		handler.Set("platform", "aws")
@@ -164,6 +168,7 @@ func TestConfigHandler_GetHeader(t *testing.T) {
 	})
 
 	t.Run("HandlesUnmarshalError", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with failing unmarshal
 		handler, _ := setupPrivateTestHandler(t)
 		handler.Set("platform", "aws")
@@ -245,6 +250,7 @@ func TestConfigHandler_Clean(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenScratchPathFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler whose project root lookup fails
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -303,6 +309,7 @@ func TestConfigHandler_GenerateContextID(t *testing.T) {
 	})
 
 	t.Run("HandlesRandomGenerationError", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with random generation error
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -526,6 +533,7 @@ func TestConfigHandler_WithContext(t *testing.T) {
 	})
 
 	t.Run("DoesNotCarryPendingWritesToTheCopy", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		handler.Set("provider", "docker")
 		handler.Set("provider", nil)
@@ -566,6 +574,7 @@ func TestConfigHandler_SetContext(t *testing.T) {
 	})
 
 	t.Run("HandlesMkdirAllError", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with MkdirAll error
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -583,6 +592,7 @@ func TestConfigHandler_SetContext(t *testing.T) {
 	})
 
 	t.Run("HandlesWriteFileError", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with WriteFile error
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -668,7 +678,9 @@ func TestConfigHandler_SetContext(t *testing.T) {
 // =============================================================================
 
 func TestConfigHandler_HelperConversions(t *testing.T) {
+	t.Parallel()
 	t.Run("ConvertInterfaceMapRecursivelyConvertsNestedMaps", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		input := map[any]any{
 			"top": map[any]any{

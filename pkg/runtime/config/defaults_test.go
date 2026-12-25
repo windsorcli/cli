@@ -7,13 +7,16 @@ import (
 )
 
 func TestDefaultConfigurations(t *testing.T) {
+	t.Parallel()
 	t.Run("DefaultConfig_HasPlatformNone", func(t *testing.T) {
+		t.Parallel()
 		if config.DefaultConfig.Platform != "none" {
 			t.Error("Expected DefaultConfig platform to be 'none'")
 		}
 	})
 
 	t.Run("DefaultConfig_DevIsEmpty", func(t *testing.T) {
+		t.Parallel()
 		if config.DefaultConfig_Dev.Network != nil {
 			t.Error("network config should not be set (schema default)")
 		}
@@ -33,6 +36,7 @@ func TestDefaultConfigurations(t *testing.T) {
 }
 
 func TestDefaultTerraformBackendTypeForPlatform(t *testing.T) {
+	t.Parallel()
 	testCases := []struct {
 		platform string
 		want     string
@@ -54,6 +58,7 @@ func TestDefaultTerraformBackendTypeForPlatform(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.platform, func(t *testing.T) {
+			t.Parallel()
 			if got := config.DefaultTerraformBackendTypeForPlatform(tc.platform); got != tc.want {
 				t.Errorf("Expected platform %q to map to %q, got %q", tc.platform, tc.want, got)
 			}

@@ -15,7 +15,9 @@ import (
 // =============================================================================
 
 func TestTypedSource_EnsureRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesRootWindsorYamlWhenMissing", func(t *testing.T) {
+		t.Parallel()
 		source := newTypedSource(NewShims())
 		projectRoot := t.TempDir()
 
@@ -35,7 +37,9 @@ func TestTypedSource_EnsureRoot(t *testing.T) {
 }
 
 func TestTypedSource_LoadRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsContextMapFromRootContextsBlock", func(t *testing.T) {
+		t.Parallel()
 		source := newTypedSource(NewShims())
 		projectRoot := t.TempDir()
 		rootConfig := `version: v1alpha1
@@ -64,6 +68,7 @@ contexts:
 }
 
 func TestTypedSource_LoadRootVersions(t *testing.T) {
+	t.Parallel()
 	load := func(t *testing.T, files map[string]string) (map[string]any, bool, error) {
 		t.Helper()
 		projectRoot := t.TempDir()
@@ -185,7 +190,9 @@ func TestTypedSource_LoadRootVersions(t *testing.T) {
 }
 
 func TestTypedSource_LoadContext(t *testing.T) {
+	t.Parallel()
 	t.Run("LoadsLegacyContextWindsorYaml", func(t *testing.T) {
+		t.Parallel()
 		source := newTypedSource(NewShims())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -210,6 +217,7 @@ func TestTypedSource_LoadContext(t *testing.T) {
 	})
 
 	t.Run("LoadsLegacyContextWindsorYmlFallback", func(t *testing.T) {
+		t.Parallel()
 		source := newTypedSource(NewShims())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -235,7 +243,9 @@ func TestTypedSource_LoadContext(t *testing.T) {
 }
 
 func TestTypedSource_LoadRootEnvironment(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilWhenTheRootFileIsMissing", func(t *testing.T) {
+		t.Parallel()
 		source := newTypedSource(NewShims())
 
 		got, err := source.LoadRootEnvironment(t.TempDir())
@@ -246,6 +256,7 @@ func TestTypedSource_LoadRootEnvironment(t *testing.T) {
 	})
 
 	t.Run("FailsWhenTheRootFileCannotBeRead", func(t *testing.T) {
+		t.Parallel()
 		shims := NewShims()
 		shims.ReadFile = func(string) ([]byte, error) { return nil, errors.New("read failed") }
 		projectRoot := t.TempDir()

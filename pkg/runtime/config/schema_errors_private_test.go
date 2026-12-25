@@ -17,6 +17,7 @@ import (
 
 func TestFlattenErrorList(t *testing.T) {
 	t.Run("DropsExactDuplicateLines", func(t *testing.T) {
+		t.Parallel()
 		// Given two branches that both fail with the identical (path, keyword, message) triple,
 		// plus one other specific failure
 		list := &jsonschema.List{
@@ -46,6 +47,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("HidesStructuralRestatementsOfASpecificViolation", func(t *testing.T) {
+		t.Parallel()
 		// Given a "properties" (structural) failure at the root and an "additionalProperties"
 		// (specific) failure nested under it
 		list := &jsonschema.List{
@@ -66,6 +68,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("FiltersThenAsStructuralNoise", func(t *testing.T) {
+		t.Parallel()
 		// Given a root "then" failure (the if condition matched but the then branch didn't),
 		// an unrelated required/type cascade, and one real const violation
 		list := &jsonschema.List{
@@ -138,6 +141,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("ShowsStructuralErrorsWhenNoneAreSpecific", func(t *testing.T) {
+		t.Parallel()
 		// Given only structural failures, with no specific violation to point to instead
 		list := &jsonschema.List{
 			Details: []jsonschema.List{
@@ -159,6 +163,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("SuppressesCascadingErrorsWhenPlatformEnumFails", func(t *testing.T) {
+		t.Parallel()
 		// Given an invalid platform value plus the required/type/properties failures that
 		// cascade from no platform-conditional branch matching it
 		list := &jsonschema.List{
@@ -188,6 +193,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("SuppressesCascadeFromAnyOtherSpecificViolation", func(t *testing.T) {
+		t.Parallel()
 		// Given an invalid /gcp block plus the same identity required/type/properties fallout
 		list := &jsonschema.List{
 			Details: []jsonschema.List{
@@ -216,6 +222,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("ShowsAllErrorsWhenNoneAreSpecific", func(t *testing.T) {
+		t.Parallel()
 		// Given only cascade-prone failures — no concrete violation to point to instead
 		list := &jsonschema.List{
 			Details: []jsonschema.List{
@@ -234,6 +241,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("KeepsIndependentErrorsAlongsideAnInvalidPlatform", func(t *testing.T) {
+		t.Parallel()
 		// Given an invalid platform value, a cascade-paired identity error, and an
 		// independent pattern violation
 		list := &jsonschema.List{
@@ -266,6 +274,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("LeavesAnUnpairedRequiredErrorVisible", func(t *testing.T) {
+		t.Parallel()
 		// Given a plain required failure with no null-type companion, alongside an
 		// unrelated specific violation
 		list := &jsonschema.List{
@@ -285,6 +294,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("MergesDuplicateRequiredMessagesAtTheSameNestedLocation", func(t *testing.T) {
+		t.Parallel()
 		// Given three separate allOf branches each restating a required error for /cluster —
 		// the shape a cluster-driver coherence check, an oidc coherence check, and a storage
 		// coherence check produce independently
@@ -311,6 +321,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("DropsScalarTypeAndConstCompanionsOfANestedRequiredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a nested required error (cluster.driver is missing) whose null value also
 		// trips a scalar type check and an unrelated const check from other allOf branches —
 		// the exact shape a string-typed field like cluster.driver produces, which the
@@ -340,6 +351,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("HidesStructuralRestatementsOfANestedRequiredError", func(t *testing.T) {
+		t.Parallel()
 		// Given a nested required error, its null type companion, and the two structural
 		// errors that restate it at the root and at cluster
 		list := &jsonschema.List{
@@ -368,6 +380,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("CountsCascadeAndCompanionErrorsInOneNote", func(t *testing.T) {
+		t.Parallel()
 		// Given a required/type cascade at the root that focusOnSpecificViolations hides, a
 		// specific const violation, and a required companion that a later step drops
 		list := &jsonschema.List{
@@ -394,6 +407,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("KeepsAScalarTypeErrorWithNoRequiredCompanion", func(t *testing.T) {
+		t.Parallel()
 		// Given a type mismatch on a field that is present (not missing) — no required error
 		// names it, so the value carries real information a required error would not
 		list := &jsonschema.List{
@@ -413,6 +427,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("SkipsValidSubtrees", func(t *testing.T) {
+		t.Parallel()
 		// Given an allOf item that passes because its "not" passes, which leaves the inner
 		// enum error in a valid subtree, and one real violation
 		list := &jsonschema.List{
@@ -438,6 +453,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("SkipsIfConditionSubtreeUnderAFailingItem", func(t *testing.T) {
+		t.Parallel()
 		// Given an allOf item that fails in its "else" branch, so its failed "if" condition
 		// sits inside an invalid parent
 		list := &jsonschema.List{
@@ -468,6 +484,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("ReportsErrorsUnderAPropertyNamedIf", func(t *testing.T) {
+		t.Parallel()
 		// Given a violation under a property named "if", which is not the "if" keyword
 		list := &jsonschema.List{
 			Details: []jsonschema.List{
@@ -485,6 +502,7 @@ func TestFlattenErrorList(t *testing.T) {
 	})
 
 	t.Run("ReturnsPlaceholderWhenListHasNoErrors", func(t *testing.T) {
+		t.Parallel()
 		// Given a list with no error entries anywhere
 		list := &jsonschema.List{}
 

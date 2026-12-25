@@ -9,7 +9,9 @@ import (
 // =============================================================================
 
 func TestPersistencePolicy_Partition(t *testing.T) {
+	t.Parallel()
 	t.Run("RoutesWorkstationKeyToWorkstationPartition", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"workstation": map[string]any{"runtime": "colima"},
@@ -30,6 +32,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("RoutesPlatformToWorkstationWhenDevContext", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"platform": "docker",
@@ -48,6 +51,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("RoutesPlatformToWorkstationWhenRuntimeConfigured", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"platform": "docker",
@@ -66,6 +70,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("RoutesPlatformToValuesWhenDevAndRuntimeNotSet", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"platform": "docker",
@@ -82,6 +87,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("RoutesNetworkCIDRBlockToWorkstationWhenRuntimeConfigured", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"network": map[string]any{
@@ -118,6 +124,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("RoutesNetworkToValuesOnlyWhenRuntimeNotConfigured", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"network": map[string]any{"cidr_block": "10.5.0.0/16"},
@@ -135,6 +142,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationNetworkWhenCIDRBlockAbsent", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"network": map[string]any{"loadbalancer_ips": map[string]any{"start": "10.5.0.10"}},
@@ -150,6 +158,7 @@ func TestPersistencePolicy_Partition(t *testing.T) {
 	})
 
 	t.Run("RoutesNonManagedKeysToValuesPartition", func(t *testing.T) {
+		t.Parallel()
 		policy := newPersistencePolicy()
 		data := map[string]any{
 			"cluster": map[string]any{"workers": map[string]any{"count": 2}},

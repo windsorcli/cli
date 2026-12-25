@@ -281,6 +281,7 @@ additionalProperties: false
 	})
 
 	t.Run("SetAfterDeleteOfSameKeyWinsOverTheDelete", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		if err := handler.Set("provider", nil); err != nil {
@@ -299,6 +300,7 @@ additionalProperties: false
 	})
 
 	t.Run("DeleteAfterSetOfSameKeyWinsOverTheSet", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		if err := handler.Set("provider", "docker"); err != nil {
@@ -318,7 +320,9 @@ additionalProperties: false
 }
 
 func TestConfigHandler_AccessorTypeCoercionHelpers(t *testing.T) {
+	t.Parallel()
 	t.Run("ConvertStringToTypeCoversValidAndInvalidConversions", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		if got := handler.convertStringToType("true", "boolean"); got != true {
@@ -342,6 +346,7 @@ func TestConfigHandler_AccessorTypeCoercionHelpers(t *testing.T) {
 	})
 
 	t.Run("GetIntHandlesInt64AndUint64Boundaries", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		maxInt64 := int64(^uint(0) >> 1)
 		handler.data["within"] = maxInt64

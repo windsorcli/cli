@@ -11,7 +11,9 @@ import (
 // =============================================================================
 
 func TestSchemaValidator_mergeSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("MergesPropertiesRecursively", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -102,6 +104,7 @@ func TestSchemaValidator_mergeSchema(t *testing.T) {
 	})
 
 	t.Run("MergesRequiredArrays", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -151,6 +154,7 @@ func TestSchemaValidator_mergeSchema(t *testing.T) {
 	})
 
 	t.Run("OverridesNonMergedKeywords", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -177,7 +181,9 @@ func TestSchemaValidator_mergeSchema(t *testing.T) {
 }
 
 func TestSchemaValidator_mergeProperties(t *testing.T) {
+	t.Parallel()
 	t.Run("MergesPropertyMaps", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -247,6 +253,7 @@ func TestSchemaValidator_mergeProperties(t *testing.T) {
 	})
 
 	t.Run("OverridesNonObjectProperties", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -280,7 +287,9 @@ func TestSchemaValidator_mergeProperties(t *testing.T) {
 }
 
 func TestSchemaValidator_mergeRequired(t *testing.T) {
+	t.Parallel()
 	t.Run("UnionsRequiredArrays", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -324,6 +333,7 @@ func TestSchemaValidator_mergeRequired(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyArrays", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -344,6 +354,7 @@ func TestSchemaValidator_mergeRequired(t *testing.T) {
 	})
 
 	t.Run("HandlesNilInputs", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -358,7 +369,9 @@ func TestSchemaValidator_mergeRequired(t *testing.T) {
 }
 
 func TestSchemaValidator_mergeItemsSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("MergesObjectItemsSchemas", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -422,6 +435,7 @@ func TestSchemaValidator_mergeItemsSchema(t *testing.T) {
 	})
 
 	t.Run("OverridesNonObjectItems", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 
@@ -443,6 +457,7 @@ func TestSchemaValidator_mergeItemsSchema(t *testing.T) {
 	})
 
 	t.Run("HandlesNonMapInputs", func(t *testing.T) {
+		t.Parallel()
 		// Given a schema validator
 		validator := NewSchemaValidator(shell.NewMockShell())
 

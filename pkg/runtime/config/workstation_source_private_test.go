@@ -11,7 +11,9 @@ import (
 // =============================================================================
 
 func TestWorkstationSource_Load(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNotFoundWhenWorkstationYamlMissing", func(t *testing.T) {
+		t.Parallel()
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())
 		projectRoot := t.TempDir()
 
@@ -28,6 +30,7 @@ func TestWorkstationSource_Load(t *testing.T) {
 	})
 
 	t.Run("LoadsWorkstationYamlWhenPresent", func(t *testing.T) {
+		t.Parallel()
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -57,7 +60,9 @@ func TestWorkstationSource_Load(t *testing.T) {
 }
 
 func TestWorkstationSource_Save(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesWorkstationPartitionForDevInput", func(t *testing.T) {
+		t.Parallel()
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -92,6 +97,7 @@ func TestWorkstationSource_Save(t *testing.T) {
 	})
 
 	t.Run("RoundTripsNetworkCIDRBlockForStandaloneConfigureNetwork", func(t *testing.T) {
+		t.Parallel()
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "local"
@@ -121,6 +127,7 @@ func TestWorkstationSource_Save(t *testing.T) {
 	})
 
 	t.Run("DeletesStateFileWhenNoWorkstationPartition", func(t *testing.T) {
+		t.Parallel()
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())
 		projectRoot := t.TempDir()
 		contextName := "default"

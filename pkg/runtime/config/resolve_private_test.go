@@ -11,6 +11,7 @@ import (
 
 func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	t.Run("AppliesWorkstationArchDefaultWhenMissing", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		values, err := handler.GetContextValues()
@@ -33,6 +34,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("EnsuresClusterStructureMaps", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		values, err := handler.GetContextValues()
@@ -61,6 +63,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DoesNotDeriveCountFromNodes", func(t *testing.T) {
+		t.Parallel()
 		// The generic resolver no longer synthesizes cluster topology; count is left to explicit
 		// config or facet `?? N` defaulting (#3062).
 		handler, _ := setupPrivateTestHandler(t)
@@ -89,6 +92,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("LeavesWorkersCountUnsetWhenNoExplicitCountOrNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a handler with no workers count and no worker nodes
 		handler, _ := setupPrivateTestHandler(t)
 
@@ -106,6 +110,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("PreservesExplicitZeroWorkersCount", func(t *testing.T) {
+		t.Parallel()
 		// Given an explicitly-set workers.count of 0
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("cluster.workers.count", 0); err != nil {
@@ -227,6 +232,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DoesNotDeriveSchedulable", func(t *testing.T) {
+		t.Parallel()
 		// schedulable is no longer synthesized by the generic resolver; the consuming facets derive
 		// it from count values via `?? ` fallbacks (#3062).
 		handler, _ := setupPrivateTestHandler(t)
@@ -250,6 +256,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DoesNotFabricateClusterResourceDefaults", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		if err := handler.Set("cluster.controlplanes.count", 1); err != nil {
@@ -282,6 +289,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("PreservesExplicitClusterOverrides", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 
 		if err := handler.Set("cluster.controlplanes.count", 3); err != nil {
@@ -333,6 +341,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesTalosDriverFromOmniPlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "omni"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -353,6 +362,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesTalosDriverFromHypervPlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "hyperv"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -373,6 +383,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesTalosDriverFromVspherePlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "vsphere"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -393,6 +404,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesTalosDriverFromProxmoxPlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "proxmox"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -413,6 +425,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesTalosDriverFromNutanixPlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "nutanix"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -433,6 +446,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesTalosDriverFromHetznerPlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "hetzner"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -453,6 +467,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DerivesCloudDriverFromPlatform", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "azure"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)
@@ -470,6 +485,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DoesNotOverrideExplicitDerivedTargets", func(t *testing.T) {
+		t.Parallel()
 		handler, _ := setupPrivateTestHandler(t)
 		if err := handler.Set("platform", "aws"); err != nil {
 			t.Fatalf("Expected no error setting platform, got %v", err)

@@ -10,7 +10,9 @@ import (
 )
 
 func TestRenderValuesWithDescriptions(t *testing.T) {
+	t.Parallel()
 	t.Run("ScalarWithDescription", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{"provider": "docker"}
 		schema := map[string]any{
 			"properties": map[string]any{
@@ -30,6 +32,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("ScalarWithNoSchema", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{"provider": "docker"}
 		out := config.RenderValuesWithDescriptions(values, nil)
 		if strings.Contains(out, "#") {
@@ -41,6 +44,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("SchemaOnlyScalarRenderedCommentedOut", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{"enabled": true}
 		schema := map[string]any{
 			"properties": map[string]any{
@@ -67,6 +71,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("NestedObjectWithMixedSetAndUnset", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{
 			"gateway": map[string]any{"enabled": true},
 		}
@@ -94,6 +99,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("SchemaOnlyObjectWithSubPropertiesShowsBlock", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{}
 		schema := map[string]any{
 			"properties": map[string]any{
@@ -119,6 +125,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("SchemaOnlyAdditionalPropertiesObjectRenderedAsCommentedKey", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{}
 		schema := map[string]any{
 			"properties": map[string]any{
@@ -139,6 +146,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("ArrayValue", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{
 			"volumes": []any{"/var/mnt/local"},
 		}
@@ -157,6 +165,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("BooleanValue", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{"dev": true}
 		out := config.RenderValuesWithDescriptions(values, nil)
 		if !strings.Contains(out, "dev: true") {
@@ -165,6 +174,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("TopLevelKeysSeparatedByBlankLines", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{"a": "x", "b": "y"}
 		out := config.RenderValuesWithDescriptions(values, nil)
 		if !strings.Contains(out, "\n\n") {
@@ -173,6 +183,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("EmptyValues", func(t *testing.T) {
+		t.Parallel()
 		out := config.RenderValuesWithDescriptions(map[string]any{}, nil)
 		if out != "" {
 			t.Errorf("expected empty output for empty values, got:\n%s", out)
@@ -180,6 +191,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("NilValues", func(t *testing.T) {
+		t.Parallel()
 		out := config.RenderValuesWithDescriptions(nil, nil)
 		if out != "" {
 			t.Errorf("expected empty output for nil values and schema, got:\n%s", out)
@@ -187,6 +199,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 
 	t.Run("MultiLineStringValue", func(t *testing.T) {
+		t.Parallel()
 		values := map[string]any{"script": "line1\nline2\nline3"}
 		out := config.RenderValuesWithDescriptions(values, nil)
 		// The output must be valid YAML — a round-trip parse must recover the original value.
@@ -201,7 +214,9 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 }
 
 func TestRedactSensitiveValues(t *testing.T) {
+	t.Parallel()
 	t.Run("RedactsExactPathPreservesSibling", func(t *testing.T) {
+		t.Parallel()
 		// Given values with a sensitive leaf and a sibling
 		values := map[string]any{
 			"cdn": map[string]any{
@@ -224,6 +239,7 @@ func TestRedactSensitiveValues(t *testing.T) {
 	})
 
 	t.Run("RedactsWildcardLeavesAcrossKeys", func(t *testing.T) {
+		t.Parallel()
 		// Given a dynamic-key map with a sensitive leaf under each entry
 		values := map[string]any{
 			"stores": map[string]any{
@@ -249,6 +265,7 @@ func TestRedactSensitiveValues(t *testing.T) {
 	})
 
 	t.Run("AbsentPathIsNotFabricated", func(t *testing.T) {
+		t.Parallel()
 		// Given values lacking the sensitive path
 		values := map[string]any{"cdn": map[string]any{"zone": "example.com"}}
 
@@ -263,7 +280,9 @@ func TestRedactSensitiveValues(t *testing.T) {
 }
 
 func TestSensitiveValues(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsValueAtExactPathOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given values with a sensitive leaf and a sibling
 		values := map[string]any{
 			"cdn": map[string]any{"key": "SUPERSECRET", "zone": "example.com"},
@@ -279,6 +298,7 @@ func TestSensitiveValues(t *testing.T) {
 	})
 
 	t.Run("ReturnsValuesAcrossWildcardKeys", func(t *testing.T) {
+		t.Parallel()
 		// Given a dynamic-key map with a sensitive leaf under each entry
 		values := map[string]any{
 			"stores": map[string]any{
@@ -298,6 +318,7 @@ func TestSensitiveValues(t *testing.T) {
 	})
 
 	t.Run("ReturnsEveryScalarUnderAStructuredValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a sensitive path that holds a map with a list and a number
 		values := map[string]any{
 			"creds": map[string]any{"keys": []any{"k1", "k2"}, "port": 8443},
@@ -314,6 +335,7 @@ func TestSensitiveValues(t *testing.T) {
 	})
 
 	t.Run("IgnoresAbsentAndNilValues", func(t *testing.T) {
+		t.Parallel()
 		// Given values without the sensitive key and with a nil sensitive value
 		values := map[string]any{"cdn": map[string]any{"zone": "example.com", "token": nil}}
 
