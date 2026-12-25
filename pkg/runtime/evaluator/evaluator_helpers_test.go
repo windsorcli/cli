@@ -16,7 +16,9 @@ import (
 // =============================================================================
 
 func TestFileHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("FileFunctionWithValidPath", func(t *testing.T) {
+		t.Parallel()
 		tmpDir := t.TempDir()
 		subject := evaluator.NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
 		testFile := filepath.Join(tmpDir, "test.txt")
@@ -36,6 +38,7 @@ func TestFileHelper(t *testing.T) {
 	})
 
 	t.Run("FileFunctionWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${file("path1", "path2")}`, "", nil, false)
@@ -46,6 +49,7 @@ func TestFileHelper(t *testing.T) {
 	})
 
 	t.Run("FileFunctionWithNonStringArgument", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${file(42)}`, "", nil, false)
@@ -57,7 +61,9 @@ func TestFileHelper(t *testing.T) {
 }
 
 func TestYamlStringHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("YamlStringWithOneArgMarshalsToYAMLString", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
 			return map[string]any{"obj": map[string]any{"a": 1, "b": "two"}}, nil
@@ -79,6 +85,7 @@ func TestYamlStringHelper(t *testing.T) {
 	})
 
 	t.Run("YamlStringWithInvalidArgumentCount", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${yamlString()}`, "", nil, false)
@@ -93,7 +100,9 @@ func TestYamlStringHelper(t *testing.T) {
 }
 
 func TestJsonStringHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("JsonStringWithOneArgMarshalsToJSONString", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
 			return map[string]any{"obj": map[string]any{"a": 1, "b": "two"}}, nil
@@ -115,6 +124,7 @@ func TestJsonStringHelper(t *testing.T) {
 	})
 
 	t.Run("JsonStringWithInvalidArgumentCount", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${jsonString()}`, "", nil, false)
@@ -128,6 +138,7 @@ func TestJsonStringHelper(t *testing.T) {
 	})
 
 	t.Run("JsonStringWithListProducesJSONArray", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
 			return map[string]any{"paths": []any{"/var/mnt/longhorn", "/var/mnt/data"}}, nil
@@ -150,7 +161,9 @@ func TestJsonStringHelper(t *testing.T) {
 }
 
 func TestJsonStringWithMapExpr(t *testing.T) {
+	t.Parallel()
 	t.Run("JsonStringWithMapLiteralInMapExpr", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
 			return map[string]any{"paths": []any{"/var/mnt/longhorn", "/var/mnt/data"}}, nil
@@ -174,7 +187,9 @@ func TestJsonStringWithMapExpr(t *testing.T) {
 }
 
 func TestStringHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("StringWithMapReturnsYAMLString", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
 			return map[string]any{"patch": map[string]any{"cluster": map[string]any{"allowSchedulingOnControlPlanes": nil}}}, nil
@@ -199,6 +214,7 @@ func TestStringHelper(t *testing.T) {
 	})
 
 	t.Run("StringWithScalarReturnsSprint", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
 			return map[string]any{"n": 42}, nil
@@ -217,7 +233,9 @@ func TestStringHelper(t *testing.T) {
 }
 
 func TestSplitHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("SplitFunction", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${split("a,b,c", ",")}`, "", nil, false)
@@ -241,6 +259,7 @@ func TestSplitHelper(t *testing.T) {
 	})
 
 	t.Run("SplitFunctionWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${split("a,b")}`, "", nil, false)
@@ -251,6 +270,7 @@ func TestSplitHelper(t *testing.T) {
 	})
 
 	t.Run("SplitFunctionWithNonStringArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${split(42, ",")}`, "", nil, false)
@@ -276,6 +296,7 @@ func TestEnvHelper(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenUnsetSoCoalesceApplies", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		// The variable is never set, so env() resolves to nil and the ?? default is used.
@@ -303,6 +324,7 @@ func TestEnvHelper(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnNonStringArgument", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${env(42)}`, "", nil, false)
@@ -313,7 +335,9 @@ func TestEnvHelper(t *testing.T) {
 }
 
 func TestCidrHostHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("CidrHostWithValidInput", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrhost("10.5.0.0/16", 10)}`, "", nil, false)
@@ -328,6 +352,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithHostnumZero", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrhost("192.168.1.0/24", 0)}`, "", nil, false)
@@ -342,6 +367,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("10.5.0.0/16")}`, "", nil, false)
@@ -352,6 +378,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithNonStringPrefix", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost(42, 10)}`, "", nil, false)
@@ -362,6 +389,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithNonNumberHostnum", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("10.5.0.0/16", "10")}`, "", nil, false)
@@ -372,6 +400,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithInvalidCIDR", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("invalid", 10)}`, "", nil, false)
@@ -382,6 +411,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithOutOfRangeHostnum", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("10.5.0.0/16", 65536)}`, "", nil, false)
@@ -392,6 +422,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithIPv6", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrhost("2001:db8::/96", 1)}`, "", nil, false)
@@ -406,6 +437,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithIPv6Slash64", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrhost("2001:db8::/64", 0)}`, "", nil, false)
@@ -420,6 +452,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithIPv6OutOfRange", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("2001:db8::/128", 2)}`, "", nil, false)
@@ -430,6 +463,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithHostnumExceedingMaxUint32", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("10.0.0.0/8", 4294967296)}`, "", nil, false)
@@ -443,6 +477,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 
 	t.Run("CidrHostWithOverflowDetection", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrhost("255.255.255.0/24", 256)}`, "", nil, false)
@@ -457,7 +492,9 @@ func TestCidrHostHelper(t *testing.T) {
 }
 
 func TestCidrSubnetHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("CidrSubnetWithValidInput", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnet("10.5.0.0/16", 8, 1)}`, "", nil, false)
@@ -472,6 +509,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithNetnumZero", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnet("10.0.0.0/8", 8, 0)}`, "", nil, false)
@@ -486,6 +524,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("10.5.0.0/16", 8)}`, "", nil, false)
@@ -496,6 +535,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithNonStringPrefix", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet(42, 8, 1)}`, "", nil, false)
@@ -506,6 +546,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithNonNumberNewbits", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("10.5.0.0/16", "8", 1)}`, "", nil, false)
@@ -516,6 +557,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithInvalidCIDR", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("invalid", 8, 1)}`, "", nil, false)
@@ -526,6 +568,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithInvalidNewbits", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("10.5.0.0/16", 17, 1)}`, "", nil, false)
@@ -536,6 +579,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithOutOfRangeNetnum", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("10.5.0.0/16", 8, 256)}`, "", nil, false)
@@ -546,6 +590,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithIPv6", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnet("2001:db8::/64", 16, 256)}`, "", nil, false)
@@ -563,6 +608,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithLargeNewbits", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnet("2001:db8::/32", 64, 0)}`, "", nil, false)
@@ -580,6 +626,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithNonCanonicalCIDR", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnet("10.5.3.7/16", 8, 1)}`, "", nil, false)
@@ -594,6 +641,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithOffsetExceedingMaxUint32", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("0.0.0.0/0", 0, 1)}`, "", nil, false)
@@ -607,6 +655,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithOverflowDetection", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("255.255.255.0/24", 0, 1)}`, "", nil, false)
@@ -620,6 +669,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetWithIPv6OffsetOverflow", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnet("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ff00/120", 0, 1)}`, "", nil, false)
@@ -634,7 +684,9 @@ func TestCidrSubnetHelper(t *testing.T) {
 }
 
 func TestCidrSubnetsHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("CidrSubnetsWithValidInput", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnets("10.5.0.0/16", 8, 8)}`, "", nil, false)
@@ -662,6 +714,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithSingleSubnet", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnets("10.0.0.0/8", 8)}`, "", nil, false)
@@ -685,6 +738,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnets("10.5.0.0/16")}`, "", nil, false)
@@ -695,6 +749,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithNonStringPrefix", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnets(42, 8)}`, "", nil, false)
@@ -705,6 +760,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithNonNumberNewbits", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnets("10.5.0.0/16", "8")}`, "", nil, false)
@@ -715,6 +771,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithInvalidCIDR", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnets("invalid", 8)}`, "", nil, false)
@@ -725,6 +782,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithIPv6", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnets("2001:db8::/64", 16, 16)}`, "", nil, false)
@@ -751,6 +809,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithDifferentSizes", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnets("10.0.0.0/8", 4, 8)}`, "", nil, false)
@@ -778,6 +837,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithNonCanonicalCIDR", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrsubnets("10.5.3.7/16", 8, 8)}`, "", nil, false)
@@ -805,6 +865,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 
 	t.Run("CidrSubnetsWithIPv6OffsetOverflow", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrsubnets("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ff00/120", 0, 0)}`, "", nil, false)
@@ -819,7 +880,9 @@ func TestCidrSubnetsHelper(t *testing.T) {
 }
 
 func TestCidrNetmaskHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("CidrNetmaskWithValidInput", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrnetmask("10.5.0.0/16")}`, "", nil, false)
@@ -834,6 +897,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 
 	t.Run("CidrNetmaskWithSlash24", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrnetmask("192.168.1.0/24")}`, "", nil, false)
@@ -848,6 +912,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 
 	t.Run("CidrNetmaskWithSlash8", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.Evaluate(`${cidrnetmask("10.0.0.0/8")}`, "", nil, false)
@@ -862,6 +927,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 
 	t.Run("CidrNetmaskWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrnetmask("10.5.0.0/16", "extra")}`, "", nil, false)
@@ -872,6 +938,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 
 	t.Run("CidrNetmaskWithNonStringPrefix", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrnetmask(42)}`, "", nil, false)
@@ -882,6 +949,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 
 	t.Run("CidrNetmaskWithInvalidCIDR", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrnetmask("invalid")}`, "", nil, false)
@@ -892,6 +960,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 
 	t.Run("CidrNetmaskWithIPv6", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate(`${cidrnetmask("2001:db8::/32")}`, "", nil, false)
@@ -906,6 +975,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 }
 
 func TestJsonStringNestedExpressions(t *testing.T) {
+	t.Parallel()
 	newSubject := func() evaluator.ExpressionEvaluator {
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -925,6 +995,7 @@ func TestJsonStringNestedExpressions(t *testing.T) {
 	}
 
 	t.Run("ResolvesNestedSecretsInListBeforeMarshaling", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 
 		result, err := subject.Evaluate(`${jsonString(devices)}`, "", nil, true)
@@ -939,6 +1010,7 @@ func TestJsonStringNestedExpressions(t *testing.T) {
 	})
 
 	t.Run("DefersWhenNestedExpressionCannotResolveYet", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 		subject.Register("pending", func(params []any, deferred bool) (any, error) {
 			if !deferred {
@@ -955,6 +1027,7 @@ func TestJsonStringNestedExpressions(t *testing.T) {
 }
 
 func TestToJSONNestedExpressions(t *testing.T) {
+	t.Parallel()
 	newSubject := func() evaluator.ExpressionEvaluator {
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -976,6 +1049,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	}
 
 	t.Run("ResolvesNestedSecretsInListOfMapsBeforeMarshaling", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 
 		result, err := subject.Evaluate(`${toJSON(devices)}`, "", nil, true)
@@ -990,6 +1064,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	})
 
 	t.Run("KeepsIndentedOutputForPlainValues", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 
 		result, err := subject.Evaluate(`${toJSON(plain)}`, "", nil, false)
@@ -1004,6 +1079,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	})
 
 	t.Run("MarshalsMapWithNonStringKeys", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 
 		result, err := subject.Evaluate(`${toJSON(yamlMap)}`, "", nil, false)
@@ -1018,6 +1094,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenMarshalFails", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 		subject.(*evaluator.DefaultExpressionEvaluator).Shims.JsonMarshal = func(v any) ([]byte, error) {
 			return nil, errors.New("marshal failed")
@@ -1031,6 +1108,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	})
 
 	t.Run("DefersWhenNestedExpressionCannotResolveYet", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 		subject.Register("pending", func(params []any, deferred bool) (any, error) {
 			if !deferred {
@@ -1046,6 +1124,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForWrongArgumentCount", func(t *testing.T) {
+		t.Parallel()
 		subject := newSubject()
 
 		_, err := subject.Evaluate(`${toJSON("a", "b")}`, "", nil, false)

@@ -71,6 +71,7 @@ func symlinkOrSkip(t *testing.T, target, link string) {
 // =============================================================================
 
 func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
+	t.Parallel()
 	helperNames := []string{"file", "yaml", "yamlString"}
 
 	call := func(helper, path string) string {
@@ -109,6 +110,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	}
 
 	t.Run("RefusesAbsolutePathOutsideTheRoots", func(t *testing.T) {
+		t.Parallel()
 		// Given a file outside the roots
 		scope := setupFileScope(t)
 
@@ -120,6 +122,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("RefusesAbsolutePathInsideTheProject", func(t *testing.T) {
+		t.Parallel()
 		// Given a file in the project root
 		scope := setupFileScope(t)
 
@@ -131,6 +134,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("RefusesNetworkPathWithoutAFileSystemCall", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator that records each file status call
 		scope := setupFileScope(t)
 		var calls []string
@@ -151,6 +155,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("RefusesParentPathThatLeavesTheRoots", func(t *testing.T) {
+		t.Parallel()
 		// Given a relative path from the facet to a file outside the roots
 		scope := setupFileScope(t)
 
@@ -162,6 +167,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("RefusesParentPathWithoutAFacet", func(t *testing.T) {
+		t.Parallel()
 		// Given a relative path from the project root to a file outside the roots
 		scope := setupFileScope(t)
 
@@ -173,6 +179,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("RefusesSymlinkThatLeavesTheRoots", func(t *testing.T) {
+		t.Parallel()
 		// Given a symlink in the template root that points outside the roots
 		scope := setupFileScope(t)
 		symlinkOrSkip(t, filepath.Join(scope.outside, "secret.yaml"), filepath.Join(scope.templateRoot, "facets", "link.yaml"))
@@ -185,6 +192,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("RefusesSymlinkedFileThatIsAlsoInTemplateData", func(t *testing.T) {
+		t.Parallel()
 		// Given template data that holds the content of a symlink to outside
 		scope := setupFileScope(t)
 		symlinkOrSkip(t, filepath.Join(scope.outside, "secret.yaml"), filepath.Join(scope.templateRoot, "facets", "link.yaml"))
@@ -198,6 +206,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("ReadsTemplateRelativePath", func(t *testing.T) {
+		t.Parallel()
 		// Given a file in the template root
 		scope := setupFileScope(t)
 
@@ -207,6 +216,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("ReadsProjectRelativePath", func(t *testing.T) {
+		t.Parallel()
 		// Given a file in the project root
 		scope := setupFileScope(t)
 
@@ -217,6 +227,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("ReadsThroughARootThatIsASymlink", func(t *testing.T) {
+		t.Parallel()
 		// Given a project root that is a symlink to the project
 		scope := setupFileScope(t)
 		link := filepath.Join(t.TempDir(), "linked")
@@ -230,6 +241,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("ReadsTemplateDataKeyForAParentPathWithoutAFacet", func(t *testing.T) {
+		t.Parallel()
 		// Given template data and an expression that no longer knows its facet
 		scope := setupFileScope(t)
 		scope.subject.SetTemplateData(map[string][]byte{"data.yaml": []byte("from: memory")})
@@ -247,6 +259,7 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	})
 
 	t.Run("KeepsInlineContentThatLooksLikeAPath", func(t *testing.T) {
+		t.Parallel()
 		// Given inline values that name no file
 		scope := setupFileScope(t)
 

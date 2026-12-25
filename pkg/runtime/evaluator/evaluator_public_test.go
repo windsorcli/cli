@@ -51,7 +51,9 @@ func assertDeferredExpression(t *testing.T, result any, err error, input string)
 // =============================================================================
 
 func TestNewExpressionEvaluator(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesEvaluatorWithDependencies", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler, project root, and template root
 		mockConfigHandler := config.NewMockConfigHandler()
 
@@ -82,6 +84,7 @@ func TestNewExpressionEvaluator(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenConfigHandlerIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given nil config handler
 		// When creating a new evaluator
 		// Then it should panic
@@ -99,7 +102,9 @@ func TestNewExpressionEvaluator(t *testing.T) {
 // =============================================================================
 
 func TestExpressionEvaluator_SetTemplateData(t *testing.T) {
+	t.Parallel()
 	t.Run("SetsTemplateData", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and template data
 		subject, _, _, _ := setupEvaluatorTest(t)
 		templateData := map[string][]byte{
@@ -122,7 +127,9 @@ func TestExpressionEvaluator_SetTemplateData(t *testing.T) {
 }
 
 func TestDeferredError_Error(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsMessageWhenSet", func(t *testing.T) {
+		t.Parallel()
 		err := &evaluator.DeferredError{
 			Expression: "test",
 			Message:    "custom message",
@@ -136,6 +143,7 @@ func TestDeferredError_Error(t *testing.T) {
 	})
 
 	t.Run("ReturnsDefaultMessageWhenMessageEmpty", func(t *testing.T) {
+		t.Parallel()
 		err := &evaluator.DeferredError{
 			Expression: "test_expression",
 			Message:    "",
@@ -151,7 +159,9 @@ func TestDeferredError_Error(t *testing.T) {
 }
 
 func TestExpressionEvaluator_Evaluate(t *testing.T) {
+	t.Parallel()
 	t.Run("EvaluatesSimpleExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with a value
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -175,6 +185,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesArithmeticExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with values
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -199,6 +210,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesNestedMapAccess", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with nested maps
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -227,6 +239,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyStringAsIs", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -244,6 +257,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForEmptyExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -264,6 +278,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -284,6 +299,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EnrichesConfigWithProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with project root
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -301,6 +317,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EnrichesConfigWithContextPath", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns config root
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -322,6 +339,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("HandlesConfigRootError", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns error
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -345,6 +363,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesBooleanEqualityExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with values
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -368,6 +387,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesBooleanInequalityExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with values
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -391,6 +411,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesLogicalAndExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with nested values
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -417,6 +438,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesLogicalOrExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with values
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -440,6 +462,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesParenthesesGrouping", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with nested values
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -470,6 +493,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesStringValue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with string value
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -494,6 +518,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesIntegerValue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with integer value
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -522,6 +547,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("EvaluatesArrayAccess", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and config with array value
 		subject, configHandler, _, _ := setupEvaluatorTest(t)
 		mockConfigHandler := configHandler.(*config.MockConfigHandler)
@@ -555,6 +581,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForUndefinedVariable", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -578,6 +605,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyStringForUndefinedVariableInInterpolation", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -602,6 +630,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("DoesNotErrorForMissingNestedProperty", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -622,6 +651,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("DoesNotErrorForDeeplyNestedMissingProperty", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -644,6 +674,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("DoesNotErrorWhenIntermediatePropertyIsMissing", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -668,6 +699,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("CoalesceOperatorWorksWithMissingNestedProperty", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -688,6 +720,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("CoalesceOperatorReturnsExistingValue", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -712,6 +745,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("DoesNotErrorWhenRootPropertyIsMissing", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -730,6 +764,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("CoalesceOperatorWorksWhenRootPropertyIsMissing", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -748,6 +783,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("BooleanExpressionWithMissingPropertyReturnsFalse", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -768,6 +804,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ExtractsFullExpressionWhenContainingEmptyMapLiteral", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -789,6 +826,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForUnclosedExpression", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := subject.Evaluate("${unclosed", "", nil, false)
@@ -806,6 +844,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsOriginalUnclosedErrorForAPlainLaterTypoNotProducedByNesting", func(t *testing.T) {
+		t.Parallel()
 		// Given a string with one expression that resolves fine and a second, independent
 		// expression that was already unclosed in the original literal input
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
@@ -831,6 +870,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("ReturnsNamedErrorWhenANestedFunctionResultStillContainsAnUnresolvedExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a single expression whose own result (from string()) is itself a string that
 		// still contains an unresolved, unclosed expression — the pattern a preserved/deferred
 		// value produces once embedded in a larger value and stringified
@@ -859,6 +899,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("SingleExprStringWithNestedExpressionContinuesUntilResolved", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -880,7 +921,9 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 }
 
 func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
+	t.Parallel()
 	t.Run("HandlesEmptyMap", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := subject.EvaluateMap(map[string]any{}, "", nil, false)
@@ -895,6 +938,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("PreservesNonStringValues", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -928,6 +972,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("EvaluatesStringExpressions", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -957,6 +1002,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("SkipsUnresolvedExpressionsWhenEvaluateDeferredIsFalse", func(t *testing.T) {
+		t.Parallel()
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
 		mockEvaluator.EvaluateMapFunc = func(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error) {
 			result := make(map[string]any)
@@ -990,6 +1036,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("IncludesUnresolvedExpressionsWhenEvaluateDeferredIsTrue", func(t *testing.T) {
+		t.Parallel()
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
 		mockEvaluator.EvaluateMapFunc = func(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error) {
 			return values, nil
@@ -1016,6 +1063,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorOnEvaluationFailure", func(t *testing.T) {
+		t.Parallel()
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
 		mockEvaluator.EvaluateMapFunc = func(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error) {
 			return nil, errors.New("failed to evaluate 'bad': evaluation failed")
@@ -1041,6 +1089,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesMixedValueTypes", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -1081,6 +1130,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("RecursivelyEvaluatesNestedMaps", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -1112,6 +1162,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("RecursivelyEvaluatesArrays", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -1152,6 +1203,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("PreservesDeferredExpressionsInMaps", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -1178,6 +1230,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("PreservesDeferredExpressionsInArrays", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -1208,6 +1261,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesNonDeferredErrorInNestedMap", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -1224,6 +1278,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesNonDeferredErrorInNestedArray", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -1240,6 +1295,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesDefaultCaseInEvaluateValue", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -1263,6 +1319,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesDeferredErrorInStringEvaluation", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 
 		values := map[string]any{
@@ -1281,6 +1338,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesMapWithExpressionInEvaluatedValue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config that returns an expression
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1314,6 +1372,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesArrayWithExpressionInEvaluatedValue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config that returns an expression
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1347,6 +1406,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("MarksResultDeferredWhenEvaluatedIsStringWithExpression", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -1370,6 +1430,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesEvaluateDeferredTrueInNestedStructures", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config and nested map values
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1404,6 +1465,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesEvaluateDeferredTrueWithArray", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config and array values
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1439,6 +1501,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesStringEvaluationErrorWithEvaluateDeferredTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and invalid expression
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1456,6 +1519,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesMapEvaluationErrorWithEvaluateDeferredTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and nested map with invalid expression
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1475,6 +1539,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesArrayEvaluationErrorWithEvaluateDeferredTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and array with invalid expression
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1494,6 +1559,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesStringWithEvaluateDeferredTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1521,6 +1587,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesNonDeferredErrorInStringWithEvaluateDeferredFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and invalid expression
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1538,6 +1605,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesNonDeferredErrorInMapWithEvaluateDeferredFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and nested map with invalid expression
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1557,6 +1625,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesNonDeferredErrorInArrayWithEvaluateDeferredFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and array with invalid expression
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1576,6 +1645,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("PassesFacetPathToEvaluate", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator that captures feature path
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
 		var receivedPath string
@@ -1604,6 +1674,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesInterpolatedStrings", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1631,6 +1702,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesComplexTypesInExpressions", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config containing complex types
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -1664,6 +1736,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("PreventsInfiniteLoopWithDeferredTerraformOutputInInterpolation", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with terraform_output helper that returns DeferredError
 		subject, _, _, _ := setupEvaluatorTest(t)
 		subject.Register("terraform_output", func(params []any, deferred bool) (any, error) {
@@ -1704,6 +1777,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("MarksFixedPointUnresolvedExpressionAsDeferred", func(t *testing.T) {
+		t.Parallel()
 		// Given a helper whose result, once re-scanned, is identical to the original expression
 		// (no DeferredError raised, so the loop reaches a fixed point with residual "${...}" text)
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1721,6 +1795,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("MarksSoleStructuredResultWithResidualExpressionAsDeferred", func(t *testing.T) {
+		t.Parallel()
 		// Given a helper that is the entire expression string and returns a structured (map) result
 		// still containing an unresolved nested expression once marshaled
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1738,6 +1813,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("MarksEmbeddedStructuredResultWithResidualExpressionAsDeferred", func(t *testing.T) {
+		t.Parallel()
 		// Given a helper embedded mid-string whose structured (map) result still contains an
 		// unresolved nested expression once marshaled, so the marshaled text still contains "${...}"
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1755,6 +1831,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("MarksExhaustedIterationResultWithResidualExpressionAsDeferred", func(t *testing.T) {
+		t.Parallel()
 		// Given a helper embedded mid-string whose result echoes its own call text verbatim, so the
 		// loop makes no progress across all 20 iterations without ever raising a DeferredError
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1772,6 +1849,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnResidualExpressionWhenEvaluateDeferredIsTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given the same self-referential helper as the fixed-point case above, but evaluated with
 		// evaluateDeferred=true (the forced, last-chance resolution used by resolveDeferred/secrets),
 		// where there is no later retry to defer to
@@ -1793,6 +1871,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("SkipsPartiallyInterpolatedStringsWithUnresolvedExpressions", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with terraform_output helper and mixed values
 		subject, _, _, _ := setupEvaluatorTest(t)
 		subject.Register("terraform_output", func(params []any, deferred bool) (any, error) {
@@ -1844,6 +1923,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyStringValues", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and values with empty strings
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -1872,7 +1952,9 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 }
 
 func TestExpressionEvaluator_Evaluate_Scope(t *testing.T) {
+	t.Parallel()
 	t.Run("ResolvesExpressionFromScope", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 		scope := map[string]any{
 			"talos": map[string]any{
@@ -1890,6 +1972,7 @@ func TestExpressionEvaluator_Evaluate_Scope(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilScopeUnchangedBehavior", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -1906,7 +1989,9 @@ func TestExpressionEvaluator_Evaluate_Scope(t *testing.T) {
 }
 
 func TestExpressionEvaluator_EvaluateMap_Scope(t *testing.T) {
+	t.Parallel()
 	t.Run("ResolvesMapValuesFromScope", func(t *testing.T) {
+		t.Parallel()
 		subject, _, _, _ := setupEvaluatorTest(t)
 		scope := map[string]any{
 			"locals": map[string]any{"cluster_name": "mycluster"},
@@ -1924,6 +2009,7 @@ func TestExpressionEvaluator_EvaluateMap_Scope(t *testing.T) {
 	})
 
 	t.Run("NilScopeBehavesLikeEvaluateMap", func(t *testing.T) {
+		t.Parallel()
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
 		mockHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -1941,7 +2027,9 @@ func TestExpressionEvaluator_EvaluateMap_Scope(t *testing.T) {
 }
 
 func TestContainsExpression(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTrueForFullyWrappedExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a fully wrapped expression
 		// When checking if it contains an expression
 		// Then it should return true
@@ -1951,6 +2039,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForPartiallyInterpolatedString", func(t *testing.T) {
+		t.Parallel()
 		// Given a partially interpolated string
 		// When checking if it contains an expression
 		// Then it should return true
@@ -1960,6 +2049,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForMultipleExpressions", func(t *testing.T) {
+		t.Parallel()
 		// Given a string with multiple expressions
 		// When checking if it contains an expression
 		// Then it should return true
@@ -1969,6 +2059,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForExpressionWithNestedBraces", func(t *testing.T) {
+		t.Parallel()
 		if !evaluator.ContainsExpression("${x ?? {}}") {
 			t.Error("Expected ContainsExpression to return true for expression with empty map literal")
 		}
@@ -1978,6 +2069,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForStringWithoutExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a plain string without expression
 		// When checking if it contains an expression
 		// Then it should return false
@@ -1987,6 +2079,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForUnclosedExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a string with unclosed expression
 		// When checking if it contains an expression
 		// Then it should return false
@@ -1996,6 +2089,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForNonStringValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a non-string value
 		// When checking if it contains an expression
 		// Then it should return false
@@ -2005,6 +2099,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a nil value
 		// When checking if it contains an expression
 		// Then it should return false
@@ -2014,6 +2109,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForEmptyString", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty string
 		// When checking if it contains an expression
 		// Then it should return false
@@ -2023,6 +2119,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForMapWithExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a map with an expression value
 		value := map[string]any{
 			"key": "${expression}",
@@ -2036,6 +2133,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForMapWithoutExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a map without expression values
 		value := map[string]any{
 			"key": "plain value",
@@ -2049,6 +2147,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForNestedMapWithExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a nested map with an expression
 		value := map[string]any{
 			"outer": map[string]any{
@@ -2064,6 +2163,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForArrayWithExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an array with an expression
 		value := []any{"plain", "${expression}"}
 
@@ -2075,6 +2175,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForArrayWithoutExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given an array without expressions
 		value := []any{"plain", "value"}
 
@@ -2086,6 +2187,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForNestedArrayWithExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a nested array with an expression
 		value := []any{[]any{"${expression}"}}
 
@@ -2098,7 +2200,9 @@ func TestContainsExpression(t *testing.T) {
 }
 
 func TestExpressionBody(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTrueForSingleBraceExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a single-brace expression
 		// When calling ExpressionBody
 		// Then it should return the inner body and true
@@ -2112,6 +2216,7 @@ func TestExpressionBody(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForDoubleBraceExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a double-brace expression that has not been normalized
 		// When calling ExpressionBody
 		// Then it should return false without extracting a malformed body
@@ -2125,6 +2230,7 @@ func TestExpressionBody(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForPlainString", func(t *testing.T) {
+		t.Parallel()
 		// Given a plain string
 		// When calling ExpressionBody
 		// Then it should return the trimmed string and false
@@ -2139,7 +2245,9 @@ func TestExpressionBody(t *testing.T) {
 }
 
 func TestExpressionEvaluator_SetConfigScope(t *testing.T) {
+	t.Parallel()
 	t.Run("NilScopeEvaluationUsesPublishedConfigScope", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator whose context config lacks a computed block, but the composer has
 		// published a config scope that contains it
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -2162,6 +2270,7 @@ func TestExpressionEvaluator_SetConfigScope(t *testing.T) {
 	})
 
 	t.Run("ExplicitScopeStillWinsOverConfigScope", func(t *testing.T) {
+		t.Parallel()
 		// Given a published config scope
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) { return map[string]any{}, nil }
@@ -2179,6 +2288,7 @@ func TestExpressionEvaluator_SetConfigScope(t *testing.T) {
 	})
 
 	t.Run("NilScopeFallsBackToContextConfigWhenNoConfigScope", func(t *testing.T) {
+		t.Parallel()
 		// Given no published config scope, nil-scope evaluation still uses context config
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {

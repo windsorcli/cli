@@ -26,7 +26,9 @@ func setupMockEvaluatorMocks(t *testing.T) *evaluator.MockExpressionEvaluator {
 
 // TestMockExpressionEvaluator_NewMockExpressionEvaluator tests the constructor for MockExpressionEvaluator
 func TestMockExpressionEvaluator_NewMockExpressionEvaluator(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		mockEvaluator := setupMockEvaluatorMocks(t)
 
@@ -39,7 +41,9 @@ func TestMockExpressionEvaluator_NewMockExpressionEvaluator(t *testing.T) {
 
 // TestMockExpressionEvaluator tests that MockExpressionEvaluator implements ExpressionEvaluator interface
 func TestMockExpressionEvaluator(t *testing.T) {
+	t.Parallel()
 	t.Run("ImplementsInterface", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator
 		mockEvaluator := setupMockEvaluatorMocks(t)
 
@@ -56,7 +60,9 @@ func TestMockExpressionEvaluator(t *testing.T) {
 
 // TestMockExpressionEvaluator_SetTemplateData tests the SetTemplateData method of MockExpressionEvaluator
 func TestMockExpressionEvaluator_SetTemplateData(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator with SetTemplateDataFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 		called := false
@@ -80,6 +86,7 @@ func TestMockExpressionEvaluator_SetTemplateData(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator without SetTemplateDataFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 
@@ -97,7 +104,9 @@ func TestMockExpressionEvaluator_SetTemplateData(t *testing.T) {
 
 // TestMockExpressionEvaluator_SetEnvLookup tests the SetEnvLookup method of MockExpressionEvaluator
 func TestMockExpressionEvaluator_SetEnvLookup(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator with SetEnvLookupFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 		called := false
@@ -120,6 +129,7 @@ func TestMockExpressionEvaluator_SetEnvLookup(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator without SetEnvLookupFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 
@@ -135,7 +145,9 @@ func TestMockExpressionEvaluator_SetEnvLookup(t *testing.T) {
 
 // TestMockExpressionEvaluator_Register tests the Register method of MockExpressionEvaluator
 func TestMockExpressionEvaluator_Register(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator with RegisterFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 		called := false
@@ -163,6 +175,7 @@ func TestMockExpressionEvaluator_Register(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator without RegisterFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 
@@ -180,7 +193,9 @@ func TestMockExpressionEvaluator_Register(t *testing.T) {
 
 // TestMockExpressionEvaluator_Evaluate tests the Evaluate method of MockExpressionEvaluator
 func TestMockExpressionEvaluator_Evaluate(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator with EvaluateFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 		expectedResult := 42
@@ -209,6 +224,7 @@ func TestMockExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator with EvaluateFunc set to return an error
 		mockEvaluator := setupMockEvaluatorMocks(t)
 		expectedError := errors.New("evaluation error")
@@ -232,6 +248,7 @@ func TestMockExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator without EvaluateFunc set
 		mockEvaluator := setupMockEvaluatorMocks(t)
 

@@ -15,7 +15,9 @@ import (
 // =============================================================================
 
 func TestExpressionEvaluator_enrichConfig(t *testing.T) {
+	t.Parallel()
 	t.Run("EnrichesConfigWithProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with project root
 		subject, _, _, _ := setupEvaluatorTest(t)
 
@@ -33,6 +35,7 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	})
 
 	t.Run("EnrichesConfigWithContext", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns context name
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -54,6 +57,7 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	})
 
 	t.Run("EnrichesConfigWithContextPath", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -75,6 +79,7 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator without project root
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -96,6 +101,7 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	})
 
 	t.Run("HandlesGetConfigRootError", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns error for GetConfigRoot
 		subject, mockConfigHandler, _, _ := setupEvaluatorTest(t)
 		mockHandler := mockConfigHandler.(*config.MockConfigHandler)
@@ -120,6 +126,7 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	})
 
 	t.Run("HandlesNilConfigHandlerInEnrichConfig", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator without config handler (but this can't happen due to panic)
 		// This test verifies enrichConfig handles nil configHandler gracefully
 		// by testing through getConfig which returns empty map when configHandler is nil
@@ -144,7 +151,9 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 }
 
 func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
+	t.Parallel()
 	t.Run("IncludesRegisteredHelpers", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with a registered helper
 		subject, _, _, _ := setupEvaluatorTest(t)
 		subject.Register("custom", func(params []any, deferred bool) (any, error) {
@@ -167,6 +176,7 @@ func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	})
 
 	t.Run("AcceptsEachRegisteredSignature", func(t *testing.T) {
+		t.Parallel()
 		// Given a helper registered with two- and three-argument signatures
 		subject, _, _, _ := setupEvaluatorTest(t)
 		subject.Register("pick", func(params []any, deferred bool) (any, error) {
@@ -187,6 +197,7 @@ func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	})
 
 	t.Run("IncludesMultipleRegisteredHelpers", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with multiple registered helpers
 		subject, _, _, _ := setupEvaluatorTest(t)
 		subject.Register("helper1", func(params []any, deferred bool) (any, error) {
@@ -216,6 +227,7 @@ func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	})
 
 	t.Run("PassesDeferredFlagToHelpers", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with a helper that checks deferred flag
 		subject, _, _, _ := setupEvaluatorTest(t)
 		var receivedDeferred bool
@@ -240,6 +252,7 @@ func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	})
 
 	t.Run("HandlesHelperErrors", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with a helper that returns an error
 		subject, _, _, _ := setupEvaluatorTest(t)
 		subject.Register("errorHelper", func(params []any, deferred bool) (any, error) {
@@ -259,6 +272,7 @@ func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	})
 
 	t.Run("BuildsEnvironmentWithDeferredTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with a helper that checks deferred flag
 		subject, _, _, _ := setupEvaluatorTest(t)
 		var receivedDeferred bool
@@ -283,6 +297,7 @@ func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	})
 
 	t.Run("BuildsEnvironmentWithDeferredFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with a helper that checks deferred flag
 		subject, _, _, _ := setupEvaluatorTest(t)
 		var receivedDeferred bool

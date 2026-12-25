@@ -15,7 +15,9 @@ import (
 // =============================================================================
 
 func TestYamlHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("YamlFunctionWithFilePath", func(t *testing.T) {
+		t.Parallel()
 		tmpDir := t.TempDir()
 		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
 		yamlContent := "key: value\nfoo: bar"
@@ -40,6 +42,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithInlineString", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := evaluator.Evaluate(`${yaml("a: 1\nb: 2")}`, "", nil, false)
@@ -73,6 +76,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithInvalidArguments", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := evaluator.Evaluate(`${yaml("a", "b", "c")}`, "", nil, false)
@@ -83,6 +87,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithNonStringArgument", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := evaluator.Evaluate(`${yaml(42)}`, "", nil, false)
@@ -93,6 +98,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithInvalidYaml", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := evaluator.Evaluate(`${yaml("not: valid: yaml: [")}`, "", nil, false)
@@ -109,6 +115,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithInvalidInlineYamlNamesTheParseError", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		_, err := evaluator.Evaluate(`${yaml("a:\n  b: [")}`, "", nil, false)
@@ -126,6 +133,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithSingleLineInline", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := evaluator.Evaluate(`${yaml("p: q")}`, "", nil, false)
@@ -143,6 +151,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionReturnsArray", func(t *testing.T) {
+		t.Parallel()
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
 		result, err := evaluator.Evaluate(`${yaml("- a\n- b\n- c")}`, "", nil, false)
@@ -163,6 +172,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithTemplateData", func(t *testing.T) {
+		t.Parallel()
 		tmpDir := t.TempDir()
 		projectRoot := filepath.Join(tmpDir, "project")
 		templateRoot := filepath.Join(tmpDir, "project", "contexts", "_template")
@@ -189,6 +199,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithInputTemplatesContent", func(t *testing.T) {
+		t.Parallel()
 		template := "key: ${input.foo}\nbar: ${input.nested.baz}"
 		input := map[string]any{
 			"foo":    "value-from-input",
@@ -218,6 +229,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionWithInputAndContext", func(t *testing.T) {
+		t.Parallel()
 		input := map[string]any{"patchVar": "from-patch-vars"}
 		templateStr := "provider: ${provider}\nclusterName: ${cluster.name}\npatchVar: ${input.patchVar}"
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -252,6 +264,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionSingleElementListAllowsMemberAccess", func(t *testing.T) {
+		t.Parallel()
 		inlineYAML := "- controlplane_labels: foo\n  other: bar"
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -270,6 +283,7 @@ func TestYamlHelper(t *testing.T) {
 	})
 
 	t.Run("YamlFunctionMapRootAllowsControlplanesMemberAccess", func(t *testing.T) {
+		t.Parallel()
 		inlineYAML := "controlplanes:\n  - hostname: cp1\nworkers:\n  - hostname: w1\n"
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {

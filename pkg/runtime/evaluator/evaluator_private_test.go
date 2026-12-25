@@ -32,7 +32,9 @@ func setupEvaluatorTest(t *testing.T) (ExpressionEvaluator, config.ConfigHandler
 // =============================================================================
 
 func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
+	t.Parallel()
 	t.Run("LoadsFileContent", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and a file
 		tmpDir := t.TempDir()
 		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
@@ -55,6 +57,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesFileNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 
@@ -75,6 +78,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesFileWithTemplateData", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
@@ -102,6 +106,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateDataWithTemplateRootFallback", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template root and template data with fallback path
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
@@ -123,6 +128,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateDataWithTemplateRootFallbackWithoutPrefix", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
 		templateRoot := filepath.Join(tmpDir, "contexts", "_template")
@@ -143,6 +149,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateDataWithoutTemplateRoot", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		evaluator := NewExpressionEvaluator(mockConfigHandler, "/test/project", "")
 		templateData := map[string][]byte{
@@ -156,6 +163,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateRootFallbackWithRelativePath", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
 		templateRoot := filepath.Join(tmpDir, "contexts", "_template")
@@ -176,6 +184,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateRootFallbackWithoutTemplatePrefix", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
 		templateRoot := filepath.Join(tmpDir, "contexts", "_template")
@@ -197,7 +206,9 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 }
 
 func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
+	t.Parallel()
 	t.Run("LooksUpFileInTemplateData", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
@@ -225,6 +236,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesAbsolutePath", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 		templateData := map[string][]byte{
@@ -244,6 +256,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyFacetPath", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 		templateData := map[string][]byte{
@@ -261,6 +274,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesNilTemplateData", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator without template data
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
@@ -275,6 +289,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesAbsolutePathInLookup", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data and an absolute path
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 		templateData := map[string][]byte{
@@ -293,6 +308,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyFacetPathInLookup", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data and empty feature path
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 		templateData := map[string][]byte{
@@ -311,6 +327,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateRootRelativePathError", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data and outside feature path
 		mockConfigHandler := config.NewMockConfigHandler()
 		evaluator := NewExpressionEvaluator(mockConfigHandler, "/test/project", "/test/template")
@@ -330,6 +347,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesFacetDirAsDot", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data and feature dir as dot
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
@@ -352,6 +370,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 	})
 
 	t.Run("HandlesTemplateDataWithoutTemplatePrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with template data without _template prefix
 		mockConfigHandler := config.NewMockConfigHandler()
 		tmpDir := t.TempDir()
@@ -378,7 +397,9 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 }
 
 func TestExpressionEvaluator_resolvePath(t *testing.T) {
+	t.Parallel()
 	t.Run("ResolvesRelativePathWithFacetPath", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator
 		tmpDir := t.TempDir()
 		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), tmpDir, "")
@@ -401,6 +422,7 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 	})
 
 	t.Run("ResolvesRelativePathWithProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with project root
 		evaluator, _, _, _ := setupEvaluatorTest(t)
 		tmpDir := t.TempDir()
@@ -425,6 +447,7 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 	})
 
 	t.Run("ResolvesRelativePathWithoutFeaturePathOrProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator without project root
 		mockConfigHandler := config.NewMockConfigHandler()
 		evaluator := NewExpressionEvaluator(mockConfigHandler, "", "")
@@ -440,6 +463,7 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 	})
 
 	t.Run("ResolvesRelativePathWhenSourceFilePathIsRelativeAgainstTemplateRoot", func(t *testing.T) {
+		t.Parallel()
 		templateRoot := t.TempDir()
 		projectRoot := t.TempDir()
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -459,6 +483,7 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 	})
 
 	t.Run("ResolvesParentPathOutsideProjectRootWhenSourceFilePathEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with a project root
 		projectRoot := filepath.Join(t.TempDir(), "project")
 		evaluator := NewExpressionEvaluator(config.NewMockConfigHandler(), projectRoot, "")
@@ -476,7 +501,9 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 }
 
 func TestExpressionEvaluator_templateDataLookup(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsContentForKey", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		evaluator := NewExpressionEvaluator(mockConfigHandler, "", "")
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
@@ -490,6 +517,7 @@ func TestExpressionEvaluator_templateDataLookup(t *testing.T) {
 	})
 
 	t.Run("ReturnsContentForTemplatePrefixedKey", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		evaluator := NewExpressionEvaluator(mockConfigHandler, "", "")
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
@@ -503,6 +531,7 @@ func TestExpressionEvaluator_templateDataLookup(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenKeyMissing", func(t *testing.T) {
+		t.Parallel()
 		mockConfigHandler := config.NewMockConfigHandler()
 		evaluator := NewExpressionEvaluator(mockConfigHandler, "", "")
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
@@ -517,7 +546,9 @@ func TestExpressionEvaluator_templateDataLookup(t *testing.T) {
 }
 
 func TestExpressionEvaluator_getConfig(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsEmptyMapWhenGetContextValuesReturnsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns nil
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -539,6 +570,7 @@ func TestExpressionEvaluator_getConfig(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyMapWhenGetContextValuesReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns error
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -560,6 +592,7 @@ func TestExpressionEvaluator_getConfig(t *testing.T) {
 	})
 
 	t.Run("ReturnsConfigWhenGetContextValuesSucceeds", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator with config handler that returns config
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
@@ -586,7 +619,9 @@ func TestExpressionEvaluator_getConfig(t *testing.T) {
 // =============================================================================
 
 func TestFindExpressionEnd(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsMatchingBraceForSimpleExpression", func(t *testing.T) {
+		t.Parallel()
 		s := "prefix ${foo} suffix"
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -603,6 +638,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 
 	t.Run("ReturnsMatchingBraceWhenExpressionContainsEmptyMapLiteral", func(t *testing.T) {
+		t.Parallel()
 		s := "labels: ${x ?? {}}"
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -616,6 +652,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 
 	t.Run("ReturnsMatchingBraceWhenExpressionContainsNestedBraces", func(t *testing.T) {
+		t.Parallel()
 		s := "${[merge(a ?? {}, b ?? {}) for n in values(nodes)]}"
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -630,6 +667,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 
 	t.Run("IgnoresBraceInsideDoubleQuotedString", func(t *testing.T) {
+		t.Parallel()
 		s := `${foo ?? "}"}`
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -643,6 +681,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 
 	t.Run("IgnoresBraceInsideSingleQuotedString", func(t *testing.T) {
+		t.Parallel()
 		s := `${bar ?? '}'}`
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -656,6 +695,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 
 	t.Run("ReturnsMinusOneForUnclosedExpression", func(t *testing.T) {
+		t.Parallel()
 		s := "${unclosed"
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -665,6 +705,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 
 	t.Run("ReturnsMinusOneWhenBracesDoNotBalance", func(t *testing.T) {
+		t.Parallel()
 		s := "${foo {"
 		start := strings.Index(s, "${")
 		end := findExpressionEnd(s, start)
@@ -675,7 +716,9 @@ func TestFindExpressionEnd(t *testing.T) {
 }
 
 func TestValueToInterpolationString(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsEmptyForNil", func(t *testing.T) {
+		t.Parallel()
 		out, err := valueToInterpolationString(nil, func(any) ([]byte, error) { return nil, nil })
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -685,6 +728,7 @@ func TestValueToInterpolationString(t *testing.T) {
 		}
 	})
 	t.Run("MarshalsMapToYAML", func(t *testing.T) {
+		t.Parallel()
 		v := map[string]any{"a": 1, "b": "two"}
 		out, err := valueToInterpolationString(v, func(a any) ([]byte, error) {
 			return []byte("a: 1\nb: two"), nil
@@ -697,6 +741,7 @@ func TestValueToInterpolationString(t *testing.T) {
 		}
 	})
 	t.Run("MarshalsSliceToYAML", func(t *testing.T) {
+		t.Parallel()
 		v := []any{"x", "y"}
 		out, err := valueToInterpolationString(v, func(a any) ([]byte, error) {
 			return []byte("- x\n- y"), nil
@@ -709,6 +754,7 @@ func TestValueToInterpolationString(t *testing.T) {
 		}
 	})
 	t.Run("FormatsScalarWithSprintf", func(t *testing.T) {
+		t.Parallel()
 		out, err := valueToInterpolationString(42, nil)
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -720,7 +766,9 @@ func TestValueToInterpolationString(t *testing.T) {
 }
 
 func TestIndentForEmbeddedYAML(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsReplacementWhenEmptyOrSingleLine", func(t *testing.T) {
+		t.Parallel()
 		if out := indentForEmbeddedYAML("", "x", 2); out != "x" {
 			t.Errorf("Expected \"x\", got %q", out)
 		}
@@ -729,6 +777,7 @@ func TestIndentForEmbeddedYAML(t *testing.T) {
 		}
 	})
 	t.Run("IndentsMultiLineReplacementUsingBeforeSpaces", func(t *testing.T) {
+		t.Parallel()
 		before := "  key:"
 		replacement := "a: 1\nb: 2"
 		out := indentForEmbeddedYAML(before, replacement, 2)
@@ -745,32 +794,39 @@ func TestIndentForEmbeddedYAML(t *testing.T) {
 }
 
 func TestIsStructuredValue(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsFalseForNil", func(t *testing.T) {
+		t.Parallel()
 		if isStructuredValue(nil) {
 			t.Error("Expected false for nil")
 		}
 	})
 	t.Run("ReturnsTrueForMapStringAny", func(t *testing.T) {
+		t.Parallel()
 		if !isStructuredValue(map[string]any{"k": "v"}) {
 			t.Error("Expected true for map[string]any")
 		}
 	})
 	t.Run("ReturnsTrueForSliceAny", func(t *testing.T) {
+		t.Parallel()
 		if !isStructuredValue([]any{1}) {
 			t.Error("Expected true for []any")
 		}
 	})
 	t.Run("ReturnsFalseForString", func(t *testing.T) {
+		t.Parallel()
 		if isStructuredValue("x") {
 			t.Error("Expected false for string")
 		}
 	})
 	t.Run("ReturnsFalseForInt", func(t *testing.T) {
+		t.Parallel()
 		if isStructuredValue(42) {
 			t.Error("Expected false for int")
 		}
 	})
 	t.Run("ReturnsTrueForReflectedSlice", func(t *testing.T) {
+		t.Parallel()
 		var v []interface{}
 		v = append(v, 1)
 		if !isStructuredValue(v) {
