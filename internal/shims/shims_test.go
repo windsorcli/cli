@@ -31,7 +31,11 @@ type sample struct {
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SetsEveryField", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default shims
 		s := shims.NewShims()
 
@@ -53,6 +57,8 @@ func TestNewShims(t *testing.T) {
 
 func TestShims_Defaults(t *testing.T) {
 	t.Run("FileFunctionsUseTheFilesystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default shims and an empty directory
 		s := shims.NewShims()
 		dir := t.TempDir()
@@ -124,6 +130,8 @@ func TestShims_Defaults(t *testing.T) {
 	})
 
 	t.Run("ProcessFunctionsMatchTheStandardLibrary", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default shims
 		s := shims.NewShims()
 
@@ -146,6 +154,8 @@ func TestShims_Defaults(t *testing.T) {
 	})
 
 	t.Run("MarshalFunctionsRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default shims and a value
 		s := shims.NewShims()
 		in := sample{Name: "x", Count: 2}
@@ -175,6 +185,8 @@ func TestShims_Defaults(t *testing.T) {
 	})
 
 	t.Run("EmbeddingStructOverridesAPromotedField", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a package shims struct that embeds the shared shims
 		p := &packageShims{Shims: *shims.NewShims(), Exit: func(int) {}}
 		p.ReadFile = func(string) ([]byte, error) { return []byte("fake"), nil }
@@ -190,7 +202,11 @@ func TestShims_Defaults(t *testing.T) {
 }
 
 func TestShims_YamlMarshalLiteralStyle(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PrintsMultilineStringsAsLiteralBlocks", func(t *testing.T) {
+		t.Parallel()
+
 		s := shims.NewShims()
 		in := map[string]string{"k": "a: 1\nb: 2\n"}
 
