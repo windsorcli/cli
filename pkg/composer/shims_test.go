@@ -9,7 +9,11 @@ import (
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
+
 	t.Run("InitializesTheFileShims", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new shims instance
 		shims := NewShims()
 

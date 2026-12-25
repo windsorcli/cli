@@ -98,7 +98,11 @@ func createComposerWithMocks(mocks *ComposerTestMocks) *Composer {
 // =============================================================================
 
 func TestComposer_NewComposer(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesComposerWithDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks
 		mocks := setupComposerMocks(t)
 
@@ -134,6 +138,8 @@ func TestComposer_NewComposer(t *testing.T) {
 	})
 
 	t.Run("UsesOverrideArtifactBuilder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with override artifact builder
 		mocks := setupComposerMocks(t)
 		customArtifactBuilder := artifact.NewMockArtifact()
@@ -164,6 +170,8 @@ func TestComposer_NewComposer(t *testing.T) {
 	})
 
 	t.Run("UsesOverrideBlueprintHandler", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with override blueprint handler
 		mocks := setupComposerMocks(t)
 		customBlueprintHandler := blueprint.NewMockBlueprintHandler()
@@ -194,6 +202,8 @@ func TestComposer_NewComposer(t *testing.T) {
 	})
 
 	t.Run("UsesOverrideTerraformResolver", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with override terraform resolver
 		mocks := setupComposerMocks(t)
 		customTerraformResolver := terraform.NewMockModuleResolver()
@@ -224,6 +234,8 @@ func TestComposer_NewComposer(t *testing.T) {
 	})
 
 	t.Run("UsesPartialOverrides", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with partial overrides
 		mocks := setupComposerMocks(t)
 		customArtifactBuilder := artifact.NewMockArtifact()
@@ -256,6 +268,8 @@ func TestComposer_NewComposer(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyProjectRoot", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime with empty ProjectRoot
 		mocks := setupComposerMocks(t, func(m *ComposerTestMocks) {
 			m.Runtime.ProjectRoot = ""
@@ -276,6 +290,8 @@ func TestComposer_NewComposer(t *testing.T) {
 	})
 
 	t.Run("IgnoresNilOverride", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks
 		mocks := setupComposerMocks(t)
 
@@ -306,7 +322,11 @@ func TestComposer_NewComposer(t *testing.T) {
 // =============================================================================
 
 func TestLoadBlueprintIfTerraformProject(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SkipsWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
+
 		// Given terraform is disabled
 		mocks := setupComposerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -339,6 +359,8 @@ func TestLoadBlueprintIfTerraformProject(t *testing.T) {
 	})
 
 	t.Run("SkipsWhenNotInTerraformProject", func(t *testing.T) {
+		t.Parallel()
+
 		// Given terraform is enabled but the project has no terraform components
 		mocks := setupComposerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -374,6 +396,8 @@ func TestLoadBlueprintIfTerraformProject(t *testing.T) {
 	})
 
 	t.Run("LoadsAndSkipsValidationInATerraformProject", func(t *testing.T) {
+		t.Parallel()
+
 		// Given terraform is enabled and the project has terraform components
 		mocks := setupComposerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -419,6 +443,8 @@ func TestLoadBlueprintIfTerraformProject(t *testing.T) {
 	})
 
 	t.Run("ReturnsBlueprintLoadError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given LoadBlueprint fails
 		mocks := setupComposerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -454,7 +480,11 @@ func TestLoadBlueprintIfTerraformProject(t *testing.T) {
 // =============================================================================
 
 func TestComposer_Bundle(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SuccessWithExplicitPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder
 		mocks := setupComposerMocks(t)
 		expectedPath := "/tmp/bundle.tar.gz"
@@ -478,6 +508,8 @@ func TestComposer_Bundle(t *testing.T) {
 	})
 
 	t.Run("SuccessWithTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder
 		mocks := setupComposerMocks(t)
 		expectedPath := "/tmp/bundle-v1.0.0.tar.gz"
@@ -504,6 +536,8 @@ func TestComposer_Bundle(t *testing.T) {
 	})
 
 	t.Run("SuccessWithRelativePath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder
 		mocks := setupComposerMocks(t)
 		expectedPath := "bundle.tar.gz"
@@ -527,6 +561,8 @@ func TestComposer_Bundle(t *testing.T) {
 	})
 
 	t.Run("ErrorFromArtifactBuilderWrite", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder that returns error
 		mocks := setupComposerMocks(t)
 		expectedError := "write failed"
@@ -555,7 +591,11 @@ func TestComposer_Bundle(t *testing.T) {
 }
 
 func TestComposer_Push(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SuccessWithFullURL", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder
 		mocks := setupComposerMocks(t)
 		registryBase := "ghcr.io"
@@ -594,6 +634,8 @@ func TestComposer_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithOCIPrefix", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder
 		mocks := setupComposerMocks(t)
 		mocks.ArtifactBuilder.BundleFunc = func() error {
@@ -620,6 +662,8 @@ func TestComposer_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithoutTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder
 		mocks := setupComposerMocks(t)
 		mocks.ArtifactBuilder.BundleFunc = func() error {
@@ -649,6 +693,8 @@ func TestComposer_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromParseRegistryURL", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks
 		mocks := setupComposerMocks(t)
 		composer := createComposerWithMocks(mocks)
@@ -672,6 +718,8 @@ func TestComposer_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromBundle", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder that fails on bundle
 		mocks := setupComposerMocks(t)
 		expectedError := "bundle failed"
@@ -699,6 +747,8 @@ func TestComposer_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromPush", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with artifact builder that fails on push
 		mocks := setupComposerMocks(t)
 		expectedError := "push failed"
@@ -730,7 +780,11 @@ func TestComposer_Push(t *testing.T) {
 }
 
 func TestComposer_Generate(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SuccessFullFlow", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with all handlers succeeding
 		mocks := setupComposerMocks(t)
 		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
@@ -754,6 +808,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("SuccessWithOverwriteTrue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with all handlers succeeding
 		mocks := setupComposerMocks(t)
 		overwriteCalled := false
@@ -786,6 +842,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("SuccessWithOverwriteFalse", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with all handlers succeeding
 		mocks := setupComposerMocks(t)
 		overwriteValue := true
@@ -818,6 +876,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("SuccessWithTerraformEnabled", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with terraform enabled
 		mocks := setupComposerMocks(t)
 		if mockConfigHandler, ok := mocks.ConfigHandler.(*config.MockConfigHandler); ok {
@@ -862,6 +922,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("SuccessWithTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with terraform disabled
 		mocks := setupComposerMocks(t)
 		if mockConfigHandler, ok := mocks.ConfigHandler.(*config.MockConfigHandler); ok {
@@ -906,6 +968,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("ErrorFromWrite", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with Write failing
 		mocks := setupComposerMocks(t)
 		expectedError := "write failed"
@@ -931,6 +995,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("ErrorFromProcessModules", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with ProcessModules failing
 		mocks := setupComposerMocks(t)
 		expectedError := "process modules failed"
@@ -959,6 +1025,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("ErrorFromWriteLocalGitignores", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with writeLocalGitignores failing because ProjectRoot points
 		// inside a regular file (MkdirAll of any child path returns ENOTDIR on all OSes)
 		mocks := setupComposerMocks(t)
@@ -992,6 +1060,8 @@ func TestComposer_Generate(t *testing.T) {
 	})
 
 	t.Run("ErrorFromGenerateTfvars", func(t *testing.T) {
+		t.Parallel()
+
 		// Given mocks with GenerateTfvars failing
 		mocks := setupComposerMocks(t)
 		if mockConfigHandler, ok := mocks.ConfigHandler.(*config.MockConfigHandler); ok {
@@ -1039,7 +1109,11 @@ func TestComposer_Generate(t *testing.T) {
 // =============================================================================
 
 func TestComposer_writeLocalGitignores(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesWindsorMarkerWhenMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with no pre-existing .windsor/.gitignore
 		mocks := setupComposerMocks(t)
 		composer := createComposerWithMocks(mocks)
@@ -1064,6 +1138,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("LeavesExistingWindsorGitignoreUntouched", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with a pre-existing .windsor/.gitignore the user edited
 		mocks := setupComposerMocks(t)
 		windsorDir := filepath.Join(mocks.Runtime.ProjectRoot, ".windsor")
@@ -1096,6 +1172,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("SkipsVolumesWhenAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with no .volumes/ directory
 		mocks := setupComposerMocks(t)
 		composer := createComposerWithMocks(mocks)
@@ -1116,6 +1194,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("WritesVolumesMarkerWhenPresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with .volumes/ pre-existing
 		mocks := setupComposerMocks(t)
 		volumesDir := filepath.Join(mocks.Runtime.ProjectRoot, ".volumes")
@@ -1144,6 +1224,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("WritesGitignoreOnlyIntoCurrentContext", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the current context, another context, a non-context folder, and a _template
 		mocks := setupComposerMocks(t)
 		root := mocks.Runtime.ProjectRoot
@@ -1182,6 +1264,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("BackfillsMissingLineIntoExistingContextGitignore", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context whose .gitignore predates the ".env" line addition
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1214,6 +1298,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("PreservesUserLinesWhenBackfillingContextGitignore", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context .gitignore with a user-added line and no ".env" line
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1243,6 +1329,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("BackfillsMissingVsphereLineIntoExistingContextGitignore", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context whose .gitignore predates the ".vsphere/" line addition
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1272,6 +1360,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("LeavesSecretsLinesInExistingContextGitignore", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context .gitignore that an earlier version wrote with the secrets lines
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1301,6 +1391,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("KeepsUserLinesWhenSecretsLinesArePresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context .gitignore with the secrets lines, user lines, and a missing default line
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1331,6 +1423,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("DoesNotIgnoreSecretsFilesInNewContextGitignore", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with a context directory and no .gitignore
 		mocks := setupComposerMocks(t)
 		if err := os.MkdirAll(mocks.Runtime.ConfigRoot, 0750); err != nil {
@@ -1354,6 +1448,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("IsIdempotentWhenEnvLineAlreadyPresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context .gitignore that already has every current line
 		mocks := setupComposerMocks(t)
 		contextDir := mocks.Runtime.ConfigRoot
@@ -1382,6 +1478,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("SkipsContextsWhenDirectoryAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with no contexts/ directory
 		mocks := setupComposerMocks(t)
 		composer := createComposerWithMocks(mocks)
@@ -1396,6 +1494,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("DoesNotTouchProjectRootGitignore", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with a project-root .gitignore containing user content
 		mocks := setupComposerMocks(t)
 		rootGitignore := filepath.Join(mocks.Runtime.ProjectRoot, ".gitignore")
@@ -1424,6 +1524,8 @@ func TestComposer_writeLocalGitignores(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenWindsorParentUncreatable", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer whose ProjectRoot points inside a regular file, so
 		// MkdirAll of any child path fails with ENOTDIR on every supported OS
 		mocks := setupComposerMocks(t)
