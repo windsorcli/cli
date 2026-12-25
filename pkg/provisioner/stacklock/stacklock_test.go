@@ -54,7 +54,9 @@ func newTestRuntime(t *testing.T) *runtime.Runtime {
 // =============================================================================
 
 func TestNewLocalFlockLock(t *testing.T) {
+	t.Parallel()
 	t.Run("returns a non-nil StackLock for any path", func(t *testing.T) {
+		t.Parallel()
 		// Given a candidate lock-file path under a temp directory
 		path := filepath.Join(t.TempDir(), ".stacklock")
 
@@ -74,6 +76,7 @@ func TestNewLocalFlockLock(t *testing.T) {
 
 func TestLocalFlockLock_Acquire(t *testing.T) {
 	t.Run("returns an error when the lock directory cannot be created", func(t *testing.T) {
+		t.Parallel()
 		// Given a lock whose MkdirAll shim fails
 		lock := NewLocalFlockLock(filepath.Join(t.TempDir(), "sub", ".stacklock")).(*localFlockLock)
 		lock.shims.MkdirAll = func(string, os.FileMode) error { return errors.New("mkdir failed") }
@@ -91,6 +94,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("succeeds when the lock file does not exist", func(t *testing.T) {
+		t.Parallel()
 		// Given a fresh lock path with no prior file
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		sl := NewLocalFlockLock(path)
@@ -111,6 +115,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("creates the lock file's parent directory on demand", func(t *testing.T) {
+		t.Parallel()
 		// Given a lock path under a not-yet-existing nested directory
 		root := t.TempDir()
 		path := filepath.Join(root, "nested", "deeper", ".stacklock")
@@ -130,6 +135,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("blocks then times out when held by a separate instance", func(t *testing.T) {
+		t.Parallel()
 		// Given a lock already held by one instance against a shared path
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		first := NewLocalFlockLock(path)
@@ -228,6 +234,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("populates Holder from the sidecar info file on contention", func(t *testing.T) {
+		t.Parallel()
 		// Given a held lock whose holder wrote a populated LockInfo to the sidecar
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		first := NewLocalFlockLock(path)
@@ -262,6 +269,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("returns a busy error with nil Holder when no sidecar is present", func(t *testing.T) {
+		t.Parallel()
 		// Given a lock file held by an external flock with no sidecar written
 		// (simulates a non-windsor flock holder or a holder that died mid-write)
 		path := filepath.Join(t.TempDir(), ".stacklock")
@@ -287,6 +295,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("writes the holder-info sidecar on acquire and removes it on release", func(t *testing.T) {
+		t.Parallel()
 		// Given an acquired lock
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		sidecar := path + ".info"
@@ -323,6 +332,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("populates PID with os.Getpid when caller passes 0", func(t *testing.T) {
+		t.Parallel()
 		// Given a lock acquired with info.PID unset (the With code path doesn't
 		// always go through NewInfo, so Acquire defends against a zero PID)
 		path := filepath.Join(t.TempDir(), ".stacklock")
@@ -352,6 +362,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("succeeds for a second acquirer after the holder releases", func(t *testing.T) {
+		t.Parallel()
 		// Given a held-then-released lock
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		first := NewLocalFlockLock(path)
@@ -375,6 +386,7 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 	})
 
 	t.Run("aborts the wait when the context is cancelled", func(t *testing.T) {
+		t.Parallel()
 		// Given a held lock and a cancellable context with a long timeout
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		held := NewLocalFlockLock(path)
@@ -408,7 +420,9 @@ func TestLocalFlockLock_Acquire(t *testing.T) {
 }
 
 func TestLocalFlockLock_ReusedInstance(t *testing.T) {
+	t.Parallel()
 	t.Run("produces independent Release closures across sequential Acquires", func(t *testing.T) {
+		t.Parallel()
 		// Given a single localFlockLock instance reused across two Acquires
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		sl := NewLocalFlockLock(path)
@@ -442,7 +456,9 @@ func TestLocalFlockLock_ReusedInstance(t *testing.T) {
 }
 
 func TestLocalFlockLock_Release(t *testing.T) {
+	t.Parallel()
 	t.Run("is idempotent", func(t *testing.T) {
+		t.Parallel()
 		// Given an acquired lock
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		sl := NewLocalFlockLock(path)
@@ -463,7 +479,9 @@ func TestLocalFlockLock_Release(t *testing.T) {
 }
 
 func TestLockBusyError_Error(t *testing.T) {
+	t.Parallel()
 	t.Run("includes the path when holder is unknown", func(t *testing.T) {
+		t.Parallel()
 		// Given a busy error with no holder
 		e := &LockBusyError{Path: "/tmp/x.stacklock"}
 
@@ -477,6 +495,7 @@ func TestLockBusyError_Error(t *testing.T) {
 	})
 
 	t.Run("includes who, PID, and operation when the holder is known", func(t *testing.T) {
+		t.Parallel()
 		// Given a busy error with a populated holder
 		info := newTestLockInfo()
 		info.Who = "ci@runner-7"
@@ -497,7 +516,9 @@ func TestLockBusyError_Error(t *testing.T) {
 }
 
 func TestWith(t *testing.T) {
+	t.Parallel()
 	t.Run("returns an error when runtime is nil", func(t *testing.T) {
+		t.Parallel()
 		// Given a nil runtime
 		// When invoking With
 		err := With(context.Background(), nil, "up", time.Second, func() error { return nil })
@@ -508,6 +529,7 @@ func TestWith(t *testing.T) {
 	})
 
 	t.Run("returns an error when WindsorScratchPath is empty", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with no scratch path populated
 		rt := &runtime.Runtime{}
 
@@ -521,6 +543,7 @@ func TestWith(t *testing.T) {
 	})
 
 	t.Run("invokes fn while holding the lock and returns its nil result", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a usable scratch path
 		rt := newTestRuntime(t)
 		called := false
@@ -541,6 +564,7 @@ func TestWith(t *testing.T) {
 	})
 
 	t.Run("propagates the error returned by fn", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime and an fn that returns a sentinel error
 		rt := newTestRuntime(t)
 		sentinel := errors.New("from fn")
@@ -555,6 +579,7 @@ func TestWith(t *testing.T) {
 	})
 
 	t.Run("releases the lock so a second invocation can re-acquire", func(t *testing.T) {
+		t.Parallel()
 		// Given two sequential invocations against the same scratch path
 		rt := newTestRuntime(t)
 
@@ -570,6 +595,7 @@ func TestWith(t *testing.T) {
 	})
 
 	t.Run("releases the lock when fn returns an error", func(t *testing.T) {
+		t.Parallel()
 		// Given fn that errors out
 		rt := newTestRuntime(t)
 		_ = With(context.Background(), rt, "up", time.Second, func() error { return errors.New("boom") })
@@ -584,6 +610,7 @@ func TestWith(t *testing.T) {
 	})
 
 	t.Run("returns LockBusyError when a peer holds the lock", func(t *testing.T) {
+		t.Parallel()
 		// Given a peer holding the lock against the same scratch path
 		rt := newTestRuntime(t)
 		peer := NewLocalFlockLock(filepath.Join(rt.WindsorScratchPath, stackLockFilename))
@@ -618,7 +645,9 @@ func TestWith(t *testing.T) {
 }
 
 func TestNewInfo(t *testing.T) {
+	t.Parallel()
 	t.Run("populates operation, mode, context, PID, and a non-empty ID", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a context and project root
 		rt := &runtime.Runtime{ContextName: "ctx-A", ProjectRoot: "/some/root"}
 
@@ -650,6 +679,7 @@ func TestNewInfo(t *testing.T) {
 	})
 
 	t.Run("generates distinct IDs across calls", func(t *testing.T) {
+		t.Parallel()
 		// Given the same runtime
 		rt := &runtime.Runtime{ContextName: "ctx", ProjectRoot: "/x"}
 
@@ -669,7 +699,9 @@ func TestNewInfo(t *testing.T) {
 // =============================================================================
 
 func TestHashProjectRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("returns the same hash for the same input", func(t *testing.T) {
+		t.Parallel()
 		// Given the same path twice
 		// When hashing
 		// Then the results match
@@ -679,6 +711,7 @@ func TestHashProjectRoot(t *testing.T) {
 	})
 
 	t.Run("returns different hashes for different inputs", func(t *testing.T) {
+		t.Parallel()
 		// Given two distinct paths
 		// When hashing
 		// Then the results differ
@@ -693,7 +726,9 @@ func TestHashProjectRoot(t *testing.T) {
 // =============================================================================
 
 func TestForRuntime(t *testing.T) {
+	t.Parallel()
 	t.Run("returns a usable lock for a configured runtime", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a scratch path
 		rt := newTestRuntime(t)
 
@@ -710,6 +745,7 @@ func TestForRuntime(t *testing.T) {
 	})
 
 	t.Run("errors when the runtime is nil", func(t *testing.T) {
+		t.Parallel()
 		// When deriving a lock from a nil runtime
 		_, err := ForRuntime(nil)
 
@@ -720,6 +756,7 @@ func TestForRuntime(t *testing.T) {
 	})
 
 	t.Run("errors when the scratch path is empty", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime that has not been configured yet
 		rt := &runtime.Runtime{}
 
@@ -738,7 +775,9 @@ func TestForRuntime(t *testing.T) {
 // =============================================================================
 
 func TestLocalFlockLock_Inspect(t *testing.T) {
+	t.Parallel()
 	t.Run("returns nil when no lock is held", func(t *testing.T) {
+		t.Parallel()
 		// Given a fresh lock path with no sidecar
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		sl := NewLocalFlockLock(path)
@@ -756,6 +795,7 @@ func TestLocalFlockLock_Inspect(t *testing.T) {
 	})
 
 	t.Run("returns the holder recorded in the sidecar", func(t *testing.T) {
+		t.Parallel()
 		// Given a sidecar describing the current holder
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		holder := newTestLockInfo()
@@ -777,6 +817,7 @@ func TestLocalFlockLock_Inspect(t *testing.T) {
 	})
 
 	t.Run("errors when the sidecar is present but corrupt", func(t *testing.T) {
+		t.Parallel()
 		// Given a sidecar with a partial/corrupt write (e.g. a holder killed mid-write)
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		if err := os.WriteFile(path+stackLockInfoSuffix, []byte(`{"id":"orphan`), lockInfoPerm); err != nil {
@@ -802,7 +843,9 @@ func TestLocalFlockLock_Inspect(t *testing.T) {
 // =============================================================================
 
 func TestLocalFlockLock_IsHeld(t *testing.T) {
+	t.Parallel()
 	t.Run("returns false and creates no file when the lock file is absent", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".stacklock")
 
 		held, err := NewLocalFlockLock(path).IsHeld(context.Background())
@@ -816,6 +859,7 @@ func TestLocalFlockLock_IsHeld(t *testing.T) {
 	})
 
 	t.Run("returns false when the lock file exists but no process holds it", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		if err := os.WriteFile(path, nil, lockInfoPerm); err != nil {
 			t.Fatalf("write lock file: %v", err)
@@ -829,6 +873,7 @@ func TestLocalFlockLock_IsHeld(t *testing.T) {
 	})
 
 	t.Run("returns true while another instance holds the lock and false after release", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		release, err := NewLocalFlockLock(path).Acquire(context.Background(), newTestLockInfo(), 0)
 		if err != nil {
@@ -849,6 +894,7 @@ func TestLocalFlockLock_IsHeld(t *testing.T) {
 	})
 
 	t.Run("leaves the lock acquirable after the probe", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		if err := os.WriteFile(path, nil, lockInfoPerm); err != nil {
 			t.Fatalf("write lock file: %v", err)
@@ -867,6 +913,7 @@ func TestLocalFlockLock_IsHeld(t *testing.T) {
 }
 
 func TestLocalFlockLock_ClearStale(t *testing.T) {
+	t.Parallel()
 	staleLock := func(t *testing.T) string {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), ".stacklock")
@@ -878,6 +925,7 @@ func TestLocalFlockLock_ClearStale(t *testing.T) {
 	}
 
 	t.Run("removes the sidecar and keeps the lock file when no process holds the lock", func(t *testing.T) {
+		t.Parallel()
 		path := staleLock(t)
 
 		if err := NewLocalFlockLock(path).ClearStale(context.Background(), "test recovery"); err != nil {
@@ -893,6 +941,7 @@ func TestLocalFlockLock_ClearStale(t *testing.T) {
 	})
 
 	t.Run("removes a corrupt sidecar", func(t *testing.T) {
+		t.Parallel()
 		path := staleLock(t)
 		if err := os.WriteFile(path+stackLockInfoSuffix, []byte(`{"id":"orphan`), lockInfoPerm); err != nil {
 			t.Fatalf("write corrupt sidecar: %v", err)
@@ -908,6 +957,7 @@ func TestLocalFlockLock_ClearStale(t *testing.T) {
 	})
 
 	t.Run("removes a sidecar that has no lock file", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, ".stacklock")
 		NewLocalFlockLock(path).(*localFlockLock).writeHolderInfo(path+stackLockInfoSuffix, newTestLockInfo())
@@ -925,6 +975,7 @@ func TestLocalFlockLock_ClearStale(t *testing.T) {
 	})
 
 	t.Run("is a no-op when the lock directory does not exist", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "missing", ".stacklock")
 
 		if err := NewLocalFlockLock(path).ClearStale(context.Background(), "test"); err != nil {
@@ -936,6 +987,7 @@ func TestLocalFlockLock_ClearStale(t *testing.T) {
 	})
 
 	t.Run("refuses a live holder and leaves every file in place", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		info := newTestLockInfo()
 		release, err := NewLocalFlockLock(path).Acquire(context.Background(), info, 0)
@@ -962,6 +1014,7 @@ func TestLocalFlockLock_ClearStale(t *testing.T) {
 	})
 
 	t.Run("keeps a live holder exclusive after a refused clear", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".stacklock")
 		release, err := NewLocalFlockLock(path).Acquire(context.Background(), newTestLockInfo(), 0)
 		if err != nil {
