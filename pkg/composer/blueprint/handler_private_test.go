@@ -746,7 +746,11 @@ func TestHandler_getConfigValues(t *testing.T) {
 }
 
 func TestLatestStableSemver(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PicksHighestStableSkippingPrereleases", func(t *testing.T) {
+		t.Parallel()
+
 		tag, v, ok := latestStableSemver([]string{"v0.5.0", "v0.6.0", "v0.7.0-rc.1", "not-a-version"})
 		if !ok {
 			t.Fatal("Expected a stable version to be found")
@@ -760,6 +764,8 @@ func TestLatestStableSemver(t *testing.T) {
 	})
 
 	t.Run("FalseWhenOnlyPrereleasesOrJunk", func(t *testing.T) {
+		t.Parallel()
+
 		if _, _, ok := latestStableSemver([]string{"v1.0.0-rc.1", "garbage"}); ok {
 			t.Error("Expected no stable version among prereleases/junk")
 		}

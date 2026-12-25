@@ -140,6 +140,8 @@ func TestComposer_applyCommonSubstitutions(t *testing.T) {
 	})
 
 	t.Run("HandlesNilRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with nil runtime
 		composer := &BaseBlueprintComposer{}
 		blueprint := &blueprintv1alpha1.Blueprint{Substitutions: map[string]string{"KEY": "value"}}
@@ -399,6 +401,8 @@ func TestComposer_mergeLegacySpecialVariables(t *testing.T) {
 	})
 
 	t.Run("HandlesNilRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer with nil runtime
 		composer := &BaseBlueprintComposer{runtime: nil}
 		merged := make(map[string]string)
@@ -1567,7 +1571,11 @@ func TestComposer_applyPerKustomizationSubstitutions(t *testing.T) {
 }
 
 func TestValidPatchTargetNames(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DeduplicatesNameCollidingAcrossBothMaps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain kustomization name that collides with a compiled FluxSystem tier name
 		blueprint := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{
@@ -1589,6 +1597,8 @@ func TestValidPatchTargetNames(t *testing.T) {
 	})
 
 	t.Run("ReturnsPlaceholderWhenNoNamesExist", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no kustomizations or FluxSystem tiers
 		// When building the valid-names list
 		result := validPatchTargetNames(nil, nil)

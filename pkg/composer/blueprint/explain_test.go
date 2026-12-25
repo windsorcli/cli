@@ -59,7 +59,11 @@ func newExplainHandler(bp *blueprintv1alpha1.Blueprint) *blueprint.BaseBlueprint
 // =============================================================================
 
 func TestParseExplainPath(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ParsesTerraformInputPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "terraform.cluster.inputs.cluster_endpoint"
 
 		p, err := blueprint.ParseExplainPath(path)
@@ -79,6 +83,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ParsesKustomizeSubstitutionPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "kustomize.monitoring.substitutions.cluster_domain"
 
 		p, err := blueprint.ParseExplainPath(path)
@@ -98,6 +104,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ParsesKustomizeComponentsPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "kustomize.monitoring.components"
 
 		p, err := blueprint.ParseExplainPath(path)
@@ -117,6 +125,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ParsesConfigMapPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "configMaps.values-common.CONTEXT"
 
 		p, err := blueprint.ParseExplainPath(path)
@@ -136,6 +146,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForEmptyPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := ""
 
 		_, err := blueprint.ParseExplainPath(path)
@@ -146,6 +158,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForMalformedPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "terraform.cluster"
 
 		_, err := blueprint.ParseExplainPath(path)
@@ -159,6 +173,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForUnknownPrefix", func(t *testing.T) {
+		t.Parallel()
+
 		path := "unknown.foo.bar"
 
 		_, err := blueprint.ParseExplainPath(path)
@@ -172,6 +188,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("TrimsWhitespace", func(t *testing.T) {
+		t.Parallel()
+
 		path := "  kustomize.monitoring.components  "
 
 		p, err := blueprint.ParseExplainPath(path)
@@ -185,6 +203,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidTerraformPath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "terraform.cluster.outputs.endpoint"
 
 		_, err := blueprint.ParseExplainPath(path)
@@ -198,6 +218,8 @@ func TestParseExplainPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidKustomizePath", func(t *testing.T) {
+		t.Parallel()
+
 		path := "kustomize.monitoring.foo.bar"
 
 		_, err := blueprint.ParseExplainPath(path)
@@ -222,6 +244,8 @@ func TestParseExplainPath(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.path, func(t *testing.T) {
+			t.Parallel()
+
 			got, err := blueprint.ParseExplainPath(c.path)
 			if err != nil || got != c.want {
 				t.Errorf("expected %+v, got %+v (err=%v)", c.want, got, err)
@@ -234,6 +258,8 @@ func TestParseExplainPath(t *testing.T) {
 
 	for _, path := range []string{"", "terraform", "terraform.net.outputs.x", "kustomize.k.paths.x", "configMaps.only", "unknown.a.b"} {
 		t.Run("Rejects"+path, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := blueprint.ParseExplainPath(path); err == nil {
 				t.Errorf("expected an error for %q", path)
 			}
@@ -242,7 +268,11 @@ func TestParseExplainPath(t *testing.T) {
 }
 
 func TestExplainPath_String(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTerraformInputString", func(t *testing.T) {
+		t.Parallel()
+
 		p := blueprint.ExplainPath{Kind: blueprint.ExplainPathKindTerraformInput, Segment: "cluster", Key: "endpoint"}
 
 		s := p.String()
@@ -253,6 +283,8 @@ func TestExplainPath_String(t *testing.T) {
 	})
 
 	t.Run("ReturnsKustomizeSubstitutionString", func(t *testing.T) {
+		t.Parallel()
+
 		p := blueprint.ExplainPath{Kind: blueprint.ExplainPathKindKustomizeSubstitution, Segment: "monitoring", Key: "domain"}
 
 		s := p.String()
@@ -263,6 +295,8 @@ func TestExplainPath_String(t *testing.T) {
 	})
 
 	t.Run("ReturnsKustomizeComponentsString", func(t *testing.T) {
+		t.Parallel()
+
 		p := blueprint.ExplainPath{Kind: blueprint.ExplainPathKindKustomizeComponents, Segment: "monitoring"}
 
 		s := p.String()
@@ -273,6 +307,8 @@ func TestExplainPath_String(t *testing.T) {
 	})
 
 	t.Run("ReturnsConfigMapString", func(t *testing.T) {
+		t.Parallel()
+
 		p := blueprint.ExplainPath{Kind: blueprint.ExplainPathKindConfigMap, Segment: "values-common", Key: "CONTEXT"}
 
 		s := p.String()
@@ -283,6 +319,8 @@ func TestExplainPath_String(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyStringForUnknownKind", func(t *testing.T) {
+		t.Parallel()
+
 		p := blueprint.ExplainPath{Kind: blueprint.ExplainPathKind(99), Segment: "x", Key: "y"}
 
 		s := p.String()
@@ -295,6 +333,8 @@ func TestExplainPath_String(t *testing.T) {
 
 func TestExplain(t *testing.T) {
 	t.Run("ResolvesLiteralTerraformInput", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with a literal terraform input contribution
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -331,6 +371,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ReturnsNotFoundForAnUnknownFluxTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a flux system
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{{Name: "demo", Install: &blueprintv1alpha1.Kustomization{}}},
@@ -347,6 +389,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesExpressionTerraformInput", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with an expression-derived input
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -387,6 +431,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesDeferredTerraformInput", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with a deferred expression
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -439,6 +485,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesExpressionWithTernary", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression using a ternary conditional
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -480,6 +528,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesExpressionWithRefInCallArg", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression with a function call whose argument is a scope ref
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -518,6 +568,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesExpressionWithLet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression using let that references config
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -556,6 +608,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesExpressionWithScopeRefToMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression that references a scope ref resolving to a map
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -585,6 +639,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExpandScopeRefNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression referencing a path whose root is in scope but path is not set
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -623,6 +679,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExpandScopeRefCycle", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression where a ref's raw value references itself (cycle)
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -671,6 +729,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExpandScopeRefMapWithNestedExpr", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression referencing a ref whose raw value is a map containing nested expressions
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -722,6 +782,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExpandTopLevelConfigBlockMapWithNestedExpr", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression referencing a top-level config block (no dot) whose raw value
 		// is a map containing nested expressions
 		bp := &blueprintv1alpha1.Blueprint{
@@ -789,6 +851,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExpandScopeRefNilValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ref that is in scope but value is nil and no config block
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -824,6 +888,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesKustomizeSubstitution", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with a kustomize substitution contribution
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -854,6 +920,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesKustomizeComponents", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with kustomize components contributions
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -890,6 +958,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExplainResolvesLineFromRealFacetFileForComponents", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real facet YAML file on disk with kustomize components
 		dir := t.TempDir()
 		facetPath := filepath.Join(dir, "facet.yaml")
@@ -935,6 +1005,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExplainResolvesLineFromRealFacetFileForTerraformInput", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real facet YAML file with terraform/inputs
 		dir := t.TempDir()
 		facetPath := filepath.Join(dir, "facet.yaml")
@@ -976,6 +1048,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExplainResolvesNestedConfigKeyLineFromRealFacetFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real facet with config block and nested value map, and config block for the parent key
 		dir := t.TempDir()
 		facetPath := filepath.Join(dir, "facet.yaml")
@@ -1040,6 +1114,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExplainResolvesComponentLineWhenEntryMatchesExpressionPathPrefix", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real facet with components list containing an expression with path-prefix literal
 		dir := t.TempDir()
 		facetPath := filepath.Join(dir, "facet.yaml")
@@ -1081,6 +1157,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesConfigMapValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a composed blueprint containing a configMap
 		bp := &blueprintv1alpha1.Blueprint{
 			ConfigMaps: map[string]map[string]string{
@@ -1108,6 +1186,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForMissingComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with an empty composed blueprint
 		bp := &blueprintv1alpha1.Blueprint{}
 		h := setupExplainHandler(t, bp, nil, nil, nil)
@@ -1122,6 +1202,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenBlueprintNotComposed", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with no composed blueprint
 		h := setupExplainHandler(t, nil, nil, nil, nil)
 
@@ -1135,6 +1217,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("MarksEffectiveContributor", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with two contributions where the second replaces the first
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1180,6 +1264,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesTerraformInputWithNestedKey", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with a terraform input using a dotted key path
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1204,6 +1290,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesTerraformInputWithMapValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with a terraform input whose value is a map
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1228,6 +1316,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesKustomizeComponentsWithExpressionDerivedEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector where a resolved component came from an expression
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -1262,6 +1352,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesKustomizeComponentsWithUnmatchedEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector where one resolved component has no matching contribution
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -1302,6 +1394,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ExplainWithNoTraceCollector", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler whose trace collector is not set
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1320,6 +1414,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForMissingKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a blueprint that has no kustomizations
 		bp := &blueprintv1alpha1.Blueprint{}
 		h := setupExplainHandler(t, bp, nil, nil, nil)
@@ -1334,6 +1430,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("KustomizationWithNilSubstitutions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a kustomization that has nil substitutions
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -1358,6 +1456,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("KustomizationSubstitutionKeyMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a kustomization whose substitutions omit the requested key
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -1382,6 +1482,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ConfigMapNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a blueprint that has no such configMap
 		bp := &blueprintv1alpha1.Blueprint{
 			ConfigMaps: map[string]map[string]string{"other": {}},
@@ -1398,6 +1500,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ConfigMapKeyNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a configMap that does not contain the key
 		bp := &blueprintv1alpha1.Blueprint{
 			ConfigMaps: map[string]map[string]string{
@@ -1416,6 +1520,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("TerraformComponentHasNoInputs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a terraform component that has nil inputs
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1434,6 +1540,8 @@ func TestExplain(t *testing.T) {
 	})
 
 	t.Run("ResolvesNestedConfigLineWhenScopeRefIsDeeperThanConfigBlock", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expression that references a nested config path and config blocks only have the parent key
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{

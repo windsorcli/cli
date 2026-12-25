@@ -118,7 +118,11 @@ func contribute(c *blueprint.DefaultTraceCollector, composedPath, path, value st
 // =============================================================================
 
 func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
+	t.Parallel()
+
 	t.Run("KeepsAKeyThatAComposedInputReads", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an input that reads the parent map of a key through a function
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.tag", path, "${get(images.tags, 'agent') ?? ''}")
@@ -134,6 +138,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("RemovesAValueOfABlockThatIsNotActive", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a reference to a block name that has an active and an inactive block
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.tag", path, "${images.tags.agent}")
@@ -149,6 +155,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("RemovesAKeyThatNoComposedValueReads", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed value that reads another block
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.tag", path, "${images.tags.agent}")
@@ -164,6 +172,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("FollowsAReferenceThroughAnotherConfigKey", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an input that reads a key whose expression reads the tagged key
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.version", path, "${talos.version}")
@@ -179,6 +189,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsAKeyWhenALaterBlockSetsOtherKeys", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a later block with the same name that sets a different key
 		c, path := usageCollector(t)
 		c.RecordConfigBlock("config.images", blueprint.ConfigBlockRecord{FacetPath: "/other.yaml", RawValue: map[string]any{"tags": map[string]any{"other": "x"}}})
@@ -195,6 +207,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("RemovesAValueThatALaterActiveBlockOverrides", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two active blocks with the same name, and a final value from the later block
 		c, path := usageCollector(t)
 		c.RecordConfigBlock("config.images", blueprint.ConfigBlockRecord{FacetPath: path, RawValue: map[string]any{"tags": map[string]any{"agent": "develop"}}})
@@ -212,6 +226,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsAValueThatTheOperatorOverrides", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a final value that no block sets
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.tag", path, "${images.tags.agent}")
@@ -227,6 +243,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsAKeyThatADeferredExpressionReads", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an input that combines a config key with a terraform output
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.tag", path, "${images.tags.agent + terraform_output('cluster', 'id')}")
@@ -242,6 +260,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsAKeyThatABlueprintFileReads", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint file value that reads the key
 		c, path := usageCollector(t)
 		c.RecordBlueprintValue(map[string]any{"tag": "${images.tags.agent}"})
@@ -257,6 +277,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("IgnoresAReferenceOfADisabledComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a disabled component that reads the key
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/off.inputs.tag", path, "${images.tags.agent}")
@@ -272,6 +294,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsEachDirectContributionOfAnEnabledEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a contribution for each kind of composed value
 		c, path := usageCollector(t)
 		cases := map[string]string{
@@ -298,6 +322,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("RemovesADirectValueWithNoContribution", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet entry that composition did not include
 		c, path := usageCollector(t)
 		c.Finalize(usageBlueprint(), nil, "")
@@ -312,6 +338,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsEveryValueWhenAnExpressionDoesNotParse", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed value that does not parse
 		c, path := usageCollector(t)
 		contribute(c, "terraform.cluster/talos.inputs.bad", path, "${images +}")
@@ -327,6 +355,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("KeepsAValueOnALineThatItCannotMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a value inside a list below a config key
 		c, path := usageCollector(t)
 		c.Finalize(usageBlueprint(), nil, "")
@@ -341,6 +371,8 @@ func TestDefaultTraceCollector_UnusedFacetValue(t *testing.T) {
 	})
 
 	t.Run("IgnoresAFileThatIsNotAFacet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a file that composition did not load as a facet
 		c, _ := usageCollector(t)
 		c.Finalize(usageBlueprint(), nil, "")

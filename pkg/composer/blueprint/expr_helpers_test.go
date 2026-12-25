@@ -14,6 +14,8 @@ import (
 
 func TestEvaluateWithOrigins(t *testing.T) {
 	t.Run("UsesSubKeyOriginsForDeepMergedInputMaps", func(t *testing.T) {
+		t.Parallel()
+
 		facetPathByKey := make(map[string]string)
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
 		mockEvaluator.EvaluateMapFunc = func(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error) {

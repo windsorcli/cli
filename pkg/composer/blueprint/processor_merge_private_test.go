@@ -19,6 +19,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	processor := NewBlueprintProcessor(mocks.Runtime)
 
 	t.Run("ReplacesWhenNewStrategyHasHigherPrecedence", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -46,6 +48,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("PreMergesWhenBothHaveMergeStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -77,6 +81,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("IgnoresWhenNewStrategyHasLowerPrecedence", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with replace strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -104,6 +110,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("ReplacesWhenBothHaveReplaceStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with replace strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -134,6 +142,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("ReplacesWhenNewHasHigherOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with replace strategy and ordinal 0
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -166,6 +176,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("IgnoresWhenNewHasLowerOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 100
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -198,6 +210,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("MergesAdditivelyWhenNewHasLowerOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy, ordinal 100, a dependency, and a scalar
 		// field set
 		parallelism := 10
@@ -241,6 +255,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("UsesStrategyPrecedenceWhenOrdinalsEqual", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 50
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -270,6 +286,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("PreservesOrdinalInMergedResult", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 25
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -296,6 +314,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -323,6 +343,8 @@ func TestProcessor_updateTerraformComponentEntry(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidStrategyEvenWithHigherOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 0
 		entries := map[string]*blueprintv1alpha1.ConditionalTerraformComponent{
 			"vpc": {
@@ -357,6 +379,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	processor := NewBlueprintProcessor(mocks.Runtime)
 
 	t.Run("ReplacesWhenNewStrategyHasHigherPrecedence", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -384,6 +408,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("PreMergesWhenBothHaveMergeStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -411,6 +437,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("IgnoresWhenNewStrategyHasLowerPrecedence", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with replace strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -438,6 +466,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("ReplacesWhenBothHaveReplaceStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with replace strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -468,6 +498,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("ReplacesWhenNewHasHigherOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with replace strategy and ordinal 0
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -500,6 +532,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("IgnoresWhenNewHasLowerOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 100
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -532,6 +566,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("MergesAdditivelyWhenNewHasLowerOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy, ordinal 100, an existing component, and
 		// a scalar field set
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
@@ -574,6 +610,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("UsesStrategyPrecedenceWhenOrdinalsEqual", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 50
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -603,6 +641,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("PreservesOrdinalInMergedResult", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 25
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -629,6 +669,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -653,6 +695,8 @@ func TestProcessor_updateKustomizationEntry(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidStrategyEvenWithHigherOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 0
 		entries := map[string]*blueprintv1alpha1.ConditionalKustomization{
 			"app": {
@@ -796,6 +840,8 @@ func TestProcessor_updateFluxSystemEntry(t *testing.T) {
 	processor := NewBlueprintProcessor(mocks.Runtime)
 
 	t.Run("ReplacesWhenNewHasHigherOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry at ordinal 100
 		entries := map[string]*blueprintv1alpha1.FluxSystem{
 			"cni": {
@@ -826,6 +872,8 @@ func TestProcessor_updateFluxSystemEntry(t *testing.T) {
 	})
 
 	t.Run("MergesAdditivelyWhenNewHasLowerOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry at ordinal 200 with an install component and a scalar field set
 		existingTimeout := &blueprintv1alpha1.DurationString{Duration: 5 * time.Minute}
 		entries := map[string]*blueprintv1alpha1.FluxSystem{
@@ -869,6 +917,8 @@ func TestProcessor_updateFluxSystemEntry(t *testing.T) {
 	})
 
 	t.Run("IgnoresReplaceWhenNewHasLowerOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry at ordinal 200
 		entries := map[string]*blueprintv1alpha1.FluxSystem{
 			"cni": {
@@ -897,6 +947,8 @@ func TestProcessor_updateFluxSystemEntry(t *testing.T) {
 	})
 
 	t.Run("UsesStrategyPrecedenceWhenOrdinalsEqual", func(t *testing.T) {
+		t.Parallel()
+
 		// Given existing entry with merge strategy and ordinal 50
 		entries := map[string]*blueprintv1alpha1.FluxSystem{
 			"cni": {
@@ -924,6 +976,8 @@ func TestProcessor_updateFluxSystemEntry(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		entries := map[string]*blueprintv1alpha1.FluxSystem{
 			"cni": {Name: "cni", Ordinal: intPtr(100)},
 		}
@@ -941,6 +995,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	processor := NewBlueprintProcessor(mocks.Runtime)
 
 	t.Run("AppliesRemovalsToTargetEntries", func(t *testing.T) {
+		t.Parallel()
+
 		// Given target entries and collected removals that name some of their fields
 		target := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -981,6 +1037,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	})
 
 	t.Run("AppliesReplaceStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given collected components with replace strategy
 		target := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1011,6 +1069,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	})
 
 	t.Run("AppliesMergeStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given collected components with merge strategy
 		target := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1041,6 +1101,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyStrategyAsMerge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given collected components with empty strategy
 		target := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1068,6 +1130,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	})
 
 	t.Run("HandlesKustomizationStrategies", func(t *testing.T) {
+		t.Parallel()
+
 		// Given collected kustomizations with different strategies
 		target := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -1098,6 +1162,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	})
 
 	t.Run("HandlesMultipleComponentsWithDifferentStrategies", func(t *testing.T) {
+		t.Parallel()
+
 		// Given multiple components with different strategies
 		target := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1134,6 +1200,8 @@ func TestProcessor_applyCollectedComponents(t *testing.T) {
 	})
 
 	t.Run("AppliesStrategiesInCorrectOrder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a component that will be merged, then replaced, then have fields removed
 		target := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1665,7 +1733,11 @@ func TestProcessor_PostProcessingConditionEvaluation(t *testing.T) {
 }
 
 func TestStrategyPrecedence(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsCorrectPrecedenceForRemove", func(t *testing.T) {
+		t.Parallel()
+
 		prec := strategyPrecedence["remove"]
 		if prec != 3 {
 			t.Errorf("Expected precedence 3 for remove, got %d", prec)
@@ -1673,6 +1745,8 @@ func TestStrategyPrecedence(t *testing.T) {
 	})
 
 	t.Run("ReturnsCorrectPrecedenceForReplace", func(t *testing.T) {
+		t.Parallel()
+
 		prec := strategyPrecedence["replace"]
 		if prec != 2 {
 			t.Errorf("Expected precedence 2 for replace, got %d", prec)
@@ -1680,6 +1754,8 @@ func TestStrategyPrecedence(t *testing.T) {
 	})
 
 	t.Run("ReturnsCorrectPrecedenceForMerge", func(t *testing.T) {
+		t.Parallel()
+
 		prec := strategyPrecedence["merge"]
 		if prec != 1 {
 			t.Errorf("Expected precedence 1 for merge, got %d", prec)
@@ -1687,6 +1763,8 @@ func TestStrategyPrecedence(t *testing.T) {
 	})
 
 	t.Run("ReturnsZeroForUnknownStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		prec := strategyPrecedence["unknown"]
 		if prec != 0 {
 			t.Errorf("Expected precedence 0 for unknown, got %d", prec)
@@ -1694,6 +1772,8 @@ func TestStrategyPrecedence(t *testing.T) {
 	})
 
 	t.Run("ReturnsZeroForEmptyStrategy", func(t *testing.T) {
+		t.Parallel()
+
 		prec := strategyPrecedence[""]
 		if prec != 0 {
 			t.Errorf("Expected precedence 0 for empty, got %d", prec)

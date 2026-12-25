@@ -14,6 +14,8 @@ import (
 // =============================================================================
 
 func TestOrderLoadersByDependency(t *testing.T) {
+	t.Parallel()
+
 	// newLoader builds a mock loader named `name` whose blueprint lists `deps` as sources.
 	newLoader := func(name string, deps ...string) BlueprintLoader {
 		sources := make([]blueprintv1alpha1.Source, 0, len(deps))
@@ -41,6 +43,8 @@ func TestOrderLoadersByDependency(t *testing.T) {
 	}
 
 	t.Run("DependencyBeforeDependent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a chain where user lists core+consumer and consumer lists core
 		core := newLoader("core")
 		consumer := newLoader("consumer", "core")
@@ -57,6 +61,8 @@ func TestOrderLoadersByDependency(t *testing.T) {
 	})
 
 	t.Run("IndependentSourcesAreDeterministicWithUserLast", func(t *testing.T) {
+		t.Parallel()
+
 		// Given independent sources and a user loader with no sources
 		got := order([]BlueprintLoader{newLoader("zeta"), newLoader("user"), newLoader("alpha")})
 
@@ -68,6 +74,8 @@ func TestOrderLoadersByDependency(t *testing.T) {
 	})
 
 	t.Run("ForcesUserLoaderLastByGivenName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a user loader whose name is not the literal "user"
 		loaders := []BlueprintLoader{newLoader("zeta"), newLoader("overlay"), newLoader("alpha")}
 		names := make(map[BlueprintLoader]string, len(loaders))
@@ -90,6 +98,8 @@ func TestOrderLoadersByDependency(t *testing.T) {
 	})
 
 	t.Run("CycleFallsBackToStableOrderWithoutDroppingLoaders", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a dependency cycle a->b->a
 		a := newLoader("a", "b")
 		b := newLoader("b", "a")
@@ -105,6 +115,8 @@ func TestOrderLoadersByDependency(t *testing.T) {
 	})
 
 	t.Run("IgnoresEdgesToUnknownSources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a source that lists a dependency not present among the loaders
 		got := order([]BlueprintLoader{newLoader("only", "missing")})
 
@@ -116,6 +128,8 @@ func TestOrderLoadersByDependency(t *testing.T) {
 }
 
 func TestCompositionOrder(t *testing.T) {
+	t.Parallel()
+
 	newLoader := func(name string, deps ...string) BlueprintLoader {
 		sources := make([]blueprintv1alpha1.Source, 0, len(deps))
 		for _, d := range deps {
@@ -137,6 +151,8 @@ func TestCompositionOrder(t *testing.T) {
 	}
 
 	t.Run("SourceMergesAfterItsDependencyWithoutUserBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a template that lists core and no user blueprint, in every input order
 		core := newLoader("core")
 		template := newLoader("template", "core")
@@ -154,6 +170,8 @@ func TestCompositionOrder(t *testing.T) {
 	})
 
 	t.Run("InitializersFirstAndUserBlueprintLast", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an initializer, a source, and a user blueprint
 		init := newLoader("init")
 		core := newLoader("core")

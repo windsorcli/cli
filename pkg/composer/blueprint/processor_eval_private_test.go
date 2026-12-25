@@ -852,7 +852,11 @@ func TestProcessor_evaluateIntegerExpression(t *testing.T) {
 }
 
 func TestFormatRequirementsError(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PathsListedAlphabetically", func(t *testing.T) {
+		t.Parallel()
+
 		pending := map[string]facetRequirementMisses{
 			"a": {Misses: []requirementBlockMiss{
 				{Paths: []string{"cluster.name"}},
@@ -873,6 +877,8 @@ func TestFormatRequirementsError(t *testing.T) {
 	})
 
 	t.Run("DuplicatePathAcrossFacetsRendersOnce", func(t *testing.T) {
+		t.Parallel()
+
 		pending := map[string]facetRequirementMisses{
 			"a": {Misses: []requirementBlockMiss{
 				{Paths: []string{"aws.region"}},
@@ -888,6 +894,8 @@ func TestFormatRequirementsError(t *testing.T) {
 	})
 
 	t.Run("NotesSectionRendersAuthorMessage", func(t *testing.T) {
+		t.Parallel()
+
 		pending := map[string]facetRequirementMisses{
 			"obs": {Misses: []requirementBlockMiss{
 				{Message: "See docs/obs.", Paths: []string{"observability.token"}},
@@ -903,6 +911,8 @@ func TestFormatRequirementsError(t *testing.T) {
 	})
 
 	t.Run("NotesSectionOmittedWhenNoMessages", func(t *testing.T) {
+		t.Parallel()
+
 		pending := map[string]facetRequirementMisses{
 			"a": {Misses: []requirementBlockMiss{
 				{Paths: []string{"cluster.name"}},
@@ -915,6 +925,8 @@ func TestFormatRequirementsError(t *testing.T) {
 	})
 
 	t.Run("ErrorDoesNotMentionFacet", func(t *testing.T) {
+		t.Parallel()
+
 		pending := map[string]facetRequirementMisses{
 			"facet-name-here": {Misses: []requirementBlockMiss{
 				{Paths: []string{"cluster.name"}},
@@ -928,25 +940,35 @@ func TestFormatRequirementsError(t *testing.T) {
 }
 
 func TestCombineConditions(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NoPartsYieldsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		if got := combineConditions(); got != "" {
 			t.Errorf("Expected empty, got %q", got)
 		}
 	})
 
 	t.Run("AllEmptyYieldsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		if got := combineConditions("", "  ", ""); got != "" {
 			t.Errorf("Expected empty, got %q", got)
 		}
 	})
 
 	t.Run("SingleNonEmptyReturnsItTrimmed", func(t *testing.T) {
+		t.Parallel()
+
 		if got := combineConditions("", "platform == 'aws'", ""); got != "platform == 'aws'" {
 			t.Errorf("Unexpected: %q", got)
 		}
 	})
 
 	t.Run("MultipleNonEmptyJoinedWithAnd", func(t *testing.T) {
+		t.Parallel()
+
 		got := combineConditions("platform == 'aws'", "cluster.driver == 'eks'", "dns.public_domain != ''")
 		want := "platform == 'aws' && cluster.driver == 'eks' && dns.public_domain != ''"
 		if got != want {
@@ -955,6 +977,8 @@ func TestCombineConditions(t *testing.T) {
 	})
 
 	t.Run("MixedEmptyAndNonEmptyDropsEmpties", func(t *testing.T) {
+		t.Parallel()
+
 		got := combineConditions("platform == 'aws'", "", "cni.driver == 'cilium'")
 		want := "platform == 'aws' && cni.driver == 'cilium'"
 		if got != want {

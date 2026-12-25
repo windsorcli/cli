@@ -12,6 +12,8 @@ import (
 
 func TestProcessor_mergeHelpers(t *testing.T) {
 	t.Run("deepMergeMapMergesNestedMaps", func(t *testing.T) {
+		t.Parallel()
+
 		base := map[string]any{"a": 1, "b": map[string]any{"x": 10}}
 		overlay := map[string]any{"b": map[string]any{"y": 20}, "c": 3}
 		out := deepMergeMap(base, overlay)
@@ -31,6 +33,8 @@ func TestProcessor_mergeHelpers(t *testing.T) {
 	})
 
 	t.Run("MergeScopeMapsDeepMergesSameBlockName", func(t *testing.T) {
+		t.Parallel()
+
 		globalScope := map[string]any{
 			"talos": map[string]any{"controlplanes": []any{"cp0"}, "workers": []any{"w0"}},
 		}
@@ -49,6 +53,8 @@ func TestProcessor_mergeHelpers(t *testing.T) {
 	})
 
 	t.Run("OperatorOverlayConfigBlocksBuildsAnEntryForACollidingName", func(t *testing.T) {
+		t.Parallel()
+
 		globalScope := map[string]any{
 			"cluster": map[string]any{"controlplanes": map[string]any{"cpu": 7}},
 		}
@@ -72,6 +78,8 @@ func TestProcessor_mergeHelpers(t *testing.T) {
 	})
 
 	t.Run("OperatorOverlayConfigBlocksSkipsNamesAbsentFromGlobalScope", func(t *testing.T) {
+		t.Parallel()
+
 		globalScope := map[string]any{
 			"cluster": map[string]any{"controlplanes": map[string]any{"cpu": 7}},
 		}
@@ -86,12 +94,16 @@ func TestProcessor_mergeHelpers(t *testing.T) {
 	})
 
 	t.Run("OperatorOverlayConfigBlocksHandlesNilGlobalScope", func(t *testing.T) {
+		t.Parallel()
+
 		if incoming := operatorOverlayConfigBlocks(nil, map[string]any{"cluster": map[string]any{"cpu": 3}}); incoming != nil {
 			t.Errorf("Expected nil for nil globalScope, got %v", incoming)
 		}
 	})
 
 	t.Run("OperatorOverlayConfigBlocksHandlesEmptyOverlay", func(t *testing.T) {
+		t.Parallel()
+
 		globalScope := map[string]any{"cluster": map[string]any{"cpu": 7}}
 		if incoming := operatorOverlayConfigBlocks(globalScope, nil); incoming != nil {
 			t.Errorf("Expected nil for an empty overlay, got %v", incoming)

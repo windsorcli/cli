@@ -11,7 +11,11 @@ import (
 // =============================================================================
 
 func TestHandler_deriveConfigMapDeferredPaths(t *testing.T) {
+	t.Parallel()
+
 	t.Run("MarksConfigMapEntriesContainingDeferredPlaceholder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a composed blueprint containing deferred ConfigMap values
 		handler := &BaseBlueprintHandler{
 			deferredPaths: map[string]bool{
@@ -47,6 +51,8 @@ func TestHandler_deriveConfigMapDeferredPaths(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenNilBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with no composed blueprint
 		handler := &BaseBlueprintHandler{}
 
@@ -61,6 +67,8 @@ func TestHandler_deriveConfigMapDeferredPaths(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenNoConfigMaps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with a composed blueprint but no ConfigMaps
 		handler := &BaseBlueprintHandler{
 			composedBlueprint: &blueprintv1alpha1.Blueprint{},

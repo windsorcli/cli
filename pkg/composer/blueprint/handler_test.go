@@ -100,12 +100,9 @@ func setDevModeMocks(mocks *HandlerTestMocks, projectRoot string) {
 	mocks.Runtime.ProjectRoot = projectRoot
 }
 
-// setTestCliVersion temporarily overrides constants.Version for the duration of the calling test,
-// restoring the original value via t.Cleanup. constants.Version is process-global, not per-test
-// state — any test using this helper, and any sibling subtest in this package that reads
-// constants.Version, MUST NOT run under t.Parallel(); a parallel subtest would race this mutation
-// against concurrent reads (or another parallel mutation). This package has no t.Parallel() calls
-// today; if one is ever added, audit for this helper's callers first.
+// setTestCliVersion sets constants.Version for the calling test and restores it with t.Cleanup.
+// constants.Version is process-global state. A test that calls this helper must not call
+// t.Parallel(), and its parent tests must not call t.Parallel().
 func setTestCliVersion(t *testing.T, v string) {
 	t.Helper()
 	original := constants.Version
@@ -2308,7 +2305,11 @@ func TestHandler_GenerateResolved(t *testing.T) {
 }
 
 func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NoDeferredPaths", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		if handler.DeferredSubstitutionsInScope(map[string]bool{"my-app": true}) {
 			t.Error("Expected false for no deferred paths")
@@ -2316,6 +2317,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("KustomizationInScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"kustomize.my-app.substitutions.cert": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{"my-app": true}) {
@@ -2324,6 +2327,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("KustomizationOutOfScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"kustomize.other-app.substitutions.cert": true})
 		if handler.DeferredSubstitutionsInScope(map[string]bool{"my-app": true}) {
@@ -2332,6 +2337,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("NamePrefixCollisionDoesNotFalsePositive", func(t *testing.T) {
+		t.Parallel()
+
 		// A kustomization named "my-app-2" must not match scope {"my-app"} via a bare
 		// string-prefix check on the raw path.
 		handler := &blueprint.BaseBlueprintHandler{}
@@ -2342,6 +2349,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("GlobalConfigMapAlwaysInScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"configmaps.shared.cert": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{}) {
@@ -2350,6 +2359,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("GlobalSubstitutionAlwaysInScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"substitutions.tenant_id": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{}) {
@@ -2358,6 +2369,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("UnrecognizedPrefixIgnored", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"messages.0": true})
 		if handler.DeferredSubstitutionsInScope(map[string]bool{"my-app": true}) {
@@ -2366,6 +2379,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("FluxInstallTierInScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"flux.database.install.substitutions.cert": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{"database-install": true}) {
@@ -2374,6 +2389,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("FluxResourcesTierInScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"flux.database.resources.substitutions.crossplane_gcp_service_account_email": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{"database-resources": true}) {
@@ -2382,6 +2399,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("FluxResourcesVariantTierInScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"flux.database.resources-primary.substitutions.cert": true})
 		if !handler.DeferredSubstitutionsInScope(map[string]bool{"database-resources-primary": true}) {
@@ -2390,6 +2409,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("FluxConfigMapInScopeWithFirstTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a deferred ConfigMap data key of a system whose first tier is its install tier
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
@@ -2412,6 +2433,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("FluxConfigMapOutOfScopeWhenSystemUnknown", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a deferred ConfigMap data key of a system that the composed blueprint does not have
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{})
@@ -2425,6 +2448,8 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 	})
 
 	t.Run("FluxTierOutOfScope", func(t *testing.T) {
+		t.Parallel()
+
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"flux.database.install.substitutions.cert": true})
 		if handler.DeferredSubstitutionsInScope(map[string]bool{"other-install": true}) {
@@ -2434,7 +2459,11 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 }
 
 func TestIsDowngrade(t *testing.T) {
+	t.Parallel()
+
 	t.Run("TrueWhenTargetTagIsOlderInSameRepo", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a target that pins an older semver than the previous ref of the same repository
 		// When comparing them
 		// Then it is reported as a downgrade
@@ -2444,6 +2473,8 @@ func TestIsDowngrade(t *testing.T) {
 	})
 
 	t.Run("FalseWhenTargetTagIsNewer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a target that pins a newer semver
 		// When comparing them
 		// Then it is not a downgrade
@@ -2453,6 +2484,8 @@ func TestIsDowngrade(t *testing.T) {
 	})
 
 	t.Run("FalseWhenTagsAreEqual", func(t *testing.T) {
+		t.Parallel()
+
 		// Given identical tags
 		// When comparing them
 		// Then it is not a downgrade
@@ -2462,6 +2495,8 @@ func TestIsDowngrade(t *testing.T) {
 	})
 
 	t.Run("FalseWhenRepositoriesDiffer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a target that points at a different repository, even at a lower tag
 		// When comparing them
 		// Then it is a re-source, not an ordered downgrade
@@ -2471,6 +2506,8 @@ func TestIsDowngrade(t *testing.T) {
 	})
 
 	t.Run("FalseWhenEitherTagIsNotSemver", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ref pinned to a branch or mutable tag rather than a semver
 		// When comparing them
 		// Then the change is not ordered and not a downgrade
@@ -2483,6 +2520,8 @@ func TestIsDowngrade(t *testing.T) {
 	})
 
 	t.Run("FalseWhenEitherURLIsNotOCI", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ref that is not a parseable OCI reference
 		// When comparing them
 		// Then no regression can be asserted

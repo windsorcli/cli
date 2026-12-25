@@ -13,7 +13,11 @@ import (
 // =============================================================================
 
 func TestNewMockBlueprintHandler(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesMockHandler", func(t *testing.T) {
+		t.Parallel()
+
 		// When creating a new mock handler
 		mock := blueprint.NewMockBlueprintHandler()
 
@@ -29,7 +33,11 @@ func TestNewMockBlueprintHandler(t *testing.T) {
 // =============================================================================
 
 func TestMockBlueprintHandler_LoadBlueprint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock without LoadBlueprintFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 
@@ -43,6 +51,8 @@ func TestMockBlueprintHandler_LoadBlueprint(t *testing.T) {
 	})
 
 	t.Run("CallsFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock with LoadBlueprintFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 		called := false
@@ -61,6 +71,8 @@ func TestMockBlueprintHandler_LoadBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorFromFunc", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock with LoadBlueprintFunc that returns error
 		mock := blueprint.NewMockBlueprintHandler()
 		mock.LoadBlueprintFunc = func(urls ...string) error {
@@ -78,7 +90,11 @@ func TestMockBlueprintHandler_LoadBlueprint(t *testing.T) {
 }
 
 func TestMockBlueprintHandler_Write(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock without WriteFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 
@@ -92,6 +108,8 @@ func TestMockBlueprintHandler_Write(t *testing.T) {
 	})
 
 	t.Run("CallsFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock with WriteFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 		called := false
@@ -111,7 +129,11 @@ func TestMockBlueprintHandler_Write(t *testing.T) {
 }
 
 func TestMockBlueprintHandler_GetTerraformComponents(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsEmptySliceWhenFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock without GetTerraformComponentsFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 
@@ -128,6 +150,8 @@ func TestMockBlueprintHandler_GetTerraformComponents(t *testing.T) {
 	})
 
 	t.Run("CallsFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock with GetTerraformComponentsFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 		mock.GetTerraformComponentsFunc = func() []blueprintv1alpha1.TerraformComponent {
@@ -145,7 +169,11 @@ func TestMockBlueprintHandler_GetTerraformComponents(t *testing.T) {
 }
 
 func TestMockBlueprintHandler_Generate(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock without GenerateFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 
@@ -159,6 +187,8 @@ func TestMockBlueprintHandler_Generate(t *testing.T) {
 	})
 
 	t.Run("CallsFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock with GenerateFunc set
 		mock := blueprint.NewMockBlueprintHandler()
 		mock.GenerateFunc = func() *blueprintv1alpha1.Blueprint {

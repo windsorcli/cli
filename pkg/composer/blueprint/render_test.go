@@ -13,7 +13,11 @@ import (
 // =============================================================================
 
 func TestRenderForDisplay(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsResourceUnchangedWhenRawMode", func(t *testing.T) {
+		t.Parallel()
+
 		bp := &blueprintv1alpha1.Blueprint{
 			Substitutions: map[string]string{"key": "${unresolved}"},
 		}
@@ -25,6 +29,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("ReturnsResourceUnchangedWhenNoDeferredPaths", func(t *testing.T) {
+		t.Parallel()
+
 		bp := &blueprintv1alpha1.Blueprint{
 			Substitutions: map[string]string{"key": "${unresolved}"},
 		}
@@ -36,6 +42,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("ClearsMessagesRegardlessOfRawOrDeferredPaths", func(t *testing.T) {
+		t.Parallel()
+
 		newBlueprint := func() *blueprintv1alpha1.Blueprint {
 			return &blueprintv1alpha1.Blueprint{
 				Messages: []blueprintv1alpha1.Message{
@@ -54,6 +62,8 @@ func TestRenderForDisplay(t *testing.T) {
 		}
 		for name, tc := range cases {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
 				result := blueprint.RenderForDisplay(newBlueprint(), tc.raw, tc.deferredPaths)
 				got := result.(*blueprintv1alpha1.Blueprint)
 				if got.Messages != nil {
@@ -64,6 +74,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("RewritesDeferredTopLevelSubstitutionToPlaceholder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a deferred top-level substitution
 		bp := &blueprintv1alpha1.Blueprint{
 			Substitutions: map[string]string{
@@ -87,6 +99,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("RewritesDeferredConfigMapEntryToPlaceholder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a deferred ConfigMap entry
 		bp := &blueprintv1alpha1.Blueprint{
 			ConfigMaps: map[string]map[string]string{
@@ -112,6 +126,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("RewritesDeferredFluxSystemInstallAndResourcesSubstitutionsToPlaceholder", func(t *testing.T) {
+		t.Parallel()
+
 		// Two resources variants share a substitution key name; only "internal"'s is deferred.
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{
@@ -170,6 +186,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("RewritesDeferredFluxSystemConfigMapDataToPlaceholder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system ConfigMap with one deferred data key and one resolved data key
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{{
@@ -195,6 +213,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("DoesNotMutateOriginalBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a deferred substitution
 		bp := &blueprintv1alpha1.Blueprint{
 			Substitutions: map[string]string{"private_dns": "${dns.private}"},
@@ -211,6 +231,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("ReplacesDeferredValuesAndDropsMessages", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a deferred input, a deferred substitution, and a message
 		bp := &blueprintv1alpha1.Blueprint{
 			Messages:            []blueprintv1alpha1.Message{{Text: "note"}},
@@ -235,6 +257,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("KeepsDeferredExpressionsWhenRaw", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a deferred input
 		bp := &blueprintv1alpha1.Blueprint{TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Name: "c", Path: "c", Inputs: map[string]any{"vpc": "${x}"}}}}
 
@@ -248,6 +272,8 @@ func TestRenderForDisplay(t *testing.T) {
 	})
 
 	t.Run("PassesOtherTypesThrough", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a value that is not a blueprint or kustomization
 		value := map[string]string{"a": "b"}
 
@@ -262,6 +288,8 @@ func TestRenderForDisplay(t *testing.T) {
 }
 
 func TestCollapseLongStrings(t *testing.T) {
+	t.Parallel()
+
 	lines := func(n int) string {
 		s := ""
 		for i := 0; i < n; i++ {
@@ -271,6 +299,8 @@ func TestCollapseLongStrings(t *testing.T) {
 	}
 
 	t.Run("ReplacesLongStringsInNestedInputs", func(t *testing.T) {
+		t.Parallel()
+
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{{
 				Path: "cluster",
@@ -295,6 +325,8 @@ func TestCollapseLongStrings(t *testing.T) {
 	})
 
 	t.Run("PassesNonPointerResourceThrough", func(t *testing.T) {
+		t.Parallel()
+
 		if got := blueprint.CollapseLongStrings("text"); got != "text" {
 			t.Errorf("Expected unchanged resource, got %v", got)
 		}

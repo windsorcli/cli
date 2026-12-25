@@ -15,7 +15,11 @@ import (
 // =============================================================================
 
 func TestValidateComposedBlueprint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NilBlueprintIsAccepted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil blueprint (e.g. LoadBlueprint never ran)
 		// When validation runs
 		// Then no error is returned — there is nothing to validate yet
@@ -25,6 +29,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("BlueprintWithoutBackendFieldIsAccepted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint that omits the Backend field — the "external backend" case,
 		// where every component uses the configured terraform.backend.* directly.
 		bp := &blueprintv1alpha1.Blueprint{
@@ -40,6 +46,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("BackendResolvesToDeclaredComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given Blueprint.Backend names a component that exists in TerraformComponents
 		bp := &blueprintv1alpha1.Blueprint{
 			Backend: "cluster",
@@ -56,6 +64,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("BackendNotInTerraformComponentsFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given Blueprint.Backend names a component that does not exist
 		bp := &blueprintv1alpha1.Blueprint{
 			Backend: "ghost",
@@ -81,6 +91,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("BackendResolvesByPathWhenNameUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a component whose ID is its Path (no Name override)
 		bp := &blueprintv1alpha1.Blueprint{
 			Backend: "terraform/backend",
@@ -96,6 +108,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("BackendResolvesByNameWhenPathDiffers", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Name override where GetID() returns Name
 		bp := &blueprintv1alpha1.Blueprint{
 			Backend: "state-bucket",
@@ -111,6 +125,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("NamingConventionIsNotRecognised", func(t *testing.T) {
+		t.Parallel()
+
 		// Hard cut: a component named "backend" without Blueprint.Backend set is NOT
 		// treated as a backend. The blueprint validates cleanly; the orchestration
 		// just won't pivot — the component is a regular non-backend component.
@@ -127,6 +143,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("TLSSecretWithBothKeysIsAccepted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a merged kubernetes.io/tls secret with both data keys
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{{
@@ -143,6 +161,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("TLSSecretWithoutKeyIsRejected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a merged kubernetes.io/tls secret with no tls.key
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{{
@@ -164,6 +184,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("ConfigMapKeyInDataAndFilesIsRejected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a merged ConfigMap with one key in both data and files
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{{
@@ -188,6 +210,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("ConfigMapAtTheSizeLimitIsAccepted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ConfigMap whose keys and values are exactly 1 MiB
 		bp := &blueprintv1alpha1.Blueprint{
 			FluxSystems: []blueprintv1alpha1.FluxSystem{{
@@ -206,6 +230,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("ConfigMapOverTheSizeLimitIsRejected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ConfigMap whose data and files are more than 1 MiB in total
 		half := strings.Repeat("x", 1<<19)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -235,6 +261,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("AcceptsABackendThatNamesAComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint whose backend names a declared component
 		bp := &blueprintv1alpha1.Blueprint{Backend: "state", TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Name: "state", Path: "state"}}}
 
@@ -248,6 +276,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("AcceptsANilBlueprintAndAnEmptyBackend", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil blueprint and a blueprint with no backend
 		// When both are validated
 		nilErr := blueprint.ValidateComposedBlueprint(nil)
@@ -260,6 +290,8 @@ func TestValidateComposedBlueprint(t *testing.T) {
 	})
 
 	t.Run("RejectsABackendThatNamesNoComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint whose backend names no declared component
 		bp := &blueprintv1alpha1.Blueprint{Backend: "missing"}
 

@@ -107,6 +107,8 @@ func TestNewBlueprintProcessor(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenRuntimeIsNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil runtime
 		// When creating a processor
 		// Then should panic

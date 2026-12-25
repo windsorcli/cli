@@ -13,7 +13,11 @@ import (
 // =============================================================================
 
 func TestNewTraceCollector(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsInitializedCollector", func(t *testing.T) {
+		t.Parallel()
+
 		// When creating a new trace collector
 		c := blueprint.NewTraceCollector()
 
@@ -32,7 +36,11 @@ func TestNewTraceCollector(t *testing.T) {
 // =============================================================================
 
 func TestDefaultTraceCollector_RecordContribution(t *testing.T) {
+	t.Parallel()
+
 	t.Run("StoresContribution", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector
 		c := blueprint.NewTraceCollector()
 
@@ -57,6 +65,8 @@ func TestDefaultTraceCollector_RecordContribution(t *testing.T) {
 	})
 
 	t.Run("AppendsMultipleContributions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector with an existing contribution
 		c := blueprint.NewTraceCollector()
 		c.RecordContribution("terraform.x.inputs.k", blueprint.TraceContribution{Ordinal: 100})
@@ -72,7 +82,11 @@ func TestDefaultTraceCollector_RecordContribution(t *testing.T) {
 }
 
 func TestDefaultTraceCollector_RecordConfigBlock(t *testing.T) {
+	t.Parallel()
+
 	t.Run("StoresConfigBlock", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector
 		c := blueprint.NewTraceCollector()
 
@@ -94,6 +108,8 @@ func TestDefaultTraceCollector_RecordConfigBlock(t *testing.T) {
 	})
 
 	t.Run("PopulatesNestedRefsForMapValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector
 		c := blueprint.NewTraceCollector()
 
@@ -143,7 +159,11 @@ func TestDefaultTraceCollector_RecordConfigBlock(t *testing.T) {
 }
 
 func TestDefaultTraceCollector_Finalize(t *testing.T) {
+	t.Parallel()
+
 	t.Run("StoresBlueprintAndScope", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a trace collector
 		c := blueprint.NewTraceCollector()
 		bp := &blueprintv1alpha1.Blueprint{}
@@ -161,6 +181,8 @@ func TestDefaultTraceCollector_Finalize(t *testing.T) {
 }
 
 func TestDefaultTraceCollector_SettleEntry(t *testing.T) {
+	t.Parallel()
+
 	const path = "substitutions.key"
 	composed := &blueprintv1alpha1.Blueprint{Substitutions: map[string]string{"key": "value"}}
 
@@ -188,6 +210,8 @@ func TestDefaultTraceCollector_SettleEntry(t *testing.T) {
 	}
 
 	t.Run("KeepsBothGroups", func(t *testing.T) {
+		t.Parallel()
+
 		// Given contributions from two merges of one entry
 		c := setup(t)
 
@@ -201,6 +225,8 @@ func TestDefaultTraceCollector_SettleEntry(t *testing.T) {
 	})
 
 	t.Run("DiscardsNewContributions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given contributions from two merges of one entry
 		c := setup(t)
 
@@ -214,6 +240,8 @@ func TestDefaultTraceCollector_SettleEntry(t *testing.T) {
 	})
 
 	t.Run("DiscardsExistingContributions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an existing contribution at a higher ordinal than the new contribution
 		c := blueprint.NewTraceCollector()
 		c.RecordContribution(path, blueprint.TraceContribution{FacetPath: "/old.yaml", Ordinal: 200, Strategy: "merge", RawValue: "old", Entry: "entry"})
@@ -231,6 +259,8 @@ func TestDefaultTraceCollector_SettleEntry(t *testing.T) {
 	})
 
 	t.Run("IgnoresOtherEntries", func(t *testing.T) {
+		t.Parallel()
+
 		// Given contributions from two merges of one entry
 		c := setup(t)
 
@@ -244,6 +274,8 @@ func TestDefaultTraceCollector_SettleEntry(t *testing.T) {
 	})
 
 	t.Run("NamesComposedBlueprintWhenAllAreDiscarded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given contributions from two merges of one entry
 		c := setup(t)
 

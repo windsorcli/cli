@@ -451,7 +451,11 @@ func TestProcessor_ConfigMaps(t *testing.T) {
 }
 
 func TestProjectFileWarnings(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NamesPatternAndFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two flux systems, one with project files on two ConfigMaps
 		bp := &blueprintv1alpha1.Blueprint{FluxSystems: []blueprintv1alpha1.FluxSystem{
 			{Name: "plain", ConfigMaps: map[string]blueprintv1alpha1.ConfigMapEntry{"x": {}}},
@@ -480,6 +484,8 @@ func TestProjectFileWarnings(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintHasNoWarnings", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no blueprint
 		// When building the warnings
 		warnings := blueprint.ProjectFileWarnings(nil)

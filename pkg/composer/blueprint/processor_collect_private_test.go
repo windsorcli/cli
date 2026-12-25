@@ -12,7 +12,11 @@ import (
 // =============================================================================
 
 func TestMergeSecretData(t *testing.T) {
+	t.Parallel()
+
 	t.Run("UnionsSecretsAndDataKeysWithOverlayWinning", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two facets contributing secrets: a shared secret with an overlapping data key,
 		// and a secret unique to each side
 		base := map[string]blueprintv1alpha1.SecretEntry{
@@ -37,6 +41,8 @@ func TestMergeSecretData(t *testing.T) {
 	})
 
 	t.Run("UnionsNamespacesForASharedSecret", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two facets targeting the same secret at different namespaces
 		base := map[string]blueprintv1alpha1.SecretEntry{"acme-dns": {Namespaces: []string{"system-pki"}, Data: map[string]string{"token": "${x.t}"}}}
 		overlay := map[string]blueprintv1alpha1.SecretEntry{"acme-dns": {Namespaces: []string{"system-dns", "system-pki"}, Data: map[string]string{"token": "${x.t}"}}}
@@ -52,6 +58,8 @@ func TestMergeSecretData(t *testing.T) {
 	})
 
 	t.Run("OverlayTypeWinsAndEmptyTypeKeepsBase", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a typed base secret and an untyped overlay, plus an untyped base and a typed overlay
 		base := map[string]blueprintv1alpha1.SecretEntry{
 			"typed-base":   {Type: "kubernetes.io/tls", Data: map[string]string{"tls.crt": "${a}"}},
@@ -72,12 +80,16 @@ func TestMergeSecretData(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenBothEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		if got := mergeSecretData(nil, nil); got != nil {
 			t.Errorf("Expected nil, got %v", got)
 		}
 	})
 
 	t.Run("DoesNotMutateInputs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base with a shared secret
 		base := map[string]blueprintv1alpha1.SecretEntry{"shared": {Data: map[string]string{"a": "1"}}}
 		overlay := map[string]blueprintv1alpha1.SecretEntry{"shared": {Data: map[string]string{"b": "2"}}}

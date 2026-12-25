@@ -1421,7 +1421,11 @@ func TestComposer_FilterToUserSelection(t *testing.T) {
 }
 
 func TestCrdLayers(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ListsTheProjectLayerThenInstalledSourcesByName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given project CRDs and three sources, one of which does not install
 		installed := blueprintv1alpha1.BoolExpression{Value: ptr(true)}
 		notInstalled := blueprintv1alpha1.BoolExpression{Value: ptr(false)}

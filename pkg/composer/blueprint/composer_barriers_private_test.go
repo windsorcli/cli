@@ -14,11 +14,15 @@ import (
 // =============================================================================
 
 func TestComposer_finalizeCrdLayers(t *testing.T) {
+	t.Parallel()
+
 	// Sources only carry CRDs when they are install-eligible (their facets were merged), so the
 	// per-source tests mark them installed; finalize claims ownership only for install sources.
 	install := &blueprintv1alpha1.BoolExpression{Value: func() *bool { v := true; return &v }()}
 
 	t.Run("CollapsesLocalTemplateToTheDefaultCrdsList", func(t *testing.T) {
+		t.Parallel()
+
 		// Given CRDs on the local template source with no remote template source declared
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -38,6 +42,8 @@ func TestComposer_finalizeCrdLayers(t *testing.T) {
 	})
 
 	t.Run("KeepsTemplateLayerWhenRemoteTemplateSourceExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a remote template source, "template" is a real fetchable source
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -56,6 +62,8 @@ func TestComposer_finalizeCrdLayers(t *testing.T) {
 	})
 
 	t.Run("AssignsSharedRefToTheAlphabeticallyFirstSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two sources that both vendor the same CRD bundle
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -80,6 +88,8 @@ func TestComposer_finalizeCrdLayers(t *testing.T) {
 	})
 
 	t.Run("OwnershipIsStableWhenSourcesAreReordered", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the same two sources vendoring a shared ref, declared in opposite orders
 		composer := &BaseBlueprintComposer{}
 		forward := &blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{
@@ -106,6 +116,8 @@ func TestComposer_finalizeCrdLayers(t *testing.T) {
 	})
 
 	t.Run("DefaultSourceWinsTiesAndEmptiesNamedSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the project/default list and a named source both vendoring a ref
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -126,6 +138,8 @@ func TestComposer_finalizeCrdLayers(t *testing.T) {
 	})
 
 	t.Run("NonInstallSourceDoesNotStealOwnership", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a non-install source (no install signal) and an install source that both vendor a ref,
 		// with the non-install one sorting first alphabetically
 		composer := &BaseBlueprintComposer{}
@@ -147,6 +161,8 @@ func TestComposer_finalizeCrdLayers(t *testing.T) {
 }
 
 func TestComposer_applyCrdLayerBarrier(t *testing.T) {
+	t.Parallel()
+
 	depsOf := func(bp *blueprintv1alpha1.Blueprint, name string) []string {
 		for _, k := range bp.Kustomizations {
 			if k.Name == name {
@@ -162,6 +178,8 @@ func TestComposer_applyCrdLayerBarrier(t *testing.T) {
 	}
 
 	t.Run("WiresRootsToTheCrdLayer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a local crds: list, a root, and a non-root
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -184,6 +202,8 @@ func TestComposer_applyCrdLayerBarrier(t *testing.T) {
 	})
 
 	t.Run("LeavesKustomizationsThatAlreadyDependOnCrds", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet-authored kustomization that already depends on crds
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -202,6 +222,8 @@ func TestComposer_applyCrdLayerBarrier(t *testing.T) {
 	})
 
 	t.Run("WiresRootsToEveryPerSourceCrdLayer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given CRDs vendored by two different install sources
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -221,6 +243,8 @@ func TestComposer_applyCrdLayerBarrier(t *testing.T) {
 	})
 
 	t.Run("NoopWhenNoCrdLayer", func(t *testing.T) {
+		t.Parallel()
+
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app", Path: "app"}},
@@ -235,6 +259,8 @@ func TestComposer_applyCrdLayerBarrier(t *testing.T) {
 }
 
 func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
+	t.Parallel()
+
 	kDeps := func(bp *blueprintv1alpha1.Blueprint, name string) []string {
 		for _, k := range bp.Kustomizations {
 			if k.Name == name {
@@ -259,6 +285,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 	}
 
 	t.Run("WiresOutsideSystemsAndKustomizationsToTheResourcesTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a globalDependency system with a resources tier, an unrelated system, and a flat kustomization
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -284,6 +312,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 	})
 
 	t.Run("ExcludesSystemsInTheGlobalSystemsClosure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given policy depends on telemetry's install tier, so telemetry is in policy's closure
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -302,6 +332,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 	})
 
 	t.Run("TargetsInstallTierWhenNoResources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a globalDependency system with only an install tier
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -317,6 +349,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 	})
 
 	t.Run("DoesNotDuplicateAnExistingEdge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a consumer that already depends on the terminal tier
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -332,6 +366,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 	})
 
 	t.Run("ComposesWithTheCrdLayerBarrierWithoutACycle", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a crds layer plus a globalDependency policy system and a consumer, both roots
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -360,6 +396,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 	})
 
 	t.Run("NoopWithoutAGlobalDependencySystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with the same shape but globalDependency unset
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -376,6 +414,8 @@ func TestComposer_applyGlobalDependencyBarrier(t *testing.T) {
 }
 
 func TestComposer_resolveTierDependencies(t *testing.T) {
+	t.Parallel()
+
 	depsOf := func(bp *blueprintv1alpha1.Blueprint, name string) []string {
 		for _, k := range bp.Kustomizations {
 			if k.Name == name {
@@ -386,6 +426,8 @@ func TestComposer_resolveTierDependencies(t *testing.T) {
 	}
 
 	t.Run("RewritesBareVendorNameToInstallTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a consumer that depends on a vendor by its bare name, where the vendor was tiered
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -406,6 +448,8 @@ func TestComposer_resolveTierDependencies(t *testing.T) {
 	})
 
 	t.Run("ExactNameMatchWins", func(t *testing.T) {
+		t.Parallel()
+
 		// Given both a flat "foo" and a "foo-install" exist
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
@@ -426,6 +470,8 @@ func TestComposer_resolveTierDependencies(t *testing.T) {
 	})
 
 	t.Run("LeavesUnresolvableDependencyUntouched", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a dependency with neither an exact nor an install-tier match
 		composer := &BaseBlueprintComposer{}
 		bp := &blueprintv1alpha1.Blueprint{
