@@ -17,7 +17,9 @@ import (
 // =============================================================================
 
 func TestFluxStack_PlanSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack with a valid runtime
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -35,6 +37,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("SkipsDestroyOnlyKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with one normal and one destroyOnly kustomization
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -51,6 +54,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("ParsesDiffLinesForExistingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing kustomization that returns a unified diff with additions and removals
 		m := setupFluxMocks(t)
 		m.shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
@@ -83,6 +87,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("ReportsMissingKustomizationFileForNewKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that does not exist in the cluster and whose local path
 		// has no kustomization.yaml or .yml of its own
 		m := setupFluxMocks(t)
@@ -112,6 +117,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("TreatsKustomizationAsNewWhenClusterUnreachable", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that returns an error on KustomizationExists
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -143,6 +149,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("CountsResourcesFromKustomizeBuildForNewKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that does not exist in the cluster and kustomize build returns two resources
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -177,6 +184,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsDegradedRowsAndHintWhenFluxNotInstalled", func(t *testing.T) {
+		t.Parallel()
 		// Given flux CLI is not on PATH
 		m := setupFluxMocks(t)
 		m.shims.LookPath = func(file string) (string, error) {
@@ -221,6 +229,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("GivesTheUpgradeURLWhenFluxIsOutdated", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux CLI older than the minimum version
 		m := setupFluxMocks(t)
 		m.shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
@@ -245,6 +254,7 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 	})
 
 	t.Run("RecordsErrorWhenFluxDiffFails", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing kustomization where flux diff fails with a non-1 exit code
 		m := setupFluxMocks(t)
 		m.shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
@@ -269,7 +279,9 @@ func TestFluxStack_PlanSummary(t *testing.T) {
 }
 
 func TestFluxStack_PlanComponentSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack with a valid runtime
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -284,6 +296,7 @@ func TestFluxStack_PlanComponentSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForMissingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that does not contain the requested kustomization
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -301,6 +314,7 @@ func TestFluxStack_PlanComponentSummary(t *testing.T) {
 	})
 
 	t.Run("MarksNewKustomizationAsNew", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that does not exist in the cluster (cluster unreachable)
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -322,7 +336,9 @@ func TestFluxStack_PlanComponentSummary(t *testing.T) {
 }
 
 func TestFluxStack_PlanDestroySummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNilForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
 		got, err := s.PlanDestroySummary(nil)
@@ -335,6 +351,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("BuildsResourceListFromClusterInventory", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that returns inventory entries for the
 		// kustomization
 		m := setupFluxMocks(t)
@@ -391,6 +408,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("MarksKustomizationNewWhenAbsentFromCluster", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that returns nil entries (kustomization not
 		// present in the cluster)
 		m := setupFluxMocks(t)
@@ -415,6 +433,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("PropagatesNonConnectivityErrorToCaller", func(t *testing.T) {
+		t.Parallel()
 		// A structured API error is real, not "cluster gone". It must fail the plan.
 		m := setupFluxMocks(t)
 		m.kubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -433,6 +452,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("StopsQueryingOnceClusterUnreachable", func(t *testing.T) {
+		t.Parallel()
 		// A refused dial marks the cluster unreachable on the first kustomization.
 		// Every remaining kustomization then skips its query and reports not-deployed.
 		m := setupFluxMocks(t)
@@ -463,6 +483,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("StopsQueryingOnClientSideTimeout", func(t *testing.T) {
+		t.Parallel()
 		// A context deadline is a net.Error with Timeout()=true, not a *net.OpError.
 		// It must also mark the cluster unreachable.
 		m := setupFluxMocks(t)
@@ -489,6 +510,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("PropagatesTLSErrorToCaller", func(t *testing.T) {
+		t.Parallel()
 		// A TLS/certificate failure implements net.Error but reports Timeout()=false.
 		// The server did answer, so this must hard-fail the plan, not mark not-deployed.
 		m := setupFluxMocks(t)
@@ -508,6 +530,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("PropagatesMidQueryConnectionResetToCaller", func(t *testing.T) {
+		t.Parallel()
 		// A reset on an already-established connection is a *net.OpError, but not
 		// one from dial: the server was reachable moments ago. It must hard-fail the
 		// plan rather than latching the cluster as gone for every remaining name.
@@ -528,6 +551,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("TreatsMissingKubeconfigAsNotDeployed", func(t *testing.T) {
+		t.Parallel()
 		// After `windsor destroy` tears down the cluster's terraform component,
 		// the kubeconfig is gone. Subsequent destroy cycles must still produce a
 		// plan rather than fail to query a cluster that no longer exists. The
@@ -558,6 +582,7 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 	})
 
 	t.Run("FiltersDestroyOnlyAndDestroyFalse", func(t *testing.T) {
+		t.Parallel()
 		// destroyOnly hooks and pinned destroy=false kustomizations are filtered
 		// to match DeleteBlueprint's eligibility gate.
 		m := setupFluxMocks(t)
@@ -590,7 +615,9 @@ func TestFluxStack_PlanDestroySummary(t *testing.T) {
 }
 
 func TestFluxStack_PlanDestroyComponentSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
 		got := s.PlanDestroyComponentSummary(nil, "x")
@@ -600,6 +627,7 @@ func TestFluxStack_PlanDestroyComponentSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForMissingKustomization", func(t *testing.T) {
+		t.Parallel()
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
 		got := s.PlanDestroyComponentSummary(testBlueprint(), "nonexistent")
@@ -609,6 +637,7 @@ func TestFluxStack_PlanDestroyComponentSummary(t *testing.T) {
 	})
 
 	t.Run("RejectsDestroyOnly", func(t *testing.T) {
+		t.Parallel()
 		// destroyOnly kustomizations are skipped by DeleteBlueprint, so
 		// previewing one would mislead.
 		m := setupFluxMocks(t)
@@ -620,6 +649,7 @@ func TestFluxStack_PlanDestroyComponentSummary(t *testing.T) {
 	})
 
 	t.Run("RejectsDestroyFalsePinned", func(t *testing.T) {
+		t.Parallel()
 		falseVal := false
 		bp := &blueprintv1alpha1.Blueprint{
 			Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -635,6 +665,7 @@ func TestFluxStack_PlanDestroyComponentSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsResourcesForNamedKustomization", func(t *testing.T) {
+		t.Parallel()
 		m := setupFluxMocks(t)
 		m.kubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
 			return []kubernetes.InventoryEntry{
@@ -659,7 +690,9 @@ func TestFluxStack_PlanDestroyComponentSummary(t *testing.T) {
 // =============================================================================
 
 func TestCountDiffLines(t *testing.T) {
+	t.Parallel()
 	t.Run("CountsAddedAndRemovedLines", func(t *testing.T) {
+		t.Parallel()
 		// Given a unified diff with additions and removals
 		diff := "--- a/file.yaml\n+++ b/file.yaml\n+added line\n-removed line\n unchanged\n"
 
@@ -673,6 +706,7 @@ func TestCountDiffLines(t *testing.T) {
 	})
 
 	t.Run("ReturnsZeroForEmptyDiff", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty string
 		added, removed := countDiffLines("")
 
@@ -684,7 +718,9 @@ func TestCountDiffLines(t *testing.T) {
 }
 
 func TestCountKustomizeResources(t *testing.T) {
+	t.Parallel()
 	t.Run("CountsKindOccurrences", func(t *testing.T) {
+		t.Parallel()
 		// Given YAML output with two resources
 		yaml := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: foo\n---\napiVersion: apps/v1\nkind: Deployment\n"
 
@@ -698,6 +734,7 @@ func TestCountKustomizeResources(t *testing.T) {
 	})
 
 	t.Run("ReturnsZeroForEmptyOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given empty output
 		n := countKustomizeResources("")
 
@@ -709,7 +746,9 @@ func TestCountKustomizeResources(t *testing.T) {
 }
 
 func TestParseFluxDiffResources(t *testing.T) {
+	t.Parallel()
 	t.Run("ExtractsResourceBannersAndMapsVerbs", func(t *testing.T) {
+		t.Parallel()
 		// Given flux diff stdout containing the v2.3+ resource banners interleaved
 		// with unified-diff content (which must not leak into the resource list)
 		diff := strings.Join([]string{
@@ -745,6 +784,7 @@ func TestParseFluxDiffResources(t *testing.T) {
 	})
 
 	t.Run("HandlesClusterScopedResourcesWithoutNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a banner for a cluster-scoped resource (Kind/Name without namespace)
 		diff := "► ClusterRole/admin created\n"
 
@@ -761,6 +801,7 @@ func TestParseFluxDiffResources(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForNoBanners", func(t *testing.T) {
+		t.Parallel()
 		// Given output that contains diff lines but no banners
 		diff := "+ added\n- removed\n unchanged\n"
 
@@ -775,7 +816,9 @@ func TestParseFluxDiffResources(t *testing.T) {
 }
 
 func TestParseKustomizeBuildResources(t *testing.T) {
+	t.Parallel()
 	t.Run("EmitsCreateForEachResource", func(t *testing.T) {
+		t.Parallel()
 		// Given a multi-document YAML stream rendered by kustomize build
 		yaml := strings.Join([]string{
 			"apiVersion: v1",
@@ -816,6 +859,7 @@ func TestParseKustomizeBuildResources(t *testing.T) {
 	})
 
 	t.Run("SkipsDocumentsMissingKindOrName", func(t *testing.T) {
+		t.Parallel()
 		// Given a stream with one well-formed doc and one that lacks metadata.name
 		yaml := strings.Join([]string{
 			"apiVersion: v1",

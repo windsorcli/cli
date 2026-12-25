@@ -141,7 +141,9 @@ func testBlueprint() *blueprintv1alpha1.Blueprint {
 // =============================================================================
 
 func TestFluxStack_Plan(t *testing.T) {
+	t.Parallel()
 	t.Run("Success_ExistingKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a kustomization that already exists in the cluster
 		m := setupFluxMocks(t)
 		var capturedArgs []string
@@ -177,6 +179,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a valid stack
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -191,6 +194,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorFluxNotInstalled", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where flux is not on the PATH
 		m := setupFluxMocks(t)
 		m.shims.LookPath = func(file string) (string, error) {
@@ -214,6 +218,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorFluxVersionTooOld", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where flux is installed but below the minimum version
 		m := setupFluxMocks(t)
 		m.shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
@@ -237,6 +242,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorCannotGetFluxVersion", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where flux version check fails
 		m := setupFluxMocks(t)
 		m.shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
@@ -257,6 +263,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorKustomizationNotInBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that does not contain the requested kustomization
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -274,6 +281,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ClusterUnreachableFallsBackToScratch", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose kubernetes manager cannot reach the cluster
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -300,6 +308,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorExecProgressFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where flux diff exits with a real error (exit status 2)
 		m := setupFluxMocks(t)
 		m.shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
@@ -320,6 +329,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorFromScratchKustomizeFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where the kustomization does not exist and kustomize build fails
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -344,6 +354,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorFromScratchMissingKustomizationFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where the kustomization does not exist and its local path has
 		// no kustomization.yaml or .yml of its own
 		m := setupFluxMocks(t)
@@ -374,6 +385,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorFromScratchKustomizationFileUnreadable", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where the kustomization does not exist and its local path's
 		// kustomization.yaml exists but cannot be read (a permission error, not an
 		// absence)
@@ -402,6 +414,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("Success_FromScratch", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a kustomization that does NOT exist in the cluster
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -433,6 +446,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("Success_FromScratch_WithComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a kustomization that has components and does NOT exist in the cluster
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -471,6 +485,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorFromScratch_MkdirAllFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack where the kustomization has components but plan dir creation fails
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -501,6 +516,7 @@ func TestFluxStack_Plan(t *testing.T) {
 	})
 
 	t.Run("Success_FromScratch_OCISource", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose source is an OCI registry
 		m := setupFluxMocks(t)
 		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
@@ -541,7 +557,9 @@ func TestFluxStack_Plan(t *testing.T) {
 }
 
 func TestFluxStack_PlanAll(t *testing.T) {
+	t.Parallel()
 	t.Run("PlansEveryNonDestroyOnlyKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with multiple kustomizations
 		m := setupFluxMocks(t)
 		var calledNames []string
@@ -573,6 +591,7 @@ func TestFluxStack_PlanAll(t *testing.T) {
 	})
 
 	t.Run("SkipsDestroyOnlyKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint where all kustomizations are destroy-only
 		m := setupFluxMocks(t)
 		destroyOnly := true
@@ -600,6 +619,7 @@ func TestFluxStack_PlanAll(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a valid stack
 		m := setupFluxMocks(t)
 		s := newTestFluxStack(m)
@@ -615,6 +635,7 @@ func TestFluxStack_PlanAll(t *testing.T) {
 }
 
 func TestKustomizationSpecDiff(t *testing.T) {
+	t.Parallel()
 	newK := func(components ...string) *kustomizev1.Kustomization {
 		return &kustomizev1.Kustomization{
 			ObjectMeta: metav1.ObjectMeta{Name: "csi-install"},
@@ -626,6 +647,7 @@ func TestKustomizationSpecDiff(t *testing.T) {
 	}
 
 	t.Run("ComponentsOnlyChange", func(t *testing.T) {
+		t.Parallel()
 		// Given a live Kustomization and a desired one that differ only in components
 		live := newK("openebs", "openebs/dynamic-localpv")
 		desired := newK("openebs", "openebs/mayastor")
@@ -646,6 +668,7 @@ func TestKustomizationSpecDiff(t *testing.T) {
 	})
 
 	t.Run("SourceRefNamespaceDefaultIsNotAChange", func(t *testing.T) {
+		t.Parallel()
 		// Given a live sourceRef with the default namespace and a desired one without it
 		live := newK("openebs")
 		live.Namespace = "system-gitops"
@@ -664,6 +687,7 @@ func TestKustomizationSpecDiff(t *testing.T) {
 	})
 
 	t.Run("NoChange", func(t *testing.T) {
+		t.Parallel()
 		// Given a live Kustomization equal to the desired one
 		live := newK("openebs")
 		desired := newK("openebs")

@@ -99,9 +99,11 @@ func testNotifyBlueprint() *blueprintv1alpha1.Blueprint {
 // =============================================================================
 
 func TestNotifier_Notify(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("AnnotatesAllRemoteSources", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a git Repository and an oci Source
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -142,6 +144,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("UsesGitopsNamespaceFromConfig", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler that returns a non-default gitops namespace
 		m := setupNotifierMocks(t)
 		mockCH := m.runtime.ConfigHandler.(*config.MockConfigHandler)
@@ -171,6 +174,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("SkipsLocalTemplateSource", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose only source is the local template (no URL)
 		m := setupNotifierMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -196,6 +200,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("NoSourcesIsSilentNoOp", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with no Repository and no Sources
 		m := setupNotifierMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{Metadata: blueprintv1alpha1.Metadata{Name: "core"}}
@@ -213,6 +218,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("PatchFailureOnOneSourceDoesNotAbortOthers", func(t *testing.T) {
+		t.Parallel()
 		// Given a kube client where the first PATCH fails and the second succeeds
 		m := setupNotifierMocks(t)
 		var calls int
@@ -241,6 +247,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a notifier
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -255,6 +262,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("CancelledContextShortCircuits", func(t *testing.T) {
+		t.Parallel()
 		// Given an already-cancelled context
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -276,6 +284,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("PatchCallsReceiveNotifyScopedContext", func(t *testing.T) {
+		t.Parallel()
 		// Given a kube client that records the ctx it sees on each PATCH
 		m := setupNotifierMocks(t)
 		var seenCtxs []context.Context
@@ -309,6 +318,7 @@ func TestNotifier_Notify(t *testing.T) {
 	})
 
 	t.Run("OnlyPrimaryRepositoryAnnotatedWhenNoAdditionalSources", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with only a git Repository (no Sources)
 		m := setupNotifierMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -333,9 +343,11 @@ func TestNotifier_Notify(t *testing.T) {
 }
 
 func TestNotifier_ReconcileKustomizations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("AnnotatesEachNamedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a set of kustomization names
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -363,6 +375,7 @@ func TestNotifier_ReconcileKustomizations(t *testing.T) {
 	})
 
 	t.Run("EmptyNamesIsNoOp", func(t *testing.T) {
+		t.Parallel()
 		// Given no names
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -378,9 +391,11 @@ func TestNotifier_ReconcileKustomizations(t *testing.T) {
 }
 
 func TestNotifier_ReconcileHelmReleases(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("ForceAddsForceAtAnnotation", func(t *testing.T) {
+		t.Parallel()
 		// Given a stalled HelmRelease reference
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -407,6 +422,7 @@ func TestNotifier_ReconcileHelmReleases(t *testing.T) {
 	})
 
 	t.Run("WithoutForceOmitsForceAt", func(t *testing.T) {
+		t.Parallel()
 		// Given a HelmRelease reference reconciled without force
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
@@ -424,6 +440,7 @@ func TestNotifier_ReconcileHelmReleases(t *testing.T) {
 	})
 
 	t.Run("EmptyRefsIsNoOp", func(t *testing.T) {
+		t.Parallel()
 		m := setupNotifierMocks(t)
 		n := newTestNotifier(m)
 		if err := n.ReconcileHelmReleases(ctx, nil, true); err != nil {
@@ -436,7 +453,9 @@ func TestNotifier_ReconcileHelmReleases(t *testing.T) {
 }
 
 func TestNewNotifier(t *testing.T) {
+	t.Parallel()
 	t.Run("PanicsOnNilRuntime", func(t *testing.T) {
+		t.Parallel()
 		defer func() {
 			if r := recover(); r == nil {
 				t.Error("expected panic on nil runtime")
@@ -446,6 +465,7 @@ func TestNewNotifier(t *testing.T) {
 	})
 
 	t.Run("PanicsOnNilKubeClient", func(t *testing.T) {
+		t.Parallel()
 		rt := runtime.NewRuntime(&runtime.Runtime{
 			ConfigHandler: config.NewMockConfigHandler(),
 			Shell:         shell.NewMockShell(),
