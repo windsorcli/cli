@@ -28,7 +28,11 @@ func (b brokenWriter) Write(p []byte) (int, error) { return 0, b.err }
 // =============================================================================
 
 func TestErrWriter(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PassesWritesThroughWhenHealthy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an errWriter wrapping a healthy writer
 		var buf strings.Builder
 		ew := &errWriter{w: &buf}
@@ -50,6 +54,8 @@ func TestErrWriter(t *testing.T) {
 	})
 
 	t.Run("CapturesFirstError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an errWriter wrapping a broken writer that always fails
 		sentinel := errors.New("disk full")
 		ew := &errWriter{w: brokenWriter{err: sentinel}}
@@ -67,6 +73,8 @@ func TestErrWriter(t *testing.T) {
 	})
 
 	t.Run("ShortCircuitsAfterFirstErrorWithoutLooping", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an errWriter that has already captured an error
 		ew := &errWriter{w: brokenWriter{err: errors.New("boom")}}
 		_, _ = fmt.Fprint(ew, "first")
@@ -92,7 +100,11 @@ func TestErrWriter(t *testing.T) {
 }
 
 func TestRenderCommandSurfacesWriteErrors(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsErrorWhenWriterFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a writer that always fails and any cobra command
 		sentinel := errors.New("write failed")
 		cmd := &cobra.Command{Use: "windsor", Short: "test"}
@@ -108,6 +120,8 @@ func TestRenderCommandSurfacesWriteErrors(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenWriterSucceeds", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a healthy writer
 		cmd := &cobra.Command{Use: "windsor", Short: "test"}
 
@@ -122,7 +136,11 @@ func TestRenderCommandSurfacesWriteErrors(t *testing.T) {
 }
 
 func TestCommandFilename(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RootCommand", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a root cobra command
 		root := &cobra.Command{Use: "windsor"}
 
@@ -137,6 +155,8 @@ func TestCommandFilename(t *testing.T) {
 	})
 
 	t.Run("TopLevelSubcommand", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a top-level subcommand
 		root := &cobra.Command{Use: "windsor"}
 		child := &cobra.Command{Use: "env"}
@@ -153,6 +173,8 @@ func TestCommandFilename(t *testing.T) {
 	})
 
 	t.Run("NestedSubcommand", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nested subcommand windsor apply terraform
 		root := &cobra.Command{Use: "windsor"}
 		apply := &cobra.Command{Use: "apply"}
@@ -172,7 +194,11 @@ func TestCommandFilename(t *testing.T) {
 }
 
 func TestFlagRows(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RendersOwnFlagWithDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flagset with one flag and a default
 		fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 		fs.Bool("wait", false, "Wait for things.")
@@ -190,6 +216,8 @@ func TestFlagRows(t *testing.T) {
 	})
 
 	t.Run("RendersShorthand", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flag with a shorthand
 		fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 		fs.StringP("output", "o", ".", "Output path.")
@@ -207,6 +235,8 @@ func TestFlagRows(t *testing.T) {
 	})
 
 	t.Run("ExcludesHelpAndHidden", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flagset with a visible flag, a hidden flag, and --help
 		fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 		fs.Bool("visible", false, "Visible flag.")
@@ -227,6 +257,8 @@ func TestFlagRows(t *testing.T) {
 	})
 
 	t.Run("EscapesPipesInDescription", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flag whose description contains a pipe (enum-style)
 		fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 		fs.String("platform", "", "Platform: aws|azure|gcp.")
@@ -247,6 +279,8 @@ func TestFlagRows(t *testing.T) {
 	})
 
 	t.Run("EmptyDefaultRendersAsQuotedEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a string flag with no default
 		fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 		fs.String("name", "", "Name.")
@@ -265,7 +299,11 @@ func TestFlagRows(t *testing.T) {
 }
 
 func TestVisibleSubcommands(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ExcludesHiddenAndHelp", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tree with a visible child, a hidden child, and a help subcommand
 		root := &cobra.Command{Use: "root"}
 		root.AddCommand(&cobra.Command{Use: "visible"})
@@ -287,6 +325,8 @@ func TestVisibleSubcommands(t *testing.T) {
 }
 
 func TestGenerateCommands(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesFilesForVisibleCommands", func(t *testing.T) {
 		// Given a temporary output directory
 		out := t.TempDir()

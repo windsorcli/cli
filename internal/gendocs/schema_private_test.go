@@ -15,7 +15,11 @@ import (
 // =============================================================================
 
 func TestCollapseWhitespace(t *testing.T) {
+	t.Parallel()
+
 	t.Run("LeavesSingleSpacedTextAlone", func(t *testing.T) {
+		t.Parallel()
+
 		// Given normal prose
 		// When collapseWhitespace is called
 		got := collapseWhitespace("hello world")
@@ -26,6 +30,8 @@ func TestCollapseWhitespace(t *testing.T) {
 	})
 
 	t.Run("FlattensBlockScalarNewlines", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a YAML block-scalar style multi-line string
 		// When collapseWhitespace is called
 		got := collapseWhitespace("Semver constraint for the required CLI version.\nWhen set, the CLI validates\nthat its current version satisfies this constraint.")
@@ -37,6 +43,8 @@ func TestCollapseWhitespace(t *testing.T) {
 	})
 
 	t.Run("CollapsesRunsOfSpaces", func(t *testing.T) {
+		t.Parallel()
+
 		// Given text with runs of internal whitespace
 		// When collapseWhitespace is called
 		got := collapseWhitespace("  many    spaces   between\t\twords  ")
@@ -47,6 +55,8 @@ func TestCollapseWhitespace(t *testing.T) {
 	})
 
 	t.Run("EmptyAndWhitespaceOnlyReturnEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given empty and whitespace-only inputs
 		for _, in := range []string{"", "  ", "\n\n\t"} {
 			if got := collapseWhitespace(in); got != "" {
@@ -57,7 +67,11 @@ func TestCollapseWhitespace(t *testing.T) {
 }
 
 func TestSummarize(t *testing.T) {
+	t.Parallel()
+
 	t.Run("TakesFirstSentenceWhenLongDescription", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a multi-sentence description with block-scalar newlines (the
 		// real-world metadata.yaml case that motivated this helper)
 		intro := "Optional metadata.yaml file that ships alongside a blueprint at\ncontexts/_template/metadata.yaml. Used by 'windsor bundle' and 'windsor push'\nto derive the artifact name and tag."
@@ -73,6 +87,8 @@ func TestSummarize(t *testing.T) {
 	})
 
 	t.Run("ReturnsWholeStringWhenSingleSentence", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a short, single-sentence description
 		// When summarize is called
 		got := summarize("Blueprint name.")
@@ -83,6 +99,8 @@ func TestSummarize(t *testing.T) {
 	})
 
 	t.Run("EmptyInputReturnsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		if got := summarize(""); got != "" {
 			t.Errorf("summarize empty input = %q, want empty", got)
 		}
@@ -90,7 +108,11 @@ func TestSummarize(t *testing.T) {
 }
 
 func TestPropertyNames(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RequiredFirstInOrderThenAlphabetical", func(t *testing.T) {
+		t.Parallel()
+
 		// Given properties with explicit required ordering and other keys mixed in
 		props := map[string]any{
 			"author":      nil,
@@ -113,6 +135,8 @@ func TestPropertyNames(t *testing.T) {
 	})
 
 	t.Run("AllOptionalReturnsAlphabetical", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no required fields
 		props := map[string]any{"zeta": nil, "alpha": nil, "beta": nil}
 
@@ -127,6 +151,8 @@ func TestPropertyNames(t *testing.T) {
 	})
 
 	t.Run("RequiredNotInPropsIsSkipped", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a required entry that does not appear in properties (a schema
 		// authoring bug we should not mask)
 		props := map[string]any{"name": nil, "tags": nil}
@@ -145,7 +171,11 @@ func TestPropertyNames(t *testing.T) {
 }
 
 func TestSchemaFieldRow(t *testing.T) {
+	t.Parallel()
+
 	t.Run("BasicStringFieldRendersDescription", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a simple string property
 		propSchema := map[string]any{"type": "string", "description": "Blueprint name."}
 
@@ -160,6 +190,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("RequiredFieldAppendsBoldMarker", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the same field marked required
 		propSchema := map[string]any{"type": "string", "description": "Blueprint name."}
 
@@ -173,6 +205,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("EnumAppendsOneOfClause", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a string field with an enum constraint
 		propSchema := map[string]any{
 			"type":        "string",
@@ -190,6 +224,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("DefaultAppendsBacktickedValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a boolean field with a default
 		propSchema := map[string]any{
 			"type":        "boolean",
@@ -207,6 +243,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("ArrayOfStringRendersTypedType", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an array property with string items
 		propSchema := map[string]any{
 			"type":        "array",
@@ -224,6 +262,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("RendersAnyForUntypedField", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a property with no 'type' constraint (JSON Schema accepts
 		// any value — used for polymorphic fields like ConfigBlock.value)
 		propSchema := map[string]any{"description": "Polymorphic body."}
@@ -238,6 +278,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("RendersUnionTypeWithSlashSeparator", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a property with the JSON Schema 2020-12 array-of-types form
 		// (used for fields that accept e.g. a literal boolean or an expression string)
 		propSchema := map[string]any{
@@ -259,6 +301,8 @@ func TestSchemaFieldRow(t *testing.T) {
 	})
 
 	t.Run("EscapesPipesInDescription", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a description containing a pipe character (enum-style)
 		propSchema := map[string]any{"type": "string", "description": "Format: a|b|c."}
 
@@ -276,7 +320,11 @@ func TestSchemaFieldRow(t *testing.T) {
 }
 
 func TestRenderSchema(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FullEndToEnd", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a minimal but representative schema with title, intro, fields,
 		// required, examples, and a See Also sidecar
 		schema := map[string]any{
@@ -331,6 +379,8 @@ func TestRenderSchema(t *testing.T) {
 	})
 
 	t.Run("ReturnsWriteErrorFromBrokenWriter", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a writer that fails on first write
 		schema := map[string]any{"title": "X", "type": "object"}
 
@@ -345,7 +395,11 @@ func TestRenderSchema(t *testing.T) {
 }
 
 func TestRenderSchemaHeadingDepthLadder(t *testing.T) {
+	t.Parallel()
+
 	t.Run("HeadingLevelTracksNestingDepthUpToH4", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a schema with three levels of nested object properties:
 		//   root -> outer -> inner -> deepest
 		schema := map[string]any{
@@ -401,7 +455,11 @@ func TestRenderSchemaHeadingDepthLadder(t *testing.T) {
 }
 
 func TestRenderSchemaResolvesRefAndExpandsArrayItems(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ArrayItemsExpandedAsSubsection", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a schema with an array-of-objects property — the most common
 		// shape for blueprint sources, terraform components, etc.
 		schema := map[string]any{
@@ -443,6 +501,8 @@ func TestRenderSchemaResolvesRefAndExpandsArrayItems(t *testing.T) {
 	})
 
 	t.Run("MapOfObjectExpandedAsCurlySubsection", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a schema where a top-level property is a map of named objects
 		// (additionalProperties points at an object schema) — the shape used
 		// by configuration.yaml for 'contexts' and similar maps.
@@ -484,6 +544,8 @@ func TestRenderSchemaResolvesRefAndExpandsArrayItems(t *testing.T) {
 	})
 
 	t.Run("LocalRefResolvedFromDefs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a schema where a property uses '$ref: #/$defs/<name>' to point
 		// at a shared definition (DRY for reused types like Reference)
 		schema := map[string]any{
@@ -527,7 +589,11 @@ func TestRenderSchemaResolvesRefAndExpandsArrayItems(t *testing.T) {
 }
 
 func TestGenerateSchemaDocs(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmitsMarkdownForEachSchemaPlusSidecar", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a temp schema directory with a schema and its sidecar
 		schemaDir := t.TempDir()
 		outDir := t.TempDir()
@@ -552,6 +618,8 @@ func TestGenerateSchemaDocs(t *testing.T) {
 	})
 
 	t.Run("MissingSidecarRendersWithoutSeeAlsoCustomLines", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a schema with no companion .seealso.md
 		schemaDir := t.TempDir()
 		outDir := t.TempDir()
