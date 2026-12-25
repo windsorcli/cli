@@ -62,7 +62,9 @@ contexts:
 // =============================================================================
 
 func TestMigrator_Plan(t *testing.T) {
+	t.Parallel()
 	t.Run("MergesSourcesAndMapsProvider", func(t *testing.T) {
+		t.Parallel()
 		// Given a root entry, a context file that overrides it, and a root driver
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -104,6 +106,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("WritesValuesInHeaderOrder", func(t *testing.T) {
+		t.Parallel()
 		// Given a source that lists keys out of header order
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -129,6 +132,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("PlatformWinsOverProvider", func(t *testing.T) {
+		t.Parallel()
 		// Given a source with both keys
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -150,6 +154,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("MapsProviderInExistingValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a v1alpha2 project whose values.yaml still holds provider
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -175,6 +180,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("ConflictWritesNothing", func(t *testing.T) {
+		t.Parallel()
 		// Given a values.yaml that disagrees with the root entry
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -221,6 +227,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("EqualValuesAreNoConflict", func(t *testing.T) {
+		t.Parallel()
 		// Given a values.yaml that already holds the same value
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -244,6 +251,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("DriverConflictsWithValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a values.yaml with another driver
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -261,6 +269,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("RejectsUnknownRootKey", func(t *testing.T) {
+		t.Parallel()
 		// Given a root key that the migration cannot place
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{"windsor.yaml": "version: v1alpha1\nfoo: bar\n"})
@@ -275,6 +284,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("KeepsEnvironmentAndPathsInRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a root file with environment beside contexts
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -296,6 +306,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("IsIdempotent", func(t *testing.T) {
+		t.Parallel()
 		// Given a migrated project
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -321,6 +332,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 
 	t.Run("DryRunPlanWritesNothing", func(t *testing.T) {
+		t.Parallel()
 		// Given a v1alpha1 project
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{"windsor.yaml": v1Root})
@@ -345,7 +357,9 @@ func TestMigrator_Plan(t *testing.T) {
 }
 
 func TestMigrator_LegacyFiles(t *testing.T) {
+	t.Parallel()
 	t.Run("ListsRootAndContextFiles", func(t *testing.T) {
+		t.Parallel()
 		// Given a v1alpha1 root and one context file
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
@@ -363,6 +377,7 @@ func TestMigrator_LegacyFiles(t *testing.T) {
 	})
 
 	t.Run("EmptyForV1alpha2", func(t *testing.T) {
+		t.Parallel()
 		// Given a v1alpha2 project
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{"windsor.yaml": "version: v1alpha2\n"})
