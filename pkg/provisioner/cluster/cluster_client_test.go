@@ -12,7 +12,9 @@ import (
 // =============================================================================
 
 func TestNewBaseClusterClient(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// When creating a new base cluster client
 		client := NewBaseClusterClient()
 
@@ -37,7 +39,9 @@ func TestNewBaseClusterClient(t *testing.T) {
 // =============================================================================
 
 func TestBaseClusterClient_Close(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		client := NewBaseClusterClient()
 
 		client.Close()
@@ -48,6 +52,7 @@ func TestBaseClusterClient_Close(t *testing.T) {
 	})
 
 	t.Run("CanBeCalledMultipleTimes", func(t *testing.T) {
+		t.Parallel()
 		client := NewBaseClusterClient()
 
 		client.Close()
@@ -61,7 +66,9 @@ func TestBaseClusterClient_Close(t *testing.T) {
 }
 
 func TestBaseClusterClient_WaitForNodesHealthy(t *testing.T) {
+	t.Parallel()
 	t.Run("NotImplementedError", func(t *testing.T) {
+		t.Parallel()
 		// Given a base cluster client
 		client := NewBaseClusterClient()
 		ctx := context.Background()
@@ -83,6 +90,7 @@ func TestBaseClusterClient_WaitForNodesHealthy(t *testing.T) {
 	})
 
 	t.Run("NotImplementedErrorEmptyNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a base cluster client
 		client := NewBaseClusterClient()
 		ctx := context.Background()
@@ -104,6 +112,7 @@ func TestBaseClusterClient_WaitForNodesHealthy(t *testing.T) {
 	})
 
 	t.Run("NotImplementedErrorCancelledContext", func(t *testing.T) {
+		t.Parallel()
 		// Given a base cluster client and cancelled context
 		client := NewBaseClusterClient()
 		ctx, cancel := context.WithCancel(context.Background())
@@ -127,7 +136,9 @@ func TestBaseClusterClient_WaitForNodesHealthy(t *testing.T) {
 }
 
 func TestBaseClusterClient_CheckEtcdHealth(t *testing.T) {
+	t.Parallel()
 	t.Run("NotImplementedError", func(t *testing.T) {
+		t.Parallel()
 		// Given a base cluster client
 		client := NewBaseClusterClient()
 
@@ -145,7 +156,9 @@ func TestBaseClusterClient_CheckEtcdHealth(t *testing.T) {
 }
 
 func TestBaseClusterClient_WaitForEtcdHealthy(t *testing.T) {
+	t.Parallel()
 	t.Run("NotImplementedError", func(t *testing.T) {
+		t.Parallel()
 		// Given a base cluster client
 		client := NewBaseClusterClient()
 

@@ -251,7 +251,9 @@ func healthyEtcdShims(shims *Shims) {
 // =============================================================================
 
 func TestNewTalosClusterClient(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		client := NewTalosClusterClient()
 
 		if client == nil {
@@ -310,6 +312,7 @@ func TestTalosClusterClient_WaitForNodesHealthy(t *testing.T) {
 	})
 
 	t.Run("EnsureClientError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 
 		ctx := context.Background()
@@ -673,6 +676,7 @@ func TestTalosClusterClient_WaitForNodesReboot(t *testing.T) {
 	}
 
 	t.Run("EnsureClientError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 
 		ctx := context.Background()
@@ -821,6 +825,7 @@ func TestTalosClusterClient_WaitForNodesReboot(t *testing.T) {
 }
 
 func TestTalosClusterClient_getNodeBootID(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *TalosClusterClient {
 		t.Helper()
 		client := NewTalosClusterClient()
@@ -829,6 +834,7 @@ func TestTalosClusterClient_getNodeBootID(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosRead = func(ctx context.Context, c *talosclient.Client, path string) (io.ReadCloser, error) {
 			if path != bootIDPath {
@@ -847,6 +853,7 @@ func TestTalosClusterClient_getNodeBootID(t *testing.T) {
 	})
 
 	t.Run("TargetsNodeThroughConfigEndpoints", func(t *testing.T) {
+		t.Parallel()
 		// Given a talosconfig whose endpoint differs from the node address
 		client := setup(t)
 		client.config = forwardedEndpointConfig()
@@ -878,6 +885,7 @@ func TestTalosClusterClient_getNodeBootID(t *testing.T) {
 	})
 
 	t.Run("NewClientError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosNewClient = func(ctx context.Context, opts ...talosclient.OptionFunc) (*talosclient.Client, error) {
 			return nil, fmt.Errorf("dial error")
@@ -893,6 +901,7 @@ func TestTalosClusterClient_getNodeBootID(t *testing.T) {
 	})
 
 	t.Run("ReadError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosRead = func(ctx context.Context, c *talosclient.Client, path string) (io.ReadCloser, error) {
 			return nil, fmt.Errorf("read error")
@@ -959,7 +968,9 @@ func TestTalosClusterClient_CaptureNodeBootIDs(t *testing.T) {
 }
 
 func TestTalosClusterClient_Close(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		client := NewTalosClusterClient()
 
 		// Test that Close doesn't panic when client is nil
@@ -973,6 +984,7 @@ func TestTalosClusterClient_Close(t *testing.T) {
 	})
 
 	t.Run("SuccessWithClient", func(t *testing.T) {
+		t.Parallel()
 		client := NewTalosClusterClient()
 		client.shims = setupDefaultShims()
 
@@ -1000,6 +1012,7 @@ func TestTalosClusterClient_Close(t *testing.T) {
 	})
 
 	t.Run("NoClient", func(t *testing.T) {
+		t.Parallel()
 		client := NewTalosClusterClient()
 
 		client.Close()
@@ -1123,6 +1136,7 @@ func TestTalosClusterClient_ensureClient(t *testing.T) {
 	})
 
 	t.Run("ClientAlreadyExists", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.client = &talosclient.Client{}
 
@@ -1133,6 +1147,7 @@ func TestTalosClusterClient_ensureClient(t *testing.T) {
 	})
 
 	t.Run("MissingTalosConfig", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 
 		err := client.ensureClient()
@@ -1182,6 +1197,7 @@ func TestTalosClusterClient_ensureClient(t *testing.T) {
 }
 
 func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *TalosClusterClient {
 		t.Helper()
 		client := NewTalosClusterClient()
@@ -1190,6 +1206,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		ctx := context.Background()
 		nodeAddress := "10.0.0.1"
@@ -1210,6 +1227,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 	})
 
 	t.Run("ServiceListError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, client *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return nil, fmt.Errorf("service list error")
@@ -1228,6 +1246,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 	})
 
 	t.Run("UnhealthyServices", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, client *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return &machine.ServiceListResponse{
@@ -1273,6 +1292,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 	})
 
 	t.Run("ServiceWithNilHealth", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, client *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return &machine.ServiceListResponse{
@@ -1309,6 +1329,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 	})
 
 	t.Run("ServiceNotRunning", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, client *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return &machine.ServiceListResponse{
@@ -1347,6 +1368,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 	})
 
 	t.Run("NonEssentialServiceUnhealthy", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosServiceList = func(ctx context.Context, client *talosclient.Client) (*machine.ServiceListResponse, error) {
 			return &machine.ServiceListResponse{
@@ -1393,6 +1415,7 @@ func TestTalosClusterClient_getNodeHealthDetails(t *testing.T) {
 }
 
 func TestTalosClusterClient_getNodeVersion(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *TalosClusterClient {
 		t.Helper()
 		client := NewTalosClusterClient()
@@ -1401,6 +1424,7 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		ctx := context.Background()
 		nodeAddress := "10.0.0.1"
@@ -1415,6 +1439,7 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 	})
 
 	t.Run("TargetsNodeThroughConfigEndpoints", func(t *testing.T) {
+		t.Parallel()
 		// Given a talosconfig whose endpoint differs from the node address
 		client := setup(t)
 		client.config = forwardedEndpointConfig()
@@ -1443,6 +1468,7 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 	})
 
 	t.Run("EmptyVersionResponse", func(t *testing.T) {
+		t.Parallel()
 		// Given a node that returns no version message
 		client := setup(t)
 		client.shims.TalosVersion = func(ctx context.Context, client *talosclient.Client) (*machine.VersionResponse, error) {
@@ -1459,6 +1485,7 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 	})
 
 	t.Run("NewClientError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosNewClient = func(ctx context.Context, opts ...talosclient.OptionFunc) (*talosclient.Client, error) {
 			return nil, fmt.Errorf("dial error")
@@ -1477,6 +1504,7 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 	})
 
 	t.Run("VersionError", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosVersion = func(ctx context.Context, client *talosclient.Client) (*machine.VersionResponse, error) {
 			return nil, fmt.Errorf("version error")
@@ -1495,6 +1523,7 @@ func TestTalosClusterClient_getNodeVersion(t *testing.T) {
 	})
 
 	t.Run("VersionWithoutPrefix", func(t *testing.T) {
+		t.Parallel()
 		client := setup(t)
 		client.shims.TalosVersion = func(ctx context.Context, client *talosclient.Client) (*machine.VersionResponse, error) {
 			return &machine.VersionResponse{
@@ -2105,7 +2134,9 @@ func TestTalosClusterClient_WaitForEtcdHealthy(t *testing.T) {
 }
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
 	t.Run("InitializesAllFields", func(t *testing.T) {
+		t.Parallel()
 		shims := NewShims()
 
 		if shims == nil {
@@ -2262,7 +2293,9 @@ func TestTalosClusterClient_IsControlPlaneNode(t *testing.T) {
 }
 
 func TestPollDeadline(t *testing.T) {
+	t.Parallel()
 	t.Run("UsesContextDeadlineLongerThanLimit", func(t *testing.T) {
+		t.Parallel()
 		// Given a context deadline later than the limit
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		defer cancel()
@@ -2278,6 +2311,7 @@ func TestPollDeadline(t *testing.T) {
 	})
 
 	t.Run("UsesLimitWithoutContextDeadline", func(t *testing.T) {
+		t.Parallel()
 		// Given a context without a deadline
 		before := time.Now()
 
@@ -2292,7 +2326,9 @@ func TestPollDeadline(t *testing.T) {
 }
 
 func TestPollUntil(t *testing.T) {
+	t.Parallel()
 	t.Run("GivesProbeAContextThatEndsAtTheDeadline", func(t *testing.T) {
+		t.Parallel()
 		// Given a deadline and a probe that records its context deadline
 		deadline := time.Now().Add(time.Second)
 		var probeDeadline time.Time
@@ -2313,6 +2349,7 @@ func TestPollUntil(t *testing.T) {
 	})
 
 	t.Run("StopsOnCertificateVerificationError", func(t *testing.T) {
+		t.Parallel()
 		// Given a probe that fails certificate verification
 		deadline := time.Now().Add(time.Minute)
 		calls := 0
@@ -2334,6 +2371,7 @@ func TestPollUntil(t *testing.T) {
 	})
 
 	t.Run("KeepsCertificateErrorThatArrivesAtTheDeadline", func(t *testing.T) {
+		t.Parallel()
 		// Given a probe that fails certificate verification after the deadline passes
 		deadline := time.Now().Add(10 * time.Millisecond)
 		verifyErr := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
@@ -2351,6 +2389,7 @@ func TestPollUntil(t *testing.T) {
 	})
 
 	t.Run("ReturnsContextErrorWhenNoProbeRan", func(t *testing.T) {
+		t.Parallel()
 		// Given a deadline in the past
 		deadline := time.Now().Add(-time.Second)
 

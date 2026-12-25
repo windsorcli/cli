@@ -12,7 +12,9 @@ import (
 // =============================================================================
 
 func TestMockClusterClient_WaitForNodesHealthy(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		errVal := fmt.Errorf("err")
@@ -30,6 +32,7 @@ func TestMockClusterClient_WaitForNodesHealthy(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -44,7 +47,9 @@ func TestMockClusterClient_WaitForNodesHealthy(t *testing.T) {
 }
 
 func TestMockClusterClient_WaitForNodesReboot(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		errVal := fmt.Errorf("reboot err")
@@ -62,6 +67,7 @@ func TestMockClusterClient_WaitForNodesReboot(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -76,7 +82,9 @@ func TestMockClusterClient_WaitForNodesReboot(t *testing.T) {
 }
 
 func TestMockClusterClient_CaptureNodeBootIDs(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		client.CaptureNodeBootIDsFunc = func(ctx context.Context, addresses []string) map[string]string {
@@ -93,6 +101,7 @@ func TestMockClusterClient_CaptureNodeBootIDs(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -107,7 +116,9 @@ func TestMockClusterClient_CaptureNodeBootIDs(t *testing.T) {
 }
 
 func TestMockClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		errVal := fmt.Errorf("api not ready")
@@ -125,6 +136,7 @@ func TestMockClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -139,7 +151,9 @@ func TestMockClusterClient_WaitForControlPlaneAPIReady(t *testing.T) {
 }
 
 func TestMockClusterClient_CheckEtcdHealth(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		errVal := fmt.Errorf("no leader")
@@ -157,6 +171,7 @@ func TestMockClusterClient_CheckEtcdHealth(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -171,7 +186,9 @@ func TestMockClusterClient_CheckEtcdHealth(t *testing.T) {
 }
 
 func TestMockClusterClient_WaitForEtcdHealthy(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		errVal := fmt.Errorf("etcd timeout")
@@ -189,6 +206,7 @@ func TestMockClusterClient_WaitForEtcdHealthy(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -203,7 +221,9 @@ func TestMockClusterClient_WaitForEtcdHealthy(t *testing.T) {
 }
 
 func TestMockClusterClient_Close(t *testing.T) {
+	t.Parallel()
 	t.Run("FuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with configured function
 		client := NewMockClusterClient()
 		called := false
@@ -221,6 +241,7 @@ func TestMockClusterClient_Close(t *testing.T) {
 	})
 
 	t.Run("FuncNotSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock without configured function
 		client := NewMockClusterClient()
 
@@ -231,7 +252,9 @@ func TestMockClusterClient_Close(t *testing.T) {
 }
 
 func TestMockClusterClient_GetNodeVersion(t *testing.T) {
+	t.Parallel()
 	t.Run("CallsFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with GetNodeVersionFunc set
 		client := NewMockClusterClient()
 		client.GetNodeVersionFunc = func(ctx context.Context, nodeAddress string) (string, error) {
@@ -248,6 +271,7 @@ func TestMockClusterClient_GetNodeVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenUnset", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock with no GetNodeVersionFunc
 		client := NewMockClusterClient()
 
