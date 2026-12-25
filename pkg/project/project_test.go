@@ -169,7 +169,11 @@ func setupProjectMocks(t *testing.T, opts ...func(*ProjectTestMocks)) *ProjectTe
 // =============================================================================
 
 func TestNewProject(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesProjectWithDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime with mock dependencies
 		mocks := setupProjectMocks(t)
 
@@ -199,6 +203,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("UsesProvidedContextName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime with mock dependencies
 		mocks := setupProjectMocks(t)
 
@@ -212,6 +218,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("UsesConfigContextWhenContextNameEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config with test-context as the current context
 		mocks := setupProjectMocks(t)
 
@@ -225,6 +233,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("UsesLocalWhenContextNameAndConfigContextEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config with no current context
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -242,6 +252,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("CreatesWorkstationWhenDevMode", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config in dev mode
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -259,6 +271,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("CreatesWorkstationAndProvisionerWhenDevMode", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config in dev mode
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -276,6 +290,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("CreatesWorkstationWhenWorkstationRuntimeSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config outside dev mode with workstation.runtime set to colima
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -311,6 +327,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationWhenNotDevMode", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config outside dev mode with no workstation runtime
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -334,6 +352,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenShellIsNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime in dev mode with no shell
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -354,6 +374,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("HandlesComposerOverride", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composer override
 		mocks := setupProjectMocks(t)
 		mockComposer := composer.NewComposer(mocks.Runtime)
@@ -371,6 +393,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("HandlesProvisionerOverride", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a provisioner override
 		mocks := setupProjectMocks(t)
 		mockProvisioner := provisioner.NewProvisioner(mocks.Runtime, mocks.Composer.BlueprintHandler)
@@ -388,6 +412,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("HandlesWorkstationOverride", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a workstation override in dev mode
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -413,6 +439,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("CreatesRuntimeWhenNoOverrides", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no overrides
 		// When NewProject is called
 		proj := project.NewProject("test-context")
@@ -433,6 +461,8 @@ func TestNewProject(t *testing.T) {
 	})
 
 	t.Run("CreatesRuntimeWhenOverridesHasNilRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given overrides with a nil runtime
 		// When NewProject is called
 		proj := project.NewProject("test-context", &project.Project{Runtime: nil})
@@ -610,6 +640,8 @@ func TestProject_Configure(t *testing.T) {
 	})
 
 	t.Run("SkipsDockerProviderWhenProviderAlreadySet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given dev mode with the provider set to aws
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -663,6 +695,8 @@ func TestProject_Configure(t *testing.T) {
 	})
 
 	t.Run("ErrorOnLoadConfigFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that fails to load
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -687,6 +721,8 @@ func TestProject_Configure(t *testing.T) {
 	})
 
 	t.Run("ErrorOnSetFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that fails on every set
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -751,6 +787,8 @@ func TestProject_Configure(t *testing.T) {
 	})
 
 	t.Run("ErrorOnApplyConfigDefaultsFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project where SetDefault fails
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -827,7 +865,11 @@ func TestProject_Configure(t *testing.T) {
 }
 
 func TestProject_ComposeBlueprint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SuccessWhenLoadBlueprintSucceeds", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint handler that loads without error
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime, Composer: mocks.Composer})
@@ -842,6 +884,8 @@ func TestProject_ComposeBlueprint(t *testing.T) {
 	})
 
 	t.Run("PassesBlueprintURLToLoadBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint handler that records its load arguments
 		mocks := setupProjectMocks(t)
 		var loadArgs []string
@@ -868,6 +912,8 @@ func TestProject_ComposeBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGenerateContextIDFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that fails to generate a context ID
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -890,6 +936,8 @@ func TestProject_ComposeBlueprint(t *testing.T) {
 	})
 
 	t.Run("ErrorOnLoadBlueprintFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint handler that fails to load
 		mocks := setupProjectMocks(t)
 		mockBlueprintHandler := blueprint.NewMockBlueprintHandler()
@@ -1052,6 +1100,8 @@ func TestProject_Initialize(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGenerateContextIDFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that fails to generate a context ID
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1076,6 +1126,8 @@ func TestProject_Initialize(t *testing.T) {
 	})
 
 	t.Run("ErrorOnSaveConfigFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that fails to save
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1100,6 +1152,8 @@ func TestProject_Initialize(t *testing.T) {
 	})
 
 	t.Run("ErrorOnLoadBlueprintFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint handler that fails to load
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1125,6 +1179,8 @@ func TestProject_Initialize(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGenerateFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint handler that fails to write
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1150,6 +1206,8 @@ func TestProject_Initialize(t *testing.T) {
 	})
 
 	t.Run("ErrorOnPrepareToolsFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tools manager that fails its check
 		mocks := setupProjectMocks(t)
 		_ = project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime, Composer: mocks.Composer})
@@ -1227,6 +1285,8 @@ func TestProject_KeepSourcePins(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTheToolsCannotBePrepared", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tools manager that fails
 		proj, handler, _ := setup(t)
 		loaded := false
@@ -1343,7 +1403,11 @@ func TestProject_SetToolRequirements(t *testing.T) {
 }
 
 func TestProject_PerformCleanup(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that records the clean call
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1368,6 +1432,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("ErrorOnCleanFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config that fails to clean
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1392,6 +1458,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("ErrorReadingContextDir", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a path where a regular file occupies the context directory slot
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1423,6 +1491,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("ErrorRemovingCredentials", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a RemoveAll shim that fails
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1440,6 +1510,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("ErrorStattingContextDir", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Stat shim that fails with an error other than not-exist
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1457,6 +1529,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("ErrorListingContextDir", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context directory that exists and a ReadDir shim that fails
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1478,6 +1552,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("PreservesWorkstationYaml", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context dir containing workstation.yaml alongside other artifacts
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1511,6 +1587,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("RemovesLocalClusterCredentials", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config root holding .kube and .talos credentials alongside operator state to keep
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1551,6 +1629,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 	})
 
 	t.Run("SucceedsWhenCredentialsAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config root with no .kube or .talos directories
 		mocks := setupProjectMocks(t)
 		proj := project.NewProject("test-context", &project.Project{Runtime: mocks.Runtime})
@@ -1565,6 +1645,8 @@ func TestProject_PerformCleanup(t *testing.T) {
 
 func TestProject_Up(t *testing.T) {
 	t.Run("SuccessWithoutWorkstation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project with terraform disabled
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1589,6 +1671,8 @@ func TestProject_Up(t *testing.T) {
 	})
 
 	t.Run("FailsBeforeWorkstationWhenBlueprintNotLoaded", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a handler with no composed blueprint
 		mocks := setupProjectMocks(t)
 		mockBH := mocks.Composer.BlueprintHandler.(*blueprint.MockBlueprintHandler)
@@ -1852,6 +1936,8 @@ func TestProject_Up(t *testing.T) {
 	})
 
 	t.Run("ErrorFromProvisionerUp", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform stack that fails to apply
 		mocks := setupProjectMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -2059,6 +2145,8 @@ func TestProject_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("ConfirmDeclineReturnsBlueprintAndAppliedFalse", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint handler that returns a known blueprint
 		mocks := setupProjectMocks(t)
 		expectedBP := &v1alpha1.Blueprint{
@@ -2089,6 +2177,8 @@ func TestProject_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("WrapsProvisionerErrorAsStartingInfrastructure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a terraform stack that fails to apply
 		mocks := setupProjectMocks(t)
 		mockConfig := mocks.ConfigHandler.(*config.MockConfigHandler)
