@@ -30,7 +30,11 @@ func loadSchema(t *testing.T) map[string]any {
 // =============================================================================
 
 func TestSchema(t *testing.T) {
+	t.Parallel()
+
 	t.Run("IsADraft2020Fragment", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the embedded schema
 		schema := loadSchema(t)
 
@@ -45,6 +49,8 @@ func TestSchema(t *testing.T) {
 	})
 
 	t.Run("DoesNotCloseAnyObject", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the embedded schema
 		schema := loadSchema(t)
 
@@ -58,6 +64,8 @@ func TestSchema(t *testing.T) {
 	})
 
 	t.Run("MatchesTheContextType", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the embedded schema and the Context type
 		schema := loadSchema(t)
 
@@ -72,6 +80,8 @@ func TestSchema(t *testing.T) {
 	})
 
 	t.Run("ReturnsACopy", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a copy of the schema
 		first := v1alpha2.Schema()
 
@@ -86,7 +96,11 @@ func TestSchema(t *testing.T) {
 }
 
 func TestPlatforms(t *testing.T) {
+	t.Parallel()
+
 	t.Run("MatchesTheSchemaEnum", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the platform enum in the schema
 		properties := loadSchema(t)["properties"].(map[string]any)
 		enum := properties["platform"].(map[string]any)["enum"].([]any)
