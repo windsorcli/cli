@@ -167,7 +167,11 @@ func decodeLines(t *testing.T, out string) []map[string]any {
 // =============================================================================
 
 func TestNew(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SelectsTheRendererForTheFormat", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a writer that is not a terminal
 		var buf bytes.Buffer
 
@@ -185,6 +189,8 @@ func TestNew(t *testing.T) {
 	})
 
 	t.Run("RendersPlainOutputWhenTheWriterIsNotATerminal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a text presenter on a buffer with interactive output requested
 		var buf bytes.Buffer
 		p := presenter.New(logging.FormatText, &buf, presenter.ConsoleOptions{Level: slog.LevelInfo, Interactive: true})
@@ -204,7 +210,11 @@ func TestNew(t *testing.T) {
 // =============================================================================
 
 func TestFromContext(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTheInjectedPresenter", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context that carries a presenter
 		rec := &recorder{}
 		ctx := presenter.NewContext(context.Background(), rec)
@@ -219,6 +229,8 @@ func TestFromContext(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiscardWhenNoneIsInjected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context without a presenter
 		ctx := context.Background()
 
@@ -236,7 +248,11 @@ func TestFromContext(t *testing.T) {
 }
 
 func TestTrack(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmitsApplyingThenAppliedForOneOperation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a recording presenter
 		rec := &recorder{}
 
@@ -260,6 +276,8 @@ func TestTrack(t *testing.T) {
 	})
 
 	t.Run("SetsTheParentOfNestedOperations", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a recording presenter
 		rec := &recorder{}
 		ctx := presenter.NewContext(context.Background(), rec)
@@ -280,6 +298,8 @@ func TestTrack(t *testing.T) {
 	})
 
 	t.Run("EmitsFailedAndReturnsTheError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a recording presenter
 		rec := &recorder{}
 
@@ -300,7 +320,11 @@ func TestTrack(t *testing.T) {
 }
 
 func TestBegin(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EndsOnlyOnce", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an operation started with Begin
 		rec := &recorder{}
 		_, end := presenter.Begin(presenter.NewContext(context.Background(), rec), "s", "Waiting")
@@ -317,7 +341,11 @@ func TestBegin(t *testing.T) {
 }
 
 func TestMessageWarnProgress(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AttachToTheCurrentOperation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an operation context
 		rec := &recorder{}
 		ctx, end := presenter.Begin(presenter.NewContext(context.Background(), rec), "s", "Applying")
@@ -343,6 +371,8 @@ func TestMessageWarnProgress(t *testing.T) {
 	})
 
 	t.Run("StayAtTheTopLevelOutsideAnOperation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context without an operation
 		rec := &recorder{}
 		ctx := presenter.NewContext(context.Background(), rec)
@@ -359,7 +389,11 @@ func TestMessageWarnProgress(t *testing.T) {
 }
 
 func TestConsole_Plain(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesOneLogfmtLinePerEvent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console
 		var buf bytes.Buffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo})
@@ -390,6 +424,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("StampsStepLinesWithTheConsoleClock", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console on a fake clock
 		clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		var buf bytes.Buffer
@@ -405,6 +441,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("WritesStepLinesBelowTheLogLevel", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console at warn level
 		var buf bytes.Buffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelWarn})
@@ -427,6 +465,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("KeepsAMultiLineMessageOnOneLine", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console
 		var buf bytes.Buffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo})
@@ -442,6 +482,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("WritesProgressOncePerChangeWithAHeartbeat", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console on a fake clock
 		clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		var buf bytes.Buffer
@@ -474,6 +516,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("ShowsElapsedTimeFromOneSecond", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console
 		var buf bytes.Buffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo})
@@ -495,6 +539,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("IgnoresEventsForUnknownOperations", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console
 		var buf bytes.Buffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo})
@@ -511,6 +557,8 @@ func TestConsole_Plain(t *testing.T) {
 	})
 
 	t.Run("WritesLogRecordsAtOrAboveTheLevel", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a logger that routes into a console at info level
 		var buf bytes.Buffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo})
@@ -529,7 +577,11 @@ func TestConsole_Plain(t *testing.T) {
 }
 
 func TestConsole_Interactive(t *testing.T) {
+	t.Parallel()
+
 	t.Run("LeavesOnlyFinishedLinesOnScreen", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo, Interactive: true})
@@ -549,6 +601,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("NestsAMessageUnderAParentWithChildSteps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo, Interactive: true})
@@ -568,6 +622,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("IndentsEveryLineOfAMultiLineWarning", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo, Interactive: true})
@@ -586,6 +642,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("ShowsTheActiveLeafWithItsProgress", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with a running operation
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Level: slog.LevelInfo, Interactive: true})
@@ -607,6 +665,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("CountsElapsedTimeOnTheLiveLine", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console on a fake clock with a running operation
 		var mu sync.Mutex
 		clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -639,6 +699,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("CapsTheLiveRegionToTheTerminalHeight", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console on a terminal 6 rows high
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Interactive: true, Height: func() int { return 6 }})
@@ -660,6 +722,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("CapsTheLiveRegionToTenLinesByDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with no known height
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Interactive: true})
@@ -682,6 +746,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("TruncatesLiveLinesToTheWidth", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console 20 columns wide
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Interactive: true, Width: func() int { return 20 }})
@@ -698,6 +764,8 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 
 	t.Run("AnimatesTheSpinnerWhileActive", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with a running operation
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Interactive: true})
@@ -718,7 +786,11 @@ func TestConsole_Interactive(t *testing.T) {
 }
 
 func TestConsole_Lifecycle(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PausesTheLiveRegionForAnotherWriter", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with a running operation
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Interactive: true})
@@ -748,6 +820,8 @@ func TestConsole_Lifecycle(t *testing.T) {
 	})
 
 	t.Run("IgnoresAResumeWithoutAPause", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with nothing running
 		var buf syncBuffer
 		c := presenter.NewConsole(&buf, presenter.ConsoleOptions{Interactive: true})
@@ -763,7 +837,11 @@ func TestConsole_Lifecycle(t *testing.T) {
 }
 
 func TestConsole_Terminal(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EntersOnlyWhileTheLiveRegionIsShown", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with a recording terminal
 		term := &fakeTerminal{}
 		c := presenter.NewConsole(&syncBuffer{}, presenter.ConsoleOptions{Interactive: true, Terminal: term})
@@ -781,6 +859,8 @@ func TestConsole_Terminal(t *testing.T) {
 	})
 
 	t.Run("LeavesForTheRestOfTheRunAfterClose", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with a running operation
 		term := &fakeTerminal{}
 		var buf syncBuffer
@@ -803,6 +883,8 @@ func TestConsole_Terminal(t *testing.T) {
 	})
 
 	t.Run("NeverEntersInPlainMode", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console with a recording terminal
 		term := &fakeTerminal{}
 		c := presenter.NewConsole(&bytes.Buffer{}, presenter.ConsoleOptions{Terminal: term})
@@ -817,6 +899,8 @@ func TestConsole_Terminal(t *testing.T) {
 	})
 
 	t.Run("IgnoresInterruptsInPlainMode", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain console
 		c := presenter.NewConsole(&bytes.Buffer{}, presenter.ConsoleOptions{})
 
@@ -830,7 +914,11 @@ func TestConsole_Terminal(t *testing.T) {
 }
 
 func TestJSON_Emit(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesOneLinePerEvent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON presenter
 		var buf bytes.Buffer
 		j := presenter.NewJSON(&buf)
@@ -855,6 +943,8 @@ func TestJSON_Emit(t *testing.T) {
 	})
 
 	t.Run("WritesTheDurationOfFinishedOperations", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON presenter
 		var buf bytes.Buffer
 		j := presenter.NewJSON(&buf)
@@ -869,6 +959,8 @@ func TestJSON_Emit(t *testing.T) {
 	})
 
 	t.Run("WritesWindsorErrorFields", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON presenter and a WindsorError
 		var buf bytes.Buffer
 		j := presenter.NewJSON(&buf)
@@ -886,6 +978,8 @@ func TestJSON_Emit(t *testing.T) {
 	})
 
 	t.Run("WritesTheFullTextOfAJoinedError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON presenter and two joined WindsorErrors
 		var buf bytes.Buffer
 		j := presenter.NewJSON(&buf)
@@ -903,6 +997,8 @@ func TestJSON_Emit(t *testing.T) {
 	})
 
 	t.Run("WritesUntypedErrorMessage", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON presenter
 		var buf bytes.Buffer
 		j := presenter.NewJSON(&buf)
@@ -918,6 +1014,8 @@ func TestJSON_Emit(t *testing.T) {
 	})
 
 	t.Run("WritesLogRecordsWithLevelAndNestedAttrs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a logger with a group and attrs that routes into a JSON presenter
 		var buf bytes.Buffer
 		logger := slog.New(presenter.NewLogHandler(presenter.NewJSON(&buf), slog.LevelDebug)).
@@ -947,7 +1045,11 @@ func TestJSON_Emit(t *testing.T) {
 }
 
 func TestLogHandler(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DropsRecordsBelowTheLevel", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a log handler at info level
 		rec := &recorder{}
 		logger := slog.New(presenter.NewLogHandler(rec, slog.LevelInfo))
@@ -962,6 +1064,8 @@ func TestLogHandler(t *testing.T) {
 	})
 
 	t.Run("AttachesRecordsToTheCurrentOperation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a logger and an operation context
 		rec := &recorder{}
 		logger := slog.New(presenter.NewLogHandler(rec, slog.LevelInfo))
@@ -978,6 +1082,8 @@ func TestLogHandler(t *testing.T) {
 	})
 
 	t.Run("IgnoresAnEmptyGroupName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a log handler with an empty group name
 		rec := &recorder{}
 		logger := slog.New(presenter.NewLogHandler(rec, slog.LevelInfo).WithGroup(""))

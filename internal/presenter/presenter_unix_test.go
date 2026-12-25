@@ -17,7 +17,11 @@ import (
 // =============================================================================
 
 func TestConsole_WatchInterrupts(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RestoresTheTerminalOnAGuardedInterrupt", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an interactive console with a running operation and a guarded interrupt watch
 		term := &fakeTerminal{}
 		c := presenter.NewConsole(&syncBuffer{}, presenter.ConsoleOptions{Interactive: true, Terminal: term})

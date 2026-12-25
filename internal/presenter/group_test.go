@@ -14,6 +14,8 @@ import (
 // =============================================================================
 
 func TestGroup(t *testing.T) {
+	t.Parallel()
+
 	kinds := func(rec *recorder, from int) []string {
 		var got []string
 		for _, e := range rec.events[from:] {
@@ -23,6 +25,8 @@ func TestGroup(t *testing.T) {
 	}
 
 	t.Run("StartsEachChildOnceUnderTheCurrentOperation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a parent operation with a recording presenter
 		rec := &recorder{}
 		ctx, end := presenter.Begin(presenter.NewContext(context.Background(), rec), "wait", "Waiting")
@@ -49,6 +53,8 @@ func TestGroup(t *testing.T) {
 	})
 
 	t.Run("ShowsNothingForAChildThatHasNotStarted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a group with no started children
 		rec := &recorder{}
 		g := presenter.NewGroup(presenter.NewContext(context.Background(), rec), "k:")
@@ -64,6 +70,8 @@ func TestGroup(t *testing.T) {
 	})
 
 	t.Run("ShowsHeldProgressWhenTheChildStarts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given progress held for a child that has not started
 		rec := &recorder{}
 		g := presenter.NewGroup(presenter.NewContext(context.Background(), rec), "k:")
@@ -79,6 +87,8 @@ func TestGroup(t *testing.T) {
 	})
 
 	t.Run("StartsAChildThatEndsBeforeItWasStarted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a group with no started children
 		rec := &recorder{}
 		g := presenter.NewGroup(presenter.NewContext(context.Background(), rec), "k:")
@@ -96,6 +106,8 @@ func TestGroup(t *testing.T) {
 	})
 
 	t.Run("ClosesStartedChildrenInStartOrderWithTheError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given three started children, one already done
 		rec := &recorder{}
 		g := presenter.NewGroup(presenter.NewContext(context.Background(), rec), "k:")

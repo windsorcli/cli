@@ -85,7 +85,11 @@ func TestHandOff(t *testing.T) {
 }
 
 func TestGuardInterrupts(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReportsGuardedUntilEveryGuardIsReleased", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two open guards
 		first := presenter.GuardInterrupts()
 		second := presenter.GuardInterrupts()

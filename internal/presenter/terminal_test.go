@@ -12,7 +12,11 @@ import (
 // =============================================================================
 
 func TestTTYModes(t *testing.T) {
+	t.Parallel()
+
 	t.Run("TogglesTheCursorAndKeepsEchoForANonTerminalInput", func(t *testing.T) {
+		t.Parallel()
+
 		// Given terminal modes whose input is a regular file
 		in, err := os.Create(filepath.Join(t.TempDir(), "in"))
 		if err != nil {
