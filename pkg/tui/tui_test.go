@@ -13,7 +13,11 @@ import (
 // =============================================================================
 
 func TestSectionHeader(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PadsAShortLabelToTheFixedWidth", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a short label
 		label := "Terraform: cluster"
 
@@ -27,6 +31,8 @@ func TestSectionHeader(t *testing.T) {
 	})
 
 	t.Run("KeepsALongLabelWhole", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a label longer than the fixed width
 		label := strings.Repeat("x", 80)
 
