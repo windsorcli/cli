@@ -17,7 +17,11 @@ import (
 // =============================================================================
 
 func TestNewHandler(t *testing.T) {
+	t.Parallel()
+
 	t.Run("JSONWritesOneObjectPerRecord", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON handler at info level
 		var buf bytes.Buffer
 		logger := slog.New(logging.NewHandler(&buf, logging.FormatJSON, slog.LevelInfo))
@@ -36,6 +40,8 @@ func TestNewHandler(t *testing.T) {
 	})
 
 	t.Run("TextWritesLogfmt", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a text handler at info level
 		var buf bytes.Buffer
 		logger := slog.New(logging.NewHandler(&buf, logging.FormatText, slog.LevelInfo))
@@ -51,6 +57,8 @@ func TestNewHandler(t *testing.T) {
 	})
 
 	t.Run("DropsRecordsBelowTheLevel", func(t *testing.T) {
+		t.Parallel()
+
 		// Given handlers at info level for each format
 		for _, format := range []logging.Format{logging.FormatText, logging.FormatJSON} {
 			var buf bytes.Buffer
@@ -67,6 +75,8 @@ func TestNewHandler(t *testing.T) {
 	})
 
 	t.Run("WritesDebugRecordsAtDebugLevel", func(t *testing.T) {
+		t.Parallel()
+
 		// Given handlers at debug level for each format
 		for _, format := range []logging.Format{logging.FormatText, logging.FormatJSON} {
 			var buf bytes.Buffer
@@ -83,6 +93,8 @@ func TestNewHandler(t *testing.T) {
 	})
 
 	t.Run("ExpandsWindsorErrorFields", func(t *testing.T) {
+		t.Parallel()
+
 		// Given handlers for each format and a WindsorError with a remediation
 		we := werror.New("context value is malformed", "Run windsor set to fix it.", nil)
 		for _, format := range []logging.Format{logging.FormatText, logging.FormatJSON} {
@@ -101,7 +113,11 @@ func TestNewHandler(t *testing.T) {
 }
 
 func TestNewHandler_Derived(t *testing.T) {
+	t.Parallel()
+
 	t.Run("TextResolvesWindsorErrorFieldsAddedWithWith", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a text logger that carries a WindsorError from With
 		var buf bytes.Buffer
 		we := werror.New("token expired", "", nil)
@@ -117,6 +133,8 @@ func TestNewHandler_Derived(t *testing.T) {
 	})
 
 	t.Run("TextKeepsAttributesUnderAGroup", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a text logger with an open group
 		var buf bytes.Buffer
 		logger := slog.New(logging.NewHandler(&buf, logging.FormatText, slog.LevelInfo)).WithGroup("terraform")
@@ -136,7 +154,11 @@ func TestNewHandler_Derived(t *testing.T) {
 // =============================================================================
 
 func TestParseFormat(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AcceptsKnownFormats", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the names of both formats
 		names := []string{"text", "json"}
 
@@ -152,6 +174,8 @@ func TestParseFormat(t *testing.T) {
 	})
 
 	t.Run("RejectsUnknownFormats", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an unknown format name
 		name := "yaml"
 
@@ -166,7 +190,11 @@ func TestParseFormat(t *testing.T) {
 }
 
 func TestFromContext(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTheInjectedLogger", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context that carries a logger
 		logger := slog.New(slog.DiscardHandler)
 		ctx := logging.NewContext(context.Background(), logger)
@@ -181,6 +209,8 @@ func TestFromContext(t *testing.T) {
 	})
 
 	t.Run("ReturnsASilentLoggerWhenNoneIsInjected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context without a logger
 		ctx := context.Background()
 
