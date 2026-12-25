@@ -53,7 +53,9 @@ func pointAmbientAt(t *testing.T, configBody, credentialsBody string) {
 }
 
 func TestForContext_HasProfile(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsFalseWhenAWSDirMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a fresh context root with no .aws/ subdirectory
 		root := t.TempDir()
 
@@ -67,6 +69,7 @@ func TestForContext_HasProfile(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForNamedProfileInConfig", func(t *testing.T) {
+		t.Parallel()
 		// Given a config file that declares [profile prod] alongside another section
 		root := writeAWSDir(t, "[profile staging]\nregion = us-east-1\n\n[profile prod]\nregion = us-west-2\n", "")
 
@@ -80,6 +83,7 @@ func TestForContext_HasProfile(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForNamedProfileInCredentials", func(t *testing.T) {
+		t.Parallel()
 		// Given a credentials file using the unprefixed [prod] section header
 		root := writeAWSDir(t, "", "[prod]\naws_access_key_id = AKIA...\naws_secret_access_key = secret\n")
 
@@ -93,6 +97,7 @@ func TestForContext_HasProfile(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForDefaultProfileInConfig", func(t *testing.T) {
+		t.Parallel()
 		// Given a config file containing the [default] section (no "profile " prefix)
 		root := writeAWSDir(t, "[default]\nregion = us-west-2\n", "")
 
@@ -106,6 +111,7 @@ func TestForContext_HasProfile(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenOnlyOtherProfilesPresent", func(t *testing.T) {
+		t.Parallel()
 		// Given a config that defines other profiles but not the one we ask about
 		root := writeAWSDir(t, "[profile staging]\nregion = us-east-1\n", "[other]\naws_access_key_id = AKIA\n")
 
@@ -119,6 +125,7 @@ func TestForContext_HasProfile(t *testing.T) {
 	})
 
 	t.Run("MatchesSectionHeaderWithTrailingInlineComment", func(t *testing.T) {
+		t.Parallel()
 		// Given a hand-edited config where the section header carries an inline
 		// comment after the closing bracket — the aws CLI never writes these but
 		// nothing stops an operator from adding one. The match should strip the
@@ -135,6 +142,7 @@ func TestForContext_HasProfile(t *testing.T) {
 	})
 
 	t.Run("IgnoresLookAlikeHeadersInsideConfigFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a config that names "prod" in unrelated positions but never as a section header
 		root := writeAWSDir(t, "[profile staging]\n# comment about [profile prod]\nrole_arn = arn:aws:iam::1:role/prod\n", "")
 
@@ -206,7 +214,9 @@ func TestAmbient_HasProfile(t *testing.T) {
 }
 
 func TestForContext_ListProfileNames(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsEmptyWhenAWSDirMissing", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 
 		got := awsprofile.ForContext(root).ListProfileNames()
@@ -217,6 +227,7 @@ func TestForContext_ListProfileNames(t *testing.T) {
 	})
 
 	t.Run("ListsConfigAndCredentialsProfiles", func(t *testing.T) {
+		t.Parallel()
 		// Given a config file naming one profile via "[profile ...]" and a
 		// credentials file naming a different one via the bare "[...]" form
 		root := writeAWSDir(t,
@@ -233,6 +244,7 @@ func TestForContext_ListProfileNames(t *testing.T) {
 	})
 
 	t.Run("ReportsDefaultFromEitherFile", func(t *testing.T) {
+		t.Parallel()
 		root := writeAWSDir(t, "[default]\nregion = us-west-2\n", "")
 
 		got := awsprofile.ForContext(root).ListProfileNames()
@@ -243,6 +255,7 @@ func TestForContext_ListProfileNames(t *testing.T) {
 	})
 
 	t.Run("DeduplicatesNameAppearingInBothFiles", func(t *testing.T) {
+		t.Parallel()
 		root := writeAWSDir(t, "[profile prod]\nregion = us-west-2\n", "[prod]\naws_access_key_id = AKIA...\n")
 
 		got := awsprofile.ForContext(root).ListProfileNames()
@@ -253,6 +266,7 @@ func TestForContext_ListProfileNames(t *testing.T) {
 	})
 
 	t.Run("IgnoresLookAlikeHeadersInsideConfigFile", func(t *testing.T) {
+		t.Parallel()
 		root := writeAWSDir(t, "[profile staging]\n# comment about [profile prod]\nrole_arn = arn:aws:iam::1:role/prod\n", "")
 
 		got := awsprofile.ForContext(root).ListProfileNames()
@@ -264,7 +278,9 @@ func TestForContext_ListProfileNames(t *testing.T) {
 }
 
 func TestWarnOnProfileMismatch(t *testing.T) {
+	t.Parallel()
 	t.Run("SilentWhenExpectedProfilePresent", func(t *testing.T) {
+		t.Parallel()
 		root := writeAWSDir(t, "[profile prod]\nregion = us-west-2\n", "")
 		var buf bytes.Buffer
 
@@ -276,6 +292,7 @@ func TestWarnOnProfileMismatch(t *testing.T) {
 	})
 
 	t.Run("SilentWhenNoProfileConfiguredAtAll", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		var buf bytes.Buffer
 
@@ -287,6 +304,7 @@ func TestWarnOnProfileMismatch(t *testing.T) {
 	})
 
 	t.Run("WarnsNamingExpectedAndActualWhenMismatched", func(t *testing.T) {
+		t.Parallel()
 		// The cli#3155 scenario: a bare `aws configure sso` (no --profile) named
 		// the profile after the SSO role/account rather than the windsor context
 		root := writeAWSDir(t, "[profile AdministratorAccess-105746947080]\nregion = us-west-2\n", "")
@@ -307,6 +325,7 @@ func TestWarnOnProfileMismatch(t *testing.T) {
 	})
 
 	t.Run("NeverColorizesWhenWriterIsNotAFile", func(t *testing.T) {
+		t.Parallel()
 		// A bytes.Buffer (or any non-*os.File io.Writer, e.g. a captured-output
 		// test double) is never a terminal, so the warning must stay plain text.
 		root := writeAWSDir(t, "[profile actual]\nregion = us-west-2\n", "")
@@ -320,6 +339,7 @@ func TestWarnOnProfileMismatch(t *testing.T) {
 	})
 
 	t.Run("NeverColorizesPlainFileEvenWhenNOCOLORUnset", func(t *testing.T) {
+		t.Parallel()
 		// A redirected/piped destination (`windsor env > out.log`) is a real
 		// *os.File but never a terminal — confirms the terminal check itself,
 		// not just the non-*os.File short-circuit above, keeps output clean.
