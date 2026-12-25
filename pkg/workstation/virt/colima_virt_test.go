@@ -1772,7 +1772,11 @@ func TestColimaVirt_WriteConfig_NestedVirtualization(t *testing.T) {
 // =============================================================================
 
 func TestPtrBool(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a bool value
 		b := true
 

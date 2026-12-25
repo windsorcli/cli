@@ -13,6 +13,8 @@ import (
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
+
 	// Given NewShims is called
 	shims := virt.NewShims()
 

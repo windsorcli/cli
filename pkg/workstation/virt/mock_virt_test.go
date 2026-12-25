@@ -48,7 +48,11 @@ func (m *mockYAMLEncoder) Close() error {
 
 // TestMockVirt_Up tests the Up method of MockVirt.
 func TestMockVirt_Up(t *testing.T) {
+	t.Parallel()
+
 	t.Run("UpFuncImplemented", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a MockVirt with a custom UpFunc
 		mockVirt := NewMockVirt()
 		mockVirt.UpFunc = func(verbose ...bool) error {
@@ -65,6 +69,8 @@ func TestMockVirt_Up(t *testing.T) {
 	})
 
 	t.Run("UpFuncNotImplemented", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a MockVirt without a custom UpFunc
 		mockVirt := NewMockVirt()
 
@@ -80,7 +86,11 @@ func TestMockVirt_Up(t *testing.T) {
 
 // TestMockVirt_Down tests the Down method of MockVirt.
 func TestMockVirt_Down(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DownFuncImplemented", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a MockVirt with a custom DownFunc
 		mockVirt := NewMockVirt()
 		mockVirt.DownFunc = func() error {
@@ -97,6 +107,8 @@ func TestMockVirt_Down(t *testing.T) {
 	})
 
 	t.Run("DownFuncNotImplemented", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a MockVirt without a custom DownFunc
 		mockVirt := NewMockVirt()
 
@@ -112,7 +124,11 @@ func TestMockVirt_Down(t *testing.T) {
 
 // TestMockVirt_WriteConfig tests the WriteConfig method of MockVirt.
 func TestMockVirt_WriteConfig(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WriteConfigFuncImplemented", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a MockVirt with a custom WriteConfigFunc
 		mockVirt := NewMockVirt()
 		mockVirt.WriteConfigFunc = func() error {
@@ -129,6 +145,8 @@ func TestMockVirt_WriteConfig(t *testing.T) {
 	})
 
 	t.Run("WriteConfigFuncNotImplemented", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a MockVirt without a custom WriteConfigFunc
 		mockVirt := NewMockVirt()
 

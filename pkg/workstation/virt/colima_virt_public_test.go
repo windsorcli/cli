@@ -35,7 +35,11 @@ func setupColimaVirt(t *testing.T) (*fixture, *virt.ColimaVirt) {
 // =============================================================================
 
 func TestNewColimaVirt(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PanicsWhenRuntimeIsNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no runtime
 		defer func() {
 			// Then NewColimaVirt panics

@@ -74,6 +74,8 @@ func TestNewDockerVirt(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenRuntimeNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no runtime (nil)
 
 		// When/Then NewDockerVirt panics

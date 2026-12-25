@@ -20,6 +20,8 @@ func TestNewBaseVirt(t *testing.T) {
 	}
 	for name, rt := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			// Given an incomplete runtime
 			defer func() {
 				// Then the constructor panics
@@ -34,6 +36,8 @@ func TestNewBaseVirt(t *testing.T) {
 	}
 
 	t.Run("ReturnsABaseVirtForACompleteRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a complete runtime
 
 		// When creating the base virt
