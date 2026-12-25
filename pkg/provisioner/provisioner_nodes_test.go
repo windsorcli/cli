@@ -19,7 +19,9 @@ import (
 // =============================================================================
 
 func TestProvisioner_UpgradeNode(t *testing.T) {
+	t.Parallel()
 	t.Run("UpgradesNodeAndWaitsForRebootAndAPIReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that accepts the upgrade and reports the node healthy
 		mocks := setupProvisionerMocks(t)
 
@@ -79,6 +81,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("DeletesStaleNodeAfterUpgrade", func(t *testing.T) {
+		t.Parallel()
 		// Given a node that had a Kubernetes node name before the upgrade
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetNodeNamesByAddressFunc = func(ctx context.Context, address string) ([]string, error) {
@@ -110,6 +113,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("StaleNodeCleanupFailureDoesNotFailUpgrade", func(t *testing.T) {
+		t.Parallel()
 		// Given a cleanup that fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetNodeNamesByAddressFunc = func(ctx context.Context, address string) ([]string, error) {
@@ -135,6 +139,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("SkipsCleanupWhenNodeHadNoKubernetesName", func(t *testing.T) {
+		t.Parallel()
 		// Given a node with no Node object before the upgrade
 		mocks := setupProvisionerMocks(t)
 		called := false
@@ -155,6 +160,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("APIReadyFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client whose control plane API readiness check fails
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForControlPlaneAPIReadyFunc = func(ctx context.Context, nodeAddress string, outputFunc func(string)) error {
@@ -177,6 +183,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("UpgradeRequestFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that rejects the upgrade request
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.UpgradeNodesFunc = func(ctx context.Context, nodeAddresses []string, image string, powercycle bool) error {
@@ -199,6 +206,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("RebootWaitFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client whose reboot wait times out
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesRebootFunc = func(ctx context.Context, nodeAddresses []string, preActionBootIDs map[string]string, expectedVersion string, skipServices []string, offlineTimeout time.Duration) error {
@@ -221,6 +229,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("RoleReadFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that cannot read the node role
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.IsControlPlaneNodeFunc = func(ctx context.Context, nodeAddress string) (bool, error) {
@@ -248,6 +257,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("WorkerSkipsEtcdChecks", func(t *testing.T) {
+		t.Parallel()
 		// Given a worker node
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.IsControlPlaneNodeFunc = func(ctx context.Context, nodeAddress string) (bool, error) {
@@ -279,6 +289,7 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 	})
 
 	t.Run("NoClusterClient", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no cluster driver and no cluster client
 		mocks := setupProvisionerMocks(t)
 		mockCfg := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -300,7 +311,9 @@ func TestProvisioner_UpgradeNode(t *testing.T) {
 }
 
 func TestProvisioner_CheckNodeHealth(t *testing.T) {
+	t.Parallel()
 	t.Run("SuccessWithNodeCheckOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that reports two nodes healthy
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -339,6 +352,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNodeCheckAndVersion", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that expects version v1.5.0
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -381,6 +395,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithKubernetesCheckOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that reports the endpoint healthy
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -419,6 +434,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("KubernetesCheckUsesTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that records the deadline of its context
 		mocks := setupProvisionerMocks(t)
 		var hasDeadline bool
@@ -456,6 +472,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithBothChecks", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client and a kubernetes manager that both report healthy
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -491,6 +508,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNodeReadinessCheck", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that reports node 10.0.0.1 ready
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -529,6 +547,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("ErrorNoHealthChecksSpecified", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no nodes and no Kubernetes endpoint
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -554,6 +573,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("ErrorClusterClientWaitForNodesHealthy", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client whose node health check fails
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -583,6 +603,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("WarningClusterClientFailureWithK8sCheck", func(t *testing.T) {
+		t.Parallel()
 		// Given a failing cluster client and a healthy kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -630,6 +651,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("ErrorKubernetesManagerWaitForKubernetesHealthy", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose health check fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -659,6 +681,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("ErrorCheckNodeReadyRequiresNodes", func(t *testing.T) {
+		t.Parallel()
 		// Given a node readiness check request without nodes
 		mocks := setupProvisionerMocks(t)
 		opts := &provisioner.Provisioner{
@@ -689,6 +712,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("ErrorNoKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -713,6 +737,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithDefaultTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that requires a context deadline
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -746,6 +771,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithZeroTimeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that reports nodes healthy
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesHealthyFunc = func(ctx context.Context, nodeAddresses []string, expectedVersion string, skipServices []string) error {
@@ -772,6 +798,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithK8SEndpointTrue", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that expects an empty endpoint
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -813,6 +840,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNodeReadinessCheckAllReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that reports both nodes ready
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -860,6 +888,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNodeReadinessCheckNotAllReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that reports the node not ready
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -907,6 +936,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNodeReadinessCheckGetNodeReadyStatusError", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose node ready status lookup fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -954,6 +984,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNodeReadinessCheckPartialReadyStatus", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that reports one of two nodes ready
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -1001,6 +1032,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("ErrorNoHealthChecksWhenNodesProvidedButNoClusterClient", func(t *testing.T) {
+		t.Parallel()
 		// Given no cluster driver and no cluster client, so node checks are unavailable
 		mocks := setupProvisionerMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1035,6 +1067,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithK8SEndpointEmptyString", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that expects an empty endpoint
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -1076,6 +1109,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithK8SEndpointAndNodeReadinessCheckDefaultEndpoint", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that reports the node ready
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -1123,6 +1157,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("SuccessWithWaitForReboot", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client that records reboot and health wait calls
 		mocks := setupProvisionerMocks(t)
 		rebootCalled := false
@@ -1166,6 +1201,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 	})
 
 	t.Run("WaitForRebootError", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster client whose reboot wait times out
 		mocks := setupProvisionerMocks(t)
 		mocks.ClusterClient.WaitForNodesRebootFunc = func(ctx context.Context, nodeAddresses []string, preActionBootIDs map[string]string, expectedVersion string, skipServices []string, offlineTimeout time.Duration) error {
@@ -1195,6 +1231,7 @@ func TestProvisioner_CheckNodeHealth(t *testing.T) {
 }
 
 func TestProvisioner_UpgradeNode_SkipIfCurrent(t *testing.T) {
+	t.Parallel()
 	const node = "10.0.0.1"
 	const image = "ghcr.io/siderolabs/installer:v1.7.0"
 
@@ -1220,6 +1257,7 @@ func TestProvisioner_UpgradeNode_SkipIfCurrent(t *testing.T) {
 	}
 
 	t.Run("SkipsWhenVersionsMatch", func(t *testing.T) {
+		t.Parallel()
 		// Given the flag is set and the node runs the image version
 		// When UpgradeNode runs
 		upgraded, output, err := run(t, true, "1.7.0", nil)
@@ -1237,6 +1275,7 @@ func TestProvisioner_UpgradeNode_SkipIfCurrent(t *testing.T) {
 	})
 
 	t.Run("UpgradesWhenVersionsDiffer", func(t *testing.T) {
+		t.Parallel()
 		// Given the flag is set and the node runs an older version
 		// When UpgradeNode runs
 		upgraded, _, err := run(t, true, "1.6.0", nil)
@@ -1251,6 +1290,7 @@ func TestProvisioner_UpgradeNode_SkipIfCurrent(t *testing.T) {
 	})
 
 	t.Run("UpgradesWhenVersionReadFails", func(t *testing.T) {
+		t.Parallel()
 		// Given the flag is set and the version read fails
 		// When UpgradeNode runs
 		upgraded, _, err := run(t, true, "", fmt.Errorf("unreachable"))
@@ -1265,6 +1305,7 @@ func TestProvisioner_UpgradeNode_SkipIfCurrent(t *testing.T) {
 	})
 
 	t.Run("UpgradesWhenFlagUnset", func(t *testing.T) {
+		t.Parallel()
 		// Given the flag is unset and the versions match
 		// When UpgradeNode runs
 		upgraded, _, err := run(t, false, "1.7.0", nil)
@@ -1280,6 +1321,7 @@ func TestProvisioner_UpgradeNode_SkipIfCurrent(t *testing.T) {
 }
 
 func TestProvisioner_UpgradeNode_ExpectedVersion(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		image    string
 		expected string
@@ -1294,6 +1336,7 @@ func TestProvisioner_UpgradeNode_ExpectedVersion(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.image, func(t *testing.T) {
+			t.Parallel()
 			// Given a cluster client that records the expected version of the reboot wait
 			mocks := setupProvisionerMocks(t)
 			var got string
@@ -1317,6 +1360,7 @@ func TestProvisioner_UpgradeNode_ExpectedVersion(t *testing.T) {
 }
 
 func TestProvisioner_UpgradeNodes(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		step  string
 		nodes []string
@@ -1366,6 +1410,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	}
 
 	t.Run("RollsControlPlanesThenWorkersOneAtATime", func(t *testing.T) {
+		t.Parallel()
 		// Given three control planes and one worker
 		prov, calls := setup(t, "cp1", "cp2", "cp3")
 
@@ -1383,6 +1428,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("StopsAtFirstControlPlaneFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a second control plane whose reboot wait fails
 		prov, calls := setup(t, "cp1", "cp2", "cp3")
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1408,6 +1454,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("RollsWorkersOneAtATime", func(t *testing.T) {
+		t.Parallel()
 		// Given one control plane and two workers
 		prov, calls := setup(t, "cp1")
 
@@ -1425,6 +1472,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("SkipsNodesAlreadyAtVersion", func(t *testing.T) {
+		t.Parallel()
 		// Given two nodes where the first already runs the image version
 		prov, calls := setup(t)
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1454,6 +1502,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("EtcdPreflightFailureBlocksTheRoll", func(t *testing.T) {
+		t.Parallel()
 		// Given a second control plane whose etcd check fails before the upgrade
 		prov, calls := setup(t, "cp1", "cp2", "cp3")
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1482,6 +1531,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("EtcdWaitFailureStopsBeforeNextNode", func(t *testing.T) {
+		t.Parallel()
 		// Given a first control plane whose etcd does not recover after the upgrade
 		prov, calls := setup(t, "cp1", "cp2", "cp3")
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1504,6 +1554,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("WaitsForThePreflightMemberCount", func(t *testing.T) {
+		t.Parallel()
 		// Given an etcd cluster that reports three members before the upgrade
 		prov, _ := setup(t, "cp1", "cp2", "cp3")
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1530,6 +1581,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("AppliesNodeTimeoutToEachNode", func(t *testing.T) {
+		t.Parallel()
 		// Given a per-node timeout
 		prov, _ := setup(t)
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1554,6 +1606,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("AppliesNodeTimeoutToRoleReads", func(t *testing.T) {
+		t.Parallel()
 		// Given a per-node timeout
 		prov, _ := setup(t)
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)
@@ -1578,6 +1631,7 @@ func TestProvisioner_UpgradeNodes(t *testing.T) {
 	})
 
 	t.Run("RoleReadFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a node whose role cannot be read
 		prov, calls := setup(t)
 		mocks := prov.ClusterClient.(*cluster.MockClusterClient)

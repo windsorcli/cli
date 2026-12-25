@@ -19,7 +19,9 @@ import (
 // =============================================================================
 
 func TestProvisioner_Plan(t *testing.T) {
+	t.Parallel()
 	t.Run("PlansWithInjectedTerraformStack", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack whose plan succeeds
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -37,6 +39,7 @@ func TestProvisioner_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -54,6 +57,7 @@ func TestProvisioner_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given terraform.enabled is false in config
 		mocks := setupProvisionerMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -84,6 +88,7 @@ func TestProvisioner_Plan(t *testing.T) {
 	})
 
 	t.Run("InitializesTerraformStackLazily", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no pre-injected TerraformStack and terraform enabled
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -102,6 +107,7 @@ func TestProvisioner_Plan(t *testing.T) {
 	})
 
 	t.Run("ErrorTerraformStackPlan", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack whose plan fails
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -125,7 +131,9 @@ func TestProvisioner_Plan(t *testing.T) {
 }
 
 func TestProvisioner_PlanKustomization(t *testing.T) {
+	t.Parallel()
 	t.Run("PlansKustomizationThroughFluxStack", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a mock flux stack
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -145,6 +153,7 @@ func TestProvisioner_PlanKustomization(t *testing.T) {
 	})
 
 	t.Run("MaterializesCrdLayerForTheStack", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose only kustomize layer is the crds: list
 		mocks := setupProvisionerMocks(t)
 		var planned *blueprintv1alpha1.Blueprint
@@ -170,6 +179,7 @@ func TestProvisioner_PlanKustomization(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a mock flux stack
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -188,6 +198,7 @@ func TestProvisioner_PlanKustomization(t *testing.T) {
 	})
 
 	t.Run("ErrorFluxStackFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose flux stack returns an error
 		mocks := setupProvisionerMocks(t)
 		mocks.FluxStack.PlanFunc = func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
@@ -213,7 +224,9 @@ func TestProvisioner_PlanKustomization(t *testing.T) {
 }
 
 func TestProvisioner_PlanTerraformAll(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -232,6 +245,7 @@ func TestProvisioner_PlanTerraformAll(t *testing.T) {
 	})
 
 	t.Run("DelegatesToStackPlanAll", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack that records PlanAll calls
 		mocks := setupProvisionerMocks(t)
 		called := false
@@ -259,7 +273,9 @@ func TestProvisioner_PlanTerraformAll(t *testing.T) {
 }
 
 func TestProvisioner_PlanTerraformComponentSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -279,6 +295,7 @@ func TestProvisioner_PlanTerraformComponentSummary(t *testing.T) {
 	})
 
 	t.Run("PlansOnlyRequestedComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack that returns a component summary
 		mocks := setupProvisionerMocks(t)
 		called := []string{}
@@ -310,7 +327,9 @@ func TestProvisioner_PlanTerraformComponentSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanKustomizeComponentSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -330,6 +349,7 @@ func TestProvisioner_PlanKustomizeComponentSummary(t *testing.T) {
 	})
 
 	t.Run("PlansOnlyRequestedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux stack that returns a kustomization summary
 		mocks := setupProvisionerMocks(t)
 		called := []string{}
@@ -361,7 +381,9 @@ func TestProvisioner_PlanKustomizeComponentSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanTerraformSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -384,6 +406,7 @@ func TestProvisioner_PlanTerraformSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsTerraformResultsOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux stack that fails the test if called
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanSummaryFunc = func(bp *blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -417,7 +440,9 @@ func TestProvisioner_PlanTerraformSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanKustomizeSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -440,6 +465,7 @@ func TestProvisioner_PlanKustomizeSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsKustomizeResultsOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack that fails the test if called
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanSummaryFunc = func(bp *blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -476,7 +502,9 @@ func TestProvisioner_PlanKustomizeSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanAll(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a properly configured provisioner
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -499,6 +527,7 @@ func TestProvisioner_PlanAll(t *testing.T) {
 	})
 
 	t.Run("ReturnsTerraformAndKustomizeResults", func(t *testing.T) {
+		t.Parallel()
 		// Given stacks that return non-empty summaries
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanSummaryFunc = func(bp *blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -530,6 +559,7 @@ func TestProvisioner_PlanAll(t *testing.T) {
 	})
 
 	t.Run("OmitsTerraformWhenDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given terraform.enabled=false in config
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetBoolFunc = func(key string, defaultValue ...bool) bool {
@@ -567,7 +597,9 @@ func TestProvisioner_PlanAll(t *testing.T) {
 }
 
 func TestProvisioner_PlanDestroyTerraformSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -589,6 +621,7 @@ func TestProvisioner_PlanDestroyTerraformSummary(t *testing.T) {
 	})
 
 	t.Run("InvokesTerraformDestroyOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux stack that fails the test if called
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanDestroySummaryFunc = func(bp *blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -621,7 +654,9 @@ func TestProvisioner_PlanDestroyTerraformSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanDestroyKustomizeSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -643,6 +678,7 @@ func TestProvisioner_PlanDestroyKustomizeSummary(t *testing.T) {
 	})
 
 	t.Run("ReturnsKustomizeResultsOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack that fails the test if called
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanDestroySummaryFunc = func(bp *blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -671,6 +707,7 @@ func TestProvisioner_PlanDestroyKustomizeSummary(t *testing.T) {
 	})
 
 	t.Run("PropagatesClusterErrorFromFluxStack", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux stack whose destroy plan fails with a cluster error
 		mocks := setupProvisionerMocks(t)
 		mocks.FluxStack.PlanDestroySummaryFunc = func(bp *blueprintv1alpha1.Blueprint) ([]fluxinfra.KustomizePlan, error) {
@@ -692,6 +729,7 @@ func TestProvisioner_PlanDestroyKustomizeSummary(t *testing.T) {
 	})
 
 	t.Run("FlattensFluxSystemTiersBeforePlanning", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that declares kustomizations only through FluxSystems
 		mocks := setupProvisionerMocks(t)
 		var seen *blueprintv1alpha1.Blueprint
@@ -742,7 +780,9 @@ func TestProvisioner_PlanDestroyKustomizeSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanDestroyAll(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -764,6 +804,7 @@ func TestProvisioner_PlanDestroyAll(t *testing.T) {
 	})
 
 	t.Run("AggregatesBothLayers", func(t *testing.T) {
+		t.Parallel()
 		// Given stacks that return destroy summaries for both layers
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanDestroySummaryFunc = func(bp *blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -794,6 +835,7 @@ func TestProvisioner_PlanDestroyAll(t *testing.T) {
 	})
 
 	t.Run("AbortsOnClusterFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux stack whose destroy plan fails with a cluster error
 		mocks := setupProvisionerMocks(t)
 		mocks.FluxStack.PlanDestroySummaryFunc = func(bp *blueprintv1alpha1.Blueprint) ([]fluxinfra.KustomizePlan, error) {
@@ -816,7 +858,9 @@ func TestProvisioner_PlanDestroyAll(t *testing.T) {
 }
 
 func TestProvisioner_PlanDestroyTerraformComponentSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -832,6 +876,7 @@ func TestProvisioner_PlanDestroyTerraformComponentSummary(t *testing.T) {
 	})
 
 	t.Run("DelegatesToTerraformStack", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform stack that returns a destroy component summary
 		mocks := setupProvisionerMocks(t)
 		mocks.TerraformStack.(*terraforminfra.MockStack).PlanDestroyComponentSummaryFunc = func(bp *blueprintv1alpha1.Blueprint, id string) terraforminfra.TerraformComponentPlan {
@@ -854,7 +899,9 @@ func TestProvisioner_PlanDestroyTerraformComponentSummary(t *testing.T) {
 }
 
 func TestProvisioner_PlanDestroyKustomizeComponentSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with mock stacks
 		mocks := setupProvisionerMocks(t)
 		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
@@ -870,6 +917,7 @@ func TestProvisioner_PlanDestroyKustomizeComponentSummary(t *testing.T) {
 	})
 
 	t.Run("DelegatesToFluxStack", func(t *testing.T) {
+		t.Parallel()
 		// Given a flux stack that returns a destroy component summary
 		mocks := setupProvisionerMocks(t)
 		mocks.FluxStack.PlanDestroyComponentSummaryFunc = func(bp *blueprintv1alpha1.Blueprint, name string) fluxinfra.KustomizePlan {
@@ -891,6 +939,7 @@ func TestProvisioner_PlanDestroyKustomizeComponentSummary(t *testing.T) {
 	})
 
 	t.Run("FlattensFluxSystemTiersBeforePlanning", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that declares kustomizations only through FluxSystems
 		mocks := setupProvisionerMocks(t)
 		var seen *blueprintv1alpha1.Blueprint

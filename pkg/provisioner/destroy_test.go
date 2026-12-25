@@ -21,6 +21,7 @@ import (
 // =============================================================================
 
 func TestProvisioner_Down(t *testing.T) {
+	t.Parallel()
 	// createWorkstationBlueprint returns a blueprint with a "workstation" terraform component.
 	createWorkstationBlueprint := func() *blueprintv1alpha1.Blueprint {
 		bp := createTestBlueprint()
@@ -31,6 +32,7 @@ func TestProvisioner_Down(t *testing.T) {
 	}
 
 	t.Run("SuccessNoopWhenNoWorkstationComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint without a workstation component
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -45,6 +47,7 @@ func TestProvisioner_Down(t *testing.T) {
 	})
 
 	t.Run("SuccessDestroysWorkstationComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack that records the destroyed component
 		mocks := setupProvisionerMocks(t)
 		destroyed := ""
@@ -69,6 +72,7 @@ func TestProvisioner_Down(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -86,6 +90,7 @@ func TestProvisioner_Down(t *testing.T) {
 	})
 
 	t.Run("SuccessNoopWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given terraform is disabled in config
 		mocks := setupProvisionerMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -113,6 +118,7 @@ func TestProvisioner_Down(t *testing.T) {
 	})
 
 	t.Run("SuccessNoopWhenWorkstationDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a workstation component that is explicitly disabled
 		mocks := setupProvisionerMocks(t)
 		destroyed := ""
@@ -141,6 +147,7 @@ func TestProvisioner_Down(t *testing.T) {
 	})
 
 	t.Run("ErrorWorkstationDestroyFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose Destroy fails
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -164,7 +171,9 @@ func TestProvisioner_Down(t *testing.T) {
 }
 
 func TestProvisioner_DestroyAllTerraform(t *testing.T) {
+	t.Parallel()
 	t.Run("DestroysAllTerraformComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose DestroyAll succeeds
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -184,6 +193,7 @@ func TestProvisioner_DestroyAllTerraform(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -201,6 +211,7 @@ func TestProvisioner_DestroyAllTerraform(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given terraform is disabled in config
 		mocks := setupProvisionerMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -228,6 +239,7 @@ func TestProvisioner_DestroyAllTerraform(t *testing.T) {
 	})
 
 	t.Run("ErrorDestroyAllFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose DestroyAll fails
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -250,6 +262,7 @@ func TestProvisioner_DestroyAllTerraform(t *testing.T) {
 	})
 
 	t.Run("DoesNotGateOnKubernetesReachability", func(t *testing.T) {
+		t.Parallel()
 		// Given an unreachable cluster and a stack that records DestroyAll
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -276,7 +289,9 @@ func TestProvisioner_DestroyAllTerraform(t *testing.T) {
 }
 
 func TestProvisioner_Destroy(t *testing.T) {
+	t.Parallel()
 	t.Run("DestroysRequestedComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose Destroy succeeds
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -294,6 +309,7 @@ func TestProvisioner_Destroy(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -311,6 +327,7 @@ func TestProvisioner_Destroy(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given terraform is disabled in config
 		mocks := setupProvisionerMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -338,6 +355,7 @@ func TestProvisioner_Destroy(t *testing.T) {
 	})
 
 	t.Run("ErrorTerraformStackDestroy", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose Destroy fails
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -360,6 +378,7 @@ func TestProvisioner_Destroy(t *testing.T) {
 	})
 
 	t.Run("ReturnsSkippedWhenStateIsEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack that reports empty state for the component
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -381,6 +400,7 @@ func TestProvisioner_Destroy(t *testing.T) {
 	})
 
 	t.Run("DoesNotGateOnKubernetesReachability", func(t *testing.T) {
+		t.Parallel()
 		// Given an unreachable cluster and a stack that records Destroy
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKubernetesHealthyFunc = func(ctx context.Context, endpoint string, outputFunc func(string), nodeNames ...string) error {
@@ -407,7 +427,9 @@ func TestProvisioner_Destroy(t *testing.T) {
 }
 
 func TestProvisioner_DestroyKustomize(t *testing.T) {
+	t.Parallel()
 	t.Run("DeletesNamedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose DeleteKustomization succeeds
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteKustomizationFunc = func(name, namespace string) error { return nil }
@@ -424,6 +446,7 @@ func TestProvisioner_DestroyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -441,6 +464,7 @@ func TestProvisioner_DestroyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorNilKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -459,6 +483,7 @@ func TestProvisioner_DestroyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		opts := &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager}
@@ -480,6 +505,7 @@ func TestProvisioner_DestroyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorDeleteKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose DeleteKustomization fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteKustomizationFunc = func(name, namespace string) error {
@@ -501,6 +527,7 @@ func TestProvisioner_DestroyKustomize(t *testing.T) {
 	})
 
 	t.Run("SkipsWhenKubeconfigMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a config root with no kubeconfig, so the cluster is gone
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.ConfigRoot = t.TempDir()
@@ -527,7 +554,9 @@ func TestProvisioner_DestroyKustomize(t *testing.T) {
 }
 
 func TestProvisioner_DestroyAll(t *testing.T) {
+	t.Parallel()
 	t.Run("DeletesBlueprintAndDestroysTerraform", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager and a stack that both succeed
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error { return nil }
@@ -548,6 +577,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("SuccessNoKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		mockStack := terraforminfra.NewMockStack()
@@ -568,6 +598,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -585,6 +616,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("ErrorUninstall", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager whose DeleteBlueprint fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -606,6 +638,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("ErrorDown", func(t *testing.T) {
+		t.Parallel()
 		// Given a stack whose DestroyAll fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error { return nil }
@@ -629,6 +662,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("RunsUninstallWhenKubeconfigPresentEvenIfStale", func(t *testing.T) {
+		t.Parallel()
 		// Given a present kubeconfig that may point at an unreachable cluster
 		mocks := setupProvisionerMocks(t)
 
@@ -655,6 +689,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("SkipsUninstallWhenKubeconfigMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a config root with no kubeconfig, so the cluster is gone
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.ConfigRoot = t.TempDir()
@@ -701,6 +736,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("ContinueDefersTerraformWhenKustomizeFailsAndClusterReachable", func(t *testing.T) {
+		t.Parallel()
 		// Given kustomize uninstall fails while the cluster stays reachable
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -740,6 +776,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("ContinueDefersTerraformWhenKustomizeFailsAndClusterUnreachable", func(t *testing.T) {
+		t.Parallel()
 		// Given kustomize uninstall fails and the cluster is unreachable
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -773,6 +810,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("CountsEligibleKustomizationsInDestroyedOnSuccess", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with three eligible kustomizations
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -812,6 +850,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("SkipsIneligibleKustomizationsFromDestroyedCount", func(t *testing.T) {
+		t.Parallel()
 		// Given one eligible, one Destroy=false, and one DestroyOnly kustomization
 		mocks := setupProvisionerMocks(t)
 		destroyFalse := false
@@ -845,6 +884,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 	})
 
 	t.Run("DoesNotGateOnKubernetesReachability", func(t *testing.T) {
+		t.Parallel()
 		// Given an unreachable cluster and a stack that records DestroyAll
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error { return nil }
@@ -872,6 +912,7 @@ func TestProvisioner_DestroyAll(t *testing.T) {
 }
 
 func TestProvisioner_CheckComponentDestroyable(t *testing.T) {
+	t.Parallel()
 	bp := &blueprintv1alpha1.Blueprint{
 		Backend: "cluster",
 		TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -893,6 +934,7 @@ func TestProvisioner_CheckComponentDestroyable(t *testing.T) {
 	}
 
 	t.Run("RefusesBackendComponentOnKubernetesBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend
 		mocks := setupProvisionerMocks(t)
 		kubernetesBackend(mocks)
@@ -906,6 +948,7 @@ func TestProvisioner_CheckComponentDestroyable(t *testing.T) {
 	})
 
 	t.Run("AllowsNonBackendComponentOnKubernetesBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend
 		mocks := setupProvisionerMocks(t)
 		kubernetesBackend(mocks)
@@ -918,6 +961,7 @@ func TestProvisioner_CheckComponentDestroyable(t *testing.T) {
 	})
 
 	t.Run("AllowsBackendComponentOnLocalBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given the default local backend
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{})
@@ -929,6 +973,7 @@ func TestProvisioner_CheckComponentDestroyable(t *testing.T) {
 	})
 
 	t.Run("RefusesWhenBackendFieldUnresolved", func(t *testing.T) {
+		t.Parallel()
 		// Given a Backend field that names no component
 		unresolved := &blueprintv1alpha1.Blueprint{
 			Backend: "ghost",
@@ -949,6 +994,7 @@ func TestProvisioner_CheckComponentDestroyable(t *testing.T) {
 }
 
 func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
+	t.Parallel()
 	kubernetesBackend := func(mocks *ProvisionerTestMocks, set *bool) {
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
 		mockCH.GetStringFunc = func(key string, dv ...string) string {
@@ -969,6 +1015,7 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 	}
 
 	t.Run("PivotsWhenKubeconfigAbsent", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend and no kubeconfig
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -988,6 +1035,7 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 	})
 
 	t.Run("DoesNotPivotWhenClusterReachable", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend, a kubeconfig, and a reachable cluster
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -1013,6 +1061,7 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 	})
 
 	t.Run("PivotsWhenClusterUnreachable", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend, a present kubeconfig, and a cluster that fails the health check
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -1035,8 +1084,10 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 	})
 
 	t.Run("NoOpOnRemoteBackendWithoutCluster", func(t *testing.T) {
+		t.Parallel()
 		for _, backendType := range []string{"s3", "azurerm", "gcs"} {
 			t.Run(backendType, func(t *testing.T) {
+				t.Parallel()
 				// Given a remote backend and no kubeconfig
 				mocks := setupProvisionerMocks(t)
 				set := false
@@ -1074,6 +1125,7 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 	})
 
 	t.Run("NoOpOnLocalBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given the default local backend
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -1094,6 +1146,7 @@ func TestProvisioner_PivotToLocalIfClusterGone(t *testing.T) {
 }
 
 func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
+	t.Parallel()
 	bp := &blueprintv1alpha1.Blueprint{Backend: "cluster", TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Name: "cluster", Path: "cluster/talos"}}}
 	kubernetesBackend := func(mocks *ProvisionerTestMocks, set *bool) {
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1115,6 +1168,7 @@ func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
 	}
 
 	t.Run("PivotsToLocalAndMigratesUpFront", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend and a migration that succeeds
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -1139,6 +1193,7 @@ func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
 	})
 
 	t.Run("NoOpOnLocalBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given the default local backend
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -1160,6 +1215,7 @@ func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
 	})
 
 	t.Run("NoOpOnNonKubernetesRemoteBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a gcs backend, whose state store outlives the cluster
 		mocks := setupProvisionerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1183,6 +1239,7 @@ func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
 	})
 
 	t.Run("AbortsAndRevertsPivotOnMigrationFailureWhileClusterReachable", func(t *testing.T) {
+		t.Parallel()
 		// Given a reachable cluster and a migration that fails
 		mocks := setupProvisionerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1227,6 +1284,7 @@ func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
 	})
 
 	t.Run("ProceedsOnMigrationFailureWhenClusterGone", func(t *testing.T) {
+		t.Parallel()
 		// Given no kubeconfig, so the cluster is gone, and a migration that fails
 		mocks := setupProvisionerMocks(t)
 		set := false
@@ -1251,7 +1309,9 @@ func TestProvisioner_PrepareLocalTeardown(t *testing.T) {
 }
 
 func TestProvisioner_Teardown(t *testing.T) {
+	t.Parallel()
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -1269,6 +1329,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("KubernetesWithoutBackendFieldErrorsBeforeAnyDestroy", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend and a blueprint with no Backend field
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1316,6 +1377,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("LocalBackendCollapsesToDestroyAllTerraform", func(t *testing.T) {
+		t.Parallel()
 		// Given a local backend
 		mocks := setupProvisionerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -1355,6 +1417,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("NoBackendFieldCollapsesToDestroyAllTerraform", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and a blueprint with no Backend field
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1409,6 +1472,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("WarnsAboutOrphanedLocalStateBeforeDestroying", func(t *testing.T) {
+		t.Parallel()
 		// Given local state with resources under a componentID not in the blueprint
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1455,6 +1519,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("OrphanInspectionFailureWarnsButDoesNotBlockDestroy", func(t *testing.T) {
+		t.Parallel()
 		// Given an orphaned state file that fails inspection
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1506,6 +1571,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("RefusesUnresolvedBackendField", func(t *testing.T) {
+		t.Parallel()
 		// Given a Backend field that names no real component
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1548,6 +1614,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("SingleBackendComponentDestroysNonBackendThenBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and a blueprint with one backend component
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1624,6 +1691,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("MultiComponentBackendDestroysMembersThenBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend whose backend set is vpc, iam, and cluster
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1708,6 +1776,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("MultiComponentBackendMateFailureDefersBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a backend set where the vpc member fails during Stage 2a
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1767,6 +1836,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("Stage1FailureAbortsBeforeStage2", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and a Stage 1 DestroyAll that fails
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1821,6 +1891,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("Stage2MigrationFailureAbortsBackendDestroyAndRestoresBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and a Stage 2 migration that fails
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1886,6 +1957,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("BackendRestoreFailureEmitsStderrWarning", func(t *testing.T) {
+		t.Parallel()
 		// Given a backend restore that fails after a successful teardown
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1938,6 +2010,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("SkippedComponentsMergeAcrossStages", func(t *testing.T) {
+		t.Parallel()
 		// Given stages that report overlapping skipped components
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1992,6 +2065,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("ContinueDefersTerraformWhenNonBackendHasFailures", func(t *testing.T) {
+		t.Parallel()
 		// Given a non-backend component that fails in Stage 1
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -2052,6 +2126,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("ContinueAttemptsTerraformWhenStage1Clean", func(t *testing.T) {
+		t.Parallel()
 		// Given a Stage 1 destroy that completes with zero failures
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -2105,6 +2180,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("StillDefersTerraformAfterPrepareLocalTeardownOnRemoteBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a gcs backend and a non-backend destroy failure
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -2152,6 +2228,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("ContinueCollectsLocalBackendFailures", func(t *testing.T) {
+		t.Parallel()
 		// Given a local backend and a stack that reports one failure
 		mocks := setupProvisionerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -2192,6 +2269,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("ContinueDefersTerraformWhenKustomizeFailsAndClusterReachable", func(t *testing.T) {
+		t.Parallel()
 		// Given kustomize uninstall fails while the cluster stays reachable
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -2260,6 +2338,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 	})
 
 	t.Run("ContinueDefersTerraformWhenKustomizeFailsAndClusterUnreachable", func(t *testing.T) {
+		t.Parallel()
 		// Given kustomize uninstall fails and the cluster is unreachable
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -2332,6 +2411,7 @@ func TestProvisioner_Teardown(t *testing.T) {
 }
 
 func TestProvisioner_TeardownComponent(t *testing.T) {
+	t.Parallel()
 	bpWithBackend := func() *blueprintv1alpha1.Blueprint {
 		return &blueprintv1alpha1.Blueprint{
 			Backend:  "backend",
@@ -2344,6 +2424,7 @@ func TestProvisioner_TeardownComponent(t *testing.T) {
 	}
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -2361,8 +2442,10 @@ func TestProvisioner_TeardownComponent(t *testing.T) {
 	})
 
 	t.Run("RefusesAnyBackendComponentOnRemoteBackend", func(t *testing.T) {
+		t.Parallel()
 		for _, backendType := range []string{"kubernetes", "s3", "azurerm"} {
 			t.Run(backendType, func(t *testing.T) {
+				t.Parallel()
 				// Given a remote backend of the given type
 				mocks := setupProvisionerMocks(t)
 				mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -2406,6 +2489,7 @@ func TestProvisioner_TeardownComponent(t *testing.T) {
 	})
 
 	t.Run("RefusesPreBackendComponentOnRemoteBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and a component declared before the named backend
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -2450,6 +2534,7 @@ func TestProvisioner_TeardownComponent(t *testing.T) {
 	})
 
 	t.Run("AllowsBackendComponentOnLocalBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a local backend
 		mocks := setupProvisionerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -2484,8 +2569,10 @@ func TestProvisioner_TeardownComponent(t *testing.T) {
 	})
 
 	t.Run("NonBackendComponentUsesDirectDestroyOnAnyBackend", func(t *testing.T) {
+		t.Parallel()
 		for _, backendType := range []string{"local", "kubernetes", "s3", "azurerm"} {
 			t.Run(backendType, func(t *testing.T) {
+				t.Parallel()
 				// Given a backend of the given type
 				mocks := setupProvisionerMocks(t)
 				mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -2538,6 +2625,7 @@ func TestProvisioner_TeardownComponent(t *testing.T) {
 	})
 
 	t.Run("WarnsAboutOrphanedLocalStateBeforeDestroying", func(t *testing.T) {
+		t.Parallel()
 		// Given local state with resources under a componentID not in the blueprint
 		mocks := setupProvisionerMocks(t)
 		mockCH := mocks.ConfigHandler.(*config.MockConfigHandler)

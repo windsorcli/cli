@@ -14,6 +14,7 @@ import (
 // =============================================================================
 
 func TestProvisioner_ResolveConfigMaps(t *testing.T) {
+	t.Parallel()
 	newProvisioner := func(mocks *ProvisionerTestMocks) *provisioner.Provisioner {
 		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
 			KubernetesManager: mocks.KubernetesManager,
@@ -24,6 +25,7 @@ func TestProvisioner_ResolveConfigMaps(t *testing.T) {
 	}
 
 	t.Run("MergesDataAndFileDataWithFileWinning", func(t *testing.T) {
+		t.Parallel()
 		// Given a ConfigMap entry with data, files, and one key in both
 		mocks := setupProvisionerMocks(t)
 		blueprint := bp(map[string]blueprintv1alpha1.ConfigMapEntry{"gateway-config": {
@@ -49,6 +51,7 @@ func TestProvisioner_ResolveConfigMaps(t *testing.T) {
 	})
 
 	t.Run("KeepsAnEntryWithNoKeys", func(t *testing.T) {
+		t.Parallel()
 		// Given a ConfigMap entry with no data and no files
 		mocks := setupProvisionerMocks(t)
 		blueprint := bp(map[string]blueprintv1alpha1.ConfigMapEntry{"gateway-config": {}})
@@ -67,6 +70,7 @@ func TestProvisioner_ResolveConfigMaps(t *testing.T) {
 	})
 
 	t.Run("RefusesAnUnresolvedDataExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a data value that still holds an expression
 		mocks := setupProvisionerMocks(t)
 		blueprint := bp(map[string]blueprintv1alpha1.ConfigMapEntry{"gateway-config": {
@@ -84,6 +88,7 @@ func TestProvisioner_ResolveConfigMaps(t *testing.T) {
 	})
 
 	t.Run("KeepsExpressionTextInFileData", func(t *testing.T) {
+		t.Parallel()
 		// Given a file whose content holds text that looks like an expression
 		mocks := setupProvisionerMocks(t)
 		blueprint := bp(map[string]blueprintv1alpha1.ConfigMapEntry{"gateway-config": {
@@ -103,6 +108,7 @@ func TestProvisioner_ResolveConfigMaps(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintFails", func(t *testing.T) {
+		t.Parallel()
 		// Given no blueprint
 		mocks := setupProvisionerMocks(t)
 

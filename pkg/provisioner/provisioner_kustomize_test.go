@@ -28,7 +28,9 @@ import (
 // =============================================================================
 
 func TestProvisioner_ApplyKustomize(t *testing.T) {
+	t.Parallel()
 	t.Run("AppliesNamedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager that applies successfully
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -47,6 +49,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("WaitsForOnlyTheAppliedKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose readiness wait fails
 		mocks := setupProvisionerMocks(t)
 		var waitedFor []string
@@ -71,6 +74,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("AppliesCrdLayerByName", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose only kustomize layer is the crds: list
 		mocks := setupProvisionerMocks(t)
 		var applied *blueprintv1alpha1.Blueprint
@@ -93,6 +97,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no blueprint
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -110,6 +115,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorNilKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -128,6 +134,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorKustomizationNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner and a blueprint that does not contain the requested kustomization
 		mocks := setupProvisionerMocks(t)
 		opts := &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager}
@@ -149,6 +156,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorDestroyOnly", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose kustomization is marked destroyOnly
 		mocks := setupProvisionerMocks(t)
 		opts := &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager}
@@ -171,6 +179,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("ErrorApplyBlueprintFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager returns an error
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -192,6 +201,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("FiltersToSingleKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner and a blueprint with multiple kustomizations
 		mocks := setupProvisionerMocks(t)
 		var appliedBlueprint *blueprintv1alpha1.Blueprint
@@ -218,6 +228,7 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 	})
 
 	t.Run("PlacesNamedKustomizationSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose named kustomization declares a secret referencing a configured value
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
@@ -252,7 +263,9 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 }
 
 func TestProvisioner_ApplyKustomizeAll(t *testing.T) {
+	t.Parallel()
 	t.Run("AppliesAllKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager that applies successfully
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -271,6 +284,7 @@ func TestProvisioner_ApplyKustomizeAll(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no blueprint
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -288,6 +302,7 @@ func TestProvisioner_ApplyKustomizeAll(t *testing.T) {
 	})
 
 	t.Run("ErrorNilKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -306,6 +321,7 @@ func TestProvisioner_ApplyKustomizeAll(t *testing.T) {
 	})
 
 	t.Run("ErrorApplyBlueprintFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager returns an error
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -328,7 +344,9 @@ func TestProvisioner_ApplyKustomizeAll(t *testing.T) {
 }
 
 func TestProvisioner_Install(t *testing.T) {
+	t.Parallel()
 	t.Run("InstallsBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that applies successfully
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -350,6 +368,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("AppliesKustomizationsAsOneSectionWithAStepPerLayer", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a recording presenter
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -383,6 +402,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("MaterializesCrdLayerFromLocalCrdsList", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose crds: is a flat list of local references
 		mocks := setupProvisionerMocks(t)
 		var applied *blueprintv1alpha1.Blueprint
@@ -422,6 +442,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("MaterializesBackgroundLayerPerInstallSource", func(t *testing.T) {
+		t.Parallel()
 		// Given CRDs carried by two different install sources
 		mocks := setupProvisionerMocks(t)
 		var applied *blueprintv1alpha1.Blueprint
@@ -460,6 +481,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -478,6 +500,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("ErrorNilKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -498,6 +521,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("ErrorApplyBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose apply fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.ApplyBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -523,6 +547,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("ResolvesAndPlacesDeclaredSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose kustomization declares a secret referencing a configured value
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
@@ -557,6 +582,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("FailsBeforeApplyWhenSecretResolvesEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a required secret reference whose configured value is empty
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
@@ -586,6 +612,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("FailsWhenRequiredSecretResolvesToNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a required secret whose referenced value is absent and resolves to nil
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
@@ -615,6 +642,7 @@ func TestProvisioner_Install(t *testing.T) {
 	})
 
 	t.Run("OmitsUnconfiguredOptionalSecretWithoutFailing", func(t *testing.T) {
+		t.Parallel()
 		// Given an optional secret reference (?? default) to a value absent from configuration
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
@@ -645,7 +673,9 @@ func TestProvisioner_Install(t *testing.T) {
 }
 
 func TestProvisioner_InstallReadinessWait(t *testing.T) {
+	t.Parallel()
 	t.Run("WaitsInsideTheApplyStep", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose readiness wait marks each kustomization done
 		mocks := setupProvisionerMocks(t)
 		var waitedFor []string
@@ -675,6 +705,7 @@ func TestProvisioner_InstallReadinessWait(t *testing.T) {
 	})
 
 	t.Run("WrapsAWaitFailureAsNotReady", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose readiness wait fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKustomizationsFunc = func(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, layers kubernetes.KustomizationReporter) error {
@@ -695,6 +726,7 @@ func TestProvisioner_InstallReadinessWait(t *testing.T) {
 	})
 
 	t.Run("KeepsAHardWaitFailureMatchable", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose readiness wait fails with a hard kustomization failure
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.WaitForKustomizationsFunc = func(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, layers kubernetes.KustomizationReporter) error {
@@ -716,7 +748,9 @@ func TestProvisioner_InstallReadinessWait(t *testing.T) {
 }
 
 func TestProvisioner_Prune(t *testing.T) {
+	t.Parallel()
 	t.Run("DelegatesToManagerWithGitopsNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that vendors CRDs and a manager capturing the prune call
 		mocks := setupProvisionerMocks(t)
 		var capturedNamespace string
@@ -760,6 +794,7 @@ func TestProvisioner_Prune(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -771,6 +806,7 @@ func TestProvisioner_Prune(t *testing.T) {
 	})
 
 	t.Run("NilManagerReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -784,7 +820,9 @@ func TestProvisioner_Prune(t *testing.T) {
 }
 
 func TestProvisioner_PrunableKustomizations(t *testing.T) {
+	t.Parallel()
 	t.Run("DelegatesAndReturnsNames", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager that reports an orphan kustomization
 		mocks := setupProvisionerMocks(t)
 		var capturedNamespace string
@@ -810,6 +848,7 @@ func TestProvisioner_PrunableKustomizations(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -821,6 +860,7 @@ func TestProvisioner_PrunableKustomizations(t *testing.T) {
 	})
 
 	t.Run("NilManagerReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -834,7 +874,9 @@ func TestProvisioner_PrunableKustomizations(t *testing.T) {
 }
 
 func TestProvisioner_Uninstall(t *testing.T) {
+	t.Parallel()
 	t.Run("UninstallsBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that deletes successfully
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -856,6 +898,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("SuccessWithCleanupKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager that deletes successfully and one kustomization
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -883,6 +926,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("SuccessSkipsDestroyFalse", func(t *testing.T) {
+		t.Parallel()
 		// Given one kustomization with destroy false and one with destroy unset
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -916,6 +960,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("MaterializesCrdLayerForDestroy", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose crds: layer must be torn down with the stack
 		mocks := setupProvisionerMocks(t)
 		var deleted *blueprintv1alpha1.Blueprint
@@ -952,6 +997,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("SkipsWhenKubeconfigMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given a context with no kubeconfig because the cluster is gone
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.ConfigRoot = t.TempDir()
@@ -977,6 +1023,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -995,6 +1042,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("ErrorNilKubernetesManager", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -1015,6 +1063,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 	})
 
 	t.Run("ErrorDeleteBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes manager whose delete fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.DeleteBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -1041,6 +1090,7 @@ func TestProvisioner_Uninstall(t *testing.T) {
 }
 
 func TestProvisioner_Install_Converge(t *testing.T) {
+	t.Parallel()
 	newProv := func(mocks *ProvisionerTestMocks, notifier *fluxinfra.MockNotifier) *provisioner.Provisioner {
 		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager, Notifier: notifier, PollInterval: time.Millisecond})
 	}
@@ -1058,6 +1108,7 @@ func TestProvisioner_Install_Converge(t *testing.T) {
 	}
 
 	t.Run("ReportsEachKustomizationAsAChildStep", func(t *testing.T) {
+		t.Parallel()
 		// Given one kustomization that becomes Ready on the second read and one that never does
 		mocks := setupProvisionerMocks(t)
 		var reads int
@@ -1096,6 +1147,7 @@ func TestProvisioner_Install_Converge(t *testing.T) {
 	})
 
 	t.Run("HidesKustomizationsBlockedOnADependency", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that never becomes Ready and one that depends on it
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationReadinessFunc = func(names []string) (map[string]bool, error) {
@@ -1117,6 +1169,7 @@ func TestProvisioner_Install_Converge(t *testing.T) {
 	})
 
 	t.Run("DrivesNotReadyKustomizationsAndForcesStalledHelmReleases", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization not Ready on the first read then Ready, owning a stalled HelmRelease
 		mocks := setupProvisionerMocks(t)
 		var reads int
@@ -1161,6 +1214,7 @@ func TestProvisioner_Install_Converge(t *testing.T) {
 	})
 
 	t.Run("ReturnsImmediatelyWhenAllReady", func(t *testing.T) {
+		t.Parallel()
 		// Given everything already Ready
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationReadinessFunc = func(names []string) (map[string]bool, error) {
@@ -1187,6 +1241,7 @@ func TestProvisioner_Install_Converge(t *testing.T) {
 	})
 
 	t.Run("LeavesHealthyHelmReleasesUntouched", func(t *testing.T) {
+		t.Parallel()
 		// Given a not-ready kustomization whose HelmRelease is nonetheless Ready
 		mocks := setupProvisionerMocks(t)
 		var reads int
@@ -1222,6 +1277,7 @@ func TestProvisioner_Install_Converge(t *testing.T) {
 }
 
 func TestProvisioner_Install_NudgeFrontier(t *testing.T) {
+	t.Parallel()
 	// crds Ready; lb depends on crds (frontier); gateway depends on the not-ready lb (blocked, not frontier).
 	bp := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{
 		{Name: "crds"},
@@ -1240,6 +1296,7 @@ func TestProvisioner_Install_NudgeFrontier(t *testing.T) {
 	}
 
 	t.Run("NudgesOnlyNotReadyFrontierAndNeverReadyOrBlocked", func(t *testing.T) {
+		t.Parallel()
 		// Given crds Ready, lb-install not Ready, and gateway-install blocked on lb-install
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationReadinessFunc = func(names []string) (map[string]bool, error) {
@@ -1261,6 +1318,7 @@ func TestProvisioner_Install_NudgeFrontier(t *testing.T) {
 	})
 
 	t.Run("DuplicateNameIsQueriedOnce", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that declares the Ready crds kustomization twice
 		dup := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{
 			{Name: "crds"},
@@ -1284,6 +1342,7 @@ func TestProvisioner_Install_NudgeFrontier(t *testing.T) {
 	})
 
 	t.Run("NudgesEachFrontierMemberOnlyOnce", func(t *testing.T) {
+		t.Parallel()
 		// Given lb-install stays not Ready behind a Ready crds kustomization
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationReadinessFunc = func(names []string) (map[string]bool, error) {
@@ -1307,6 +1366,7 @@ func TestProvisioner_Install_NudgeFrontier(t *testing.T) {
 }
 
 func TestProvisioner_Install_ConvergeNames(t *testing.T) {
+	t.Parallel()
 	install := func(t *testing.T, bp *blueprintv1alpha1.Blueprint) []string {
 		t.Helper()
 		mocks := setupProvisionerMocks(t)
@@ -1327,6 +1387,7 @@ func TestProvisioner_Install_ConvergeNames(t *testing.T) {
 	}
 
 	t.Run("DeduplicatesACollidingName", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint where a kustomization name appears twice
 		bp := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{
 			{Name: "crds-core"},
@@ -1344,6 +1405,7 @@ func TestProvisioner_Install_ConvergeNames(t *testing.T) {
 	})
 
 	t.Run("SkipsDestroyOnlyRegardlessOfADuplicateNonDestroyOnlyEntry", func(t *testing.T) {
+		t.Parallel()
 		// Given a name declared once as a normal kustomization and once as destroyOnly
 		destroyOnly := true
 		bp := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{
@@ -1362,6 +1424,7 @@ func TestProvisioner_Install_ConvergeNames(t *testing.T) {
 }
 
 func TestProvisioner_SuspendOnce(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, mode string) (*ProvisionerTestMocks, *provisioner.Provisioner, *int) {
 		t.Helper()
 		mocks := setupProvisionerMocks(t)
@@ -1385,6 +1448,7 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 	}
 
 	t.Run("InstallSuspendsInOnceMode", func(t *testing.T) {
+		t.Parallel()
 		// Given gitops.mode is once
 		_, prov, suspended := setup(t, "once")
 
@@ -1401,6 +1465,7 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 	})
 
 	t.Run("ApplyKustomizeSuspendsInOnceMode", func(t *testing.T) {
+		t.Parallel()
 		// Given gitops.mode is once
 		_, prov, suspended := setup(t, "once")
 
@@ -1417,6 +1482,7 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 	})
 
 	t.Run("DoesNotSuspendInOtherModes", func(t *testing.T) {
+		t.Parallel()
 		for _, mode := range []string{"", "pull", "push", "continuous"} {
 			// Given a mode other than once
 			_, prov, suspended := setup(t, mode)
@@ -1435,6 +1501,7 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 	})
 
 	t.Run("DoesNotSuspendWhenWaitFails", func(t *testing.T) {
+		t.Parallel()
 		// Given once mode and a failed readiness wait
 		mocks, prov, suspended := setup(t, "once")
 		mocks.KubernetesManager.WaitForKustomizationsFunc = func(ctx context.Context, bp *blueprintv1alpha1.Blueprint, layers kubernetes.KustomizationReporter) error {
@@ -1454,6 +1521,7 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 	})
 
 	t.Run("ReturnsSuspendError", func(t *testing.T) {
+		t.Parallel()
 		// Given once mode and a failing suspend
 		mocks, prov, _ := setup(t, "once")
 		mocks.KubernetesManager.SuspendBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -1471,6 +1539,7 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 }
 
 func TestProvisioner_SourceDigestInCluster(t *testing.T) {
+	t.Parallel()
 	const repository = "oci://ghcr.io/windsorcli/core"
 	setup := func(t *testing.T, url string) (*provisioner.Provisioner, *string, *string) {
 		t.Helper()
@@ -1484,6 +1553,7 @@ func TestProvisioner_SourceDigestInCluster(t *testing.T) {
 	}
 
 	t.Run("ReadsTheOCIRepositoryOfTheGitopsNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster OCIRepository of the same repository that holds a digest
 		prov, gotName, gotNamespace := setup(t, repository)
 
@@ -1500,6 +1570,7 @@ func TestProvisioner_SourceDigestInCluster(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenTheClusterURLIsAnotherRepository", func(t *testing.T) {
+		t.Parallel()
 		// Given a cluster OCIRepository that points at another repository
 		prov, _, _ := setup(t, "oci://ghcr.io/other/core")
 

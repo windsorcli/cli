@@ -15,7 +15,9 @@ import (
 // =============================================================================
 
 func TestProvisioner_WriteVersionMarker(t *testing.T) {
+	t.Parallel()
 	t.Run("WritesMarkerToGitopsNamespaceFromBlueprintSources", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner capturing the version marker write
 		mocks := setupProvisionerMocks(t)
 		var capturedNamespace string
@@ -43,6 +45,7 @@ func TestProvisioner_WriteVersionMarker(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -54,6 +57,7 @@ func TestProvisioner_WriteVersionMarker(t *testing.T) {
 	})
 
 	t.Run("NilManagerReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -67,7 +71,9 @@ func TestProvisioner_WriteVersionMarker(t *testing.T) {
 }
 
 func TestProvisioner_BeginVersionTransition(t *testing.T) {
+	t.Parallel()
 	t.Run("PreservesAppliedAndRecordsTargetUnderUpgradingPhase", func(t *testing.T) {
+		t.Parallel()
 		// Given a context already running an older version
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -102,6 +108,7 @@ func TestProvisioner_BeginVersionTransition(t *testing.T) {
 	})
 
 	t.Run("EmptyAppliedForLegacyContext", func(t *testing.T) {
+		t.Parallel()
 		// Given a legacy context with no recorded marker
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -129,6 +136,7 @@ func TestProvisioner_BeginVersionTransition(t *testing.T) {
 	})
 
 	t.Run("ReadFailurePropagates", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker read that fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -144,6 +152,7 @@ func TestProvisioner_BeginVersionTransition(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -155,6 +164,7 @@ func TestProvisioner_BeginVersionTransition(t *testing.T) {
 	})
 
 	t.Run("NilManagerReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -168,7 +178,9 @@ func TestProvisioner_BeginVersionTransition(t *testing.T) {
 }
 
 func TestProvisioner_GetVersionMarker(t *testing.T) {
+	t.Parallel()
 	t.Run("DelegatesToManagerWhenKubeconfigPresent", func(t *testing.T) {
+		t.Parallel()
 		// Given a manager that returns a marker and a context with a kubeconfig
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -189,6 +201,7 @@ func TestProvisioner_GetVersionMarker(t *testing.T) {
 	})
 
 	t.Run("ReturnsAbsentWithoutClusterWhenNoKubeconfig", func(t *testing.T) {
+		t.Parallel()
 		// Given a context whose config root has no kubeconfig
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.ConfigRoot = t.TempDir()
@@ -215,6 +228,7 @@ func TestProvisioner_GetVersionMarker(t *testing.T) {
 	})
 
 	t.Run("NilManagerReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner whose kubernetes manager is nil
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
@@ -228,6 +242,7 @@ func TestProvisioner_GetVersionMarker(t *testing.T) {
 }
 
 func TestProvisioner_CheckVersionGate(t *testing.T) {
+	t.Parallel()
 	// matchingMarker returns a settled marker whose source set equals the test blueprint's.
 	matchingMarker := func() kubernetes.VersionMarker {
 		target, err := kubernetes.BuildVersionMarker(createTestBlueprint())
@@ -238,6 +253,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	}
 
 	t.Run("MarkerNotFoundIsTreatedAsLegacy", func(t *testing.T) {
+		t.Parallel()
 		// Given no marker recorded for the context
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -258,6 +274,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	})
 
 	t.Run("VersionMatchesWhenSourceSetEqualsApplied", func(t *testing.T) {
+		t.Parallel()
 		// Given a settled marker whose source set matches the blueprint
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -278,6 +295,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	})
 
 	t.Run("VersionDiffersWhenSourceRefChanged", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker whose source ref differs from the blueprint
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -303,6 +321,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	})
 
 	t.Run("InFlightWhenMarkerPhaseNotIdle", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker mid-transition
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -325,6 +344,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	})
 
 	t.Run("NoKubeconfigShortCircuitsToLegacy", func(t *testing.T) {
+		t.Parallel()
 		// Given a context with no kubeconfig
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.ConfigRoot = t.TempDir()
@@ -346,6 +366,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	})
 
 	t.Run("ReadFailurePropagates", func(t *testing.T) {
+		t.Parallel()
 		// Given a marker read that fails because the cluster is unreachable
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetVersionMarkerFunc = func(namespace string) (kubernetes.VersionMarker, bool, error) {
@@ -361,6 +382,7 @@ func TestProvisioner_CheckVersionGate(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})

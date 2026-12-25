@@ -39,7 +39,9 @@ func runPlanBlueprint() *blueprintv1alpha1.Blueprint {
 // =============================================================================
 
 func TestBuildRunPlan(t *testing.T) {
+	t.Parallel()
 	t.Run("TerraformTargetRunsEveryComponentUpToAndIncludingIt", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with the components a, b, c
 		bp := runPlanBlueprint()
 
@@ -59,6 +61,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("KustomizationTargetInstallsItsDependencyClosure", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint where app depends on base
 		bp := runPlanBlueprint()
 
@@ -82,6 +85,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("NoTargetRunsEverything", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint and no target
 		// When the plan builds
 		plan, err := provisioner.BuildRunPlan(runPlanBlueprint(), "up", "", nil, nil)
@@ -96,6 +100,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("UnknownNameFailsAndListsValidNames", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint
 		// When the target matches nothing
 		_, err := provisioner.BuildRunPlan(runPlanBlueprint(), "up", "nope", nil, nil)
@@ -111,6 +116,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("WrongKindPrefixFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint
 		// When the target uses the terraform/ prefix with a kustomization name
 		_, err := provisioner.BuildRunPlan(runPlanBlueprint(), "up", "terraform/app", nil, nil)
@@ -122,6 +128,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("AmbiguousNameNeedsAPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a name that is a component and a kustomization
 		bp := runPlanBlueprint()
 		bp.Kustomizations = append(bp.Kustomizations, blueprintv1alpha1.Kustomization{Name: "b"})
@@ -145,6 +152,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("NameInsideBackendTierFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a backend tier of a and b
 		tier := []string{"a", "b"}
 
@@ -162,6 +170,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("ContinueSkipsTheFinishedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a record that finished a
 		record := &provisioner.PartialRun{Command: "up", Terraform: []string{"a"}, Components: []string{"a", "b", "c"}}
 
@@ -178,6 +187,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("ContinueWithATargetKeepsTheSkippedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a record that finished a
 		record := &provisioner.PartialRun{Command: "up", Terraform: []string{"a"}, Components: []string{"a", "b", "c"}}
 
@@ -194,6 +204,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("ContinueRejectsATargetThatAlreadyFinished", func(t *testing.T) {
+		t.Parallel()
 		// Given a record that finished a and b
 		record := &provisioner.PartialRun{Command: "up", Terraform: []string{"a", "b"}, Components: []string{"a", "b", "c"}}
 
@@ -207,6 +218,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("ContinueRejectsARecordFromAnotherCommand", func(t *testing.T) {
+		t.Parallel()
 		// Given a record from bootstrap
 		record := &provisioner.PartialRun{Command: "bootstrap", Terraform: []string{"a"}, Components: []string{"a", "b", "c"}}
 
@@ -221,6 +233,7 @@ func TestBuildRunPlan(t *testing.T) {
 	})
 
 	t.Run("ContinueRejectsAChangedComponentList", func(t *testing.T) {
+		t.Parallel()
 		// Given a record made for other components
 		record := &provisioner.PartialRun{Command: "up", Terraform: []string{"a"}, Components: []string{"a", "x"}}
 
@@ -235,7 +248,9 @@ func TestBuildRunPlan(t *testing.T) {
 }
 
 func TestRunPlan_TerraformBlueprint(t *testing.T) {
+	t.Parallel()
 	t.Run("ClearsBackendWhenTheBackendComponentIsSkipped", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint whose backend is a, and a plan that skips a
 		bp := runPlanBlueprint()
 		bp.Backend = "a"
@@ -259,7 +274,9 @@ func TestRunPlan_TerraformBlueprint(t *testing.T) {
 }
 
 func TestProvisioner_PartialRun(t *testing.T) {
+	t.Parallel()
 	t.Run("StopRecordsProgressAndContinueSkipsTheFinishedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with a scratch directory and a stack that records the applied components
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.WindsorScratchPath = t.TempDir()
@@ -330,6 +347,7 @@ func TestProvisioner_PartialRun(t *testing.T) {
 	})
 
 	t.Run("ReplayHaltStopsTheRun", func(t *testing.T) {
+		t.Parallel()
 		// Given a record that finished a, and a hook that halts after a
 		mocks := setupProvisionerMocks(t)
 		mocks.Runtime.WindsorScratchPath = t.TempDir()
@@ -364,6 +382,7 @@ func TestProvisioner_PartialRun(t *testing.T) {
 	})
 
 	t.Run("NoFlagsKeepsNoPlan", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)

@@ -20,7 +20,9 @@ import (
 // =============================================================================
 
 func TestProvisioner_Bootstrap(t *testing.T) {
+	t.Parallel()
 	t.Run("NilBlueprintReturnsError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner and a nil blueprint
 		mocks := setupProvisionerMocks(t)
 		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
@@ -33,6 +35,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("KubernetesBackendWithoutBlueprintBackendCollapsesToUp", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend, no Blueprint.Backend, and an existing kubeconfig
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -75,6 +78,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("RefusesKubernetesBackendWithNoBackendWhenClusterNotYetCreated", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend, no Blueprint.Backend, and no kubeconfig
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -114,6 +118,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("EmptyBlueprintOnKubernetesBackendDoesNotTripTheGuard", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty blueprint on a kubernetes backend with no kubeconfig
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{}
@@ -139,6 +144,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("LocalBackendCollapsesToUp", func(t *testing.T) {
+		t.Parallel()
 		// Given a local backend and a blueprint that declares a backend component
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -187,6 +193,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("NoBackendFieldCollapsesToUp", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and a blueprint with no Backend field
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -234,6 +241,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("SingleBackendComponentRunsExpectedOpSequence", func(t *testing.T) {
+		t.Parallel()
 		// Given an azurerm backend and a blueprint with one backend component
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -318,6 +326,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("MultiComponentBackendAllAppliedTogether", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend whose Backend names the last of three components
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -403,6 +412,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("BackendOnlyBlueprintSkipsStage3", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint where every component is part of the backend
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -460,6 +470,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("UpFailureInStage1RestoresBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given an azurerm backend whose Stage 1 Up fails
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -517,6 +528,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("Stage2MigrateStateErrorSurfaces", func(t *testing.T) {
+		t.Parallel()
 		// Given a MigrateState that fails on the Stage 2 push
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -564,6 +576,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("SkippedBackendComponentAfterApplyIsAnError", func(t *testing.T) {
+		t.Parallel()
 		// Given a Stage 2 MigrateState that reports the backend component skipped
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -610,6 +623,7 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 	})
 
 	t.Run("LocalStateRemovalFailureWarnsButDoesNotAbort", func(t *testing.T) {
+		t.Parallel()
 		// Given a RemoveLocalState that fails after a successful Stage 2 push
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -688,7 +702,9 @@ func TestProvisioner_Bootstrap(t *testing.T) {
 }
 
 func TestProvisioner_Up_BackendPivot(t *testing.T) {
+	t.Parallel()
 	t.Run("PivotsDeclaredBackendWithoutBootstrap", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend, a declared backend component, and no kubeconfig
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -795,6 +811,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	}
 
 	t.Run("SkipsPivotWhenRemoteHoldsStateOfEveryBackendComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given remote state for every backend component
 		// When Up runs
 		ops := runUp(t, "s3", func(string) (bool, error) { return true, nil })
@@ -806,6 +823,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	})
 
 	t.Run("PivotsOnTheKubernetesBackendWhenItHoldsStateOfEveryBackendComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend that holds state for every backend component
 		// When Up runs
 		ops := runUp(t, "kubernetes", func(string) (bool, error) { return true, nil })
@@ -818,6 +836,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	})
 
 	t.Run("PivotsWhenABackendComponentHasNoRemoteState", func(t *testing.T) {
+		t.Parallel()
 		// Given remote state for the backend component but not for the component before it
 		// When Up runs
 		ops := runUp(t, "s3", func(id string) (bool, error) { return id == "backend", nil })
@@ -829,6 +848,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	})
 
 	t.Run("PivotsWhenTheRemoteProbeFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a probe that fails, as it does when the bucket does not exist
 		// When Up runs
 		ops := runUp(t, "s3", func(string) (bool, error) { return false, fmt.Errorf("bucket not found") })
@@ -906,6 +926,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	}
 
 	t.Run("ResetsAKubernetesPointerThatHoldsNoState", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend with no namespace yet, so the probe finds no state
 		// When Up runs
 		ops := runStrandedPivot(t, func(string) (bool, error) { return false, nil })
@@ -919,6 +940,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	})
 
 	t.Run("KeepsAKubernetesPointerWhenTheProbeFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a probe that cannot read the kubernetes backend
 		// When Up runs
 		ops := runStrandedPivot(t, func(string) (bool, error) { return false, fmt.Errorf("cluster unreachable") })
@@ -930,6 +952,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	})
 
 	t.Run("NoBackendDeclaredStillAppliesDirectlyOnceClusterExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend, no declared backend, and an existing kubeconfig
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -966,6 +989,7 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 	})
 
 	t.Run("DetectsOrphanedBackendStateDespiteTheLocalPivot", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend and orphaned local state for a renamed backend component
 		mocks := setupProvisionerMocks(t)
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1017,7 +1041,9 @@ func TestProvisioner_Up_BackendPivot(t *testing.T) {
 }
 
 func TestBuildBootstrapSummary(t *testing.T) {
+	t.Parallel()
 	t.Run("PopulatesContextAndBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty blueprint
 		bp := &blueprintv1alpha1.Blueprint{}
 		// When BuildBootstrapSummary runs with a context and an s3 backend
@@ -1032,6 +1058,7 @@ func TestBuildBootstrapSummary(t *testing.T) {
 	})
 
 	t.Run("EmptyBackendDefaultsToLocal", func(t *testing.T) {
+		t.Parallel()
 		// Given an empty blueprint
 		bp := &blueprintv1alpha1.Blueprint{}
 		// When BuildBootstrapSummary runs with an empty backend
@@ -1043,6 +1070,7 @@ func TestBuildBootstrapSummary(t *testing.T) {
 	})
 
 	t.Run("ListsEnabledTerraformComponentsAndKustomizations", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with two terraform components and two kustomizations
 		bp := &blueprintv1alpha1.Blueprint{
 			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
@@ -1066,6 +1094,7 @@ func TestBuildBootstrapSummary(t *testing.T) {
 	})
 
 	t.Run("IncludesSynthesizedCrdLayers", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with local CRDs and an install source that vendors CRDs
 		installed := true
 		bp := &blueprintv1alpha1.Blueprint{
@@ -1092,6 +1121,7 @@ func TestBuildBootstrapSummary(t *testing.T) {
 	})
 
 	t.Run("OmitsDisabledTerraformComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with one disabled terraform component
 		falseValue := false
 		disabled := &blueprintv1alpha1.BoolExpression{Value: &falseValue}

@@ -11,7 +11,9 @@ import (
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
 	t.Run("InitializesStat", func(t *testing.T) {
+		t.Parallel()
 		// Given no prior setup
 		// When NewShims is called
 		shims := provisioner.NewShims()

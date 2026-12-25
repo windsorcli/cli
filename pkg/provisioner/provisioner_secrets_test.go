@@ -44,6 +44,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	}
 
 	t.Run("ResolvesValueKeyedByKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given a resolvable reference
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{"cdn": map[string]any{"cloudflare_api_key": "resolved-token"}})
@@ -61,6 +62,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("DereferencesComputedConfigBlockFromComposedScope", func(t *testing.T) {
+		t.Parallel()
 		// Given a computed config block present only in the composed scope
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{})
@@ -83,6 +85,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("CarriesTheEntryType", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret entry with an explicit type
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{"gw": map[string]any{"cert": "CERT", "key": "KEY"}})
@@ -102,6 +105,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("RegistersResolvedValueWithScrubber", func(t *testing.T) {
+		t.Parallel()
 		// Given a resolvable secret reference and a shell that records scrubber registrations
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{"cdn": map[string]any{"cloudflare_api_key": "resolved-token"}})
@@ -158,6 +162,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("FailsWhenRequiredReferenceResolvesToNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a required reference to a value absent from configuration
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{})
@@ -174,6 +179,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("OmitsNilOptionalKeyAndDropsWhollyEmptySecret", func(t *testing.T) {
+		t.Parallel()
 		// Given an optional reference (?? default) to a value absent from configuration
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{})
@@ -191,6 +197,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("FailsWhenRequiredReferenceResolvesEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a required reference whose value is empty
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{"cdn": map[string]any{"token": ""}})
@@ -204,6 +211,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("OmitsEmptyOptionalKeyAndDropsWhollyEmptySecret", func(t *testing.T) {
+		t.Parallel()
 		// Given an optional empty key alongside a required one, and a wholly-empty optional secret
 		mocks := setupProvisionerMocks(t)
 		withValues(mocks, map[string]any{
@@ -234,6 +242,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 	})
 
 	t.Run("NoSecretsReturnsEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that declares no secrets
 		mocks := setupProvisionerMocks(t)
 		// When resolving secrets
@@ -249,6 +258,7 @@ func TestProvisioner_ResolveSecrets(t *testing.T) {
 }
 
 func TestProvisioner_PlaceResources(t *testing.T) {
+	t.Parallel()
 	newProvisioner := func(mocks *ProvisionerTestMocks) *provisioner.Provisioner {
 		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
 			TerraformStack:    mocks.TerraformStack,
@@ -263,6 +273,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	}
 
 	t.Run("PlacesIntoInventoryNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose inventory holds exactly one applied namespace
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -287,6 +298,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("EndsReadyLayersWhileASecretStillWaits", func(t *testing.T) {
+		t.Parallel()
 		// Given a ready kustomization and a secret whose namespace appears only on the second check
 		mocks := setupProvisionerMocks(t)
 		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
@@ -337,6 +349,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("ReportsPlacementAsProgressOnTheCurrentStep", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose inventory holds one applied namespace, inside a recorded step
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -361,6 +374,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("RollsConsumersWithContentDigest", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization whose inventory holds exactly one applied namespace
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -385,6 +399,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("RollFailureSurfaces", func(t *testing.T) {
+		t.Parallel()
 		// Given placement succeeds but rolling consumers fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -403,6 +418,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("FailsClosedWhenMultipleNamespaces", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory that holds two namespaces
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -418,6 +434,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("AutoResolvesFromResourceNamespaceWhenNoNamespaceCreated", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory that holds only a resource in system-csi
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -441,6 +458,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("FailsFastWhenNothingToInferNamespaceFrom", func(t *testing.T) {
+		t.Parallel()
 		// Given an inventory that holds only a cluster-scoped resource
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -459,6 +477,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("TimesOutWhileInventoryStillEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a kustomization that has not reconciled yet (empty inventory)
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -476,6 +495,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PlacesIntoExplicitNamespaceThatExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret naming its namespace explicitly, and that namespace exists in the cluster
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
@@ -500,6 +520,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PlacesIntoExplicitNamespaceCreatedByAnotherKustomization", func(t *testing.T) {
+		t.Parallel()
 		// Given lb-install names system-lb, which another kustomization created
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -527,6 +548,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PlacesReadySecretWithoutBlockingOnAPendingOne", func(t *testing.T) {
+		t.Parallel()
 		// Given one secret whose namespace exists and one whose namespace never appears
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
@@ -556,6 +578,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PlacesSecretOnceItsNamespaceAppears", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret whose namespace appears on the third existence check
 		mocks := setupProvisionerMocks(t)
 		var checks int
@@ -585,6 +608,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("ReconcilesOwnerAfterPlacingItsSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret whose namespace exists, so it is placed on the first round
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return name == "system-lb", nil }
@@ -611,6 +635,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("NudgesOnlyTheFrontierWhilePending", func(t *testing.T) {
+		t.Parallel()
 		// Given a pending secret behind a not-Ready chain rooted at lb-install
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return false, nil }
@@ -645,6 +670,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("FansOutToEveryNamedNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret naming two namespaces that both exist in the cluster
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
@@ -669,6 +695,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("TimesOutNamingANonexistentExplicitNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a named namespace that does not exist in the cluster
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
@@ -687,6 +714,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("EmptyResolvedPlacesNothingButStillReconciles", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint that declares no secrets
 		mocks := setupProvisionerMocks(t)
 		queried := false
@@ -716,6 +744,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("ReconcilesFanOutPlacementIntoDesiredSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret that fans out into two namespaces that exist in the cluster
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
@@ -740,6 +769,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PruneFailureSurfaces", func(t *testing.T) {
+		t.Parallel()
 		// Given placement succeeds but the reconcile delete fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -758,6 +788,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PruneDisabledPlacesWithoutReconciling", func(t *testing.T) {
+		t.Parallel()
 		// Given a place-only flow (prune not requested)
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.GetKustomizationInventoryFunc = func(name, namespace string) ([]kubernetes.InventoryEntry, error) {
@@ -789,6 +820,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PlacesConfigMapWithOwnerAndRollsItsWorkloads", func(t *testing.T) {
+		t.Parallel()
 		// Given a resolved ConfigMap whose explicit namespace exists
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) {
@@ -832,6 +864,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PlacesEmptyConfigMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a resolved ConfigMap with no keys
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return true, nil }
@@ -857,6 +890,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("WaitsForConfigMapNamespace", func(t *testing.T) {
+		t.Parallel()
 		// Given a ConfigMap whose namespace appears only on the second check
 		mocks := setupProvisionerMocks(t)
 		checks := 0
@@ -897,6 +931,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("PrunesConfigMapsApartFromSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret and a ConfigMap in the same existing namespace
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return true, nil }
@@ -927,6 +962,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("ConfigMapPruneFailureSurfaces", func(t *testing.T) {
+		t.Parallel()
 		// Given a ConfigMap prune that fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.PruneConfigMapsFunc = func(desired map[string]map[string]bool) error {
@@ -943,6 +979,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("ConfigMapApplyFailureSurfaces", func(t *testing.T) {
+		t.Parallel()
 		// Given a ConfigMap apply that fails
 		mocks := setupProvisionerMocks(t)
 		mocks.KubernetesManager.NamespaceExistsFunc = func(name string) (bool, error) { return true, nil }
@@ -961,6 +998,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 	})
 
 	t.Run("ConfigMapsWithoutKubernetesManagerFail", func(t *testing.T) {
+		t.Parallel()
 		// Given a provisioner with no kubernetes manager
 		mocks := setupProvisionerMocks(t)
 		prov := newProvisioner(mocks)
@@ -978,6 +1016,7 @@ func TestProvisioner_PlaceResources(t *testing.T) {
 }
 
 func TestProvisioner_CheckSecrets(t *testing.T) {
+	t.Parallel()
 	newProvisioner := func(mocks *ProvisionerTestMocks) *provisioner.Provisioner {
 		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
 			TerraformStack:    mocks.TerraformStack,
@@ -998,6 +1037,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	}
 
 	t.Run("KeepsProviderOutputInError", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret provider that fails with its own message
 		mocks := setupProvisionerMocks(t)
 		registerSecret(mocks, func(params []any, deferred bool) (any, error) {
@@ -1019,6 +1059,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	})
 
 	t.Run("ReportsEveryFailingReference", func(t *testing.T) {
+		t.Parallel()
 		// Given two secrets that fail
 		mocks := setupProvisionerMocks(t)
 		registerSecret(mocks, func(params []any, deferred bool) (any, error) {
@@ -1038,6 +1079,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	})
 
 	t.Run("SkipsReferenceThatNeedsTerraformOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given a reference that calls terraform_output and a provider that would fail
 		mocks := setupProvisionerMocks(t)
 		registerSecret(mocks, func(params []any, deferred bool) (any, error) {
@@ -1054,6 +1096,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	})
 
 	t.Run("PassesWhenEverySecretResolves", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider that resolves
 		mocks := setupProvisionerMocks(t)
 		registerSecret(mocks, func(params []any, deferred bool) (any, error) { return "value", nil })
@@ -1068,6 +1111,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	})
 
 	t.Run("FailsWhenSecretResolvesEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider that returns an empty value
 		mocks := setupProvisionerMocks(t)
 		registerSecret(mocks, func(params []any, deferred bool) (any, error) { return "", nil })
@@ -1082,6 +1126,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	})
 
 	t.Run("ResolveSecretsReusesCheckedValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider that counts its calls
 		mocks := setupProvisionerMocks(t)
 		calls := 0
@@ -1111,6 +1156,7 @@ func TestProvisioner_CheckSecrets(t *testing.T) {
 	})
 
 	t.Run("NilBlueprintPasses", func(t *testing.T) {
+		t.Parallel()
 		if err := newProvisioner(setupProvisionerMocks(t)).CheckSecrets(nil); err != nil {
 			t.Errorf("Expected no error, got %v", err)
 		}
