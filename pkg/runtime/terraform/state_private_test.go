@@ -12,7 +12,9 @@ import (
 // =============================================================================
 
 func TestTerraformProvider_providerScope(t *testing.T) {
+	t.Parallel()
 	t.Run("DelegatesDirectlyToConfigHandlerEachCall", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler backing this provider — isolation from a concurrent windsor
 		// process changing context mid-run now lives in ConfigHandler.GetContext's own cache,
 		// not in providerScope, so this only needs to verify correct delegation
@@ -37,6 +39,7 @@ func TestTerraformProvider_providerScope(t *testing.T) {
 	})
 
 	t.Run("PropagatesConfigRootErrorWithoutCallingWindsorScratchPath", func(t *testing.T) {
+		t.Parallel()
 		// Given GetConfigRoot fails
 		mocks := setupMocks(t)
 		provider := mocks.Provider

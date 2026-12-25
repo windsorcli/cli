@@ -16,6 +16,7 @@ import (
 // =============================================================================
 
 func TestIsBlueprintComponent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		component *blueprintv1alpha1.TerraformComponent
@@ -34,6 +35,7 @@ func TestIsBlueprintComponent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a component
 			component := tt.component
 
@@ -49,6 +51,7 @@ func TestIsBlueprintComponent(t *testing.T) {
 }
 
 func TestUsesModuleLock(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		component *blueprintv1alpha1.TerraformComponent
@@ -61,6 +64,7 @@ func TestUsesModuleLock(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a component and a terraform command
 			component := tt.component
 
@@ -76,7 +80,9 @@ func TestUsesModuleLock(t *testing.T) {
 }
 
 func TestDownloadedModuleDir(t *testing.T) {
+	t.Parallel()
 	t.Run("ResolvesARelativeDirectoryFromTheBaseDir", func(t *testing.T) {
+		t.Parallel()
 		// Given a modules.json with a relative directory for the main module
 		dataDir := t.TempDir()
 		writeTestFile(t, filepath.Join(dataDir, "modules", "modules.json"), `{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":".terraform/modules/main"}]}`)
@@ -94,6 +100,7 @@ func TestDownloadedModuleDir(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenTheMainModuleIsAbsent", func(t *testing.T) {
+		t.Parallel()
 		// Given a modules.json with no main module
 		dataDir := t.TempDir()
 		writeTestFile(t, filepath.Join(dataDir, "modules", "modules.json"), `{"Modules":[{"Key":"","Dir":"."}]}`)
@@ -108,6 +115,7 @@ func TestDownloadedModuleDir(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidJson", func(t *testing.T) {
+		t.Parallel()
 		// Given a modules.json that is not JSON
 		dataDir := t.TempDir()
 		writeTestFile(t, filepath.Join(dataDir, "modules", "modules.json"), "not json")
@@ -123,10 +131,12 @@ func TestDownloadedModuleDir(t *testing.T) {
 }
 
 func TestSyncModuleLock(t *testing.T) {
+	t.Parallel()
 	blueprint := &blueprintv1alpha1.TerraformComponent{Path: "cluster", Source: "core"}
 	user := &blueprintv1alpha1.TerraformComponent{Path: "cluster", Source: "../modules/cluster"}
 
 	t.Run("CopiesTheLockOfADownloadedModule", func(t *testing.T) {
+		t.Parallel()
 		// Given a wrapper with a remote module that terraform get downloaded with a lock file
 		wrapperDir, dataDir := t.TempDir(), t.TempDir()
 		writeTestFile(t, filepath.Join(wrapperDir, "main.tf"), `module "main" { source = "git::https://example.com/core.git//terraform/cluster?ref=v1" }`)
@@ -151,6 +161,7 @@ func TestSyncModuleLock(t *testing.T) {
 	})
 
 	t.Run("CopiesTheLockOfALocalModule", func(t *testing.T) {
+		t.Parallel()
 		// Given a wrapper with a local module that has a lock file
 		root := t.TempDir()
 		wrapperDir := filepath.Join(root, "wrapper")
@@ -170,6 +181,7 @@ func TestSyncModuleLock(t *testing.T) {
 	})
 
 	t.Run("FailsWhenABlueprintModuleHasNoLock", func(t *testing.T) {
+		t.Parallel()
 		// Given a wrapper with a local blueprint module that has no lock file
 		root := t.TempDir()
 		wrapperDir := filepath.Join(root, "wrapper")
@@ -186,6 +198,7 @@ func TestSyncModuleLock(t *testing.T) {
 	})
 
 	t.Run("KeepsTheWrapperLockOfAUserModuleWithNoLock", func(t *testing.T) {
+		t.Parallel()
 		// Given a wrapper lock and a local user module with no lock file
 		root := t.TempDir()
 		wrapperDir := filepath.Join(root, "wrapper")
@@ -206,6 +219,7 @@ func TestSyncModuleLock(t *testing.T) {
 	})
 
 	t.Run("SkipsAWrapperWithNoMainTf", func(t *testing.T) {
+		t.Parallel()
 		// Given a wrapper directory with no main.tf
 		wrapperDir := t.TempDir()
 
@@ -219,6 +233,7 @@ func TestSyncModuleLock(t *testing.T) {
 	})
 
 	t.Run("FailsWhenTheRemoteModuleIsNotDownloaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a wrapper with a remote module and no modules.json
 		wrapperDir := t.TempDir()
 		writeTestFile(t, filepath.Join(wrapperDir, "main.tf"), `module "main" { source = "git::https://example.com/core.git//terraform/cluster?ref=v1" }`)

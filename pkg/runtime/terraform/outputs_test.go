@@ -56,6 +56,7 @@ terraform:
 	})
 
 	t.Run("ReturnsErrorWhenComponentNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with nonexistent component
 		mocks := setupMocks(t)
 

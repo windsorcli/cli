@@ -189,6 +189,7 @@ terraform:
 	})
 
 	t.Run("EvaluatesInputsWithContainsExpression", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with inputs containing expressions
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -232,6 +233,7 @@ terraform:
 	})
 
 	t.Run("SkipsTFVarForInputsWithoutExpressions", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with inputs without expressions
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -259,6 +261,7 @@ terraform:
 	})
 
 	t.Run("IncludesBaseContextAndProjectRootVars", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		mocks.ConfigHandler.GetContextFunc = func() string {
 			return "my-context"
@@ -281,6 +284,7 @@ terraform:
 	})
 
 	t.Run("HandlesComponentNotFoundWithProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with project root and nonexistent component
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 
@@ -298,6 +302,7 @@ terraform:
 	})
 
 	t.Run("HandlesComponentNotFoundWithoutProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider without project root and nonexistent component
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		mocks.Shell.GetProjectRootFunc = func() (string, error) {
@@ -314,6 +319,7 @@ terraform:
 	})
 
 	t.Run("HandlesEvaluateMapError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with evaluator that fails
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -339,6 +345,7 @@ terraform:
 	})
 
 	t.Run("HandlesNonStringEvaluatedValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with evaluator that returns non-string value
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -378,6 +385,7 @@ terraform:
 	})
 
 	t.Run("HandlesJsonMarshalError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with JsonMarshal that fails
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -417,6 +425,7 @@ terraform:
 	})
 
 	t.Run("HandlesGenerateTerraformArgsError", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 
 		component := blueprintv1alpha1.TerraformComponent{
@@ -440,6 +449,7 @@ terraform:
 	})
 
 	t.Run("HandlesGetBaseEnvVarsForComponentError", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 
 		component := blueprintv1alpha1.TerraformComponent{
@@ -464,6 +474,7 @@ terraform:
 	})
 
 	t.Run("HandlesEvaluatedKeyNotExist", func(t *testing.T) {
+		t.Parallel()
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
 terraform:
@@ -490,6 +501,7 @@ terraform:
 	})
 
 	t.Run("SkipsTFVarForNonRuntimeScopeExpressions", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with config scope and component input referencing scope
 		configHandler := config.NewMockConfigHandler()
 		configHandler.GetContextFunc = func() string { return "default" }
@@ -536,6 +548,7 @@ terraform:
 	})
 
 	t.Run("SkipsTFVarForResolvedInputsWithoutExpressions", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with component having resolved (non-expression) input
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 
@@ -562,6 +575,7 @@ terraform:
 	})
 
 	t.Run("SkipsTFVarForSimpleExpression", func(t *testing.T) {
+		t.Parallel()
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
 terraform:
@@ -580,6 +594,7 @@ terraform:
 	})
 
 	t.Run("AllowsRuntimeDeferredExpression", func(t *testing.T) {
+		t.Parallel()
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
 terraform:
@@ -607,6 +622,7 @@ terraform:
 	})
 
 	t.Run("DoesNotSerializeDeferredValueWrapperIntoTFVar", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		component := blueprintv1alpha1.TerraformComponent{
 			Path: "cluster",
@@ -652,6 +668,7 @@ terraform:
 	})
 
 	t.Run("SkipsTFVarWhenDeferredOutputResolvesToNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a component whose input depends on a terraform_output from an unapplied dependency.
 		// The evaluator returns nil for the deferred pass (no outputs yet), which must NOT result
 		// in TF_VAR_network_cidr being set to the string "null".
@@ -694,6 +711,7 @@ terraform:
 	})
 
 	t.Run("MergesTerraformScopedDotEnvValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a contexts/<ctx>/terraform/.env file with a plain value
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		dotEnvPath := filepath.Join("/test/config", "terraform", ".env")
@@ -723,6 +741,7 @@ terraform:
 	})
 
 	t.Run("WarnsOnLooseTerraformScopedDotEnvPermissions", func(t *testing.T) {
+		t.Parallel()
 		// Given a contexts/<ctx>/terraform/.env file with group/world-readable permissions
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		dotEnvPath := filepath.Join("/test/config", "terraform", ".env")
@@ -754,6 +773,7 @@ terraform:
 	})
 
 	t.Run("NoWarningOnRestrictedTerraformScopedDotEnvPermissions", func(t *testing.T) {
+		t.Parallel()
 		// Given a contexts/<ctx>/terraform/.env file restricted to the owner
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		dotEnvPath := filepath.Join("/test/config", "terraform", ".env")
@@ -785,6 +805,7 @@ terraform:
 	})
 
 	t.Run("ResolvesSecretExpressionInTerraformScopedDotEnv", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform/.env file with a secret expression and a mock evaluator
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		dotEnvPath := filepath.Join("/test/config", "terraform", ".env")
@@ -822,6 +843,7 @@ terraform:
 	})
 
 	t.Run("ReturnsErrorWhenTerraformScopedDotEnvReadFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform/.env file that exists but fails to read
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 		dotEnvPath := filepath.Join("/test/config", "terraform", ".env")
@@ -856,7 +878,9 @@ terraform:
 // =============================================================================
 
 func Test_sanitizeForK8s(t *testing.T) {
+	t.Parallel()
 	t.Run("SanitizesBasicString", func(t *testing.T) {
+		t.Parallel()
 		// Given a string with mixed case and underscores
 		// When sanitizing for K8s
 		result := sanitizeForK8s("Test-String_123")
@@ -869,6 +893,7 @@ func Test_sanitizeForK8s(t *testing.T) {
 	})
 
 	t.Run("TrimsTo63Characters", func(t *testing.T) {
+		t.Parallel()
 		// Given a long string
 		longString := strings.Repeat("a", 100)
 
@@ -882,6 +907,7 @@ func Test_sanitizeForK8s(t *testing.T) {
 	})
 
 	t.Run("HandlesMultipleDashes", func(t *testing.T) {
+		t.Parallel()
 		// Given a string with multiple dashes
 		// When sanitizing for K8s
 		result := sanitizeForK8s("test---string")
@@ -893,6 +919,7 @@ func Test_sanitizeForK8s(t *testing.T) {
 	})
 
 	t.Run("TrimsLeadingTrailingDashes", func(t *testing.T) {
+		t.Parallel()
 		// Given a string with leading and trailing dashes
 		// When sanitizing for K8s
 		result := sanitizeForK8s("-test-string-")

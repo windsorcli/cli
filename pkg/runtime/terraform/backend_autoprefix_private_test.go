@@ -67,6 +67,7 @@ func backendArg(args []string, field string) string {
 // =============================================================================
 
 func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		backend string
 		field   string
@@ -80,6 +81,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run("KeepsLegacyKeyWhenOff/"+tc.backend, func(t *testing.T) {
+			t.Parallel()
 			// Given a context that does not set auto_prefix
 			provider := newAutoPrefixProvider(t, autoPrefixSettings{backend: tc.backend, context: "staging", id: "w8k2x9q"})
 
@@ -96,6 +98,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 		})
 
 		t.Run("AddsContextSegmentWhenOn/"+tc.backend, func(t *testing.T) {
+			t.Parallel()
 			// Given a context that sets auto_prefix
 			provider := newAutoPrefixProvider(t, autoPrefixSettings{backend: tc.backend, context: "staging", id: "w8k2x9q", autoPrefix: true})
 
@@ -112,6 +115,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 		})
 
 		t.Run("SeparatesTwoContextsOnOneBackend/"+tc.backend, func(t *testing.T) {
+			t.Parallel()
 			// Given two contexts with the same backend and component, both with auto_prefix
 			staging := newAutoPrefixProvider(t, autoPrefixSettings{backend: tc.backend, context: "staging", id: "w8k2x9q", autoPrefix: true})
 			prod := newAutoPrefixProvider(t, autoPrefixSettings{backend: tc.backend, context: "prod", id: "p4m7r2k", autoPrefix: true})
@@ -133,6 +137,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 		})
 
 		t.Run("PutsPrefixBeforeContextSegment/"+tc.backend, func(t *testing.T) {
+			t.Parallel()
 			// Given a context with a manual prefix and auto_prefix
 			provider := newAutoPrefixProvider(t, autoPrefixSettings{backend: tc.backend, context: "staging", id: "w8k2x9q", prefix: "team-a/", autoPrefix: true})
 
@@ -150,6 +155,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 		})
 
 		t.Run("ReturnsLegacyKeyForMigration/"+tc.backend, func(t *testing.T) {
+			t.Parallel()
 			// Given a context with auto_prefix on
 			provider := newAutoPrefixProvider(t, autoPrefixSettings{backend: tc.backend, context: "staging", id: "w8k2x9q", autoPrefix: true})
 
@@ -164,6 +170,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 	}
 
 	t.Run("ReturnsErrorWhenIDMissing", func(t *testing.T) {
+		t.Parallel()
 		// Given auto_prefix on and no context ID
 		provider := newAutoPrefixProvider(t, autoPrefixSettings{backend: "s3", context: "staging", autoPrefix: true})
 
@@ -177,6 +184,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenKubernetesSuffixTooLong", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend whose suffix with the segment exceeds 63 characters
 		provider := newAutoPrefixProvider(t, autoPrefixSettings{backend: "kubernetes", context: "staging", id: "w8k2x9q", autoPrefix: true})
 		path := strings.Repeat("a", 50)
@@ -191,6 +199,7 @@ func TestTerraformProvider_generateBackendConfigArgs_autoPrefix(t *testing.T) {
 	})
 
 	t.Run("DoesNotChangeLocalBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a local backend with auto_prefix on
 		scoped := newAutoPrefixProvider(t, autoPrefixSettings{backend: "local", context: "staging", id: "w8k2x9q", autoPrefix: true})
 		plain := newAutoPrefixProvider(t, autoPrefixSettings{backend: "local", context: "staging", id: "w8k2x9q"})

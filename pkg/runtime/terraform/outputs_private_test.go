@@ -17,6 +17,7 @@ import (
 
 func TestTerraformProvider_GetOutputs(t *testing.T) {
 	t.Run("ReturnsCachedOutputs", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with cached outputs
 		mocks := setupMocks(t)
 
@@ -49,6 +50,7 @@ func TestTerraformProvider_GetOutputs(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyMapWhenComponentNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint without the requested component
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -312,6 +314,7 @@ terraform:
 	})
 
 	t.Run("HandlesBackendOverrideError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with unsupported backend type
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -514,6 +517,7 @@ func TestTerraformProvider_CacheOutputs(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenComponentNotFound", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupMocks(t)
 
 		err := mocks.Provider.CacheOutputs("nonexistent-component")
@@ -528,7 +532,9 @@ func TestTerraformProvider_CacheOutputs(t *testing.T) {
 }
 
 func TestTerraformProvider_ClearCache(t *testing.T) {
+	t.Parallel()
 	t.Run("ClearsAllCachedOutputsAndComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with cached outputs, components, and config scope
 		mocks := setupMocks(t)
 
@@ -562,7 +568,9 @@ func TestTerraformProvider_ClearCache(t *testing.T) {
 // =============================================================================
 
 func TestTerraformProvider_registerTerraformOutputHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("RegistersHelperWithEvaluator", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider and mock evaluator
 		mocks := setupMocks(t)
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
@@ -581,6 +589,7 @@ func TestTerraformProvider_registerTerraformOutputHelper(t *testing.T) {
 	})
 
 	t.Run("HelperReturnsErrorForWrongParamCount", func(t *testing.T) {
+		t.Parallel()
 		// Given a registered helper
 		mocks := setupMocks(t)
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
@@ -604,6 +613,7 @@ func TestTerraformProvider_registerTerraformOutputHelper(t *testing.T) {
 	})
 
 	t.Run("HelperReturnsErrorForNonStringParams", func(t *testing.T) {
+		t.Parallel()
 		// Given a registered helper
 		mocks := setupMocks(t)
 		mockEvaluator := evaluator.NewMockExpressionEvaluator()
@@ -630,7 +640,9 @@ func TestTerraformProvider_registerTerraformOutputHelper(t *testing.T) {
 }
 
 func TestTerraformProvider_applyEnvVars(t *testing.T) {
+	t.Parallel()
 	t.Run("AppliesEnvVarsSuccessfully", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider and env vars to apply
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -671,6 +683,7 @@ func TestTerraformProvider_applyEnvVars(t *testing.T) {
 	})
 
 	t.Run("RestoresEnvVarsOnError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with Setenv that fails
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -712,7 +725,9 @@ func TestTerraformProvider_applyEnvVars(t *testing.T) {
 }
 
 func TestTerraformProvider_RestoreEnvVar(t *testing.T) {
+	t.Parallel()
 	t.Run("RestoresEnvVarWithValue", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider and an env var with value
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -738,6 +753,7 @@ func TestTerraformProvider_RestoreEnvVar(t *testing.T) {
 	})
 
 	t.Run("UnsetsEnvVarWhenEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider and an empty env var value
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -759,7 +775,9 @@ func TestTerraformProvider_RestoreEnvVar(t *testing.T) {
 }
 
 func TestTerraformProvider_restoreEnvVars(t *testing.T) {
+	t.Parallel()
 	t.Run("RestoresMultipleEnvVars", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupMocks(t)
 		provider := mocks.Provider
 

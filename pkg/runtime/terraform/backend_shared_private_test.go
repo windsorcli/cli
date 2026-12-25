@@ -29,6 +29,7 @@ func writeContext(t *testing.T, root, name, values string) {
 // =============================================================================
 
 func TestTerraformProvider_SharedBackendContexts(t *testing.T) {
+	t.Parallel()
 	const sharedValues = "terraform:\n  backend:\n    type: s3\n    s3:\n      bucket: org-state\n"
 	setup := func(t *testing.T, autoPrefix bool) (*DefaultTerraformProvider, string) {
 		t.Helper()
@@ -52,6 +53,7 @@ func TestTerraformProvider_SharedBackendContexts(t *testing.T) {
 	}
 
 	t.Run("WarnsWhenAnotherContextSharesTheBucket", func(t *testing.T) {
+		t.Parallel()
 		// Given two contexts with the same bucket and no auto_prefix
 		provider, root := setup(t, false)
 		writeContext(t, root, "prod", sharedValues)
@@ -66,6 +68,7 @@ func TestTerraformProvider_SharedBackendContexts(t *testing.T) {
 	})
 
 	t.Run("IgnoresAContextWithAnotherBucket", func(t *testing.T) {
+		t.Parallel()
 		// Given a context with a different bucket
 		provider, root := setup(t, false)
 		writeContext(t, root, "prod", strings.Replace(sharedValues, "org-state", "other-state", 1))
@@ -80,6 +83,7 @@ func TestTerraformProvider_SharedBackendContexts(t *testing.T) {
 	})
 
 	t.Run("IgnoresAContextWithAnotherPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a context with the same bucket and its own prefix
 		provider, root := setup(t, false)
 		writeContext(t, root, "prod", sharedValues+"    prefix: prod/\n")
@@ -94,6 +98,7 @@ func TestTerraformProvider_SharedBackendContexts(t *testing.T) {
 	})
 
 	t.Run("IgnoresAContextThatSetsAutoPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a context with the same bucket and auto_prefix on
 		provider, root := setup(t, false)
 		writeContext(t, root, "prod", sharedValues+"    auto_prefix: true\n")
@@ -108,6 +113,7 @@ func TestTerraformProvider_SharedBackendContexts(t *testing.T) {
 	})
 
 	t.Run("ReturnsNothingWhenAutoPrefixIsOn", func(t *testing.T) {
+		t.Parallel()
 		// Given the active context has auto_prefix on
 		provider, root := setup(t, true)
 		writeContext(t, root, "prod", sharedValues)

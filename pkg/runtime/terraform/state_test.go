@@ -13,7 +13,9 @@ import (
 // =============================================================================
 
 func TestTerraformProvider_ListLocalStateComponentIDs(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsComponentIDsForEveryLocalStateFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a scratch path with local state under a flat componentID, a nested one
 		// (a component whose Path has slashes), and an empty directory with no state file
 		scratchPath := t.TempDir()
@@ -58,6 +60,7 @@ func TestTerraformProvider_ListLocalStateComponentIDs(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenTfstateRootDoesNotExist", func(t *testing.T) {
+		t.Parallel()
 		// Given a scratch path with no .tfstate directory at all
 		mocks := setupMocks(t)
 		mocks.ConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
@@ -77,6 +80,7 @@ func TestTerraformProvider_ListLocalStateComponentIDs(t *testing.T) {
 	})
 
 	t.Run("ScopesToBackendPrefixWhenConfigured", func(t *testing.T) {
+		t.Parallel()
 		// Given a scratch path with state under a backend-prefixed subtree
 		scratchPath := t.TempDir()
 		prefixedDir := filepath.Join(scratchPath, ".tfstate", "team-a", "network")
@@ -115,6 +119,7 @@ func TestTerraformProvider_ListLocalStateComponentIDs(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenScopeFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider whose scope resolution fails
 		mocks := setupMocks(t)
 		mocks.ConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
@@ -131,6 +136,7 @@ func TestTerraformProvider_ListLocalStateComponentIDs(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenReadDirFailsForOtherReason", func(t *testing.T) {
+		t.Parallel()
 		// Given a .tfstate root that exists but fails to read for a non-NotExist reason
 		mocks := setupMocks(t)
 		scratchPath := t.TempDir()

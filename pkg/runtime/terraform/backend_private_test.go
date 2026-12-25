@@ -46,7 +46,9 @@ func setupRebaseMocks(t *testing.T, backendType string, block map[string]any) *M
 // =============================================================================
 
 func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesTerraformGitignoreForProjectModule", func(t *testing.T) {
+		t.Parallel()
 		// Given a local backend and a module directory under the project terraform folder
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 		written := map[string]string{}
@@ -70,6 +72,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("WarnsAndSucceedsWhenGitignoreWriteFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a gitignore write that fails after the override file is written
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 		var stderr bytes.Buffer
@@ -95,6 +98,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("AppendsToExistingTerraformGitignore", func(t *testing.T) {
+		t.Parallel()
 		// Given an existing terraform/.gitignore without a trailing newline
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 		written := map[string]string{}
@@ -118,6 +122,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("LeavesTerraformGitignoreWhenEntryPresent", func(t *testing.T) {
+		t.Parallel()
 		// Given a terraform/.gitignore that already ignores the file
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 		var ignoreWrites int
@@ -142,6 +147,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("SkipsGitignoreOutsideProjectTerraformFolder", func(t *testing.T) {
+		t.Parallel()
 		// Given a directory under the Windsor scratch path
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 		var ignoreWrites int
@@ -165,6 +171,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("CreatesLocalBackendOverride", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with local backend type
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 
@@ -196,6 +203,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("CreatesS3BackendOverride", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with s3 backend type
 		mocks := setupMocks(t, &SetupOptions{BackendType: "s3"})
 
@@ -213,6 +221,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("CreatesKubernetesBackendOverride", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with kubernetes backend type
 		mocks := setupMocks(t, &SetupOptions{BackendType: "kubernetes"})
 
@@ -230,6 +239,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("CreatesAzurermBackendOverride", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with azurerm backend type
 		mocks := setupMocks(t, &SetupOptions{BackendType: "azurerm"})
 
@@ -247,6 +257,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("CreatesGcsBackendOverride", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with gcs backend type
 		mocks := setupMocks(t, &SetupOptions{BackendType: "gcs"})
 
@@ -264,6 +275,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("RemovesBackendOverrideForNone", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with none backend type
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 
@@ -291,6 +303,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("HandlesUnsupportedBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with unsupported backend type
 		mocks := setupMocks(t)
 
@@ -321,6 +334,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("HandlesWriteFileError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with WriteFile that fails
 		mocks := setupMocks(t, &SetupOptions{BackendType: "local"})
 
@@ -338,6 +352,7 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("HandlesRemoveError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with Remove that fails
 		mocks := setupMocks(t, &SetupOptions{BackendType: "none"})
 
@@ -363,7 +378,9 @@ func TestTerraformProvider_GenerateBackendOverride(t *testing.T) {
 // =============================================================================
 
 func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
+	t.Parallel()
 	t.Run("GeneratesLocalBackendArgs", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with local backend configuration
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -419,6 +436,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("GeneratesLocalBackendArgsWithPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with local backend and prefix configuration
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -477,6 +495,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("IncludesBackendTfvars", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with backend.tfvars file
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -558,6 +577,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("PrefersNewBackendTfvarsLocation", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with both new and old backend.tfvars locations
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -640,6 +660,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("FallsBackToOldBackendTfvarsLocation", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with only old backend.tfvars location
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -718,6 +739,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("SkipsBackendTfvarsForLocalBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with a local backend and a backend.tfvars file on disk (e.g. left
 		// over from a prior s3 setup, or mid-bootstrap while the backend type is temporarily
 		// pinned to local)
@@ -771,6 +793,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("GeneratesS3BackendArgs", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with S3 backend configuration
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -840,6 +863,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("GeneratesKubernetesBackendArgs", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with kubernetes backend configuration
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -908,6 +932,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("GeneratesKubernetesBackendArgsWithPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with kubernetes backend and prefix
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -967,6 +992,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("GeneratesAzurermBackendArgs", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with azurerm backend configuration
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -1037,6 +1063,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("GeneratesGcsBackendArgs", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with gcs backend configuration
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -1107,6 +1134,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForUnsupportedBackend", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with unsupported backend type
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -1140,6 +1168,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenWindsorScratchPathFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with GetWindsorScratchPath that fails
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -1177,6 +1206,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("HandlesProcessBackendConfigError", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with YamlMarshal that fails
 		mocks := setupMocks(t)
 		provider := mocks.Provider
@@ -1229,6 +1259,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("RebasesRelativeKubernetesConfigPaths", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend with relative, absolute, and ~ config paths
 		mocks := setupRebaseMocks(t, "kubernetes", map[string]any{
 			"config_path":  "contexts/home/.kube/config",
@@ -1258,6 +1289,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("RebasesRelativeS3SharedFiles", func(t *testing.T) {
+		t.Parallel()
 		// Given an s3 backend with a relative shared config file
 		mocks := setupRebaseMocks(t, "s3", map[string]any{
 			"bucket":              "state",
@@ -1278,6 +1310,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("KeepsGcsCredentialsUnchanged", func(t *testing.T) {
+		t.Parallel()
 		// Given a gcs backend with a relative credentials value
 		mocks := setupRebaseMocks(t, "gcs", map[string]any{
 			"bucket":      "state",
@@ -1298,6 +1331,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenPathRebaseFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a kubernetes backend with a relative config path and no project root
 		mocks := setupRebaseMocks(t, "kubernetes", map[string]any{"config_path": "contexts/home/.kube/config"})
 		mocks.Shell.GetProjectRootFunc = func() (string, error) {
@@ -1316,6 +1350,7 @@ func TestTerraformProvider_generateBackendConfigArgs(t *testing.T) {
 }
 
 func TestTerraformProvider_rebaseBackendPath(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		componentID string
@@ -1333,6 +1368,7 @@ func TestTerraformProvider_rebaseBackendPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given components with a name, a nested path and a source, and a local path
 			mocks := setupRebaseMocks(t, "kubernetes", nil)
 
@@ -1350,6 +1386,7 @@ func TestTerraformProvider_rebaseBackendPath(t *testing.T) {
 	}
 
 	t.Run("ReturnsErrorWhenProjectRootFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that cannot find the project root
 		mocks := setupRebaseMocks(t, "kubernetes", nil)
 		mocks.Shell.GetProjectRootFunc = func() (string, error) {
@@ -1366,6 +1403,7 @@ func TestTerraformProvider_rebaseBackendPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenScratchPathFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler that cannot find the scratch path
 		mocks := setupRebaseMocks(t, "kubernetes", nil)
 		mocks.ConfigHandler.GetWindsorScratchPathFunc = func() (string, error) {
@@ -1387,7 +1425,9 @@ func TestTerraformProvider_rebaseBackendPath(t *testing.T) {
 // =============================================================================
 
 func Test_processMap(t *testing.T) {
+	t.Parallel()
 	t.Run("ProcessesStringValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map with string values
 		args := []string{}
 		addArg := func(key, value string) {
@@ -1422,6 +1462,7 @@ func Test_processMap(t *testing.T) {
 	})
 
 	t.Run("ProcessesBoolValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map with bool values
 		args := []string{}
 		addArg := func(key, value string) {
@@ -1453,6 +1494,7 @@ func Test_processMap(t *testing.T) {
 	})
 
 	t.Run("ProcessesIntValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map with int values
 		args := []string{}
 		addArg := func(key, value string) {
@@ -1484,6 +1526,7 @@ func Test_processMap(t *testing.T) {
 	})
 
 	t.Run("ProcessesStringArrayValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map with string array values
 		args := []string{}
 		addArg := func(key, value string) {
@@ -1514,6 +1557,7 @@ func Test_processMap(t *testing.T) {
 	})
 
 	t.Run("ProcessesNestedMaps", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map with nested maps
 		args := []string{}
 		addArg := func(key, value string) {
@@ -1543,6 +1587,7 @@ func Test_processMap(t *testing.T) {
 	})
 
 	t.Run("ProcessesWithPrefix", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map and a prefix
 		args := []string{}
 		addArg := func(key, value string) {
@@ -1570,6 +1615,7 @@ func Test_processMap(t *testing.T) {
 	})
 
 	t.Run("IgnoresNonStringArrayItems", func(t *testing.T) {
+		t.Parallel()
 		// Given a config map with mixed array types
 		args := []string{}
 		addArg := func(key, value string) {

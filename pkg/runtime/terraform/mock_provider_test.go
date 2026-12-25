@@ -13,7 +13,9 @@ import (
 // =============================================================================
 
 func TestMockTerraformProvider_FindRelativeProjectPath(t *testing.T) {
+	t.Parallel()
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with FindRelativeProjectPathFunc set
 		mock := &terraform.MockTerraformProvider{}
 		expectedPath := "test/path"
@@ -34,6 +36,7 @@ func TestMockTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with no FindRelativeProjectPathFunc set
 		mock := &terraform.MockTerraformProvider{}
 
@@ -51,7 +54,9 @@ func TestMockTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 }
 
 func TestMockTerraformProvider_GenerateBackendOverride(t *testing.T) {
+	t.Parallel()
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with GenerateBackendOverrideFunc set
 		mock := &terraform.MockTerraformProvider{}
 		expectedErr := fmt.Errorf("mock error")
@@ -69,6 +74,7 @@ func TestMockTerraformProvider_GenerateBackendOverride(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with no GenerateBackendOverrideFunc set
 		mock := &terraform.MockTerraformProvider{}
 
@@ -83,7 +89,9 @@ func TestMockTerraformProvider_GenerateBackendOverride(t *testing.T) {
 }
 
 func TestMockTerraformProvider_GetTerraformComponent(t *testing.T) {
+	t.Parallel()
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with GetTerraformComponentFunc set
 		mock := &terraform.MockTerraformProvider{}
 		expectedComponent := &blueprintv1alpha1.TerraformComponent{
@@ -106,6 +114,7 @@ func TestMockTerraformProvider_GetTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with no GetTerraformComponentFunc set
 		mock := &terraform.MockTerraformProvider{}
 
@@ -120,7 +129,9 @@ func TestMockTerraformProvider_GetTerraformComponent(t *testing.T) {
 }
 
 func TestMockTerraformProvider_GetTerraformComponents(t *testing.T) {
+	t.Parallel()
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with GetTerraformComponentsFunc set
 		mock := &terraform.MockTerraformProvider{}
 		expectedComponents := []blueprintv1alpha1.TerraformComponent{
@@ -141,6 +152,7 @@ func TestMockTerraformProvider_GetTerraformComponents(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with no GetTerraformComponentsFunc set
 		mock := &terraform.MockTerraformProvider{}
 
@@ -155,7 +167,9 @@ func TestMockTerraformProvider_GetTerraformComponents(t *testing.T) {
 }
 
 func TestMockTerraformProvider_ClearCache(t *testing.T) {
+	t.Parallel()
 	t.Run("WithFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with ClearCacheFunc set
 		mock := &terraform.MockTerraformProvider{}
 		cleared := false
@@ -173,6 +187,7 @@ func TestMockTerraformProvider_ClearCache(t *testing.T) {
 	})
 
 	t.Run("WithNoFuncSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock provider with no ClearCacheFunc set
 		mock := &terraform.MockTerraformProvider{}
 

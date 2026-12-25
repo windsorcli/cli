@@ -132,7 +132,9 @@ func setupMocks(t *testing.T, opts ...*SetupOptions) *Mocks {
 // =============================================================================
 
 func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
+	t.Parallel()
 	t.Run("FindsProjectPathInTerraformDirectory", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider in terraform directory
 		mocks := setupMocks(t)
 
@@ -163,6 +165,7 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("FindsProjectPathInContextsDirectory", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider in contexts directory
 		mocks := setupMocks(t)
 
@@ -193,6 +196,7 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenNoTerraformFiles", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider in directory without terraform files
 		mocks := setupMocks(t)
 
@@ -219,6 +223,7 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenGetwdFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with Getwd that fails
 		mocks := setupMocks(t)
 
@@ -236,6 +241,7 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("UsesProvidedDirectory", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider and a directory path
 		mocks := setupMocks(t)
 
@@ -262,6 +268,7 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenGlobFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with Glob that fails
 		mocks := setupMocks(t)
 
@@ -284,6 +291,7 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenNoTerraformOrContextsDirectory", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider in directory outside terraform/contexts
 		mocks := setupMocks(t)
 
@@ -314,7 +322,9 @@ func TestTerraformProvider_FindRelativeProjectPath(t *testing.T) {
 }
 
 func TestTerraformProvider_IsInTerraformProject(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTrueWhenInTerraformProject", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider in a terraform project directory
 		mocks := setupMocks(t)
 		mocks.Provider.Shims.Getwd = func() (string, error) {
@@ -334,6 +344,7 @@ func TestTerraformProvider_IsInTerraformProject(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenNotInTerraformProject", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider not in a terraform project directory
 		mocks := setupMocks(t)
 		mocks.Provider.Shims.Getwd = func() (string, error) {
@@ -353,6 +364,7 @@ func TestTerraformProvider_IsInTerraformProject(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenFindRelativeProjectPathErrors", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with Getwd that fails
 		mocks := setupMocks(t)
 		mocks.Provider.Shims.Getwd = func() (string, error) {
@@ -370,7 +382,9 @@ func TestTerraformProvider_IsInTerraformProject(t *testing.T) {
 }
 
 func TestTerraformProvider_GetTerraformComponent(t *testing.T) {
+	t.Parallel()
 	t.Run("FindsComponentByPath", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a component path
 		mocks := setupMocks(t)
 
@@ -415,6 +429,7 @@ terraform:
 	})
 
 	t.Run("FindsComponentByName", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a named component
 		mocks := setupMocks(t)
 
@@ -460,6 +475,7 @@ terraform:
 	})
 
 	t.Run("ReturnsNilWhenComponentNotFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint without the requested component
 		mocks := setupMocks(t)
 
@@ -501,6 +517,7 @@ terraform:
 }
 
 func TestTerraformProvider_GetTerraformComponentForPath(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *Mocks {
 		t.Helper()
 		mocks := setupMocks(t)
@@ -536,6 +553,7 @@ terraform:
 	}
 
 	t.Run("FindsComponentByFullPath", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with a component whose FullPath resolves under the project root
 		mocks := setup(t)
 		wantPath := filepath.Join("/test/project", "terraform", "test/path")
@@ -553,6 +571,7 @@ terraform:
 	})
 
 	t.Run("ReturnsNilWhenDirectoryNotInBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given the same blueprint, and a directory none of its components resolve to — e.g. a
 		// terraform module directory shared on disk with a different context's blueprint
 		mocks := setup(t)
@@ -568,7 +587,9 @@ terraform:
 }
 
 func TestTerraformProvider_SetTerraformComponents(t *testing.T) {
+	t.Parallel()
 	t.Run("SetsComponentsAndReturnsThem", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider and components to set
 		mocks := setupMocks(t)
 		components := []blueprintv1alpha1.TerraformComponent{
@@ -596,6 +617,7 @@ func TestTerraformProvider_SetTerraformComponents(t *testing.T) {
 	})
 
 	t.Run("OverridesPreviouslyLoadedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with components loaded from blueprint
 		mocks := setupMocks(t, &SetupOptions{
 			BlueprintYAML: `apiVersion: blueprints.windsorcli.dev/v1alpha1

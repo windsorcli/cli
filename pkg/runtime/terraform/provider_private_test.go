@@ -150,7 +150,9 @@ func setupMocks(t *testing.T, opts ...*SetupOptions) *Mocks {
 // =============================================================================
 
 func TestNewTerraformProvider(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesProviderWithEmptyCache", func(t *testing.T) {
+		t.Parallel()
 		// Given setup mocks
 		mocks := setupMocks(t)
 
@@ -174,6 +176,7 @@ func TestNewTerraformProvider(t *testing.T) {
 	})
 
 	t.Run("CallsRegisterWhenEvaluatorProvided", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock evaluator that tracks Register calls
 		configHandler := config.NewMockConfigHandler()
 		mockShell := shell.NewMockShell()
@@ -204,6 +207,7 @@ func TestNewTerraformProvider(t *testing.T) {
 	})
 
 	t.Run("RegistersHelperWhenEvaluatorProvided", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator and provider setup
 		configHandler := config.NewMockConfigHandler()
 		mockShell := shell.NewMockShell()
@@ -241,7 +245,9 @@ func TestNewTerraformProvider(t *testing.T) {
 // =============================================================================
 
 func TestTerraformProvider_GetTerraformComponents(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsCachedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with cached components
 		mocks := setupMocks(t)
 
@@ -267,6 +273,7 @@ func TestTerraformProvider_GetTerraformComponents(t *testing.T) {
 	})
 
 	t.Run("LoadsComponentsFromBlueprint", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with terraform components
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -296,6 +303,7 @@ terraform:
 	})
 
 	t.Run("HandlesMissingConfigRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with config handler that returns error for GetConfigRoot
 		mocks := setupMocks(t)
 
@@ -313,6 +321,7 @@ terraform:
 	})
 
 	t.Run("HandlesMissingBlueprintFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with ReadFile that returns file not found
 		mocks := setupMocks(t)
 
@@ -330,6 +339,7 @@ terraform:
 	})
 
 	t.Run("HandlesInvalidYAML", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider with invalid YAML in blueprint file
 		mocks := setupMocks(t)
 
@@ -351,6 +361,7 @@ terraform:
 	})
 
 	t.Run("SetsFullPathForSourcedComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with sourced component
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -373,6 +384,7 @@ terraform:
 	})
 
 	t.Run("SetsFullPathForLocalComponents", func(t *testing.T) {
+		t.Parallel()
 		// Given a blueprint with local component
 		blueprintYAML := `apiVersion: blueprints.windsorcli.dev/v1alpha1
 kind: Blueprint
@@ -399,7 +411,9 @@ terraform:
 // =============================================================================
 
 func TestTerraformProvider_ResolveModulePath(t *testing.T) {
+	t.Parallel()
 	t.Run("ResolvesPathForComponentWithName", func(t *testing.T) {
+		t.Parallel()
 		// Given a component with name
 		mocks := setupMocks(t)
 
@@ -426,6 +440,7 @@ func TestTerraformProvider_ResolveModulePath(t *testing.T) {
 	})
 
 	t.Run("ResolvesPathForComponentWithSource", func(t *testing.T) {
+		t.Parallel()
 		// Given a component with source
 		mocks := setupMocks(t)
 
@@ -453,6 +468,7 @@ func TestTerraformProvider_ResolveModulePath(t *testing.T) {
 	})
 
 	t.Run("ResolvesPathForLocalComponent", func(t *testing.T) {
+		t.Parallel()
 		// Given a local component without source
 		mocks := setupMocks(t)
 
@@ -479,6 +495,7 @@ func TestTerraformProvider_ResolveModulePath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenScratchPathFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a component requiring scratch path that fails
 		mocks := setupMocks(t)
 
@@ -500,6 +517,7 @@ func TestTerraformProvider_ResolveModulePath(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenProjectRootFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a local component with project root that fails
 		mocks := setupMocks(t)
 

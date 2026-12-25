@@ -8,7 +8,9 @@ import (
 )
 
 func TestParseModuleSources(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsTheSourceOfEachModuleBlock", func(t *testing.T) {
+		t.Parallel()
 		// Given a file with a literal source, a variable source and a module with no source
 		content := "module \"a\" {\n  source = \"./a\"\n}\nmodule \"b\" {\n  source = var.b\n}\nmodule \"c\" {\n}\n"
 
@@ -26,6 +28,7 @@ func TestParseModuleSources(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnErrorForContentThatDoesNotParse", func(t *testing.T) {
+		t.Parallel()
 		// Given content that is not HCL
 		content := "image: v1\n"
 
