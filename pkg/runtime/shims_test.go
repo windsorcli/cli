@@ -11,7 +11,9 @@ import (
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
 	t.Run("SetsSharedAndRuntimeShims", func(t *testing.T) {
+		t.Parallel()
 		// Given the default shims
 		s := runtime.NewShims()
 
@@ -26,7 +28,9 @@ func TestNewShims(t *testing.T) {
 }
 
 func TestNewRuntime_Shims(t *testing.T) {
+	t.Parallel()
 	t.Run("UsesShimsOverride", func(t *testing.T) {
+		t.Parallel()
 		// Given a Shims override
 		mocks := setupRuntimeMocks(t)
 		override := runtime.NewShims()

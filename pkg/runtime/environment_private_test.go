@@ -14,7 +14,9 @@ import (
 // =============================================================================
 
 func TestRuntime_initializeEnvPrinters(t *testing.T) {
+	t.Parallel()
 	t.Run("InitializesAwsEnvWhenAWSConfigPresent", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an AWS config block (aws.enabled flag is not required)
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -37,6 +39,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesAwsEnvWhenPlatformIsAws", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with platform=aws and no aws block
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -59,6 +62,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesAzureEnvWhenEnabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with Azure enabled
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -87,6 +91,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesGcpEnvWhenEnabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a gcp: config block present
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -109,6 +114,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesGcpEnvWhenPlatformIsGcp", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with platform=gcp and no gcp block
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -131,6 +137,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesDockerEnvWhenPlatformDockerAndWorkstationRuntimeDockerDesktop", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -155,6 +162,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesDockerEnvWhenPlatformDockerAndWorkstationRuntimeColima", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -188,6 +196,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesKubeEnvWhenCloudDriverSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with cluster driver set
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -211,6 +220,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesTalosEnvWhenDriverIsTalos", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with Talos cluster driver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -234,6 +244,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("SkipsTalosEnvWhenDriverIsNotTalos", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with non-talos cluster driver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -256,6 +267,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesKubeEnvWhenDriverSet", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -274,6 +286,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesTerraformEnvWhenEnabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with Terraform enabled
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -297,6 +310,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesWindsorEnvAlways", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with mocks
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -312,6 +326,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenShellIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil shell
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -329,6 +344,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenConfigHandlerIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil config handler
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -346,6 +362,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("DoesNotOverrideExistingPrinters", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an existing env printer and an AWS config block that would
 		// otherwise trigger the gate (presence of an aws: block activates AWS injection now
 		// that aws.enabled has been removed).
@@ -373,6 +390,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("InitializesWindsorEnvWithResolver", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a Resolver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -392,6 +410,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("AlwaysInitializesDotEnvEnv", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with no platform-specific configuration at all
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -406,6 +425,7 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 	})
 
 	t.Run("DoesNotOverrideExistingDotEnvEnv", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an existing DotEnvEnv printer
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -425,7 +445,9 @@ func TestRuntime_initializeEnvPrinters(t *testing.T) {
 
 // TestRuntime_getAllEnvPrinters tests the ordering returned by getAllEnvPrinters.
 func TestRuntime_getAllEnvPrinters(t *testing.T) {
+	t.Parallel()
 	t.Run("DotEnvEnvIsFirst", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with all env printers initialized
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime

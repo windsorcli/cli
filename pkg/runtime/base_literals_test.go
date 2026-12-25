@@ -17,7 +17,9 @@ import (
 // =============================================================================
 
 func TestSourceDirectoriesJoinTheBasePath(t *testing.T) {
+	t.Parallel()
 	t.Run("NoJoinOfASourceDirectoryStartsAtTheProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given every non-test Go file under pkg and cmd
 		root := filepath.Join("..", "..")
 		fset := token.NewFileSet()

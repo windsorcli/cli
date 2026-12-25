@@ -16,7 +16,9 @@ import (
 // =============================================================================
 
 func TestRuntime_GenerateBuildID(t *testing.T) {
+	t.Parallel()
 	t.Run("ErrorWhenOpenRootFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime whose project root cannot be opened
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -35,6 +37,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("GeneratesAndSavesBuildID", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with no existing build ID
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -57,6 +60,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("IncrementsBuildIDOnSubsequentCalls", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an existing build ID
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -83,6 +87,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorOnInvalidFormat", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an invalid build ID format
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -105,6 +110,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorOnInvalidCounter", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an invalid build ID counter
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -127,6 +133,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("ResetsCounterOnDateChange", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a build ID from a previous date
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -157,6 +164,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("IncrementsCounterOnSameDate", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a build ID from the same date
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -186,6 +194,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenBuildIDFileIsCorrupt", func(t *testing.T) {
+		t.Parallel()
 		// Given a build ID file that does not parse
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -210,6 +219,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenBuildIDFileCannotBeWritten", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS == "windows" {
 			t.Skip("Skipping on Windows: os.Chmod does not prevent file writes")
 		}
@@ -240,6 +250,7 @@ func TestRuntime_GenerateBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenWriteBuildIDToFileFails", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS == "windows" {
 			t.Skip("Skipping on Windows: os.Chmod with 0000 does not prevent file operations")
 		}

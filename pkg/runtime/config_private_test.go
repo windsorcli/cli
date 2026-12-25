@@ -14,7 +14,9 @@ import (
 // =============================================================================
 
 func TestRuntime_ApplyConfigDefaults(t *testing.T) {
+	t.Parallel()
 	t.Run("AppliesDevDefaultsAfterConfigIsLoaded", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime whose config is already loaded and dev mode is now known
 		// (e.g. "dev: true" was only discoverable once values.yaml was read)
 		mocks := setupRuntimeMocks(t)
@@ -51,6 +53,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SkipsBaselineSelectionWhenNotLoadedAndDevModeUnknown", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime that has not yet loaded config and whose dev mode cannot be
 		// determined by name (only a persisted "dev: true" would answer it, and nothing
 		// has been loaded yet)
@@ -90,6 +93,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("BackfillNeverSkipsEvenWhenLoadFoundNothing", func(t *testing.T) {
+		t.Parallel()
 		// Given a from-zero context (e.g. global mode with no windsor.yaml/values.yaml
 		// anywhere), where LoadConfig has already run but found no files to merge, so
 		// IsLoaded() stays false even though the load was genuinely attempted
@@ -128,6 +132,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SetsDefaultsForDevMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime in dev mode
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -175,6 +180,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SetsIncusPlatformInDevModeWhenColimaIncus", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime in dev mode with colima-incus configuration
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -223,6 +229,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenConfigHandlerNotAvailable", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil config handler
 		rt := &Runtime{}
 
@@ -237,6 +244,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SetsDefaultsForNonDevMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime not in dev mode, confirmed by a completed config load
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -277,6 +285,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SetsWorkstationRuntimeForDockerDesktop", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime in dev mode with Docker Desktop
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -318,6 +327,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("UsesFullConfigForDevModeWithNonDockerDesktop", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime in dev mode with non-Docker Desktop VM driver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -362,6 +372,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("UsesStandardConfigForNonDevMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime not in dev mode, confirmed by a completed config load
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -403,6 +414,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenSetDefaultFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a config handler that fails to set default
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -441,6 +453,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenSetWorkstationRuntimeFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a config handler that fails to set workstation runtime
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -481,6 +494,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 		}
 	})
 	t.Run("ErrorWhenSetPlatformFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a config handler that fails to set platform
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -522,6 +536,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("UsesDevConfigInDevMode", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		rt.ContextName = "local"
@@ -565,6 +580,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("UsesDefaultConfigNoneWhenPlatformIsNone", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		rt.ContextName = "test"
@@ -611,6 +627,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("IgnoresEmptyFlagOverrides", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		rt.ContextName = "local"
@@ -652,6 +669,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SetsPlatformToIncusWhenColimaIncusInFlagOverrides", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		rt.ContextName = "local"
@@ -696,8 +714,10 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationRuntimeDefaultWhenPlatformIsNonWorkstationViaFlagOverride", func(t *testing.T) {
+		t.Parallel()
 		for _, platform := range []string{"aws", "azure", "gcp", "metal", "hetzner", "none", "hyperv", "proxmox", "nutanix"} {
 			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
 				rt.ContextName = "local"
@@ -731,8 +751,10 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationRuntimeDefaultWhenPlatformIsNonWorkstationViaSavedConfig", func(t *testing.T) {
+		t.Parallel()
 		for _, platform := range []string{"aws", "azure", "gcp", "metal", "hetzner", "none", "hyperv", "proxmox", "nutanix"} {
 			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
 				rt.ContextName = "local"
@@ -768,8 +790,10 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("DefaultsWorkstationRuntimeWhenPlatformIsWorkstationViaFlagOverride", func(t *testing.T) {
+		t.Parallel()
 		for _, platform := range []string{"docker"} {
 			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
 				rt.ContextName = "local"
@@ -802,8 +826,10 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("DefaultsWorkstationRuntimeWhenPlatformIsWorkstationViaSavedConfig", func(t *testing.T) {
+		t.Parallel()
 		for _, platform := range []string{"docker"} {
 			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
 				rt.ContextName = "local"
@@ -839,8 +865,10 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("DefaultsWorkstationRuntimeForFlagOverridePlatformOutsideDevMode", func(t *testing.T) {
+		t.Parallel()
 		for _, platform := range []string{"docker"} {
 			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
 				rt.ContextName = "docker"
@@ -875,6 +903,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("DefaultsColimaRuntimeForIncusPlatformInDevMode", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name      string
 			overrides []map[string]any
@@ -884,6 +913,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 			{"SavedConfig", nil, "incus"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				// Given a dev-mode context on the incus platform with no workstation runtime
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
@@ -924,6 +954,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationRuntimeDefaultForIncusFlagOverrideOutsideDevMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a non-dev context and --platform incus without --vm-driver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -959,6 +990,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationRuntimeDefaultWhenNoPlatformOutsideDevMode", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		rt.ContextName = "docker"
@@ -989,8 +1021,10 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("SkipsWorkstationRuntimeDefaultForPersistedPlatformOutsideDevMode", func(t *testing.T) {
+		t.Parallel()
 		for _, platform := range []string{"docker", "incus"} {
 			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
 				mocks := setupRuntimeMocks(t)
 				rt := mocks.Runtime
 				rt.ContextName = "docker"
@@ -1027,6 +1061,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("DefaultsWorkstationRuntimeWhenNoPlatformInDevMode", func(t *testing.T) {
+		t.Parallel()
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
 		rt.ContextName = "local"
@@ -1057,6 +1092,7 @@ func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	})
 
 	t.Run("DefaultsWorkstationRuntimeByHostOS", func(t *testing.T) {
+		t.Parallel()
 		for goos, expected := range map[string]string{"darwin": "docker-desktop", "windows": "docker-desktop", "linux": "docker"} {
 			// Given a dev-mode runtime on the host OS
 			mocks := setupRuntimeMocks(t)

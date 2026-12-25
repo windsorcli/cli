@@ -104,6 +104,7 @@ func setupRuntimeMocks(t *testing.T) *RuntimeTestMocks {
 
 func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	t.Run("InitializesSopsProviderWhenEnabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with SOPS enabled in config
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -126,6 +127,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("InitializesOnepasswordProviderWhenVaultsConfigured", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with 1Password vaults configured
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -153,6 +155,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("SkipsProvidersWhenDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with secrets providers disabled
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -172,6 +175,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("DoesNotOverrideExistingResolver", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an existing Resolver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -198,6 +202,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("InitializesMultipleVaults", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with multiple 1Password vaults configured
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -229,6 +234,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyVaultsMap", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with empty vaults map
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -251,6 +257,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("HandlesInvalidVaultData", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with invalid vault data structure
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -275,6 +282,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 
 	t.Run("HandlesVaultWithExplicitID", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with vault that has explicit ID field
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -341,7 +349,9 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 }
 
 func TestRuntime_loadSecrets(t *testing.T) {
+	t.Parallel()
 	t.Run("LoadsSecretsSuccessfully", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with secrets providers
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -360,6 +370,7 @@ func TestRuntime_loadSecrets(t *testing.T) {
 	})
 
 	t.Run("HandlesSecretsProviderError", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a secrets provider that fails to load
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -384,6 +395,7 @@ func TestRuntime_loadSecrets(t *testing.T) {
 	})
 
 	t.Run("HandlesNilResolver", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil Resolver
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -400,6 +412,7 @@ func TestRuntime_loadSecrets(t *testing.T) {
 	})
 
 	t.Run("HandlesSingleProvider", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a single provider
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime

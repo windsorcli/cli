@@ -62,6 +62,7 @@ func captureStderr(t *testing.T, fn func()) string {
 
 func TestRuntime_ResolveConfig(t *testing.T) {
 	t.Run("LoadsConfigAndSetsFlagOverrides", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime outside dev mode and a flag override
 		mocks := setupRuntimeMocks(t)
 		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -88,6 +89,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("AcceptsNilFlagOverrides", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime outside dev mode
 		mocks := setupRuntimeMocks(t)
 		setupConfigStore(mocks.ConfigHandler.(*config.MockConfigHandler), nil)
@@ -102,6 +104,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("SetsProviderOverrideAsPlatform", func(t *testing.T) {
+		t.Parallel()
 		// Given a legacy provider override
 		mocks := setupRuntimeMocks(t)
 		store := setupConfigStore(mocks.ConfigHandler.(*config.MockConfigHandler), nil)
@@ -122,6 +125,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("SetsDNSDefaultsForDockerDesktop", func(t *testing.T) {
+		t.Parallel()
 		// Given a config with the docker-desktop workstation runtime
 		mocks := setupRuntimeMocks(t)
 		store := setupConfigStore(mocks.ConfigHandler.(*config.MockConfigHandler), map[string]any{"workstation.runtime": "docker-desktop"})
@@ -142,6 +146,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("KeepsDNSDefaultsUnsetWhenDNSIsDisabled", func(t *testing.T) {
+		t.Parallel()
 		// Given a workstation config with DNS disabled
 		mocks := setupRuntimeMocks(t)
 		store := setupConfigStore(mocks.ConfigHandler.(*config.MockConfigHandler), map[string]any{
@@ -162,6 +167,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("SetsIncusPlatformForColimaIncusInDevMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a dev-mode config with colima and the incus vm.runtime
 		mocks := setupRuntimeMocks(t)
 		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -184,6 +190,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenLoadConfigFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler that fails to load
 		mocks := setupRuntimeMocks(t)
 		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -202,6 +209,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenBothRegistriesKeysAreSet", func(t *testing.T) {
+		t.Parallel()
 		// Given a context that sets registries and docker.registries
 		mocks := setupRuntimeMocks(t)
 		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -240,6 +248,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenSetOverrideFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler that fails to set one override
 		mocks := setupRuntimeMocks(t)
 		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -262,7 +271,9 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 }
 
 func TestRuntime_SaveConfig(t *testing.T) {
+	t.Parallel()
 	t.Run("SavesWorkstationStateThenValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime whose config handler records save calls
 		mocks := setupRuntimeMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
@@ -290,6 +301,7 @@ func TestRuntime_SaveConfig(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheWorkstationStateError", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler that fails to save workstation state
 		mocks := setupRuntimeMocks(t)
 		mockConfigHandler := mocks.ConfigHandler.(*config.MockConfigHandler)

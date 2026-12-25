@@ -16,7 +16,9 @@ import (
 // =============================================================================
 
 func TestRuntime_GetBuildID(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsEmptyStringWhenNoBuildIDExists", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with no existing build ID
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -39,6 +41,7 @@ func TestRuntime_GetBuildID(t *testing.T) {
 	})
 
 	t.Run("ReturnsExistingBuildID", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an existing build ID
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -65,6 +68,7 @@ func TestRuntime_GetBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenMkdirAllFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime whose project root cannot be created
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -82,6 +86,7 @@ func TestRuntime_GetBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenOpenRootFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime whose project root cannot be opened
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -100,6 +105,7 @@ func TestRuntime_GetBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenReadFileFails", func(t *testing.T) {
+		t.Parallel()
 		if goruntime.GOOS == "windows" {
 			t.Skip("Skipping on Windows: os.Chmod with 0000 does not prevent file operations")
 		}
@@ -144,6 +150,7 @@ func TestRuntime_GetBuildID(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenWriteBuildIDToFileFails", func(t *testing.T) {
+		t.Parallel()
 		if goruntime.GOOS == "windows" {
 			t.Skip("Skipping on Windows: os.Chmod with 0000 does not prevent file operations")
 		}

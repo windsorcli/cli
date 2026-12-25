@@ -207,6 +207,7 @@ func TestRuntime_HandleSessionReset(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenSetNoCacheFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a reset with no NO_CACHE value and a Setenv that fails
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -226,6 +227,7 @@ func TestRuntime_HandleSessionReset(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenShellNotInitialized", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil shell
 		rt := &runtime.Runtime{}
 
@@ -240,6 +242,7 @@ func TestRuntime_HandleSessionReset(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCheckResetFlagsFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a shell that fails to check reset flags
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -289,6 +292,7 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenConfigHandlerIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil config handler
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -324,6 +328,7 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenSetenvFails", func(t *testing.T) {
+		t.Parallel()
 		// Given an env printer with a variable and a Setenv that fails
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -347,6 +352,7 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 	})
 
 	t.Run("UnsetsEmptyTFVarInsteadOfSettingEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a printer that clears TF_VAR_api_token and an unrelated value
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -378,6 +384,7 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenGetEnvVarsFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an env printer that fails to get env vars
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -403,6 +410,7 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenGetAliasFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with an env printer that fails to get aliases
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -480,6 +488,7 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 	})
 
 	t.Run("HandlesSecretsLoadError", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a secrets provider that fails to load
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -505,7 +514,9 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 }
 
 func TestRuntime_GetEnvVars(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsCopyOfEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with environment variables
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -533,7 +544,9 @@ func TestRuntime_GetEnvVars(t *testing.T) {
 }
 
 func TestRuntime_GetAliases(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsCopyOfAliases", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with aliases
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime

@@ -163,7 +163,9 @@ func (m *MockToolsManager) GetTerraformCommand() string {
 // =============================================================================
 
 func TestRuntime_NewRuntime(t *testing.T) {
+	t.Parallel()
 	t.Run("TakesTheBasePathFromTheConfigHandler", func(t *testing.T) {
+		t.Parallel()
 		// Given a project whose root file sets paths.base
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, "windsor.yaml"), []byte("version: v1alpha2\npaths:\n  base: infra\n"), 0644); err != nil {
@@ -191,6 +193,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("BaseIsTheProjectRootWithoutABasePath", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime whose config handler has no base path
 		mocks := setupRuntimeMocks(t)
 
@@ -204,6 +207,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("CreatesContextWithDependencies", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with dependencies
 		mocks := setupRuntimeMocks(t)
 
@@ -252,6 +256,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenContextIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given nil options
 		// When NewRuntime is called
 		rt := runtime.NewRuntime(nil)
@@ -264,6 +269,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("NoPanicWhenOptsIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given nil options
 		// When NewRuntime is called
 		// Then it should create a runtime with defaults
@@ -274,6 +280,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("NoErrorWhenValidRuntime", func(t *testing.T) {
+		t.Parallel()
 		// Given valid runtime options
 		// When NewRuntime is called
 		rt := runtime.NewRuntime(&runtime.Runtime{
@@ -289,6 +296,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("CreatesShellWhenNotProvided", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with config handler but no shell
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetContextFunc = func() string {
@@ -316,6 +324,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("CreatesConfigHandlerWhenNotProvided", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with shell but no config handler
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -343,6 +352,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenGetProjectRootFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that fails to get project root
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -366,6 +376,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenGetProjectRootFailsOnSecondCall", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that fails to get project root
 		// Note: With the optimization, GetProjectRoot is only called once when ProjectRoot is empty
 		mockShell := shell.NewMockShell()
@@ -397,6 +408,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("DefaultsContextNameToLocalWhenEmpty", func(t *testing.T) {
+		t.Parallel()
 		// Given a config handler with empty context name
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -426,6 +438,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("HandlesAllOverridePaths", func(t *testing.T) {
+		t.Parallel()
 		// Given runtime options with all paths and dependencies overridden
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -528,6 +541,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("PropagatesGlobalFromShell", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell reporting global mode
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -554,6 +568,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("GlobalFalseWhenShellIsNotGlobal", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell not reporting global mode
 		mocks := setupRuntimeMocks(t)
 
@@ -567,6 +582,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 	})
 
 	t.Run("GlobalOverrideIsHonored", func(t *testing.T) {
+		t.Parallel()
 		// Given an override setting Global to true even though shell is not global
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -599,7 +615,9 @@ func TestRuntime_NewRuntime(t *testing.T) {
 // =============================================================================
 
 func TestRuntime_CheckTools(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a tools manager
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -621,6 +639,7 @@ func TestRuntime_CheckTools(t *testing.T) {
 	})
 
 	t.Run("InitializesToolsManagerWhenNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil tools manager
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -650,6 +669,7 @@ func TestRuntime_CheckTools(t *testing.T) {
 	})
 
 	t.Run("HandlesToolsManagerUnavailable", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil tools manager and config handler
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -672,6 +692,7 @@ func TestRuntime_CheckTools(t *testing.T) {
 	})
 
 	t.Run("HandlesToolsManagerCheckError", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a tools manager that fails to check
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -702,7 +723,9 @@ func TestRuntime_CheckTools(t *testing.T) {
 }
 
 func TestRuntime_PrepareTools(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a tools manager
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -727,6 +750,7 @@ func TestRuntime_PrepareTools(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCheckFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a tools manager that fails to check
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -752,6 +776,7 @@ func TestRuntime_PrepareTools(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenInstallFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with a tools manager that fails to install
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -780,6 +805,7 @@ func TestRuntime_PrepareTools(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenToolsManagerCannotBeInitialized", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with nil tools manager and config handler
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
@@ -807,7 +833,9 @@ func TestRuntime_PrepareTools(t *testing.T) {
 // =============================================================================
 
 func TestRuntime_initializeComponents_EdgeCases(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a runtime with mocks
 		mocks := setupRuntimeMocks(t)
 		rt := mocks.Runtime
