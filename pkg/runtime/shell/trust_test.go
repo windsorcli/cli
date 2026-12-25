@@ -15,6 +15,7 @@ import (
 // =============================================================================
 
 func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -24,6 +25,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 		projectRoot := "/test/project"
@@ -85,6 +87,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGetProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing GetProjectRoot
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -104,6 +107,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("ErrorOnUserHomeDir", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing UserHomeDir
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -132,6 +136,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("ErrorOnMkdirAll", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing MkdirAll
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -163,6 +168,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("ErrorOnReadFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing ReadFile
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -197,6 +203,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("ErrorOnWriteFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing WriteFile
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -234,6 +241,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("AlreadyTrusted", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with current dir already trusted
 		subject, mocks := setup(t)
 		projectRoot := "/test/project"
@@ -266,6 +274,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("NoOpInGlobalMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that has resolved to global mode
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -300,6 +309,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 }
 
 func TestShell_CheckTrustedDirectory(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -309,6 +319,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 		projectRoot := "/test/project"
@@ -349,6 +360,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGetProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing GetProjectRoot
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -368,6 +380,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("ErrorOnUserHomeDir", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing UserHomeDir
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -396,6 +409,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("ErrorOnReadFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing ReadFile
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -427,6 +441,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("TrustedFileNotExist", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with non-existent trusted file
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -458,6 +473,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("NotTrusted", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with directory not in trusted list
 		subject, mocks := setup(t)
 		projectRoot := "/test/project"
@@ -490,6 +506,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("PathMatching", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name        string
 			projectRoot string
@@ -505,6 +522,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				// Given a project root and a single trusted entry
 				subject, mocks := setup(t)
 				mocks.Shims.Getwd = func() (string, error) { return tc.projectRoot, nil }
@@ -534,6 +552,7 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("NoOpInGlobalMode", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that has resolved to global mode
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {

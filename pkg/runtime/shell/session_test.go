@@ -15,6 +15,7 @@ import (
 // =============================================================================
 
 func TestShell_GetSessionToken(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -24,6 +25,7 @@ func TestShell_GetSessionToken(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with session token and no reset flag
 		subject, mocks := setup(t)
 		expectedToken := "test-token"
@@ -57,6 +59,7 @@ func TestShell_GetSessionToken(t *testing.T) {
 	})
 
 	t.Run("NoToken", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 
@@ -86,6 +89,7 @@ func TestShell_GetSessionToken(t *testing.T) {
 	})
 
 	t.Run("ReturnsCachedToken", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a cached session token
 		subject, _ := setup(t)
 		expectedToken := "cached-token"
@@ -105,6 +109,7 @@ func TestShell_GetSessionToken(t *testing.T) {
 }
 
 func TestShell_CheckResetFlags(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -114,6 +119,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		expectedToken := "test-token"
 		mocks.Shims.Getenv = func(key string) string {
@@ -145,6 +151,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 	})
 
 	t.Run("NoResetToken", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
 			return ""
@@ -160,6 +167,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 	})
 
 	t.Run("TokenMismatch", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
 			if key == "WINDSOR_RESET_TOKEN" {
@@ -184,6 +192,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGlob", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing Glob
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
@@ -209,6 +218,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 	})
 
 	t.Run("ErrorOnRemoveAll", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing RemoveAll
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
@@ -238,6 +248,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 }
 
 func TestShell_WriteResetToken(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -247,6 +258,7 @@ func TestShell_WriteResetToken(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 		projectRoot := "/test/project"
@@ -310,6 +322,7 @@ func TestShell_WriteResetToken(t *testing.T) {
 	})
 
 	t.Run("NoSessionToken", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with no session token
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
@@ -329,6 +342,7 @@ func TestShell_WriteResetToken(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGetProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing GetProjectRoot
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
@@ -357,6 +371,7 @@ func TestShell_WriteResetToken(t *testing.T) {
 	})
 
 	t.Run("ErrorOnMkdirAll", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing MkdirAll
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
@@ -394,6 +409,7 @@ func TestShell_WriteResetToken(t *testing.T) {
 	})
 
 	t.Run("ErrorOnWriteFile", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing WriteFile
 		subject, mocks := setup(t)
 		mocks.Shims.Getenv = func(key string) string {
@@ -444,6 +460,7 @@ func TestShell_Reset(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 		projectRoot := "/test/project"
@@ -484,6 +501,7 @@ func TestShell_Reset(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGetProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing GetProjectRoot
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -496,6 +514,7 @@ func TestShell_Reset(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGlob", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing Glob
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -517,6 +536,7 @@ func TestShell_Reset(t *testing.T) {
 	})
 
 	t.Run("ErrorOnRemoveAll", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing RemoveAll
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -541,6 +561,7 @@ func TestShell_Reset(t *testing.T) {
 	})
 
 	t.Run("NoSessionFiles", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with no session files
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -586,6 +607,7 @@ func TestShell_Reset(t *testing.T) {
 	})
 
 	t.Run("EmptyEnvironmentAndAlias", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with empty managed environment variables and aliases
 		subject, mocks := setup(t)
 
@@ -663,6 +685,7 @@ func TestShell_Reset(t *testing.T) {
 }
 
 func TestShell_ResetSessionToken(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -672,6 +695,7 @@ func TestShell_ResetSessionToken(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 		expectedToken := "test-token"

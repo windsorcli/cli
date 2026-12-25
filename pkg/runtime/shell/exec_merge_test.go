@@ -8,6 +8,7 @@ import (
 // TestMergeEnvVars_UnsetMarker checks that the removal marker deletes an inherited key and that
 // an empty string does not.
 func TestMergeEnvVars_UnsetMarker(t *testing.T) {
+	t.Parallel()
 	base := []string{"PATH=/bin", "TF_VAR_api_token=secret", "TF_VAR_shared=from-env"}
 
 	merged := mergeEnvVars(base, map[string]string{

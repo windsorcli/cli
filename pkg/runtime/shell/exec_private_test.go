@@ -61,6 +61,7 @@ func TestInterruptGuard_Watch(t *testing.T) {
 	}
 
 	t.Run("ReturnsWithoutForwardingWhenNoSignalArrives", func(t *testing.T) {
+		t.Parallel()
 		g, warn, count := setup()
 		sigCh := make(chan os.Signal, 1)
 		done := make(chan struct{})
@@ -78,6 +79,7 @@ func TestInterruptGuard_Watch(t *testing.T) {
 	})
 
 	t.Run("ForwardsOnlyTheFirstOfSeveralSignals", func(t *testing.T) {
+		t.Parallel()
 		g, warn, count := setup()
 		sigCh := make(chan os.Signal, 4)
 		done := make(chan struct{})
@@ -107,6 +109,7 @@ func TestInterruptGuard_Watch(t *testing.T) {
 	})
 
 	t.Run("SecondWarningIsDistinctFromTheFirst", func(t *testing.T) {
+		t.Parallel()
 		g, warn, _ := setup()
 		sigCh := make(chan os.Signal, 2)
 		done := make(chan struct{})
@@ -134,6 +137,7 @@ func TestInterruptGuard_Watch(t *testing.T) {
 	})
 
 	t.Run("ReturnsPromptlyOnceDoneIsClosed", func(t *testing.T) {
+		t.Parallel()
 		g, _, _ := setup()
 		sigCh := make(chan os.Signal, 1)
 		done := make(chan struct{})
@@ -186,9 +190,11 @@ func TestInterruptGuard_Watch(t *testing.T) {
 }
 
 func Test_execError(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("exit status 1")
 
 	t.Run("KeepsStderrAfterTheCause", func(t *testing.T) {
+		t.Parallel()
 		// Given a failed command that wrote to stderr
 		// When execError wraps the failure
 		err := execError(cause, "permission denied")
@@ -207,6 +213,7 @@ func Test_execError(t *testing.T) {
 	})
 
 	t.Run("OmitsEmptyStderr", func(t *testing.T) {
+		t.Parallel()
 		// Given a failed command that wrote nothing to stderr
 		// When execError wraps the failure
 		err := execError(cause, "")

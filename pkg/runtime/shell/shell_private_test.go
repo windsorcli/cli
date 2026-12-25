@@ -95,7 +95,7 @@ func setupDefaultShims(tmpDir string) *Shims {
 
 	// Mock file operations with proper cleanup
 	shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
-		return os.NewFile(0, "test"), nil
+		return os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	}
 
 	shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
@@ -194,6 +194,7 @@ func setupShellMocks(t *testing.T) *ShellTestMocks {
 
 // TestDefaultShell_renderEnvVarsPlain tests the renderEnvVarsPlain method
 func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -203,6 +204,7 @@ func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 	}
 
 	t.Run("RendersPlainEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables
 		shell, _ := setup(t)
 		envVars := map[string]string{
@@ -227,6 +229,7 @@ func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 	})
 
 	t.Run("RendersEmptyEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with empty environment variables map
 		shell, _ := setup(t)
 		envVars := map[string]string{}
@@ -241,6 +244,7 @@ func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 	})
 
 	t.Run("KeepsBackslashesInWindowsPaths", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell and a Windows path value
 		shell, _ := setup(t)
 		envVars := map[string]string{"ROOT": `D:\a\action\test`}
@@ -256,6 +260,7 @@ func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 	})
 
 	t.Run("QuotesValuesWithSpecialCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables containing special characters
 		shell, _ := setup(t)
 		envVars := map[string]string{
@@ -290,6 +295,7 @@ func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 
 // TestDefaultShell_quoteValueForShell tests the quoteValueForShell method
 func TestDefaultShell_quoteValueForShell(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *DefaultShell {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -299,6 +305,7 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 	}
 
 	t.Run("QuotesValuesWithSpecialCharacters", func(t *testing.T) {
+		t.Parallel()
 		shell := setup(t)
 
 		testCases := []struct {
@@ -319,6 +326,7 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				result := shell.quoteValueForShell(tc.value, false)
 				if result != tc.expected {
 					t.Errorf("Expected %q, got %q", tc.expected, result)
@@ -328,6 +336,7 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 	})
 
 	t.Run("UsesDoubleQuotesWhenRequested", func(t *testing.T) {
+		t.Parallel()
 		shell := setup(t)
 
 		result := shell.quoteValueForShell("simple", true)
@@ -337,6 +346,7 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 	})
 
 	t.Run("EscapesSingleQuotesInValue", func(t *testing.T) {
+		t.Parallel()
 		shell := setup(t)
 
 		result := shell.quoteValueForShell("value'with'quotes", false)
@@ -349,6 +359,7 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 
 // TestIsEnvName tests the names that isEnvName accepts and rejects
 func TestIsEnvName(t *testing.T) {
+	t.Parallel()
 	testCases := []struct {
 		name     string
 		envName  string
@@ -370,6 +381,7 @@ func TestIsEnvName(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a name
 			// When checking it
 			got := isEnvName(tc.envName)
@@ -384,6 +396,7 @@ func TestIsEnvName(t *testing.T) {
 
 // TestIsAliasName tests the names that isAliasName accepts and rejects
 func TestIsAliasName(t *testing.T) {
+	t.Parallel()
 	testCases := []struct {
 		name      string
 		aliasName string
@@ -400,6 +413,7 @@ func TestIsAliasName(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a name
 			// When checking it
 			got := isAliasName(tc.aliasName)

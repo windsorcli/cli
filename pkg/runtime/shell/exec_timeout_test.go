@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		subject, _ := setup(t)
 
 		out, err := subject.ExecSilentWithTimeout("test", []string{"arg"}, 5*time.Second)
@@ -41,6 +43,7 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("Timeout", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return nil
@@ -64,6 +67,7 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return nil
@@ -86,6 +90,7 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return nil
@@ -147,6 +152,7 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("ErrorOnStart", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return exec.Command("echo", "test")
@@ -169,13 +175,14 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("TimeoutNoDoubleWait", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
-		waitCallCount := 0
+		var waitCallCount atomic.Int32
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return nil
 		}
 		mocks.Shims.CmdWait = func(cmd *exec.Cmd) error {
-			waitCallCount++
+			waitCallCount.Add(1)
 			time.Sleep(200 * time.Millisecond)
 			return nil
 		}
@@ -191,13 +198,14 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 		if out != "" {
 			t.Errorf("Expected empty output on timeout, got '%s'", out)
 		}
-		if waitCallCount != 1 {
-			t.Errorf("Expected Wait to be called exactly once, got %d calls", waitCallCount)
+		if calls := waitCallCount.Load(); calls != 1 {
+			t.Errorf("Expected Wait to be called exactly once, got %d calls", calls)
 		}
 	})
 }
 
 func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -207,6 +215,7 @@ func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked command execution
 		subject, _ := setup(t)
 
@@ -223,6 +232,7 @@ func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 	})
 
 	t.Run("MergesEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that captures cmd.Env on run
 		subject, mocks := setup(t)
 		var capturedEnv []string
@@ -252,6 +262,7 @@ func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 	})
 
 	t.Run("Timeout", func(t *testing.T) {
+		t.Parallel()
 		// Given a CmdWait that sleeps past the timeout
 		subject, mocks := setup(t)
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
@@ -280,6 +291,7 @@ func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a Command shim that returns nil
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -303,6 +315,7 @@ func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 }
 
 func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -312,6 +325,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a command that writes output and exits cleanly well within both timeouts
 		subject, mocks := setup(t)
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
@@ -341,6 +355,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("IdleTimeoutFiresOnSustainedSilenceAndHardKillsAnUnresponsiveProcess", func(t *testing.T) {
+		t.Parallel()
 		// Given a process that never writes anything and ignores the interrupt, bounded so
 		// the test itself does not hang
 		subject, mocks := setup(t)
@@ -382,6 +397,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("ActivityResetsIdleTimeoutSoASlowButProgressingCommandSucceeds", func(t *testing.T) {
+		t.Parallel()
 		// Given a command that writes a line every 150ms for 750ms total — longer than the
 		// idle timeout, but never silent for that long at a stretch. The gap between writes
 		// stays a small fraction of the idle timeout so scheduler jitter on a loaded CI
@@ -415,6 +431,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("AbsoluteTimeoutFiresDespiteOngoingActivity", func(t *testing.T) {
+		t.Parallel()
 		// Given a command that keeps writing often enough to never trip the idle timeout, but
 		// runs longer than the absolute backstop
 		subject, mocks := setup(t)
@@ -469,6 +486,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("ReturnsPromptlyWhenProcessExitsWithinGracePeriod", func(t *testing.T) {
+		t.Parallel()
 		// Given a process that exits shortly after being interrupted — honoring it cleanly,
 		// well inside a generous grace period
 		subject, mocks := setup(t)
@@ -502,6 +520,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a Command shim that returns nil
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -524,6 +543,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("StdoutPipeError", func(t *testing.T) {
+		t.Parallel()
 		// Given a StdoutPipe shim that fails
 		subject, mocks := setup(t)
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
@@ -543,6 +563,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("StderrPipeError", func(t *testing.T) {
+		t.Parallel()
 		// Given a StderrPipe shim that fails
 		subject, mocks := setup(t)
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
@@ -567,6 +588,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("StdoutScannerErrorIsNotSwallowed", func(t *testing.T) {
+		t.Parallel()
 		// Given a stdout stream that closes cleanly but whose scanner reports an error
 		// (e.g. a line past the buffer's cap) — a still-running process must not be
 		// mistaken for a clean, silent exit
@@ -598,6 +620,7 @@ func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	})
 
 	t.Run("CommandFailureSurfacesStderr", func(t *testing.T) {
+		t.Parallel()
 		// Given a command that exits non-zero after writing to both streams
 		subject, mocks := setup(t)
 		stdoutR, stdoutW := io.Pipe()

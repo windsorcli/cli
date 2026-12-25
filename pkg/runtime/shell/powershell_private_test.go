@@ -7,6 +7,7 @@ import "testing"
 // =============================================================================
 
 func TestQuotePowerShell(t *testing.T) {
+	t.Parallel()
 	testCases := []struct {
 		name     string
 		value    string
@@ -32,6 +33,7 @@ func TestQuotePowerShell(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a value
 			// When quoting it for PowerShell
 			got := quotePowerShell(tc.value)

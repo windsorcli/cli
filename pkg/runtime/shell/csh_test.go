@@ -11,7 +11,9 @@ import (
 // =============================================================================
 
 func TestRenderCsh(t *testing.T) {
+	t.Parallel()
 	t.Run("RendersSortedSetenvAndAliasLines", func(t *testing.T) {
+		t.Parallel()
 		// Given env vars and aliases, with empty values to remove
 		envVars := map[string]string{"B": "two", "A": "one", "C": ""}
 		aliases := map[string]string{"k": "kubectl get", "old": ""}
@@ -31,6 +33,7 @@ func TestRenderCsh(t *testing.T) {
 	})
 
 	t.Run("EscapesQuotesHistoryAndNewlines", func(t *testing.T) {
+		t.Parallel()
 		// Given a value with a single quote, a history character, and a newline
 		envVars := map[string]string{"V": "it's !x\nend"}
 
@@ -45,6 +48,7 @@ func TestRenderCsh(t *testing.T) {
 	})
 
 	t.Run("WritesBackslashesOutsideTheQuotes", func(t *testing.T) {
+		t.Parallel()
 		// Given a value with a backslash before a quote and a backslash at the end
 		envVars := map[string]string{"V": `a\'b\`}
 
@@ -59,6 +63,7 @@ func TestRenderCsh(t *testing.T) {
 	})
 
 	t.Run("SkipsNamesWithOtherCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given variables with valid and invalid names
 		envVars := map[string]string{"GOOD": "one", "GONE": "", "not a name": "two", "also;not": ""}
 
@@ -73,6 +78,7 @@ func TestRenderCsh(t *testing.T) {
 	})
 
 	t.Run("SkipsAliasNamesWithOtherCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given aliases with valid and invalid names
 		aliases := map[string]string{"dc": "docker-compose", "old": "", "not a name": "two", "also;not": ""}
 
@@ -87,6 +93,7 @@ func TestRenderCsh(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyForNoValues", func(t *testing.T) {
+		t.Parallel()
 		// Given no env vars and no aliases
 		// When rendering them for tcsh
 		got := shell.RenderCsh(nil, nil)
@@ -99,7 +106,9 @@ func TestRenderCsh(t *testing.T) {
 }
 
 func TestWithRemoved(t *testing.T) {
+	t.Parallel()
 	t.Run("AddsEmptyValuesForMissingNames", func(t *testing.T) {
+		t.Parallel()
 		// Given values and names, one of which values already has
 		values := map[string]string{"A": "one"}
 
@@ -116,6 +125,7 @@ func TestWithRemoved(t *testing.T) {
 	})
 
 	t.Run("HandlesNilValues", func(t *testing.T) {
+		t.Parallel()
 		// Given no values
 		// When a name is added as removed
 		got := shell.WithRemoved(nil, []string{"A"})

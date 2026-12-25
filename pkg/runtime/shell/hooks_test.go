@@ -26,6 +26,7 @@ func TestShell_InstallHook(t *testing.T) {
 	}
 
 	t.Run("UnsupportedShell", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with an unsupported shell type
 		subject, _ := setup(t)
 
@@ -45,6 +46,7 @@ func TestShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("ExecutableError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing Executable
 		subject, mocks := setup(t)
 		mocks.Shims.Executable = func() (string, error) {
@@ -64,6 +66,7 @@ func TestShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("TemplateCreateError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing template creation
 		subject, mocks := setup(t)
 		mocks.Shims.Executable = func() (string, error) {
@@ -86,6 +89,7 @@ func TestShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("TemplateParseError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing template parse
 		subject, mocks := setup(t)
 		mocks.Shims.Executable = func() (string, error) {
@@ -108,6 +112,7 @@ func TestShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("TemplateExecuteError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing template execution
 		subject, mocks := setup(t)
 		mocks.Shims.Executable = func() (string, error) {
@@ -234,6 +239,7 @@ func TestShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("ElvishIsUnsupported", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell
 		subject, _ := setup(t)
 

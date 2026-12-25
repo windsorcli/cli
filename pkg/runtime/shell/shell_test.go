@@ -97,7 +97,7 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 
 	// Mock file operations with proper cleanup
 	shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
-		return os.NewFile(0, "test"), nil
+		return os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	}
 
 	shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
@@ -195,7 +195,9 @@ func setupShellMocks(t *testing.T) *ShellTestMocks {
 // =============================================================================
 
 func TestShell_NewDefaultShell(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell
 		subject := shell.NewDefaultShell()
 
@@ -211,7 +213,9 @@ func TestShell_NewDefaultShell(t *testing.T) {
 // =============================================================================
 
 func TestShell_SetVerbosity(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell
 		subject := shell.NewDefaultShell()
 
@@ -225,6 +229,7 @@ func TestShell_SetVerbosity(t *testing.T) {
 	})
 
 	t.Run("DisableVerbosity", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell
 		subject := shell.NewDefaultShell()
 
@@ -239,6 +244,7 @@ func TestShell_SetVerbosity(t *testing.T) {
 }
 
 func TestShell_GetProjectRoot(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -248,6 +254,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with project root set
 		subject, _ := setup(t)
 		subject.SetProjectRoot("/test/root")
@@ -265,6 +272,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("FindsProjectRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell in a directory with windsor.yaml
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -290,6 +298,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("FindsProjectRootWithYml", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell in a directory with windsor.yml
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -315,6 +324,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("ErrorOnGetwdFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing Getwd
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -334,6 +344,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("MaxDepthExceededFallsBackToGlobalRoot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell in a deep directory structure without windsor.yaml/yml
 		subject, mocks := setup(t)
 		originalDir := "/test/very/deep/directory/structure/without/config/file"
@@ -364,6 +375,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("FallsBackToGlobalRootWhenFilesystemRootReached", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell starting at filesystem root without windsor.yaml/yml
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -393,6 +405,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("GlobalFallbackCreatesDirectory", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that will fall back to global mode
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -429,6 +442,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("GlobalFallbackReturnsOriginalDirWhenHomeDirFails", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell where UserHomeDir fails during fallback
 		subject, mocks := setup(t)
 		originalDir := "/some/dir"
@@ -458,6 +472,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("IsGlobalFalseWhenProjectFound", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell in a directory with windsor.yaml
 		subject, mocks := setup(t)
 		mocks.Shims.Getwd = func() (string, error) {
@@ -483,6 +498,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("MkdirAllFailureCachesOriginalDirAndShortCircuitsSubsequentCalls", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that will fall back to global mode but MkdirAll fails
 		// (e.g. read-only filesystem or restrictive $HOME/.config permissions)
 		subject, mocks := setup(t)
@@ -534,6 +550,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("UserHomeDirFailureCachesOriginalDirAndShortCircuitsSubsequentCalls", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell where UserHomeDir fails during fallback
 		subject, mocks := setup(t)
 		originalDir := "/some/dir"
@@ -571,7 +588,9 @@ func TestShell_GetProjectRoot(t *testing.T) {
 
 // TestSkippedEnvNames tests that SkippedEnvNames returns the names that the shells cannot assign
 func TestSkippedEnvNames(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsInvalidNamesInOrder", func(t *testing.T) {
+		t.Parallel()
 		// Given valid and invalid names
 		envVars := map[string]string{"B-2": "x", "GOOD": "x", "A.1": "x"}
 
@@ -585,6 +604,7 @@ func TestSkippedEnvNames(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoneForValidNames", func(t *testing.T) {
+		t.Parallel()
 		// Given a valid name
 		envVars := map[string]string{"GOOD": "x"}
 

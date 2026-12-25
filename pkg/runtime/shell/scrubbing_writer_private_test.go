@@ -11,6 +11,7 @@ import (
 // =============================================================================
 
 func TestScrubbingWriter_Write(t *testing.T) {
+	t.Parallel()
 	// setup builds a scrubbingWriter over a buffer with the given registered secrets, holding
 	// back a window sized to the longest secret — mirroring how DefaultShell.newScrubbingWriter
 	// wires scrubWithMaxLen to scrubStringWithMaxLen in production.
@@ -31,6 +32,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	}
 
 	t.Run("StreamsImmediatelyWhenNoSecretsRegistered", func(t *testing.T) {
+		t.Parallel()
 		// Given no registered secrets, so there's nothing to hold back for
 		sw, sink := setup()
 
@@ -46,6 +48,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 
 	t.Run("HoldsBackTrailingWindowSizedToLongestSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a registered secret, so a hold-back window applies
 		sw, sink := setup("s3cr3t12")
 
@@ -67,6 +70,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 
 	t.Run("MasksSecretSplitAcrossWrites", func(t *testing.T) {
+		t.Parallel()
 		// Given a registered secret delivered across two separate Write calls
 		sw, sink := setup("s3cr3t12")
 
@@ -88,6 +92,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 
 	t.Run("MasksSecretFollowedByMoreTrailingDataThanHoldBackWindow", func(t *testing.T) {
+		t.Parallel()
 		// Given a secret that appears mid-buffer, followed by more trailing bytes than the
 		// hold-back window alone would protect — regression case for a naive "hold back N
 		// trailing bytes without re-scrubbing the whole buffer first" implementation, which
@@ -107,6 +112,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 
 	t.Run("AppliesRegisteredSecretDenylist", func(t *testing.T) {
+		t.Parallel()
 		// Given a writer with a registered secret
 		sw, sink := setup("s3cr3t12")
 
@@ -125,6 +131,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 
 	t.Run("ReportsFullInputConsumedEvenWhenMaskingChangesLength", func(t *testing.T) {
+		t.Parallel()
 		// Given a writer with a registered secret shorter than its mask
 		sw, _ := setup("shorterthanmask")
 		input := []byte("value is shorterthanmask here\n")
@@ -144,6 +151,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 }
 
 func TestScrubbingWriter(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*DefaultShell, *bytes.Buffer) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -159,6 +167,7 @@ func TestScrubbingWriter(t *testing.T) {
 	}
 
 	t.Run("ScrubsSecretsFromOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with registered secrets and a scrubbing writer configured
 		shell, buf := setup(t)
 		writer := shell.newScrubbingWriter(buf)
@@ -186,6 +195,7 @@ func TestScrubbingWriter(t *testing.T) {
 	})
 
 	t.Run("HandlesMultipleSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with multiple registered secrets and a scrubbing writer
 		shell, buf := setup(t)
 		shell.RegisterSecret("password456")

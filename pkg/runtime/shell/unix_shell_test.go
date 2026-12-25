@@ -18,6 +18,7 @@ import (
 
 // TestDefaultShell_GetProjectRoot tests the GetProjectRoot method on Unix systems
 func TestDefaultShell_GetProjectRoot(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -36,6 +37,7 @@ func TestDefaultShell_GetProjectRoot(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a shell with mocked file system
 			subject, mocks := setup(t)
 
@@ -192,6 +194,7 @@ func TestDefaultShell_UnsetAlias(t *testing.T) {
 
 // TestDefaultShell_RenderAliases tests the RenderAliases method on Unix systems
 func TestDefaultShell_RenderAliases(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -201,6 +204,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	}
 
 	t.Run("RendersAliasesWithValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with aliases
 		subject, _ := setup(t)
 		aliases := map[string]string{
@@ -225,6 +229,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	})
 
 	t.Run("SkipsAliasNamesWithOtherCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given aliases with valid and invalid names
 		subject, _ := setup(t)
 		aliases := map[string]string{"dc": "docker-compose", "old": "", "not a name": "two", "also;not": ""}
@@ -240,6 +245,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	})
 
 	t.Run("RendersEmptyAliases", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with empty aliases map
 		subject, _ := setup(t)
 		aliases := map[string]string{}
@@ -254,6 +260,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	})
 
 	t.Run("RendersAliasesWithEmptyValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with aliases that have empty values
 		subject, _ := setup(t)
 		aliases := map[string]string{
@@ -273,6 +280,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 
 // TestDefaultShell_RenderEnvVars tests the RenderEnvVars method on Unix systems
 func TestDefaultShell_RenderEnvVars(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -282,6 +290,7 @@ func TestDefaultShell_RenderEnvVars(t *testing.T) {
 	}
 
 	t.Run("RendersEnvVarsWithExport", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables
 		subject, _ := setup(t)
 		envVars := map[string]string{
@@ -299,6 +308,7 @@ func TestDefaultShell_RenderEnvVars(t *testing.T) {
 	})
 
 	t.Run("RendersEnvVarsWithoutExport", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables
 		subject, _ := setup(t)
 		envVars := map[string]string{

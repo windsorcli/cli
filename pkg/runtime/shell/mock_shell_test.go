@@ -28,7 +28,9 @@ func setupMockShellMocks(t *testing.T) *shell.MockShell {
 
 // TestMockShell_NewMockShell tests the constructor for MockShell
 func TestMockShell_NewMockShell(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		mockShell := setupMockShellMocks(t)
 
@@ -41,7 +43,9 @@ func TestMockShell_NewMockShell(t *testing.T) {
 
 // TestMockShell_Initialize tests the Initialize method of MockShell
 func TestMockShell(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell
 		mockShell := setupMockShellMocks(t)
 
@@ -52,6 +56,7 @@ func TestMockShell(t *testing.T) {
 	})
 
 	t.Run("Created", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell
 		mockShell := setupMockShellMocks(t)
 
@@ -62,6 +67,7 @@ func TestMockShell(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell
 		mockShell := setupMockShellMocks(t)
 
@@ -74,7 +80,9 @@ func TestMockShell(t *testing.T) {
 
 // TestMockShell_GetProjectRoot tests the GetProjectRoot method of MockShell
 func TestMockShell_GetProjectRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with GetProjectRootFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedRoot := "/mock/project/root"
@@ -95,6 +103,7 @@ func TestMockShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with GetProjectRootFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock get project root error")
@@ -118,6 +127,7 @@ func TestMockShell_GetProjectRoot(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with GetProjectRootFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -136,7 +146,9 @@ func TestMockShell_GetProjectRoot(t *testing.T) {
 
 // TestMockShell_Exec tests the Exec method of MockShell
 func TestMockShell_Exec(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedOutput := "mock output"
@@ -157,6 +169,7 @@ func TestMockShell_Exec(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock exec error")
@@ -180,6 +193,7 @@ func TestMockShell_Exec(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -198,7 +212,9 @@ func TestMockShell_Exec(t *testing.T) {
 
 // TestMockShell_ExecSudo tests the ExecSudo method of MockShell
 func TestMockShell_ExecSudo(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecSudoFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedOutput := "mock sudo output"
@@ -219,6 +235,7 @@ func TestMockShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecSudoFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock exec sudo error")
@@ -242,6 +259,7 @@ func TestMockShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecSudoFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -260,6 +278,7 @@ func TestMockShell_ExecSudo(t *testing.T) {
 
 // TestMockShell_ExecSudoError tests the ExecSudo method of MockShell when it returns an error
 func TestMockShell_ExecSudoError(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with ExecSudoFunc set to return an error
 	mockShell := setupMockShellMocks(t)
 	expectedError := fmt.Errorf("mock exec sudo error")
@@ -284,6 +303,7 @@ func TestMockShell_ExecSudoError(t *testing.T) {
 
 // TestMockShell_ExecSudoNotImplemented tests the ExecSudo method of MockShell when not implemented
 func TestMockShell_ExecSudoNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with ExecSudoFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -301,7 +321,9 @@ func TestMockShell_ExecSudoNotImplemented(t *testing.T) {
 
 // TestMockShell_ExecSilent tests the ExecSilent method of MockShell
 func TestMockShell_ExecSilent(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecSilentFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedOutput := "mock silent output"
@@ -322,6 +344,7 @@ func TestMockShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecSilentFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock exec silent error")
@@ -345,6 +368,7 @@ func TestMockShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecSilentFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -363,6 +387,7 @@ func TestMockShell_ExecSilent(t *testing.T) {
 
 // TestMockShell_ExecSilentError tests the ExecSilent method of MockShell when it returns an error
 func TestMockShell_ExecSilentError(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with ExecSilentFunc set to return an error
 	mockShell := setupMockShellMocks(t)
 	expectedError := fmt.Errorf("mock exec silent error")
@@ -387,6 +412,7 @@ func TestMockShell_ExecSilentError(t *testing.T) {
 
 // TestMockShell_ExecSilentNotImplemented tests the ExecSilent method of MockShell when not implemented
 func TestMockShell_ExecSilentNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with ExecSilentFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -404,7 +430,9 @@ func TestMockShell_ExecSilentNotImplemented(t *testing.T) {
 
 // TestMockShell_ExecSilentWithTimeout tests the ExecSilentWithTimeout method of MockShell
 func TestMockShell_ExecSilentWithTimeout(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		mockShell := setupMockShellMocks(t)
 		expectedOutput := "mock output"
 		mockShell.ExecSilentWithTimeoutFunc = func(command string, args []string, timeout time.Duration) (string, error) {
@@ -422,6 +450,7 @@ func TestMockShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock timeout error")
 		mockShell.ExecSilentWithTimeoutFunc = func(command string, args []string, timeout time.Duration) (string, error) {
@@ -442,6 +471,7 @@ func TestMockShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 
 	t.Run("DelegatesToExecSilent", func(t *testing.T) {
+		t.Parallel()
 		mockShell := setupMockShellMocks(t)
 		expectedOutput := "delegated output"
 		mockShell.ExecSilentFunc = func(command string, args ...string) (string, error) {
@@ -461,7 +491,9 @@ func TestMockShell_ExecSilentWithTimeout(t *testing.T) {
 
 // TestMockShell_ExecProgress tests the ExecProgress method of MockShell
 func TestMockShell_ExecProgress(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecProgressFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedOutput := "mock progress output"
@@ -482,6 +514,7 @@ func TestMockShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecProgressFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock exec progress error")
@@ -505,6 +538,7 @@ func TestMockShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ExecProgressFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -523,6 +557,7 @@ func TestMockShell_ExecProgress(t *testing.T) {
 
 // TestMockShell_ExecProgressError tests the ExecProgress method of MockShell when it returns an error
 func TestMockShell_ExecProgressError(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with ExecProgressFunc set to return an error
 	mockShell := setupMockShellMocks(t)
 	expectedError := fmt.Errorf("mock exec progress error")
@@ -547,6 +582,7 @@ func TestMockShell_ExecProgressError(t *testing.T) {
 
 // TestMockShell_ExecProgressNotImplemented tests the ExecProgress method of MockShell when not implemented
 func TestMockShell_ExecProgressNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with ExecProgressFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -564,7 +600,9 @@ func TestMockShell_ExecProgressNotImplemented(t *testing.T) {
 
 // TestMockShell_InstallHook tests the InstallHook method of MockShell
 func TestMockShell_InstallHook(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with InstallHookFunc set
 		mockShell := setupMockShellMocks(t)
 		mockShell.InstallHookFunc = func(shellType string) error {
@@ -581,6 +619,7 @@ func TestMockShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with InstallHookFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock install hook error")
@@ -601,6 +640,7 @@ func TestMockShell_InstallHook(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with InstallHookFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -616,6 +656,7 @@ func TestMockShell_InstallHook(t *testing.T) {
 
 // TestMockShell_InstallHookError tests the InstallHook method of MockShell when it returns an error
 func TestMockShell_InstallHookError(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with InstallHookFunc set to return an error
 	mockShell := setupMockShellMocks(t)
 	expectedError := fmt.Errorf("mock install hook error")
@@ -637,6 +678,7 @@ func TestMockShell_InstallHookError(t *testing.T) {
 
 // TestMockShell_InstallHookNotImplemented tests the InstallHook method of MockShell when not implemented
 func TestMockShell_InstallHookNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with InstallHookFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -651,7 +693,9 @@ func TestMockShell_InstallHookNotImplemented(t *testing.T) {
 
 // TestMockShell_SetVerbosity tests the SetVerbosity method of MockShell
 func TestMockShell_SetVerbosity(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with SetVerbosityFunc set
 		mockShell := setupMockShellMocks(t)
 		mockShell.SetVerbosityFunc = func(verbose bool) {
@@ -666,6 +710,7 @@ func TestMockShell_SetVerbosity(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with SetVerbosityFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -677,6 +722,7 @@ func TestMockShell_SetVerbosity(t *testing.T) {
 
 // TestMockShell_SetVerbosityNotImplemented tests the SetVerbosity method of MockShell when not implemented
 func TestMockShell_SetVerbosityNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with SetVerbosityFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -687,7 +733,9 @@ func TestMockShell_SetVerbosityNotImplemented(t *testing.T) {
 
 // TestMockShell_UnsetEnvs tests the UnsetEnvs method of MockShell
 func TestMockShell_UnsetEnvs(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with UnsetEnvsFunc set
 		mockShell := setupMockShellMocks(t)
 		mockShell.UnsetEnvsFunc = func(envVars []string) {
@@ -702,6 +750,7 @@ func TestMockShell_UnsetEnvs(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with UnsetEnvsFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -713,6 +762,7 @@ func TestMockShell_UnsetEnvs(t *testing.T) {
 
 // TestMockShell_UnsetEnvsNotImplemented tests the UnsetEnvs method of MockShell when not implemented
 func TestMockShell_UnsetEnvsNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with UnsetEnvsFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -723,7 +773,9 @@ func TestMockShell_UnsetEnvsNotImplemented(t *testing.T) {
 
 // TestMockShell_UnsetAlias tests the UnsetAlias method of MockShell
 func TestMockShell_UnsetAlias(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with UnsetAliasFunc set
 		mockShell := setupMockShellMocks(t)
 		mockShell.UnsetAliasFunc = func(aliases []string) {
@@ -738,6 +790,7 @@ func TestMockShell_UnsetAlias(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with UnsetAliasFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -749,6 +802,7 @@ func TestMockShell_UnsetAlias(t *testing.T) {
 
 // TestMockShell_UnsetAliasNotImplemented tests the UnsetAlias method of MockShell when not implemented
 func TestMockShell_UnsetAliasNotImplemented(t *testing.T) {
+	t.Parallel()
 	// Given a mock shell with UnsetAliasFunc not set
 	mockShell := setupMockShellMocks(t)
 
@@ -759,7 +813,9 @@ func TestMockShell_UnsetAliasNotImplemented(t *testing.T) {
 
 // TestMockShell_CheckTrustedDirectory tests the CheckTrustedDirectory method of MockShell
 func TestMockShell_CheckTrustedDirectory(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with CheckTrustedDirectoryFunc set
 		mockShell := setupMockShellMocks(t)
 		mockShell.CheckTrustedDirectoryFunc = func() error {
@@ -776,6 +832,7 @@ func TestMockShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with CheckTrustedDirectoryFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock check trusted directory error")
@@ -796,6 +853,7 @@ func TestMockShell_CheckTrustedDirectory(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with CheckTrustedDirectoryFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -811,7 +869,9 @@ func TestMockShell_CheckTrustedDirectory(t *testing.T) {
 
 // TestMockShell_AddCurrentDirToTrustedFile tests the AddCurrentDirToTrustedFile method of MockShell
 func TestMockShell_AddCurrentDirToTrustedFile(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with AddCurrentDirToTrustedFileFunc set
 		mockShell := setupMockShellMocks(t)
 		mockShell.AddCurrentDirToTrustedFileFunc = func() error {
@@ -828,6 +888,7 @@ func TestMockShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with AddCurrentDirToTrustedFileFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock add current dir to trusted file error")
@@ -848,6 +909,7 @@ func TestMockShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with AddCurrentDirToTrustedFileFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -863,7 +925,9 @@ func TestMockShell_AddCurrentDirToTrustedFile(t *testing.T) {
 
 // TestMockShell_WriteResetToken tests the WriteResetToken method of MockShell
 func TestMockShell_WriteResetToken(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with WriteResetTokenFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedPath := "/mock/reset/token/path"
@@ -884,6 +948,7 @@ func TestMockShell_WriteResetToken(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with WriteResetTokenFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock write reset token error")
@@ -907,6 +972,7 @@ func TestMockShell_WriteResetToken(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with WriteResetTokenFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -929,7 +995,9 @@ func TestMockShell_WriteResetToken(t *testing.T) {
 
 // TestMockShell_CheckReset tests the MockShell's CheckReset method
 func TestMockShell_CheckReset(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		mockShell := setupMockShellMocks(t)
 
@@ -951,6 +1019,7 @@ func TestMockShell_CheckReset(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		mockShell := setupMockShellMocks(t)
 
@@ -973,6 +1042,7 @@ func TestMockShell_CheckReset(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		mockShell := setupMockShellMocks(t)
 
@@ -991,7 +1061,9 @@ func TestMockShell_CheckReset(t *testing.T) {
 
 // TestMockShell_GetSessionToken tests the GetSessionToken method of MockShell
 func TestMockShell_GetSessionToken(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with GetSessionTokenFunc set
 		mockShell := setupMockShellMocks(t)
 		expectedToken := "mock-session-token"
@@ -1012,6 +1084,7 @@ func TestMockShell_GetSessionToken(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with GetSessionTokenFunc set to return an error
 		mockShell := setupMockShellMocks(t)
 		expectedError := fmt.Errorf("mock get session token error")
@@ -1035,6 +1108,7 @@ func TestMockShell_GetSessionToken(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with GetSessionTokenFunc not set
 		mockShell := setupMockShellMocks(t)
 
@@ -1055,7 +1129,9 @@ func TestMockShell_GetSessionToken(t *testing.T) {
 }
 
 func TestMockShell_Reset(t *testing.T) {
+	t.Parallel()
 	t.Run("CallsResetFunc", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with ResetFunc set
 		mockShell := setupMockShellMocks(t)
 		called := false
@@ -1073,6 +1149,7 @@ func TestMockShell_Reset(t *testing.T) {
 	})
 
 	t.Run("NilFuncDoesNotPanic", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell without ResetFunc set
 		mockShell := setupMockShellMocks(t)
 
@@ -1083,7 +1160,9 @@ func TestMockShell_Reset(t *testing.T) {
 }
 
 func TestMockShell_RegisterSecret(t *testing.T) {
+	t.Parallel()
 	t.Run("CallsRegisterSecretFunc", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with RegisterSecretFunc configured to track calls
 		mockShell := setupMockShellMocks(t)
 		called := false
@@ -1107,6 +1186,7 @@ func TestMockShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("NilFuncDoesNotPanic", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell without RegisterSecretFunc configured
 		mockShell := setupMockShellMocks(t)
 
@@ -1117,7 +1197,9 @@ func TestMockShell_RegisterSecret(t *testing.T) {
 }
 
 func TestMockShell_RegisterResolvedSecret(t *testing.T) {
+	t.Parallel()
 	t.Run("CallsRegisterResolvedSecretFunc", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell with RegisterResolvedSecretFunc configured
 		mockShell := setupMockShellMocks(t)
 		var received string
@@ -1133,6 +1215,7 @@ func TestMockShell_RegisterResolvedSecret(t *testing.T) {
 	})
 
 	t.Run("NilFuncDoesNotPanic", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock shell without RegisterResolvedSecretFunc
 		mockShell := setupMockShellMocks(t)
 

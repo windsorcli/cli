@@ -14,6 +14,7 @@ import (
 
 // TestDefaultShell_renderEnvVarsWithExport_PowerShell tests renderEnvVarsWithExport with special characters
 func TestDefaultShell_renderEnvVarsWithExport_PowerShell(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -23,6 +24,7 @@ func TestDefaultShell_renderEnvVarsWithExport_PowerShell(t *testing.T) {
 	}
 
 	t.Run("QuotesValuesWithSpecialCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables containing special characters
 		shell, _ := setup(t)
 		envVars := map[string]string{
@@ -53,7 +55,9 @@ func TestDefaultShell_renderEnvVarsWithExport_PowerShell(t *testing.T) {
 
 // TestDefaultShell_renderEnvVarsWithExport_PowerShellUnset tests that an empty value renders a silent removal
 func TestDefaultShell_renderEnvVarsWithExport_PowerShellUnset(t *testing.T) {
+	t.Parallel()
 	t.Run("EmptyValueIgnoresAbsentVariable", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell and an empty value
 		mocks := setupShellMocks(t)
 		shell := NewDefaultShell()
@@ -72,7 +76,9 @@ func TestDefaultShell_renderEnvVarsWithExport_PowerShellUnset(t *testing.T) {
 
 // TestDefaultShell_renderEnvVarsWithExport_PowerShellNames tests the names that renderEnvVarsWithExport writes
 func TestDefaultShell_renderEnvVarsWithExport_PowerShellNames(t *testing.T) {
+	t.Parallel()
 	t.Run("SkipsNamesWithOtherCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given variables with valid and invalid names
 		shell := NewDefaultShell()
 		envVars := map[string]string{"GOOD": "one", "GONE": "", "not a name": "two", "also;not": ""}

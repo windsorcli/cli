@@ -12,6 +12,7 @@ import (
 // =============================================================================
 
 func TestShell_RegisterSecret(t *testing.T) {
+	t.Parallel()
 	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -21,6 +22,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	}
 
 	t.Run("RegisterSingleSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance with no registered secrets
 		shell, _ := setup(t)
 
@@ -37,6 +39,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("RegisterMultipleSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance with no registered secrets
 		shell, _ := setup(t)
 
@@ -58,6 +61,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("RegisterEmptySecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance with no registered secrets
 		shell, _ := setup(t)
 
@@ -71,6 +75,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("IgnoresValuesBelowMinimumLength", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance with no registered secrets
 		shell, _ := setup(t)
 
@@ -86,6 +91,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("RegisterResolvedSecretKeepsShortValues", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance with no registered secrets
 		shell, _ := setup(t)
 
@@ -101,6 +107,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("RegisterDuplicateSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance with no registered secrets
 		shell, _ := setup(t)
 
@@ -119,6 +126,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 	})
 
 	t.Run("ConcurrentRegisterAndScrubIsRaceFree", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell instance, exercised the way ExecProgress's concurrent scanner
 		// goroutines and any in-flight RegisterSecret call would overlap in production
 		shell, _ := setup(t)
@@ -149,6 +157,7 @@ func TestShell_RegisterSecret(t *testing.T) {
 // =============================================================================
 
 func TestShell_scrubString(t *testing.T) {
+	t.Parallel()
 	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -158,6 +167,7 @@ func TestShell_scrubString(t *testing.T) {
 	}
 
 	t.Run("ScrubSingleSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with one registered secret value
 		shell, _ := setup(t)
 		shell.RegisterSecret("mysecret123")
@@ -174,6 +184,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubMultipleSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with multiple registered secret values
 		shell, _ := setup(t)
 		shell.RegisterSecret("secret001")
@@ -192,6 +203,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubNoSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with no registered secrets
 		shell, _ := setup(t)
 
@@ -206,6 +218,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubEmptyString", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with registered secrets
 		shell, _ := setup(t)
 		shell.RegisterSecret("secret")
@@ -221,6 +234,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubEmptySecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with an empty string registered as a secret
 		shell, _ := setup(t)
 		shell.RegisterSecret("")
@@ -236,6 +250,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretAtBeginning", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret value
 		shell, _ := setup(t)
 		shell.RegisterSecret("secret123")
@@ -252,6 +267,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretAtEnd", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret value
 		shell, _ := setup(t)
 		shell.RegisterSecret("secret123")
@@ -268,6 +284,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretMultipleOccurrences", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret value
 		shell, _ := setup(t)
 		shell.RegisterSecret("mysecret")
@@ -284,6 +301,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretPartialMatch", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret value
 		shell, _ := setup(t)
 		shell.RegisterSecret("mysecret")
@@ -300,6 +318,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubLongSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a very long secret value registered
 		shell, _ := setup(t)
 		longSecret := "this-is-a-very-long-secret-key-with-many-characters-1234567890"
@@ -317,6 +336,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSpecialCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a secret containing special characters
 		shell, _ := setup(t)
 		specialSecret := "p@ssw0rd!#$%^&*()"
@@ -334,6 +354,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubComplexMultipleSecrets", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with multiple different registered secrets
 		shell, _ := setup(t)
 		shell.RegisterSecret("secret123")
@@ -352,6 +373,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretsInJSON", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with registered password and token secrets
 		shell, _ := setup(t)
 		shell.RegisterSecret("mypassword")
@@ -369,6 +391,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretsInCommandLine", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret value
 		shell, _ := setup(t)
 		shell.RegisterSecret("supersecret")
@@ -385,6 +408,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 
 	t.Run("ScrubSecretsInErrorMessages", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered password secret
 		shell, _ := setup(t)
 		shell.RegisterSecret("badpassword")
@@ -402,6 +426,7 @@ func TestShell_scrubString(t *testing.T) {
 }
 
 func TestShell_scrubStringWithMaxLen(t *testing.T) {
+	t.Parallel()
 	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) *DefaultShell {
 		t.Helper()
@@ -410,6 +435,7 @@ func TestShell_scrubStringWithMaxLen(t *testing.T) {
 	}
 
 	t.Run("ReturnsScrubbedTextAndLongestSecretLengthFromOneSnapshot", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with secrets of different lengths registered
 		shell := setup(t)
 		shell.RegisterSecret("shortsecret")
@@ -429,6 +455,7 @@ func TestShell_scrubStringWithMaxLen(t *testing.T) {
 	})
 
 	t.Run("ReturnsZeroMaxLenWhenNoSecretsRegistered", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with no registered secrets
 		shell := setup(t)
 
@@ -446,7 +473,9 @@ func TestShell_scrubStringWithMaxLen(t *testing.T) {
 }
 
 func TestDefaultShell_ScrubSecrets(t *testing.T) {
+	t.Parallel()
 	t.Run("ReplacesARegisteredSecret", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret
 		sh := NewDefaultShell()
 		sh.RegisterSecret("super-secret-value")
@@ -461,6 +490,7 @@ func TestDefaultShell_ScrubSecrets(t *testing.T) {
 	})
 
 	t.Run("LeavesOtherTextAlone", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret
 		sh := NewDefaultShell()
 		sh.RegisterSecret("super-secret-value")

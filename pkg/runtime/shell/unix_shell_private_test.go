@@ -20,6 +20,7 @@ import (
 
 // TestDefaultShell_renderEnvVarsWithExport tests the renderEnvVarsWithExport method on Unix systems
 func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -29,6 +30,7 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 	}
 
 	t.Run("RendersEnvVarsWithExport", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables
 		shell, _ := setup(t)
 		envVars := map[string]string{
@@ -53,6 +55,7 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 	})
 
 	t.Run("SkipsNamesWithOtherCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given variables with valid and invalid names
 		shell, _ := setup(t)
 		envVars := map[string]string{"GOOD": "one", "GONE": "", "not a name": "two", "also;not": ""}
@@ -68,6 +71,7 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 	})
 
 	t.Run("RendersEmptyEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with empty environment variables map
 		shell, _ := setup(t)
 		envVars := map[string]string{}
@@ -82,6 +86,7 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 	})
 
 	t.Run("QuotesValuesWithSpecialCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables containing special characters
 		shell, _ := setup(t)
 		envVars := map[string]string{
@@ -114,7 +119,9 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 // interrupt guard. A command in its own process group sits outside the test
 // process's signal delivery. interruptProcessGroup can still reach and terminate it.
 func TestSetProcessGroup_InterruptProcessGroup(t *testing.T) {
+	t.Parallel()
 	t.Run("PlacesTheChildInADifferentProcessGroupFromTheTestProcess", func(t *testing.T) {
+		t.Parallel()
 		cmd := exec.Command("sleep", "5")
 		setProcessGroup(cmd)
 
@@ -137,6 +144,7 @@ func TestSetProcessGroup_InterruptProcessGroup(t *testing.T) {
 	})
 
 	t.Run("TerminatesTheChildEvenThoughItIsInADifferentProcessGroup", func(t *testing.T) {
+		t.Parallel()
 		cmd := exec.Command("sleep", "5")
 		setProcessGroup(cmd)
 
@@ -164,6 +172,7 @@ func TestSetProcessGroup_InterruptProcessGroup(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenTheProcessHasNotStarted", func(t *testing.T) {
+		t.Parallel()
 		cmd := exec.Command("sleep", "5")
 		if err := interruptProcessGroup(cmd); err != nil {
 			t.Errorf("expected no error for an unstarted process, got %v", err)
@@ -172,7 +181,9 @@ func TestSetProcessGroup_InterruptProcessGroup(t *testing.T) {
 }
 
 func TestKillProcessGroup(t *testing.T) {
+	t.Parallel()
 	t.Run("KillsAGrandchildTheChildSpawnedIntoTheSameGroup", func(t *testing.T) {
+		t.Parallel()
 		// A single-process kill only reaches cmd's own pid. That leaves a subprocess it forked
 		// (terraform's own provider plugins, in production) orphaned and still running. The
 		// shell here forks a grandchild sleep, in the same process group by inheritance, and
@@ -221,6 +232,7 @@ func TestKillProcessGroup(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenTheProcessHasNotStarted", func(t *testing.T) {
+		t.Parallel()
 		cmd := exec.Command("sleep", "5")
 		if err := killProcessGroup(cmd); err != nil {
 			t.Errorf("expected no error for an unstarted process, got %v", err)

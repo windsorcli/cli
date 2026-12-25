@@ -11,7 +11,9 @@ import (
 )
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesShimsWithAllFunctions", func(t *testing.T) {
+		t.Parallel()
 		// Given a new Shims instance
 		// When NewShims is called
 		shims := shell.NewShims()
@@ -113,6 +115,7 @@ func TestNewShims(t *testing.T) {
 	})
 
 	t.Run("RandRead", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		buf := make([]byte, 32)
@@ -146,7 +149,9 @@ func (m *mockWriter) Write(p []byte) (n int, err error) {
 }
 
 func TestShims_ExecOperations(t *testing.T) {
+	t.Parallel()
 	t.Run("CmdOperations", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 
@@ -175,6 +180,7 @@ func TestShims_ExecOperations(t *testing.T) {
 	})
 
 	t.Run("PipeOperations", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		cmd := shims.Command(os.Args[0], "-test.run=TestShims_ExecOperations/ThisTestDoesNotExist")
@@ -196,7 +202,9 @@ func TestShims_ExecOperations(t *testing.T) {
 }
 
 func TestShims_TemplateOperations(t *testing.T) {
+	t.Parallel()
 	t.Run("TemplateOperations", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		tmpl := shims.NewTemplate("test")
@@ -215,6 +223,7 @@ func TestShims_TemplateOperations(t *testing.T) {
 	})
 
 	t.Run("TemplateParseError", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		tmpl := shims.NewTemplate("test")
@@ -227,6 +236,7 @@ func TestShims_TemplateOperations(t *testing.T) {
 	})
 
 	t.Run("TemplateExecuteError", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		tmpl := shims.NewTemplate("test")
@@ -244,7 +254,9 @@ func TestShims_TemplateOperations(t *testing.T) {
 }
 
 func TestShims_ScannerOperations(t *testing.T) {
+	t.Parallel()
 	t.Run("ScannerOperations", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		scanner := bufio.NewScanner(strings.NewReader("test\n"))
@@ -266,6 +278,7 @@ func TestShims_ScannerOperations(t *testing.T) {
 	})
 
 	t.Run("ScannerError", func(t *testing.T) {
+		t.Parallel()
 		// Given
 		shims := shell.NewShims()
 		r := strings.NewReader(strings.Repeat("x", bufio.MaxScanTokenSize+1))

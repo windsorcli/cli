@@ -19,6 +19,7 @@ import (
 
 // TestDefaultShell_ExecSudo tests the ExecSudo method on Windows: admin check and command execution.
 func TestDefaultShell_ExecSudo(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -28,6 +29,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	}
 
 	t.Run("ErrorWhenNotAdmin", func(t *testing.T) {
+		t.Parallel()
 		subject, _ := setup(t)
 
 		_, err := subject.ExecSudo("msg", "cmd", "arg")
@@ -40,6 +42,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenAdminCheckFails", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return nil
@@ -55,6 +58,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("SuccessWhenAdmin", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
@@ -79,6 +83,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("SuccessWhenCommandIsTrue", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
@@ -97,6 +102,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("SudoCommandUnwraps", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
@@ -121,6 +127,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("VerbosePrintsMessage", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		subject.SetVerbosity(true)
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
@@ -148,6 +155,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 
 // TestDefaultShell_GetProjectRoot tests the GetProjectRoot method on Windows systems
 func TestDefaultShell_GetProjectRoot(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -166,6 +174,7 @@ func TestDefaultShell_GetProjectRoot(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a shell with mocked file system
 			subject, mocks := setup(t)
 			rootDir := "C:\\test\\project"
@@ -320,6 +329,7 @@ func TestDefaultShell_UnsetAlias(t *testing.T) {
 
 // TestDefaultShell_RenderAliases tests the RenderAliases method on Windows systems
 func TestDefaultShell_RenderAliases(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -329,6 +339,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	}
 
 	t.Run("QuotesAliasValues", func(t *testing.T) {
+		t.Parallel()
 		// Given an alias with a quote in its value
 		subject, _ := setup(t)
 
@@ -343,6 +354,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	})
 
 	t.Run("SkipsAliasNamesWithOtherCharacters", func(t *testing.T) {
+		t.Parallel()
 		// Given aliases with valid and invalid names
 		subject, _ := setup(t)
 		aliases := map[string]string{"dc": "docker-compose", "old": "", "not a name": "two", "also;not": ""}
@@ -360,6 +372,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 
 // TestDefaultShell_RenderEnvVars tests the RenderEnvVars method on Windows systems
 func TestDefaultShell_RenderEnvVars(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -369,6 +382,7 @@ func TestDefaultShell_RenderEnvVars(t *testing.T) {
 	}
 
 	t.Run("RendersEnvVarsWithExport", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables
 		subject, _ := setup(t)
 		envVars := map[string]string{
@@ -389,6 +403,7 @@ func TestDefaultShell_RenderEnvVars(t *testing.T) {
 	})
 
 	t.Run("RendersEnvVarsWithoutExport", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with environment variables
 		subject, _ := setup(t)
 		envVars := map[string]string{

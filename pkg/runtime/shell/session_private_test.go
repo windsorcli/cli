@@ -10,6 +10,7 @@ import (
 // =============================================================================
 
 func TestShell_GenerateRandomString(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -19,6 +20,7 @@ func TestShell_GenerateRandomString(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		shell, mocks := setup(t)
 		mocks.Shims.RandRead = func(b []byte) (n int, err error) {
 			for i := range b {
@@ -36,6 +38,7 @@ func TestShell_GenerateRandomString(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenRandReadFails", func(t *testing.T) {
+		t.Parallel()
 		shell, mocks := setup(t)
 		mocks.Shims.RandRead = func(b []byte) (n int, err error) {
 			return 0, fmt.Errorf("random read failed")

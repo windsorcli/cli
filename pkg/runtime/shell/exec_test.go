@@ -69,6 +69,7 @@ func TestShell_Exec(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing command
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, arg ...string) *exec.Cmd {
@@ -98,6 +99,7 @@ func TestShell_Exec(t *testing.T) {
 	})
 
 	t.Run("ErrorOnStart", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing command start
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, arg ...string) *exec.Cmd {
@@ -125,6 +127,7 @@ func TestShell_Exec(t *testing.T) {
 }
 
 func TestShell_ExecSudo(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("ExecSudo Unix implementation tested here; Windows path covered in windows_shell_test.go")
 	}
@@ -137,6 +140,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 
 		// Mock command to return test output
@@ -158,7 +162,7 @@ func TestShell_ExecSudo(t *testing.T) {
 			return nil
 		}
 		mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
-			return os.NewFile(0, "test"), nil
+			return os.OpenFile(os.DevNull, os.O_RDWR, 0)
 		}
 
 		output, err := subject.ExecSudo("Running test", "test", "arg")
@@ -171,6 +175,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("SuccessWithVerbose", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with verbose mode enabled
 		subject, mocks := setup(t)
 		subject.SetVerbosity(true)
@@ -202,7 +207,7 @@ func TestShell_ExecSudo(t *testing.T) {
 		// Mock TTY handling
 		mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 			if name == "/dev/tty" {
-				return os.NewFile(0, "/dev/tty"), nil
+				return os.OpenFile(os.DevNull, os.O_RDWR, 0)
 			}
 			return nil, fmt.Errorf("unexpected file: %s", name)
 		}
@@ -220,6 +225,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNoTTY", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 
 		mocks.Shims.IsTerminal = func(fd int) bool {
@@ -256,6 +262,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("ErrorOnOpenTTY", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 			return nil, fmt.Errorf("failed to open tty")
@@ -274,6 +281,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("ErrorOnStart", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return fmt.Errorf("failed to start command")
@@ -292,6 +300,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("ErrorOnWait", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 
 		expectedOutput := "test output"
@@ -313,7 +322,7 @@ func TestShell_ExecSudo(t *testing.T) {
 			return expectedErr
 		}
 		mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
-			return os.NewFile(0, "test"), nil
+			return os.OpenFile(os.DevNull, os.O_RDWR, 0)
 		}
 
 		output, err := subject.ExecSudo("test", "test", "arg")
@@ -330,6 +339,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("SudoCommand", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with verbose mode disabled
 		subject, mocks := setup(t)
 
@@ -350,7 +360,7 @@ func TestShell_ExecSudo(t *testing.T) {
 			return nil
 		}
 		mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
-			return os.NewFile(0, "test"), nil
+			return os.OpenFile(os.DevNull, os.O_RDWR, 0)
 		}
 
 		// When executing a sudo command
@@ -366,6 +376,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("ScrubsSecretsFromInteractiveStderr", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a registered secret and a real pipe standing in for /dev/tty
 		subject, mocks := setup(t)
 		subject.RegisterSecret("supersecretvalue")
@@ -410,6 +421,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with Command returning nil
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -433,6 +445,7 @@ func TestShell_ExecSudo(t *testing.T) {
 }
 
 func TestShell_ExecSilent(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -442,6 +455,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked command execution
 		subject, _ := setup(t)
 
@@ -458,6 +472,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing command
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, arg ...string) *exec.Cmd {
@@ -484,6 +499,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with Command returning nil
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -506,6 +522,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("StdoutPipeError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing StdoutPipe
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -531,6 +548,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("StderrPipeError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing StderrPipe
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -566,6 +584,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	})
 
 	t.Run("CmdStartError", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing CmdStart
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -621,6 +640,7 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked command execution
 		subject, _ := setup(t)
 
@@ -637,6 +657,7 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell whose CmdRun returns an error
 		subject, mocks := setup(t)
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
@@ -659,6 +680,7 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell whose Command shim returns nil
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -681,6 +703,7 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 	})
 
 	t.Run("MergesEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with a custom env var
 		subject, mocks := setup(t)
 		var capturedEnv []string
@@ -794,6 +817,7 @@ func TestShell_ExecCaptureWithEnv(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked command execution
 		subject, _ := setup(t)
 
@@ -850,6 +874,7 @@ func TestShell_ExecCaptureWithEnv(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell whose CmdRun returns an error
 		subject, mocks := setup(t)
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
@@ -869,6 +894,7 @@ func TestShell_ExecCaptureWithEnv(t *testing.T) {
 	})
 
 	t.Run("CommandNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell whose Command shim returns nil
 		subject, mocks := setup(t)
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
@@ -898,6 +924,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	}
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 
@@ -997,6 +1024,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("CommandCreationFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing command creation
 		subject, mocks := setup(t)
 
@@ -1021,6 +1049,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("StdoutPipeFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing stdout pipe
 		subject, mocks := setup(t)
 
@@ -1050,6 +1079,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("StderrPipeFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing stderr pipe
 		subject, mocks := setup(t)
 
@@ -1089,6 +1119,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("CommandStartFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with failing command start
 		subject, mocks := setup(t)
 
@@ -1135,6 +1166,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("CommandExecutionFailure", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 
 		expectedOutput := ""
@@ -1181,6 +1213,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("StdoutScannerError", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		message := "Test Progress"
 
@@ -1229,6 +1262,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("StderrScannerError", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		message := "Test Progress"
 
@@ -1277,6 +1311,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("EmptyOutput", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 
 		expectedOutput := ""
@@ -1320,6 +1355,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("MultiLineOutput", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 
 		expectedOutput := "line 1\nline 2\nline 3\n"
@@ -1364,6 +1400,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("ScannerBehavior", func(t *testing.T) {
+		t.Parallel()
 		subject, mocks := setup(t)
 		message := "Test Progress"
 		expectedOutput := "test output\n"
@@ -1402,6 +1439,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 
 	t.Run("EmptyStderrOnFailure", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 
@@ -1478,6 +1516,7 @@ func TestShell_ExecProgress(t *testing.T) {
 }
 
 func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -1487,6 +1526,7 @@ func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
 	}
 
 	t.Run("RegistersAndStopsAnInterruptGuardAroundTheCommand", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell whose SignalNotify/SignalStop calls are observed
 		subject, mocks := setup(t)
 
@@ -1518,6 +1558,7 @@ func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
 	})
 
 	t.Run("PlacesTheCommandInItsOwnProcessGroup", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell that captures the command built for execution
 		subject, mocks := setup(t)
 
@@ -1540,6 +1581,7 @@ func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
 	})
 
 	t.Run("VerboseModeAlsoRegistersAndStopsTheGuard", func(t *testing.T) {
+		t.Parallel()
 		// Given a verbose shell whose SignalNotify/SignalStop calls are observed
 		subject, mocks := setup(t)
 		subject.SetVerbosity(true)
@@ -1567,6 +1609,7 @@ func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
 	})
 
 	t.Run("SkipsTheGuardForSudo", func(t *testing.T) {
+		t.Parallel()
 		// Setpgid would move a sudo child out of the terminal's foreground group.
 		// Its password prompt would then stall on SIGTTIN. The guard must not run.
 		subject, mocks := setup(t)
