@@ -69,7 +69,11 @@ func scanFiles(t *testing.T, files map[string]string, scope artifact.TagScope) (
 // =============================================================================
 
 func TestScanTagsScoped(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReadsTfvarsFilesUnderContexts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag in a .tfvars file under contexts and an empty scope
 		files := map[string]string{
 			"contexts/local/terraform/comp.tfvars": "# artifact: type=image name=ghcr.io/example/vars\nv = \"2.5.0\"\n",
@@ -89,6 +93,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("ReadsSelectedComponentsAndSkipsTheOthers", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with one selected component and one other component
 		files := map[string]string{
 			"kustomize/telemetry/install/kustomization.yaml":           "resources: []\n",
@@ -114,6 +120,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("FollowsLocalResourcesAndComponentsAlsoAboveTheDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that names a sibling, a nested component, a single file and a remote base
 		files := map[string]string{
 			"kustomize/lb/layer2/kustomization.yaml":        "resources:\n  - ../arp\n  - ../shared/one.yaml\n  - https://example.com/remote.yaml\n  - github.com/org/repo?ref=v1\ncomponents:\n  - nested\n",
@@ -140,6 +148,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("ReadsPatchFilesInAReachedDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a component with a patches directory that has no kustomization file
 		files := map[string]string{
 			"kustomize/cni/hubble/kustomization.yaml":        "kind: Component\n",
@@ -157,6 +167,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("AlwaysReadsContextsTemplateAndTheCRDCatalog", func(t *testing.T) {
+		t.Parallel()
+
 		// Given tags in the always-read directories and in a kustomize directory that no entry uses
 		files := map[string]string{
 			"contexts/_template/facets/f.yaml": imageTag("facet"),
@@ -177,6 +189,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("WidensTheScanForAComponentNameWithAnExpression", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose component name is an expression, and a component with a sibling base
 		files := map[string]string{
 			"kustomize/app/kustomization.yaml":    "resources: []\n",
@@ -203,6 +217,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("WidensTheScanForAPathWithAnExpression", func(t *testing.T) {
+		t.Parallel()
+
 		// Given entries whose paths are expressions
 		files := map[string]string{
 			"kustomize/a/release.yaml": imageTag("a"),
@@ -228,6 +244,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("NotesANameThatTheSourceDoesNotHold", func(t *testing.T) {
+		t.Parallel()
+
 		// Given entries that name missing paths, and an entry that leaves the source
 		files := map[string]string{
 			"kustomize/app/kustomization.yaml": "resources:\n  - ../../../outside\n  - missing.yaml\n",
@@ -253,6 +271,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("NotesAKustomizationFileItCannotParse", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization file that is not valid YAML
 		files := map[string]string{"kustomize/app/kustomization.yaml": "resources: [\n"}
 		scope := artifact.TagScope{Kustomizations: []artifact.KustomizationScope{{Name: "app", Dir: "kustomize/app"}}}
@@ -267,6 +287,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("ReadsAllOfADirectoryWithNoKustomizationFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a directory with no kustomization file and a subdirectory that has one
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{
@@ -290,6 +312,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("FollowsEachFieldThatNamesAFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization file that names other files with fields other than resources
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{
@@ -317,6 +341,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("LeavesTheFileContentOutOfAParseNote", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization file that does not parse and that holds a secret
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"kustomize/app/kustomization.yaml": "secretGenerator:\n  - literals:\n      - password=hunter2\nresources: foo\n"})
@@ -335,6 +361,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("CleansTheTerraformRootWhenThePathIsAnExpression", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Terraform root with a trailing slash and a path with an expression
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"terraform/a/main.tf": terraformTag("a")})
@@ -353,6 +381,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnErrorForADirectoryThatItCannotRead", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a parent directory that the process cannot search
 		if runtime.GOOS == "windows" || os.Getuid() == 0 {
 			t.Skip("file modes do not block this process")
@@ -376,6 +406,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("ReadsATerraformComponentAndItsLocalModules", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a component with a local module, a shared module, a remote module and a nested component
 		files := map[string]string{
 			"terraform/cluster/talos/main.tf":                 "module \"machine\" {\n  source = \"./modules/machine\"\n}\nmodule \"shared\" {\n  source = \"../../shared\"\n}\nmodule \"remote\" {\n  source = \"hashicorp/consul/aws\"\n}\n",
@@ -408,6 +440,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("NotesATerraformFileItCannotParse", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a .tf file that is not valid HCL
 		files := map[string]string{"terraform/net/main.tf": "module \"m\" {\n"}
 		scope := artifact.TagScope{Terraform: []artifact.TerraformScope{{Name: "net", Root: "terraform", Path: "net"}}}
@@ -422,6 +456,8 @@ func TestScanTagsScoped(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForAMalformedTagInAScopedFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a used file with a tag that has no value line
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"kustomize/app/values.yaml": "# artifact: type=image name=ghcr.io/example/a\n"})

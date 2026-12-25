@@ -30,7 +30,11 @@ func setupMockArtifactMocks(t *testing.T) *MockArtifact {
 
 // TestMockArtifact_NewMockArtifact tests the constructor for MockArtifact
 func TestMockArtifact_NewMockArtifact(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 
@@ -43,7 +47,11 @@ func TestMockArtifact_NewMockArtifact(t *testing.T) {
 
 // TestMockArtifact_Bundle tests the Bundle method of MockArtifact
 func TestMockArtifact_Bundle(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		mockArtifact.BundleFunc = func() error {
@@ -60,6 +68,8 @@ func TestMockArtifact_Bundle(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenBundleFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("bundle error")
@@ -79,7 +89,11 @@ func TestMockArtifact_Bundle(t *testing.T) {
 
 // TestMockArtifact_Write tests the Write method of MockArtifact
 func TestMockArtifact_Write(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedPath := "/test/path.tar.gz"
@@ -100,6 +114,8 @@ func TestMockArtifact_Write(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenWriteFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("write error")
@@ -117,6 +133,8 @@ func TestMockArtifact_Write(t *testing.T) {
 	})
 
 	t.Run("ReturnsDefaultWhenWriteFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 
@@ -135,7 +153,11 @@ func TestMockArtifact_Write(t *testing.T) {
 
 // TestMockArtifact_Push tests the Push method of MockArtifact
 func TestMockArtifact_Push(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		mockArtifact.PushFunc = func(registryBase string, repoName string, tag string) error {
@@ -152,6 +174,8 @@ func TestMockArtifact_Push(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenPushFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("push error")
@@ -169,6 +193,8 @@ func TestMockArtifact_Push(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenBundleFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("bundle error")
@@ -186,6 +212,8 @@ func TestMockArtifact_Push(t *testing.T) {
 	})
 
 	t.Run("ReturnsDefaultWhenPushFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 
@@ -201,7 +229,11 @@ func TestMockArtifact_Push(t *testing.T) {
 
 // TestMockArtifact_Pull tests the Pull method of MockArtifact
 func TestMockArtifact_Pull(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedData := map[string]string{"test.yaml": "/test/cache/path"}
@@ -222,6 +254,8 @@ func TestMockArtifact_Pull(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenPullFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("pull error")
@@ -239,6 +273,8 @@ func TestMockArtifact_Pull(t *testing.T) {
 	})
 
 	t.Run("ReturnsDefaultWhenPullFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 
@@ -260,7 +296,11 @@ func TestMockArtifact_Pull(t *testing.T) {
 
 // TestMockArtifact_ParseOCIRef tests the ParseOCIRef method of MockArtifact
 func TestMockArtifact_ParseOCIRef(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedRegistry := "registry.example.com"
@@ -289,6 +329,8 @@ func TestMockArtifact_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenParseOCIRefFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("parse error")
@@ -306,6 +348,8 @@ func TestMockArtifact_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("ReturnsDefaultWhenParseOCIRefFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 
@@ -330,7 +374,11 @@ func TestMockArtifact_ParseOCIRef(t *testing.T) {
 
 // TestMockArtifact_GetCacheDir tests the GetCacheDir method of MockArtifact
 func TestMockArtifact_GetCacheDir(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedCacheDir := "/test/cache/dir"
@@ -351,6 +399,8 @@ func TestMockArtifact_GetCacheDir(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenGetCacheDirFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 		expectedError := errors.New("cache dir error")
@@ -368,6 +418,8 @@ func TestMockArtifact_GetCacheDir(t *testing.T) {
 	})
 
 	t.Run("ReturnsDefaultWhenGetCacheDirFuncNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given
 		mockArtifact := setupMockArtifactMocks(t)
 

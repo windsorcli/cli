@@ -39,12 +39,9 @@ func setMirror(mocks *ArtifactMocks, host, endpoint string) {
 	mocks.Runtime.ConfigHandler = handler
 }
 
-// setTestCliVersion temporarily overrides constants.Version for the duration of the calling test,
-// restoring the original value via t.Cleanup. constants.Version is process-global, not per-test
-// state — any test using this helper, and any sibling subtest in this package that reads
-// constants.Version, MUST NOT run under t.Parallel(); a parallel subtest would race this mutation
-// against concurrent reads (or another parallel mutation). This package has no t.Parallel() calls
-// today; if one is ever added, audit for this helper's callers first.
+// setTestCliVersion sets constants.Version for the calling test and restores it with t.Cleanup.
+// constants.Version is process-global state. A test that calls this helper must not call
+// t.Parallel(), and its parent tests must not call t.Parallel().
 func setTestCliVersion(t *testing.T, v string) {
 	t.Helper()
 	original := constants.Version
@@ -57,6 +54,8 @@ func setTestCliVersion(t *testing.T, v string) {
 // =============================================================================
 
 func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		mocks := setupArtifactMocks(t)
 		builder := NewArtifactBuilder(mocks.Runtime)
@@ -65,6 +64,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	}
 
 	t.Run("ValidOCIReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -89,6 +90,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("InvalidOCIPrefix", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -113,6 +116,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("MissingTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -132,6 +137,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("MissingRepository", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -151,6 +158,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("NestedRepositoryPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -175,6 +184,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("RegistryWithPort", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -199,6 +210,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("RegistryWithPortAndNestedRepositoryPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -223,6 +236,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 	})
 
 	t.Run("DigestReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder
 		builder, _ := setup(t)
 
@@ -248,6 +263,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 }
 
 func TestArtifactBuilder_ListTags(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) *ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -257,6 +274,8 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 	}
 
 	t.Run("ReturnsTagsForRepository", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that lists two tags for the repository
 		builder := setup(t)
 		var listedRepo string
@@ -281,6 +300,8 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnMalformedReference", func(t *testing.T) {
+		t.Parallel()
+
 		builder := setup(t)
 		if _, err := builder.ListTags("not-an-oci-ref"); err == nil {
 			t.Error("Expected an error for a malformed OCI reference")
@@ -288,6 +309,8 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 	})
 
 	t.Run("PropagatesRegistryError", func(t *testing.T) {
+		t.Parallel()
+
 		builder := setup(t)
 		builder.shims.RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
 			return nil, fmt.Errorf("registry down")
@@ -299,6 +322,8 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 }
 
 func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) *ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -308,6 +333,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	}
 
 	t.Run("ReturnsDeclaredConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry whose manifest carries the cli-version annotation. ImageLayers is
 		// deliberately left unset (nil) — a call to it panics, proving GetCliVersionConstraint
 		// never touches the layer blob the way a full Pull would.
@@ -336,6 +363,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenAnnotationAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a manifest with no cli-version annotation (an older tag published before this
 		// annotation existed, or an artifact that never declared cliVersion)
 		builder := setup(t)
@@ -364,6 +393,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnMalformedReference", func(t *testing.T) {
+		t.Parallel()
+
 		builder := setup(t)
 		if _, err := builder.GetCliVersionConstraint("not-an-oci-ref"); err == nil {
 			t.Error("Expected an error for a malformed OCI reference")
@@ -371,6 +402,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenParseReferenceFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder := setup(t)
 		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, fmt.Errorf("parse error")
@@ -383,6 +416,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenRemoteImageFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder := setup(t)
 		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
@@ -398,6 +433,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenManifestReadFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder := setup(t)
 		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
@@ -417,6 +454,8 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 	})
 
 	t.Run("RetriesAnonymouslyWhenKeychainRejectedByRegistry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that rejects keychain credentials but accepts anonymous access,
 		// mirroring downloadOCIArtifact's identical fallback behavior
 		builder := setup(t)
@@ -516,6 +555,8 @@ func TestArtifactBuilder_VerifyCliVersionCompatibility(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNoMetadataFile", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t, nil)
 
 		err := builder.VerifyCliVersionCompatibility("oci://registry.example.com/my-repo:v1.0.0")
@@ -526,6 +567,8 @@ func TestArtifactBuilder_VerifyCliVersionCompatibility(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenCliVersionFieldAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t, []byte("name: test\nversion: v1.0.0\n"))
 
 		err := builder.VerifyCliVersionCompatibility("oci://registry.example.com/my-repo:v1.0.0")
@@ -536,6 +579,8 @@ func TestArtifactBuilder_VerifyCliVersionCompatibility(t *testing.T) {
 	})
 
 	t.Run("PropagatesPullError", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t, []byte("name: test\nversion: v1.0.0\n"))
 		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return nil, fmt.Errorf("registry unreachable")
@@ -550,6 +595,8 @@ func TestArtifactBuilder_VerifyCliVersionCompatibility(t *testing.T) {
 }
 
 func TestArtifactBuilder_Push(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -559,6 +606,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	}
 
 	t.Run("ErrorWithInvalidTagFormat", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, mocks := setup(t)
 
@@ -596,6 +645,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenNameMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with no metadata and no repoName provided (simulating Create method usage)
 		builder, mocks := setup(t)
 
@@ -614,6 +665,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenVersionMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with incomplete metadata (name but no version)
 		builder, mocks := setup(t)
 
@@ -634,6 +687,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithValidMetadata", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -654,6 +709,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("PropagatesCliVersionConstraintToManifestAnnotation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder whose _template/metadata.yaml declares a cliVersion constraint. The
 		// package default YamlUnmarshal stub (setupDefaultShims) ignores file content and only
 		// ever sets Name/Version, so CliVersion needs its own override here.
@@ -704,6 +761,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithInMemoryOperation", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -740,6 +799,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromCreateTarballInMemory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -764,6 +825,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorWithInvalidRepositoryReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -785,6 +848,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromCreateOCIArtifactImage", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -815,6 +880,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithEmptyTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -839,6 +906,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromImageManifest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -880,6 +949,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromLayerByDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -934,6 +1005,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromConfigName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -980,6 +1053,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromRawConfigFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata
 		builder, mocks := setup(t)
 
@@ -1033,6 +1108,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 	// Edge Cases for parseTagAndResolveMetadata Coverage
 	t.Run("EdgeCaseWithMultipleColonTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata
 		builder, mocks := setup(t)
 
@@ -1055,6 +1132,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("EdgeCaseWithEmptyTagParts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata
 		builder, mocks := setup(t)
 
@@ -1077,6 +1156,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("EdgeCaseWithRepoNameFallback", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata that has no name
 		builder, mocks := setup(t)
 
@@ -1105,6 +1186,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 	// Push Method Additional Coverage Tests
 	t.Run("SuccessPathWithEmptyTagName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with valid metadata but no tag
 		builder, mocks := setup(t)
 
@@ -1145,6 +1228,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromRemoteWriteLayer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and metadata
 		builder, mocks := setup(t)
 
@@ -1168,6 +1253,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromRemoteWrite", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and metadata
 		builder, mocks := setup(t)
 
@@ -1191,6 +1278,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithBlobsExisting", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and metadata
 		builder, mocks := setup(t)
 
@@ -1211,6 +1300,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("SuccessWithBlobsNotExisting", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and metadata
 		builder, mocks := setup(t)
 
@@ -1235,6 +1326,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 
 	t.Run("ErrorFromConfigUpload", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and metadata
 		builder, mocks := setup(t)
 
@@ -1273,6 +1366,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 // =============================================================================
 
 func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1282,6 +1377,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	}
 
 	t.Run("SuccessWithValidLayer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with successful shim operations
 		builder, mocks := setup(t)
 
@@ -1344,6 +1441,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	})
 
 	t.Run("SetsCliVersionAnnotationWhenDeclared", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder pushing an artifact whose _template/metadata.yaml declares cliVersion
 		builder, mocks := setup(t)
 
@@ -1378,6 +1477,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	})
 
 	t.Run("OmitsCliVersionAnnotationWhenNotDeclared", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder pushing an artifact with no cliVersion declared
 		builder, mocks := setup(t)
 
@@ -1412,6 +1513,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenAppendLayersFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing AppendLayers
 		builder, mocks := setup(t)
 
@@ -1444,6 +1547,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenConfigFileFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing ConfigFile
 		builder, mocks := setup(t)
 
@@ -1475,6 +1580,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	})
 
 	t.Run("SuccessWithGitProvenanceFallback", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where git provenance fails
 		builder, mocks := setup(t)
 
@@ -1521,6 +1628,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 	})
 
 	t.Run("SuccessWithEmptyCommitSHA", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where git returns empty commit SHA but valid remote URL
 		builder, mocks := setup(t)
 
@@ -1576,6 +1685,8 @@ func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
 }
 
 func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		mocks := setupArtifactMocks(t)
 		builder := NewArtifactBuilder(mocks.Runtime)
@@ -1584,6 +1695,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	}
 
 	t.Run("ParseReferenceSuccess", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with successful parse but failing remote
 		builder, mocks := setup(t)
 
@@ -1608,6 +1721,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("PullsFromTheMirrorOfTheRegistry", func(t *testing.T) {
+		t.Parallel()
+
 		for _, tc := range []struct {
 			endpoint string
 			insecure bool
@@ -1636,6 +1751,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTheRegistriesGiveOneHostTwoMirrors", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two entries that give registry.example.com different mirrors
 		builder, mocks := setup(t)
 		handler := config.NewMockConfigHandler()
@@ -1658,6 +1775,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("ParseReferenceError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with parse reference error
 		builder, mocks := setup(t)
 
@@ -1678,6 +1797,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("RemoteImageError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with remote image error
 		builder, mocks := setup(t)
 
@@ -1702,6 +1823,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("ImageLayersError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with image layers error
 		builder, mocks := setup(t)
 
@@ -1730,6 +1853,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("PassesAuthKeychainOption", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder that captures the options passed to RemoteImage
 		builder, mocks := setup(t)
 
@@ -1753,6 +1878,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("RetriesAnonymouslyWhenKeychainRejectedByRegistry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that rejects keychain credentials but accepts anonymous access
 		builder, mocks := setup(t)
 
@@ -1786,6 +1913,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("RetriesAnonymouslyOnDeniedDiagnosticWithNonAuthStatus", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a *transport.Error whose HTTP status is not 401/403 but whose Diagnostic.Code is
 		// DENIED — the ghcr.io token-endpoint shape that IsAuthenticationError catches and
 		// that the old inline status-only gate would have missed
@@ -1820,6 +1949,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("PreservesOriginalErrorWhenAnonymousRetryAlsoFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that rejects both keychain and anonymous access with distinguishable errors
 		builder, mocks := setup(t)
 
@@ -1853,6 +1984,8 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 	})
 
 	t.Run("DoesNotRetryOnNonAuthError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a non-authentication failure on the first RemoteImage call
 		builder, mocks := setup(t)
 
@@ -1884,7 +2017,11 @@ func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
 // =============================================================================
 
 func TestFormatOCIRef(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Tag", func(t *testing.T) {
+		t.Parallel()
+
 		// When FormatOCIRef is called with a plain tag
 		result := FormatOCIRef("ghcr.io", "windsorcli/core", "v1.0.0")
 
@@ -1895,6 +2032,8 @@ func TestFormatOCIRef(t *testing.T) {
 	})
 
 	t.Run("Digest", func(t *testing.T) {
+		t.Parallel()
+
 		// When FormatOCIRef is called with a "sha256:<hex>" digest
 		result := FormatOCIRef("ghcr.io", "windsorcli/core", "sha256:abcd1234")
 
@@ -1944,6 +2083,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("FallsBackToVerifyWhenAnnotationAbsentAndAccepts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a candidate whose manifest carries no cliVersion annotation (an artifact
 		// published before that annotation existed) but whose in-tarball metadata.yaml, checked
 		// via the fallback, is actually compatible
@@ -1968,6 +2109,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("FallsBackToVerifyWhenAnnotationAbsentAndRejectsThenTriesNext", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the newest candidate has no annotation and fails verification, but an older
 		// candidate does carry a satisfied annotation
 		mock := NewMockArtifact()
@@ -2022,6 +2165,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("FalseWhenAllCandidatesFailBothAnnotationAndVerifyFallback", func(t *testing.T) {
+		t.Parallel()
+
 		mock := NewMockArtifact()
 		mock.VerifyCliVersionCompatibilityFunc = func(ociRef string) error {
 			return fmt.Errorf("incompatible")
@@ -2055,6 +2200,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("PropagatesConstraintCheckError", func(t *testing.T) {
+		t.Parallel()
+
 		mock := NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			return "", fmt.Errorf("registry unreachable")
@@ -2068,6 +2215,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("SkipsCandidateOnConstraintCheckErrorInsteadOfAbortingWalk", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a transient manifest-fetch error on only the newest candidate, with an older
 		// candidate that checks out fine
 		mock := NewMockArtifact()
@@ -2089,6 +2238,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("FalseWhenNoStableSemverTagPresent", func(t *testing.T) {
+		t.Parallel()
+
 		mock := NewMockArtifact()
 
 		_, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v1.0.0-rc.1", "garbage"})
@@ -2103,6 +2254,8 @@ func TestResolveCompatibleTag(t *testing.T) {
 }
 
 func TestParseOCIReference(t *testing.T) {
+	t.Parallel()
+
 	testCases := []struct {
 		name        string
 		input       string
@@ -2177,6 +2330,8 @@ func TestParseOCIReference(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			result, err := ParseOCIReference(tc.input)
 
 			if tc.expectError {
@@ -2222,7 +2377,11 @@ func TestParseOCIReference(t *testing.T) {
 }
 
 func TestParseRegistryURL(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ParsesRegistryURLWithTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry URL with tag
 		url := "ghcr.io/windsorcli/core:v1.0.0"
 
@@ -2247,6 +2406,8 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 
 	t.Run("ParsesRegistryURLWithoutTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry URL without tag
 		url := "docker.io/myuser/myblueprint"
 
@@ -2271,6 +2432,8 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 
 	t.Run("ParsesRegistryURLWithOCIPrefix", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry URL with oci:// prefix
 		url := "oci://registry.example.com/namespace/repo:latest"
 
@@ -2295,6 +2458,8 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 
 	t.Run("ParsesRegistryURLWithMultipleSlashes", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry URL with nested repository path
 		url := "registry.com/org/project/subproject:v2.0"
 
@@ -2319,6 +2484,8 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidFormatWithoutSlash", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an invalid registry URL without slash
 		url := "registry.example.com"
 
@@ -2345,6 +2512,8 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForEmptyString", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty URL
 		url := ""
 
@@ -2363,6 +2532,8 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 
 	t.Run("HandlesRegistryURLWithColonInTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry URL with multiple colons (edge case)
 		// The parser uses the last colon to separate repo from tag
 		url := "registry.com/repo:tag:with:colons"
@@ -2389,7 +2560,11 @@ func TestParseRegistryURL(t *testing.T) {
 }
 
 func TestIsAuthenticationError(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTrueForWrappedTransportError401", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a *transport.Error with HTTP 401 wrapped by fmt.Errorf %w (the shape the push
 		// path actually produces: composer.Push wraps artifact.Push wraps shim's transport.Error)
 		err := fmt.Errorf("failed to push artifact: %w", &transport.Error{StatusCode: http.StatusUnauthorized})
@@ -2404,6 +2579,8 @@ func TestIsAuthenticationError(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForWrappedTransportError403", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a *transport.Error with HTTP 403 wrapped through the push call chain
 		err := fmt.Errorf("failed to push artifact: %w", &transport.Error{StatusCode: http.StatusForbidden})
 
@@ -2417,6 +2594,8 @@ func TestIsAuthenticationError(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForTransportErrorWithUnauthorizedDiagnostic", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a *transport.Error whose HTTP status is not 401/403 but whose diagnostic
 		// payload carries an UNAUTHORIZED code (some registries return 200 OK on the token
 		// endpoint with the auth refusal embedded in the body diagnostics)
@@ -2432,6 +2611,8 @@ func TestIsAuthenticationError(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForTransportErrorWithDeniedDiagnostic", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a *transport.Error carrying a DENIED diagnostic code (ghcr.io's token-endpoint
 		// shape — the exact case that triggered this fix)
 		err := &transport.Error{StatusCode: http.StatusOK, Errors: []transport.Diagnostic{{Code: transport.DeniedErrorCode}}}
@@ -2446,6 +2627,8 @@ func TestIsAuthenticationError(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForTransportErrorWithNonAuthStatus", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a *transport.Error with a status code unrelated to auth (404 from a missing manifest)
 		err := &transport.Error{StatusCode: http.StatusNotFound}
 
@@ -2460,6 +2643,8 @@ func TestIsAuthenticationError(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForNilError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil error
 		var err error
 
@@ -2473,6 +2658,8 @@ func TestIsAuthenticationError(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForNonTransportError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an error that is not a *transport.Error and contains no embedded one — for example
 		// a network timeout or a pre-flight error before any registry round-trip
 		err := fmt.Errorf("network timeout: dial tcp: i/o timeout")
@@ -2488,7 +2675,11 @@ func TestIsAuthenticationError(t *testing.T) {
 }
 
 func TestValidateCliVersion(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenConstraintIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty constraint
 		// When validating
 		err := ValidateCliVersion("1.0.0", "")
@@ -2500,6 +2691,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenCliVersionIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty CLI version
 		// When validating
 		err := ValidateCliVersion("", ">=1.0.0")
@@ -2511,6 +2704,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForDevVersion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given dev version
 		// When validating
 		err := ValidateCliVersion("dev", ">=1.0.0")
@@ -2522,6 +2717,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForMainVersion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given main version
 		// When validating
 		err := ValidateCliVersion("main", ">=1.0.0")
@@ -2533,6 +2730,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForLatestVersion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given latest version
 		// When validating
 		err := ValidateCliVersion("latest", ">=1.0.0")
@@ -2544,6 +2743,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForNightlyVersion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the nightly release's snapshot version string
 		// When validating
 		err := ValidateCliVersion("nightly-SNAPSHOT-c6a65a53", ">=1.0.0")
@@ -2555,6 +2756,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidCliVersionFormat", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an invalid CLI version format
 		// When validating
 		err := ValidateCliVersion("invalid-version", ">=1.0.0")
@@ -2569,6 +2772,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an invalid constraint
 		// When validating
 		err := ValidateCliVersion("1.0.0", "invalid-constraint")
@@ -2583,6 +2788,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenVersionDoesNotSatisfyConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version that doesn't satisfy constraint
 		// When validating
 		err := ValidateCliVersion("1.0.0", ">=2.0.0")
@@ -2600,6 +2807,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenVersionSatisfiesGreaterThanConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version that satisfies >= constraint
 		// When validating
 		err := ValidateCliVersion("2.0.0", ">=1.0.0")
@@ -2611,6 +2820,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenVersionSatisfiesLessThanConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version that satisfies < constraint
 		// When validating
 		err := ValidateCliVersion("1.0.0", "<2.0.0")
@@ -2622,6 +2833,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenVersionSatisfiesRangeConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version that satisfies range constraint
 		// When validating
 		err := ValidateCliVersion("1.5.0", ">=1.0.0 <2.0.0")
@@ -2633,6 +2846,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenVersionOutsideRange", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version outside range
 		// When validating
 		err := ValidateCliVersion("2.5.0", ">=1.0.0 <2.0.0")
@@ -2647,6 +2862,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenVersionSatisfiesTildeConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version that satisfies ~ constraint
 		// When validating
 		err := ValidateCliVersion("1.2.3", "~1.2.0")
@@ -2658,6 +2875,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenVersionDoesNotSatisfyTildeConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version that doesn't satisfy ~ constraint
 		// When validating
 		err := ValidateCliVersion("1.3.0", "~1.2.0")
@@ -2672,6 +2891,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenVersionWithVPrefixSatisfiesConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version with v prefix that satisfies constraint
 		// When validating
 		err := ValidateCliVersion("v1.0.0", ">=1.0.0")
@@ -2683,6 +2904,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenVersionWithVPrefixDoesNotSatisfyConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version with v prefix that doesn't satisfy constraint
 		// When validating
 		err := ValidateCliVersion("v0.5.0", ">=1.0.0")
@@ -2697,6 +2920,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenReleaseCandidateSatisfiesGreaterThanEqualConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a release-candidate CLI version whose release satisfies a >= constraint
 		// When validating
 		err := ValidateCliVersion("0.9.0-rc.1", ">=0.9.0")
@@ -2708,6 +2933,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenReleaseCandidateWithVPrefixSatisfiesConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a v-prefixed release-candidate CLI version
 		// When validating
 		err := ValidateCliVersion("v0.9.0-rc.1", ">=0.9.0")
@@ -2719,6 +2946,8 @@ func TestValidateCliVersion(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenReleaseCandidateDoesNotSatisfyConstraint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a release-candidate CLI version whose release does not satisfy the constraint
 		// When validating
 		err := ValidateCliVersion("0.8.0-rc.1", ">=0.9.0")
@@ -2843,6 +3072,8 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 	})
 
 	t.Run("HostWithNoMirrorStillGoesUpstream", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mirror for a different host
 		builder, _ := airGappedBuilder(t, "https://harbor.example.com/windsor", "", []string{"v0.9.0"})
 
@@ -2856,6 +3087,8 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 	})
 
 	t.Run("VerifyCliVersionCompatibilityPullsFromTheMirror", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mirror and a pull that records the reference it parses
 		mocks := setupArtifactMocks(t)
 		setMirror(mocks, "registry.example.com", "http://harbor.example.com/windsor")
@@ -2879,6 +3112,8 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 }
 
 func TestArtifactBuilder_ResolveDigest(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) *ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -2889,6 +3124,8 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 	hash := v1.Hash{Algorithm: "sha256", Hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
 
 	t.Run("ReturnsTheDigestOfTheTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that resolves the tag to a manifest descriptor
 		builder := setup(t)
 		var asked string
@@ -2913,6 +3150,8 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 	})
 
 	t.Run("RetriesAnonymouslyAfterAnAuthenticationError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that rejects the keychain credentials
 		builder := setup(t)
 		calls := 0
@@ -2934,6 +3173,8 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 	})
 
 	t.Run("ErrorsWhenTheTagDoesNotResolve", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that has no such tag
 		builder := setup(t)
 		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
@@ -2950,6 +3191,8 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 	})
 
 	t.Run("ErrorsOnMalformedReference", func(t *testing.T) {
+		t.Parallel()
+
 		if _, err := setup(t).ResolveDigest("not-an-oci-ref"); err == nil {
 			t.Error("Expected an error for a malformed OCI reference")
 		}

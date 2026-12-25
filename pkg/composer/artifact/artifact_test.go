@@ -458,6 +458,8 @@ func createTestTarGzForPrivate(t *testing.T, files map[string][]byte) []byte {
 // =============================================================================
 
 func TestArtifactBuilder_NewArtifactBuilder(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -467,6 +469,8 @@ func TestArtifactBuilder_NewArtifactBuilder(t *testing.T) {
 	}
 
 	t.Run("CreatesBuilderWithDefaults", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no preconditions
 
 		// When creating a new artifact builder
@@ -493,6 +497,8 @@ func TestArtifactBuilder_NewArtifactBuilder(t *testing.T) {
 	})
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder and mocks
 		builder, _ := setup(t)
 
@@ -508,6 +514,8 @@ func TestArtifactBuilder_NewArtifactBuilder(t *testing.T) {
 // =============================================================================
 
 func TestArtifactBuilder_Create(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -517,6 +525,8 @@ func TestArtifactBuilder_Create(t *testing.T) {
 	}
 
 	t.Run("CreateWithValidTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with shell initialized
 		builder, _ := setup(t)
 
@@ -538,6 +548,8 @@ func TestArtifactBuilder_Create(t *testing.T) {
 	})
 
 	t.Run("CreateWithMetadataFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata file
 		builder, _ := setup(t)
 
@@ -576,6 +588,8 @@ description: A test project
 	})
 
 	t.Run("TagOverridesMetadata", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata file
 		builder, _ := setup(t)
 
@@ -605,6 +619,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWithInvalidTagFormat", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -629,6 +645,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenNameMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with no metadata and no tag
 		builder, _ := setup(t)
 
@@ -648,6 +666,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenVersionMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata containing only name
 		builder, _ := setup(t)
 
@@ -676,6 +696,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenMetadataParsingFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with invalid metadata
 		builder, _ := setup(t)
 
@@ -697,6 +719,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenMetadataGenerationFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing metadata generation
 		builder, _ := setup(t)
 
@@ -717,6 +741,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenOutputFileCreationFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing file creation
 		builder, _ := setup(t)
 
@@ -737,6 +763,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenGzipWriterFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing gzip writer
 		builder, _ := setup(t)
 
@@ -756,6 +784,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenTarWriterHeaderFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing tar writer
 		builder, _ := setup(t)
 
@@ -785,6 +815,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenTarWriterContentFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing tar writer
 		builder, _ := setup(t)
 
@@ -814,6 +846,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenFileHeaderWriteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and failing file header write
 		builder, _ := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -847,6 +881,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenFileContentWriteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and failing file content write
 		builder, _ := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -883,6 +919,8 @@ description: A test project
 	})
 
 	t.Run("ErrorWhenBundleFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing Walk operation
 		builder, mocks := setup(t)
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
@@ -908,6 +946,8 @@ description: A test project
 	})
 
 	t.Run("ResolvesOutputPathForDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder and a directory path
 		builder, _ := setup(t)
 		tmpDir := t.TempDir()
@@ -932,6 +972,8 @@ description: A test project
 	})
 
 	t.Run("ResolvesOutputPathForFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder and a file path
 		builder, _ := setup(t)
 		tmpDir := t.TempDir()
@@ -952,6 +994,8 @@ description: A test project
 	})
 
 	t.Run("ResolvesOutputPathForPathWithoutExtension", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder and a path without extension
 		builder, _ := setup(t)
 		tmpDir := t.TempDir()
@@ -973,6 +1017,8 @@ description: A test project
 	})
 
 	t.Run("SkipsMetadataFileInFileLoop", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with metadata file and other files
 		builder, _ := setup(t)
 		builder.addFile("_template/metadata.yaml", []byte("metadata content"), 0644)
@@ -1023,6 +1069,8 @@ description: A test project
 }
 
 func TestArtifactBuilder_Bundle(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1032,6 +1080,8 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 	}
 
 	t.Run("SuccessWithAllDirectories", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with mock directories and files
 		builder, mocks := setup(t)
 
@@ -1086,6 +1136,8 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMissingDirectories", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with some missing directories
 		builder, mocks := setup(t)
 
@@ -1123,6 +1175,8 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 	})
 
 	t.Run("ErrorOnWalkFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with walk error
 		builder, mocks := setup(t)
 
@@ -1152,6 +1206,8 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 }
 
 func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1190,6 +1246,8 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 	}
 
 	t.Run("WritesTheBOMOfTheArtifactTags", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with a BOM writer and bundled files with a chart tag and an image tag
 		builder, _ := setup(t)
 		var got []ArtifactTag
@@ -1219,6 +1277,8 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 	})
 
 	t.Run("WritesNoBOMWithoutAWriter", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with no BOM writer
 		builder, _ := setup(t)
 
@@ -1239,6 +1299,8 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 // =============================================================================
 
 func TestArtifactBuilder_AddFile(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) *ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1248,6 +1310,8 @@ func TestArtifactBuilder_AddFile(t *testing.T) {
 	}
 
 	t.Run("AddsFileSuccessfully", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder := setup(t)
 
@@ -1273,6 +1337,8 @@ func TestArtifactBuilder_AddFile(t *testing.T) {
 	})
 
 	t.Run("AddsMultipleFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder := setup(t)
 
@@ -1306,6 +1372,8 @@ func TestArtifactBuilder_AddFile(t *testing.T) {
 }
 
 func TestArtifactBuilder_refreshArtifactManifest(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) *ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1315,6 +1383,8 @@ func TestArtifactBuilder_refreshArtifactManifest(t *testing.T) {
 	}
 
 	t.Run("PassesTheTagsOfTagPathsAndTheMetadata", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with a name, a version, a bundled blueprint, a tagged kustomize file and a tagged file outside the tag roots
 		builder := setup(t)
 		builder.metadata.Name = "testbp"
@@ -1352,6 +1422,8 @@ func TestArtifactBuilder_refreshArtifactManifest(t *testing.T) {
 	})
 
 	t.Run("MalformedArtifactTag_ReturnsError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with no BOM writer and a bundled file whose artifact tag has no value to bind to
 		builder := setup(t)
 		builder.files["kustomize/app/values.yaml"] = FileInfo{Content: []byte("# artifact: type=image name=ghcr.io/example/app\n")}
@@ -1366,6 +1438,8 @@ func TestArtifactBuilder_refreshArtifactManifest(t *testing.T) {
 	})
 
 	t.Run("WriterFailure_ReturnsError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder whose BOM writer fails
 		builder := setup(t)
 		builder.SetBOMWriter(func(string, string, []ArtifactTag, []byte) ([]byte, error) {
@@ -1384,6 +1458,8 @@ func TestArtifactBuilder_refreshArtifactManifest(t *testing.T) {
 
 // TestArtifactBuilder_walkAndProcessFiles tests the walkAndProcessFiles method of ArtifactBuilder
 func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1393,6 +1469,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	}
 
 	t.Run("SuccessWithMatchingFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with processors
 		builder, mocks := setup(t)
 
@@ -1445,6 +1523,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("SuccessWithNoMatchingFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with processors that don't match
 		builder, mocks := setup(t)
 
@@ -1489,6 +1569,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("SuccessWithSkipTerraformDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with terraform directory
 		builder, mocks := setup(t)
 
@@ -1542,6 +1624,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMissingDirectories", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with missing directories
 		builder, mocks := setup(t)
 
@@ -1569,6 +1653,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("ErrorOnWalkFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with walk error
 		builder, mocks := setup(t)
 
@@ -1607,6 +1693,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenWalkCallbackFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where walk callback returns error
 		builder, mocks := setup(t)
 
@@ -1645,6 +1733,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenReadFileFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where ReadFile fails
 		builder, mocks := setup(t)
 
@@ -1699,6 +1789,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenFilepathRelFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where FilepathRel fails
 		builder, mocks := setup(t)
 
@@ -1753,6 +1845,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenHandlerFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where handler fails
 		builder, mocks := setup(t)
 
@@ -1808,6 +1902,8 @@ func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
 }
 
 func TestArtifactBuilder_findMatchingProcessor(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1817,6 +1913,8 @@ func TestArtifactBuilder_findMatchingProcessor(t *testing.T) {
 	}
 
 	t.Run("FindsMatchingProcessor", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with processors
 		builder, _ := setup(t)
 
@@ -1839,6 +1937,8 @@ func TestArtifactBuilder_findMatchingProcessor(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForNoMatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with processors
 		builder, _ := setup(t)
 
@@ -1858,6 +1958,8 @@ func TestArtifactBuilder_findMatchingProcessor(t *testing.T) {
 	})
 
 	t.Run("MatchesFirstProcessor", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with overlapping processors
 		builder, _ := setup(t)
 
@@ -1881,6 +1983,8 @@ func TestArtifactBuilder_findMatchingProcessor(t *testing.T) {
 
 // TestArtifactBuilder_shouldSkipTerraformFile tests the shouldSkipTerraformFile method of ArtifactBuilder
 func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1890,6 +1994,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	}
 
 	t.Run("SkipsTerraformStateFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -1907,6 +2013,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	})
 
 	t.Run("SkipsTerraformOverrideFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -1928,6 +2036,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	})
 
 	t.Run("SkipsTerraformVarsFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -1945,6 +2055,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	})
 
 	t.Run("SkipsTerraformPlanFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -1958,6 +2070,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	})
 
 	t.Run("SkipsTerraformConfigFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -1975,6 +2089,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	})
 
 	t.Run("SkipsCrashLogFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -1992,6 +2108,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 	})
 
 	t.Run("DoesNotSkipRegularFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -2014,6 +2132,8 @@ func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
 }
 
 func TestArtifactBuilder_generateMetadata(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -2023,6 +2143,8 @@ func TestArtifactBuilder_generateMetadata(t *testing.T) {
 	}
 
 	t.Run("SuccessWithGitProvenanceAndBuilderInfo", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with shell configured
 		builder, mocks := setup(t)
 
@@ -2085,6 +2207,8 @@ func TestArtifactBuilder_generateMetadata(t *testing.T) {
 	})
 
 	t.Run("OmitsChangelogUrlWhenInputSetsNone", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder that marshals real YAML and input metadata with no changelogUrl
 		builder, mocks := setup(t)
 		mocks.Shims.YamlMarshal = func(data any) ([]byte, error) {
@@ -2104,6 +2228,8 @@ func TestArtifactBuilder_generateMetadata(t *testing.T) {
 	})
 
 	t.Run("SuccessWithGitProvenanceFailure", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with shell configured to fail git operations
 		builder, mocks := setup(t)
 
@@ -2129,6 +2255,8 @@ func TestArtifactBuilder_generateMetadata(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenYamlMarshalFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing YAML marshal
 		builder, mocks := setup(t)
 		mocks.Shims.YamlMarshal = func(data any) ([]byte, error) {
@@ -2148,6 +2276,8 @@ func TestArtifactBuilder_generateMetadata(t *testing.T) {
 }
 
 func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -2157,6 +2287,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	}
 
 	t.Run("SuccessWithFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files and metadata
 		builder, _ := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -2176,6 +2308,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("SuccessSkipsMetadataFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with _template/metadata.yaml file
 		builder, _ := setup(t)
 		builder.addFile("_template/metadata.yaml", []byte("original metadata"), 0644)
@@ -2195,6 +2329,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTarWriterWriteHeaderFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files
 		builder, mocks := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -2222,6 +2358,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTarWriterWriteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files
 		builder, mocks := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -2252,6 +2390,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenFileHeaderWriteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files
 		builder, mocks := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -2287,6 +2427,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenFileContentWriteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files
 		builder, mocks := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -2322,6 +2464,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenTarWriterCloseFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with files
 		builder, mocks := setup(t)
 		builder.addFile("test.txt", []byte("content"), 0644)
@@ -2355,6 +2499,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 	})
 
 	t.Run("SuccessWithEmptyFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with no files, only metadata
 		builder, _ := setup(t)
 		metadata := []byte("name: test\nversion: v1.0.0\n")
@@ -2374,6 +2520,8 @@ func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
 }
 
 func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -2383,6 +2531,8 @@ func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
 	}
 
 	t.Run("GeneratesFilenameInCurrentDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -2397,6 +2547,8 @@ func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
 	})
 
 	t.Run("GeneratesFilenameInSpecifiedDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -2411,6 +2563,8 @@ func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
 	})
 
 	t.Run("GeneratesFilenameWithTrailingSlash", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -2425,6 +2579,8 @@ func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
 	})
 
 	t.Run("UsesExplicitFilename", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -2439,6 +2595,8 @@ func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
 	})
 
 	t.Run("UsesExplicitPathWithFilename", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder
 		builder, _ := setup(t)
 
@@ -2454,6 +2612,8 @@ func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
 }
 
 func TestArtifactBuilder_getGitProvenance(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -2463,6 +2623,8 @@ func TestArtifactBuilder_getGitProvenance(t *testing.T) {
 	}
 
 	t.Run("SuccessWithAllGitInfo", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with successful git operations
 		builder, mocks := setup(t)
 
@@ -2499,6 +2661,8 @@ func TestArtifactBuilder_getGitProvenance(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCommitSHAFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with failing commit SHA command
 		builder, mocks := setup(t)
 
@@ -2520,6 +2684,8 @@ func TestArtifactBuilder_getGitProvenance(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMissingTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where tag command fails but others succeed
 		builder, mocks := setup(t)
 
@@ -2556,6 +2722,8 @@ func TestArtifactBuilder_getGitProvenance(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMissingRemoteURL", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where remote URL command fails
 		builder, mocks := setup(t)
 
@@ -2593,6 +2761,8 @@ func TestArtifactBuilder_getGitProvenance(t *testing.T) {
 }
 
 func TestArtifactBuilder_getBuilderInfo(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -2602,6 +2772,8 @@ func TestArtifactBuilder_getBuilderInfo(t *testing.T) {
 	}
 
 	t.Run("SuccessWithUserAndEmail", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with configured git user info
 		builder, mocks := setup(t)
 
@@ -2633,6 +2805,8 @@ func TestArtifactBuilder_getBuilderInfo(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMissingUserName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where user name is not configured in git
 		builder, mocks := setup(t)
 
@@ -2662,6 +2836,8 @@ func TestArtifactBuilder_getBuilderInfo(t *testing.T) {
 	})
 
 	t.Run("SuccessWithMissingEmail", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where email is not configured
 		builder, mocks := setup(t)
 
@@ -2693,6 +2869,8 @@ func TestArtifactBuilder_getBuilderInfo(t *testing.T) {
 	})
 
 	t.Run("SuccessWithBothMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder where both user and email are not configured in git
 		builder, mocks := setup(t)
 

@@ -16,7 +16,11 @@ import (
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SetsSharedAndArtifactShims", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default shims
 		s := NewShims()
 
@@ -30,6 +34,8 @@ func TestNewShims(t *testing.T) {
 	})
 
 	t.Run("ParseReferenceForwardsOptions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default shims
 		shims := NewShims()
 
@@ -46,6 +52,8 @@ func TestNewShims(t *testing.T) {
 	})
 
 	t.Run("RemoteImageForwardsOptions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an httptest registry that records the User-Agent of inbound requests
 		var gotUA string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

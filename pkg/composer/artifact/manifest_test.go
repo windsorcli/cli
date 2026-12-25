@@ -42,7 +42,11 @@ func writeCachedTar(t *testing.T, files map[string]string) string {
 // =============================================================================
 
 func TestReadCachedBOM(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTheBOMOfTheCachedArtifact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached artifact that holds a BOM
 		dir := writeCachedTar(t, map[string]string{"metadata.yaml": "name: core\n", "./" + BOMFileName: "{\"bomFormat\":\"CycloneDX\"}"})
 
@@ -59,6 +63,8 @@ func TestReadCachedBOM(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilForAnArtifactWithNoBOM", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached artifact with no BOM
 		dir := writeCachedTar(t, map[string]string{"metadata.yaml": "name: core\n"})
 
@@ -72,6 +78,8 @@ func TestReadCachedBOM(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWithNoCachedArtifact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cache directory with no artifact.tar
 		dir := t.TempDir()
 
@@ -86,7 +94,11 @@ func TestReadCachedBOM(t *testing.T) {
 }
 
 func TestReadCachedDigest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTheCachedDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cache directory with a digest file
 		dir := t.TempDir()
 		want := "sha256:" + testImageDigestHex
@@ -107,6 +119,8 @@ func TestReadCachedDigest(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDigestForACacheWithNoDigestFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cache directory from an older CLI
 		dir := t.TempDir()
 
@@ -120,6 +134,8 @@ func TestReadCachedDigest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForAnInvalidDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a digest file that holds no valid digest
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, digestFilename), []byte("latest"), 0o600); err != nil {

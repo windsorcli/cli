@@ -14,7 +14,11 @@ import (
 // =============================================================================
 
 func TestScanTags(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReadsAnImageReferenceInYAML", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an image tag above a line that holds a full image reference
 		content := []byte("# artifact: type=image name=ghcr.io/fluxcd/source-controller\nimage: ghcr.io/fluxcd/source-controller:v1.6.0\n")
 
@@ -32,6 +36,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("ReadsAChartVersionAndRepo", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a chart tag above a version line
 		content := []byte("  # artifact: type=chart name=cert-manager repo=https://charts.jetstack.io\n  version: v1.17.0\n")
 
@@ -48,6 +54,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("ReadsHCLWithEitherCommentStyle", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two tags in HCL, one with // and one with #
 		content := []byte("variable \"a\" {\n  // artifact: type=image name=alpine/k8s\n  default = \"1.30.0\"\n}\nvariable \"b\" {\n  # artifact: type=chart name=cilium repo=oci://quay.io/cilium/charts\n  default = \"1.17.2\"\n}\n")
 
@@ -64,6 +72,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("SplitsADigestFromTheVersion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a version line with an @sha256 digest
 		content := []byte("# artifact: type=image name=ghcr.io/example/app\ntag: v2.0.0@sha256:abc123\n")
 
@@ -80,6 +90,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("SkipsCommentsAndBlankLinesBelowTheTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag followed by a comment and a blank line before the version
 		content := []byte("# artifact: type=chart name=redis repo=https://charts.example.com\n# renovate: datasource=helm depName=redis\n\nversion: \"20.6.1\" # pinned\n")
 
@@ -96,6 +108,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("BindsATrailingTagToItsOwnLine", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag at the end of a line, and a value on the line above it
 		content := []byte("other: v0.0.1\nimage: ghcr.io/fluxcd/source-controller:v1.6.0  # artifact: type=image\n")
 
@@ -112,6 +126,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("NeverBindsToALineAboveTheTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag-only comment with a value line above it and nothing below it
 		content := []byte("image: ghcr.io/example/app:v1\n# artifact: type=image name=ghcr.io/example/app\n")
 
@@ -125,6 +141,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("KeepsTheDigestOfAFullReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag with no name above a full reference with a digest
 		content := []byte("# artifact: type=image\nimage: ghcr.io/example/app:v2.0.0@sha256:abc123\n")
 
@@ -142,6 +160,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("ReadsTheNewTagOfAKustomizeImageEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomize images entry with the tag above newTag
 		content := []byte("images:\n  - name: ghcr.io/fluxcd/source-controller\n    # artifact: type=image name=ghcr.io/fluxcd/source-controller\n    newTag: v1.6.0\n")
 
@@ -158,6 +178,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("AcceptsAVersionWithASlashWhenTheTagHasAName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an image tag with a name above a version that contains a slash
 		content := []byte("# artifact: type=image name=ghcr.io/example/app\nversion: 2024/01/01\n")
 
@@ -174,6 +196,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("AcceptsADigestOnlyReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag above an image reference that has a digest and no tag
 		content := []byte("# artifact: type=image\nimage: ghcr.io/example/app@sha256:abc123\n")
 
@@ -190,6 +214,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("ReadsTheReferrersAttribute", func(t *testing.T) {
+		t.Parallel()
+
 		cases := map[string]struct {
 			attribute string
 			want      bool
@@ -200,6 +226,8 @@ func TestScanTags(t *testing.T) {
 		}
 		for name, tc := range cases {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
 				// Given an image tag with or without the referrers attribute
 				content := []byte("# artifact: type=image name=docker.elastic.co/beats/filebeat" + tc.attribute + "\nimage: docker.elastic.co/beats/filebeat:9.0.0\n")
 
@@ -218,6 +246,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("IgnoresACommentThatIsNotATag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a comment that has the word artifact and a colon, but no key=value pair
 		content := []byte("# artifact: the build output goes to dist/\nversion: v1\n")
 
@@ -231,6 +261,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("IgnoresABlockComment", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag inside a block comment
 		content := []byte("/* artifact: type=image name=ghcr.io/example/app */\nversion = \"v1\"\n")
 
@@ -244,6 +276,8 @@ func TestScanTags(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnErrorForAMalformedTag", func(t *testing.T) {
+		t.Parallel()
+
 		cases := map[string]string{
 			"UnknownType":                 "# artifact: type=binary name=tool\nversion: 1.0.0\n",
 			"ImageWithoutNameOrReference": "# artifact: type=image\ntag: v1\n",
@@ -258,6 +292,8 @@ func TestScanTags(t *testing.T) {
 		}
 		for name, content := range cases {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
 				// Given a malformed tag
 				// When the content is scanned
 				_, err := artifact.ScanTags("kustomize/x.yaml", []byte(content))
@@ -272,7 +308,11 @@ func TestScanTags(t *testing.T) {
 }
 
 func TestScanTagsDir(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReadsSourceFilesFacetsAndValuesAndSkipsTheRest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a source tree with tags in kustomize, terraform, facets, values, a bundled template and a .terraform cache
 		root := t.TempDir()
 		write := func(rel, content string) {
@@ -310,6 +350,8 @@ func TestScanTagsDir(t *testing.T) {
 	})
 
 	t.Run("ReadsTfvarsFilesWithAnUnquotedVersionAndSkipsTfvarsJSON", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a context with a tag in a .tfvars file and a tag-like line in a .tfvars.json file
 		root := t.TempDir()
 		for rel, content := range map[string]string{
@@ -338,6 +380,8 @@ func TestScanTagsDir(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoTagsForARootWithoutSourceDirectories", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty root
 		// When the root is scanned
 		tags, err := artifact.ScanTagsDir(t.TempDir())
@@ -349,6 +393,8 @@ func TestScanTagsDir(t *testing.T) {
 	})
 
 	t.Run("ReturnsAnErrorForAMalformedTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a file with a tag that has no type
 		root := t.TempDir()
 		path := filepath.Join(root, "kustomize", "x.yaml")

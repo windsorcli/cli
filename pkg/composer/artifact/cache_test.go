@@ -27,6 +27,8 @@ import (
 // =============================================================================
 
 func TestArtifactBuilder_GetCacheDir(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -36,6 +38,8 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 	}
 
 	t.Run("ReturnsOCICacheDir", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with project root
 		builder, mocks := setup(t)
 
@@ -53,6 +57,8 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 	})
 
 	t.Run("HandlesComplexRegistryPaths", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder with project root
 		builder, mocks := setup(t)
 
@@ -70,6 +76,8 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenProjectRootNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder without project root
 		builder, mocks := setup(t)
 		mocks.Runtime.ProjectRoot = ""
@@ -134,6 +142,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	}
 
 	t.Run("EmptyList", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, _ := setup(t)
 
@@ -152,6 +162,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("NonOCIReferences", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, _ := setup(t)
 
@@ -173,6 +185,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("SingleOCIReferenceSuccess", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, _ := setup(t)
 
@@ -195,6 +209,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("WritesTheManifestDigestOfThePulledArtifact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, _ := setup(t)
 
@@ -215,6 +231,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorAndLeavesNoCacheWhenTheDigestWriteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cache whose digest file cannot be created
 		builder, mocks := setup(t)
 		create := mocks.Shims.Create
@@ -239,6 +257,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenTheImageDigestFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an image whose digest cannot be computed
 		builder, mocks := setup(t)
 		mocks.Shims.ImageDigest = func(img v1.Image) (v1.Hash, error) {
@@ -255,6 +275,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("PullsFromTheMirrorAndKeepsTheUpstreamCacheKey", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mirror for registry.example.com
 		builder, mocks := setup(t)
 		setMirror(mocks, "registry.example.com", "mirror.test:5000")
@@ -283,6 +305,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("MultipleOCIReferencesDifferentArtifacts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, mocks := setup(t)
 
@@ -334,6 +358,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("MultipleOCIReferencesSameArtifact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, mocks := setup(t)
 
@@ -380,6 +406,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("ErrorParsingOCIReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks
 		builder, _ := setup(t)
 
@@ -398,6 +426,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("ErrorDownloadingArtifact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocks that fail at download
 		builder, mocks := setup(t)
 
@@ -420,6 +450,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("CachingPreventsRedundantDownloads", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocked dependencies
 		mocks := setupArtifactMocks(t)
 		builder := NewArtifactBuilder(mocks.Runtime)
@@ -507,6 +539,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("RespectsNO_CACHEEnvironmentVariable", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 
 		testTarData := createTestTarGz(t, map[string][]byte{
@@ -670,6 +704,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("DownloadsAgainWhenNO_CACHEFollowsADiskCacheHit", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a reference that the builder read from the disk cache
 		builder, mocks := setup(t)
 		downloadCount := countDownloads(t, mocks)
@@ -702,6 +738,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("UsesDiskCacheWhenAvailable", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 
 		cacheDir, err := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
@@ -744,6 +782,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("PopulatesInMemoryCacheWhenReadingFromDisk", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 
 		cacheDir, err := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
@@ -818,6 +858,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("RemovesCorruptedCacheAndFallsBackToDownloadWhenReadFileFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 
 		cacheDir, err := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
@@ -922,6 +964,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("RemovesCorruptedCacheDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 
 		cacheDir, err := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
@@ -972,6 +1016,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 
 	t.Run("CachingWorksWithMixedNewAndCachedArtifacts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an ArtifactBuilder with mocked dependencies
 		mocks := setupArtifactMocks(t)
 		builder := NewArtifactBuilder(mocks.Runtime)
@@ -1063,6 +1109,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 }
 
 func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1072,6 +1120,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 	}
 
 	t.Run("SuccessWhenModuleAlreadyExtracted", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1100,6 +1150,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 	})
 
 	t.Run("SuccessWhenExtractingModule", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1153,6 +1205,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenGetCacheDirFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		mocks.Runtime.ProjectRoot = ""
 
@@ -1167,6 +1221,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenReadFileFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1198,6 +1254,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenExtractTarEntriesFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1243,6 +1301,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenModulePathDoesNotExistInArtifact", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1298,6 +1358,8 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 // =============================================================================
 
 func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1307,6 +1369,8 @@ func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
 	}
 
 	t.Run("SuccessWhenCacheDirAndArtifactTarExist", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		cacheDir := filepath.Join(tmpDir, "cache")
@@ -1330,6 +1394,8 @@ func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCacheDirDoesNotExist", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		cacheDir := "/nonexistent/cache"
 
@@ -1348,6 +1414,8 @@ func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenArtifactTarDoesNotExist", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		cacheDir := filepath.Join(tmpDir, "cache")
@@ -1374,6 +1442,8 @@ func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenArtifactTarIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		cacheDir := filepath.Join(tmpDir, "cache")
@@ -1400,6 +1470,8 @@ func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
 }
 
 func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1409,6 +1481,8 @@ func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
 	}
 
 	t.Run("SuccessWithValidRelativePath", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 
 		result, err := builder.validateAndSanitizePath("terraform/module/main.tf")
@@ -1424,6 +1498,8 @@ func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWithPathTraversal", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 
 		_, err := builder.validateAndSanitizePath("../../etc/passwd")
@@ -1437,6 +1513,8 @@ func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWithAbsoluteUnixPath", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 
 		_, err := builder.validateAndSanitizePath("/etc/passwd")
@@ -1450,6 +1528,8 @@ func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
 	})
 
 	t.Run("ErrorWithAbsoluteWindowsPath", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 
 		_, err := builder.validateAndSanitizePath("C:\\Windows\\System32")
@@ -1463,6 +1543,8 @@ func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
 	})
 
 	t.Run("RejectsUnixAbsolutePathsOnAllPlatforms", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 
 		unixAbsolutePaths := []string{
@@ -1485,6 +1567,8 @@ func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
 }
 
 func TestArtifactBuilder_extractTarEntries(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1494,6 +1578,8 @@ func TestArtifactBuilder_extractTarEntries(t *testing.T) {
 	}
 
 	t.Run("ErrorWhenTarReaderFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 		tmpDir := t.TempDir()
 
@@ -1514,6 +1600,8 @@ func TestArtifactBuilder_extractTarEntries(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenPathInvalid", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 		tmpDir := t.TempDir()
 
@@ -1534,6 +1622,8 @@ func TestArtifactBuilder_extractTarEntries(t *testing.T) {
 	})
 
 	t.Run("ExtractsKustomizeDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		builder, _ := setup(t)
 		tmpDir := t.TempDir()
 		callCount := 0
@@ -1569,6 +1659,8 @@ func TestArtifactBuilder_extractTarEntries(t *testing.T) {
 	})
 
 	t.Run("RejectsPathTraversalUsingRelCheck", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		destDir := filepath.Join(tmpDir, "cache")
@@ -1601,6 +1693,8 @@ func TestArtifactBuilder_extractTarEntries(t *testing.T) {
 	})
 
 	t.Run("ReportsCopyErrorBeforeCloseError", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 
@@ -1632,6 +1726,8 @@ func TestArtifactBuilder_extractTarEntries(t *testing.T) {
 }
 
 func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
@@ -1641,6 +1737,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	}
 
 	t.Run("ErrorWhenProjectRootNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		builder.runtime = nil
 
@@ -1669,6 +1767,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenExtractTarEntriesFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1700,6 +1800,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCreateArtifactTarFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1732,6 +1834,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1761,6 +1865,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenWriteArtifactTarFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1793,6 +1899,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCloseArtifactTarFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1825,6 +1933,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCreateParentDirFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1861,6 +1971,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenRemoveExistingExtractionDirFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1903,6 +2015,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenRenameFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
@@ -1930,6 +2044,8 @@ func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
 	})
 
 	t.Run("ErrorWhenCleanupExistingTempDirFails", func(t *testing.T) {
+		t.Parallel()
+
 		builder, mocks := setup(t)
 		tmpDir := t.TempDir()
 		mocks.Runtime.ProjectRoot = tmpDir
