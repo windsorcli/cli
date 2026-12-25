@@ -16,7 +16,9 @@ import (
 // =============================================================================
 
 func TestParse(t *testing.T) {
+	t.Parallel()
 	t.Run("ParsesPlainKeyValuePairs", func(t *testing.T) {
+		t.Parallel()
 		// Given standard dotenv content
 		content := "HYPERV_USER=admin\nHYPERV_HOST=hyperv.local\n"
 
@@ -33,6 +35,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("SkipsCommentsBlankLinesAndMalformedLines", func(t *testing.T) {
+		t.Parallel()
 		// Given content with comments, blank lines, and a malformed line
 		content := "# a comment\n\nVALID=yes\nNOEQUALSIGN\n"
 
@@ -46,6 +49,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("TrimsWhitespaceAroundKeysAndValues", func(t *testing.T) {
+		t.Parallel()
 		// Given content with surrounding whitespace
 		content := "  SPACED_KEY  =  spaced value  \n"
 
@@ -63,7 +67,9 @@ func TestParse(t *testing.T) {
 }
 
 func TestShouldUseCache(t *testing.T) {
+	t.Parallel()
 	t.Run("TrueWhenUnset", func(t *testing.T) {
+		t.Parallel()
 		// Given NO_CACHE is unset
 		lookupEnv := func(string) (string, bool) { return "", false }
 
@@ -77,6 +83,7 @@ func TestShouldUseCache(t *testing.T) {
 	})
 
 	t.Run("TrueWhenZero", func(t *testing.T) {
+		t.Parallel()
 		// Given NO_CACHE is "0"
 		lookupEnv := func(string) (string, bool) { return "0", true }
 
@@ -90,6 +97,7 @@ func TestShouldUseCache(t *testing.T) {
 	})
 
 	t.Run("FalseWhenOne", func(t *testing.T) {
+		t.Parallel()
 		// Given NO_CACHE is "1"
 		lookupEnv := func(string) (string, bool) { return "1", true }
 
@@ -104,7 +112,9 @@ func TestShouldUseCache(t *testing.T) {
 }
 
 func TestEvaluateExpressionValue(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsEvaluatedResult", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator that resolves an expression
 		mockEval := evaluator.NewMockExpressionEvaluator()
 		mockEval.EvaluateFunc = func(expression string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
@@ -121,6 +131,7 @@ func TestEvaluateExpressionValue(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorMarkerOnEvaluationError", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator that fails
 		mockEval := evaluator.NewMockExpressionEvaluator()
 		mockEval.EvaluateFunc = func(expression string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
@@ -137,6 +148,7 @@ func TestEvaluateExpressionValue(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyStringForNilResult", func(t *testing.T) {
+		t.Parallel()
 		// Given an evaluator that resolves to nil
 		mockEval := evaluator.NewMockExpressionEvaluator()
 		mockEval.EvaluateFunc = func(expression string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
@@ -154,7 +166,9 @@ func TestEvaluateExpressionValue(t *testing.T) {
 }
 
 func TestWarnOnLoosePermissions(t *testing.T) {
+	t.Parallel()
 	t.Run("WarnsOnLoosePermissionsOnNonWindows", func(t *testing.T) {
+		t.Parallel()
 		// Given a group/world-readable file on a POSIX-like OS
 		var buf bytes.Buffer
 
@@ -168,6 +182,7 @@ func TestWarnOnLoosePermissions(t *testing.T) {
 	})
 
 	t.Run("NoWarningOnRestrictedPermissions", func(t *testing.T) {
+		t.Parallel()
 		// Given an owner-only file on a POSIX-like OS
 		var buf bytes.Buffer
 
@@ -181,6 +196,7 @@ func TestWarnOnLoosePermissions(t *testing.T) {
 	})
 
 	t.Run("NoWarningOnWindowsRegardlessOfPermissions", func(t *testing.T) {
+		t.Parallel()
 		// Given a file that would trip the check, on Windows
 		var buf bytes.Buffer
 
