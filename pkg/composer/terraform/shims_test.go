@@ -11,7 +11,11 @@ import (
 // =============================================================================
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesShimsWithDefaultImplementations", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new shims instance
 		shims := terraform.NewShims()
 
@@ -36,6 +40,8 @@ func TestNewShims(t *testing.T) {
 	})
 
 	t.Run("FilepathRelReturnsRelativePath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given real shims
 		shims := terraform.NewShims()
 

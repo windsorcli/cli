@@ -12,7 +12,11 @@ import (
 // =============================================================================
 
 func Test_writeVariable(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesVariableWithDescription", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a body and variable info with description
 		file := hclwrite.NewEmptyFile()
 		body := file.Body()
@@ -31,6 +35,8 @@ func Test_writeVariable(t *testing.T) {
 	})
 
 	t.Run("SkipsSensitiveVariable", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a body and variable info with sensitive flag
 		file := hclwrite.NewEmptyFile()
 		body := file.Body()
@@ -52,6 +58,8 @@ func Test_writeVariable(t *testing.T) {
 	})
 
 	t.Run("WritesStringWithNewlinesAsHeredoc", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a body and a string value with newlines
 		file := hclwrite.NewEmptyFile()
 		body := file.Body()
@@ -68,6 +76,8 @@ func Test_writeVariable(t *testing.T) {
 	})
 
 	t.Run("WritesMapValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a body and a map value
 		file := hclwrite.NewEmptyFile()
 		body := file.Body()
@@ -84,6 +94,8 @@ func Test_writeVariable(t *testing.T) {
 	})
 
 	t.Run("WritesSimpleValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a body and a simple value
 		file := hclwrite.NewEmptyFile()
 		body := file.Body()
@@ -101,7 +113,11 @@ func Test_writeVariable(t *testing.T) {
 }
 
 func Test_formatValue(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FormatsString", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a string value
 		value := "test"
 
@@ -115,6 +131,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsEmptyStringSlice", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty string slice
 		value := []string{}
 
@@ -128,6 +146,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsStringSlice", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a string slice
 		value := []string{"a", "b", "c"}
 
@@ -142,6 +162,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsEmptyAnySlice", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty any slice
 		value := []any{}
 
@@ -155,6 +177,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsAnySlice", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an any slice
 		value := []any{"a", 1, true}
 
@@ -168,6 +192,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsEmptyMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty map
 		value := map[string]any{}
 
@@ -181,6 +207,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a map
 		value := map[string]any{
 			"key1": "value1",
@@ -197,6 +225,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsNestedMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nested map
 		value := map[string]any{
 			"outer": map[string]any{
@@ -214,6 +244,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nil value
 		var value any = nil
 
@@ -227,6 +259,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsNumber", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a number value
 		value := 42
 
@@ -240,6 +274,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsBoolean", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a boolean value
 		value := true
 
@@ -253,6 +289,8 @@ func Test_formatValue(t *testing.T) {
 	})
 
 	t.Run("FormatsMapWithEmptyValues", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a map with empty nested values
 		value := map[string]any{
 			"empty_map":   map[string]any{},

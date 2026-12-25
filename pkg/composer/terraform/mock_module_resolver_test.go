@@ -12,7 +12,11 @@ import (
 // =============================================================================
 
 func TestMockModuleResolver_NewMockModuleResolver(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesMockModuleResolver", func(t *testing.T) {
+		t.Parallel()
+
 		// When creating a new mock module resolver
 		mock := terraform.NewMockModuleResolver()
 
@@ -24,12 +28,16 @@ func TestMockModuleResolver_NewMockModuleResolver(t *testing.T) {
 }
 
 func TestMockModuleResolver_ProcessModules(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T, fn func() error) *terraform.MockModuleResolver {
 		t.Helper()
 		return setupMockModuleResolver(t, &MockModuleResolverSetupOptions{ProcessModulesFunc: fn})
 	}
 
 	t.Run("DefaultBehavior", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock module resolver with no ProcessModulesFunc
 		mock := setup(t, nil)
 
@@ -43,6 +51,8 @@ func TestMockModuleResolver_ProcessModules(t *testing.T) {
 	})
 
 	t.Run("CustomProcessModulesFunc", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock module resolver with a custom ProcessModulesFunc
 		expectedErr := errors.New("process error")
 		mock := setup(t, func() error { return expectedErr })
