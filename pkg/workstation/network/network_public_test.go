@@ -13,6 +13,8 @@ import (
 // =============================================================================
 
 func TestNewBaseNetworkManager(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t)
 	cases := map[string]*runtime.Runtime{
 		"PanicsWhenRuntimeIsNil":       nil,
@@ -21,6 +23,8 @@ func TestNewBaseNetworkManager(t *testing.T) {
 	}
 	for name, rt := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			// Given an incomplete runtime
 			defer func() {
 				// Then the constructor panics
@@ -40,7 +44,11 @@ func TestNewBaseNetworkManager(t *testing.T) {
 // =============================================================================
 
 func TestBaseNetworkManager_Guest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ConfigureAndRevertDoNothing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base manager
 		f := newFixture(t)
 		manager := network.NewBaseNetworkManager(f.runtime)
@@ -60,7 +68,11 @@ func TestBaseNetworkManager_Guest(t *testing.T) {
 }
 
 func TestBaseNetworkManager_Probes(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ClusterNeedsNoPrivilegeOffColima", func(t *testing.T) {
+		t.Parallel()
+
 		// Given workstation runtime docker-desktop with a guest address
 		f := newFixture(t)
 		f.values["workstation.runtime"] = "docker-desktop"
@@ -80,6 +92,8 @@ func TestBaseNetworkManager_Probes(t *testing.T) {
 	})
 
 	t.Run("ClusterNeedsNoPrivilegeWithoutGuestAddress", func(t *testing.T) {
+		t.Parallel()
+
 		// Given workstation runtime colima without a guest address
 		f := newFixture(t)
 		f.values["workstation.runtime"] = "colima"
@@ -95,6 +109,8 @@ func TestBaseNetworkManager_Probes(t *testing.T) {
 	})
 
 	t.Run("DNSNeedsNoPrivilegeWithoutDomain", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a DNS address without a DNS domain
 		f := newFixture(t)
 		f.values["workstation.dns.address"] = "10.5.0.53"
@@ -110,6 +126,8 @@ func TestBaseNetworkManager_Probes(t *testing.T) {
 	})
 
 	t.Run("DNSNeedsNoPrivilegeWithoutResolverIP", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a DNS domain on colima without a DNS address
 		f := newFixture(t)
 		f.values["dns.domain"] = "local.test"
@@ -127,7 +145,11 @@ func TestBaseNetworkManager_Probes(t *testing.T) {
 }
 
 func TestBaseNetworkManager_ConfigureDNS(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsHintWhenDomainIsNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no DNS domain
 		f := newFixture(t)
 		manager := network.NewBaseNetworkManager(f.runtime)
@@ -146,6 +168,8 @@ func TestBaseNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("ReturnsHintWhenAddressIsNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a DNS domain on colima without a DNS address
 		f := newFixture(t)
 		f.values["dns.domain"] = "local.test"
@@ -163,6 +187,8 @@ func TestBaseNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("RejectsADomainThatEscapesItsDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a DNS domain with an empty label
 		f := newFixture(t)
 		f.values["dns.domain"] = ".."

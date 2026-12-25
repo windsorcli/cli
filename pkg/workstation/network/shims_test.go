@@ -7,7 +7,11 @@ import (
 )
 
 func TestUtils(t *testing.T) {
+	t.Parallel()
+
 	t.Run("TestInterfaces", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real network interface provider
 		provider := &network.RealNetworkInterfaceProvider{}
 
@@ -26,6 +30,8 @@ func TestUtils(t *testing.T) {
 	})
 
 	t.Run("TestInterfaceAddrs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real network interface provider
 		provider := &network.RealNetworkInterfaceProvider{}
 
@@ -50,7 +56,11 @@ func TestUtils(t *testing.T) {
 }
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
+
 	t.Run("InitializesNetworkShims", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a new shims instance
 		shims := network.NewShims()
 

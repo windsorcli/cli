@@ -12,7 +12,11 @@ import (
 // =============================================================================
 
 func TestMockNetworkManager_ConfigureHostRoute(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock network manager with successful host route configuration
 		mockManager := network.NewMockNetworkManager()
 		mockManager.ConfigureHostRouteFunc = func() error {
@@ -29,6 +33,8 @@ func TestMockNetworkManager_ConfigureHostRoute(t *testing.T) {
 	})
 
 	t.Run("NoFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock network manager with no host route configuration function
 		mockManager := network.NewMockNetworkManager()
 
@@ -43,7 +49,11 @@ func TestMockNetworkManager_ConfigureHostRoute(t *testing.T) {
 }
 
 func TestMockNetworkManager_ConfigureGuest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock network manager with successful guest configuration
 		mockManager := network.NewMockNetworkManager()
 		mockManager.ConfigureGuestFunc = func() error {
@@ -60,6 +70,8 @@ func TestMockNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 
 	t.Run("NoFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock network manager with no guest configuration function
 		mockManager := network.NewMockNetworkManager()
 
@@ -74,7 +86,11 @@ func TestMockNetworkManager_ConfigureGuest(t *testing.T) {
 }
 
 func TestMockNetworkManager_ConfigureDNS(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock network manager with successful DNS configuration
 		mockManager := network.NewMockNetworkManager()
 		mockManager.ConfigureDNSFunc = func() error {
@@ -91,6 +107,8 @@ func TestMockNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("NoFuncSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mock network manager with no DNS configuration function
 		mockManager := network.NewMockNetworkManager()
 

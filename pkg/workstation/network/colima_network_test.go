@@ -335,6 +335,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 }
 
 func TestIsExitCode(t *testing.T) {
+	t.Parallel()
+
 	exitCmd := func(code int) *exec.Cmd {
 		if runtime.GOOS == "windows" {
 			return exec.Command("cmd", "/c", fmt.Sprintf("exit %d", code))
@@ -343,12 +345,16 @@ func TestIsExitCode(t *testing.T) {
 	}
 
 	t.Run("NilError", func(t *testing.T) {
+		t.Parallel()
+
 		if isExitCode(nil, 1) {
 			t.Error("expected false for nil error")
 		}
 	})
 
 	t.Run("NonExitError", func(t *testing.T) {
+		t.Parallel()
+
 		err := fmt.Errorf("some other error")
 		if isExitCode(err, 1) {
 			t.Error("expected false for non-ExitError")
@@ -356,6 +362,8 @@ func TestIsExitCode(t *testing.T) {
 	})
 
 	t.Run("ExitCode1", func(t *testing.T) {
+		t.Parallel()
+
 		cmd := exitCmd(1)
 		err := cmd.Run()
 		if err == nil {
@@ -370,6 +378,8 @@ func TestIsExitCode(t *testing.T) {
 	})
 
 	t.Run("ExitCode2", func(t *testing.T) {
+		t.Parallel()
+
 		cmd := exitCmd(2)
 		err := cmd.Run()
 		if err == nil {
@@ -384,6 +394,8 @@ func TestIsExitCode(t *testing.T) {
 	})
 
 	t.Run("WrappedExitError", func(t *testing.T) {
+		t.Parallel()
+
 		cmd := exitCmd(1)
 		err := cmd.Run()
 		if err == nil {

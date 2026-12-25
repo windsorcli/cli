@@ -35,7 +35,11 @@ func setupColimaNetwork(t *testing.T, bridges string) (*fixture, *network.Colima
 // =============================================================================
 
 func TestNewColimaNetworkManager(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PanicsWhenRuntimeIsNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no runtime
 		f := newFixture(t)
 		defer func() {
@@ -50,6 +54,8 @@ func TestNewColimaNetworkManager(t *testing.T) {
 	})
 
 	t.Run("PanicsWhenProviderIsNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no interface provider
 		f := newFixture(t)
 		defer func() {
@@ -69,7 +75,11 @@ func TestNewColimaNetworkManager(t *testing.T) {
 // =============================================================================
 
 func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DoesNothingWithoutGuestAddress", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no guest address
 		f, manager := setupColimaNetwork(t, "br-abc\n")
 		delete(f.values, "workstation.address")
@@ -84,6 +94,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 
 	t.Run("ForwardsHostTrafficToTheDockerBridge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM with the Docker bridge br-abc and no forwarding rule
 		f, manager := setupColimaNetwork(t, "eth0\ncol0\nbr-abc\n")
 		record := f.shell.ExecSilentWithTimeoutFunc
@@ -112,6 +124,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 
 	t.Run("KeepsAnExistingRule", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM where the forwarding rule exists
 		f, manager := setupColimaNetwork(t, "br-abc\n")
 
@@ -128,6 +142,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWithoutDockerBridge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM without a Docker bridge
 		_, manager := setupColimaNetwork(t, "eth0\ncol0\n")
 
@@ -141,6 +157,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenHostIPIsNotInTheGuestSubnet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a guest address outside every host subnet
 		f, manager := setupColimaNetwork(t, "br-abc\n")
 		f.values["workstation.address"] = "172.30.0.2"
@@ -155,6 +173,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 
 	t.Run("SetsTheIncusGatewayOnIncus", func(t *testing.T) {
+		t.Parallel()
+
 		// Given platform incus and the CIDR 10.20.0.0/24
 		f, manager := setupColimaNetwork(t, "")
 		f.values["platform"] = "incus"
@@ -177,7 +197,11 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 }
 
 func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
+	t.Parallel()
+
 	t.Run("IsFalseWhenTheVMHasNoDockerBridge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM with no br- interface, as on a first run
 		_, manager := setupColimaNetwork(t, "lo\neth0\ncol0\ndocker0\n")
 
@@ -191,6 +215,8 @@ func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
 	})
 
 	t.Run("IsTrueWhenTheVMHasADockerBridge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM with the Docker bridge br-abc
 		_, manager := setupColimaNetwork(t, "lo\nbr-abc\n")
 
@@ -204,6 +230,8 @@ func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
 	})
 
 	t.Run("IsTrueWhenTheProbeFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM that does not answer
 		f, manager := setupColimaNetwork(t, "")
 		f.shell.ExecSilentWithTimeoutFunc = func(string, []string, time.Duration) (string, error) {
@@ -221,7 +249,11 @@ func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
 }
 
 func TestColimaNetworkManager_RevertGuest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenTheVMIsGone", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM that does not answer
 		f, manager := setupColimaNetwork(t, "")
 		f.shell.ExecSilentWithTimeoutFunc = func(string, []string, time.Duration) (string, error) {
@@ -238,6 +270,8 @@ func TestColimaNetworkManager_RevertGuest(t *testing.T) {
 	})
 
 	t.Run("DeletesTheRuleForTheDockerBridge", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a VM with the Docker bridge br-abc
 		f, manager := setupColimaNetwork(t, "br-abc\n")
 
@@ -254,6 +288,8 @@ func TestColimaNetworkManager_RevertGuest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenDeleteFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a rule delete that fails with an error that is not exit code 1
 		f, manager := setupColimaNetwork(t, "br-abc\n")
 		record := f.shell.ExecSilentWithTimeoutFunc

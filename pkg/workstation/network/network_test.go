@@ -200,7 +200,11 @@ contexts:
 // =============================================================================
 
 func TestNetworkManager_NewNetworkManager(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a runtime
 		rt := &runtime.Runtime{
 			ConfigHandler: config.NewMockConfigHandler(),
@@ -427,7 +431,11 @@ func TestNetworkManager_NeedsPrivilegeForDNS(t *testing.T) {
 // =============================================================================
 
 func TestValidateDomain(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AcceptsRFC1123LabelCharsetDomains", func(t *testing.T) {
+		t.Parallel()
+
 		// Given domains using only RFC 1123 label characters (letters, digits, hyphen, dot)
 		cases := []string{"example.com", "local.test", "dev.example.io", "a", "x-y-z.com", "12345.test", "a-b.c-d.e"}
 
@@ -441,6 +449,8 @@ func TestValidateDomain(t *testing.T) {
 	})
 
 	t.Run("RejectsEmptyLabels", func(t *testing.T) {
+		t.Parallel()
+
 		// Given domains whose character set is allowlisted but whose dot structure produces empty
 		// labels — dot-only strings collapse to a parent-directory traversal when interpolated
 		// into a filesystem path (e.g. /etc/resolver/.. resolves to /etc/ on darwin).
@@ -470,6 +480,8 @@ func TestValidateDomain(t *testing.T) {
 	})
 
 	t.Run("RejectsCharactersOutsideAllowlist", func(t *testing.T) {
+		t.Parallel()
+
 		// Given domains containing characters that would let configuration escape downstream
 		// interpolation contexts — filesystem paths, PowerShell single-quoted strings, shell command lines
 		cases := []string{
@@ -505,7 +517,11 @@ func TestValidateDomain(t *testing.T) {
 }
 
 func TestValidateCIDR(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AcceptsValidCIDRsAndReturnsCanonicalForm", func(t *testing.T) {
+		t.Parallel()
+
 		// Given well-formed CIDRs (some intentionally non-canonical to verify normalization)
 		cases := map[string]string{
 			"192.168.5.0/24":  "192.168.5.0/24",
@@ -527,6 +543,8 @@ func TestValidateCIDR(t *testing.T) {
 	})
 
 	t.Run("RejectsInputsWithShellMetacharacters", func(t *testing.T) {
+		t.Parallel()
+
 		// Given strings shaped to escape PowerShell -Command or sh -c context
 		cases := []string{
 			"",
@@ -549,7 +567,11 @@ func TestValidateCIDR(t *testing.T) {
 }
 
 func TestValidateIPAddress(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AcceptsValidIPv4AndIPv6", func(t *testing.T) {
+		t.Parallel()
+
 		cases := map[string]string{
 			"192.168.5.10": "192.168.5.10",
 			"10.5.0.2":     "10.5.0.2",
@@ -569,6 +591,8 @@ func TestValidateIPAddress(t *testing.T) {
 	})
 
 	t.Run("RejectsInputsWithShellMetacharacters", func(t *testing.T) {
+		t.Parallel()
+
 		cases := []string{
 			"",
 			"not-an-ip",
@@ -588,7 +612,11 @@ func TestValidateIPAddress(t *testing.T) {
 }
 
 func TestValidateBridgeInterface(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AcceptsWellFormedDockerBridgeNames", func(t *testing.T) {
+		t.Parallel()
+
 		// Given names matching Docker's br-<12-hex> shape and the broader kernel-allowed alphabet
 		cases := []string{
 			"br-1234567890ab", // canonical docker bridge
@@ -610,6 +638,8 @@ func TestValidateBridgeInterface(t *testing.T) {
 	})
 
 	t.Run("RejectsShellMetaAndOutOfShapeNames", func(t *testing.T) {
+		t.Parallel()
+
 		// Given inputs that either miss the br- prefix, exceed IFNAMSIZ, or carry characters
 		// that would alter sh -c parsing if interpolated. The kernel would already reject most
 		// of these, but the allowlist runs before any kernel call.
