@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/windsorcli/cli/internal/werror"
@@ -35,7 +36,9 @@ func setupSopsMocks(t *testing.T) *SopsProvider {
 // =============================================================================
 
 func TestSopsProvider_LoadSecrets(t *testing.T) {
+	t.Parallel()
 	t.Run("LoadsAndFlattensNestedYAML", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		if err := p.LoadSecrets(); err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -52,23 +55,25 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("IdempotentWhenAlreadyUnlocked", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
-		decryptCalls := 0
+		var decryptCalls atomic.Int32
 		p.shims.DecryptFile = func(_ string, _ string) ([]byte, error) {
-			decryptCalls++
+			decryptCalls.Add(1)
 			return []byte("k: v\n"), nil
 		}
 
 		_ = p.LoadSecrets()
-		decryptCalls = 0
+		decryptCalls.Store(0)
 		_ = p.LoadSecrets()
 
-		if decryptCalls != 0 {
+		if decryptCalls.Load() != 0 {
 			t.Error("expected no DecryptFile calls on second LoadSecrets")
 		}
 	})
 
 	t.Run("ReturnsNilWhenNoFilesExist", func(t *testing.T) {
+		t.Parallel()
 		p := NewSopsProvider("/no/files")
 		p.shims.Stat = func(_ string) (os.FileInfo, error) {
 			return nil, os.ErrNotExist
@@ -83,6 +88,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("MergesMultipleFilesWithLaterOverriding", func(t *testing.T) {
+		t.Parallel()
 		p := NewSopsProvider("/multi")
 		var mu sync.Mutex
 		calls := 0
@@ -117,6 +123,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("ReturnsDecryptError", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		p.shims.DecryptFile = func(_ string, _ string) ([]byte, error) {
 			return nil, fmt.Errorf("decryption failed")
@@ -132,6 +139,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("RefusesSecretsYamlThatFailsToDecrypt", func(t *testing.T) {
+		t.Parallel()
 		p := NewSopsProvider("/valid/config/path")
 		p.shims.Stat = func(name string) (os.FileInfo, error) {
 			if filepath.Base(name) == secretsFileNameYaml {
@@ -156,6 +164,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("RefusesSecretsYmlThatFailsToDecrypt", func(t *testing.T) {
+		t.Parallel()
 		p := NewSopsProvider("/valid/config/path")
 		p.shims.Stat = func(name string) (os.FileInfo, error) {
 			if filepath.Base(name) == secretsFileNameYml {
@@ -180,6 +189,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("LoadsSecretsYamlThatDecryptsSuccessfully", func(t *testing.T) {
+		t.Parallel()
 		// A secrets.yaml that IS genuinely SOPS-encrypted (misnamed relative to the
 		// secrets.enc.yaml convention) should still load, since content decides, not the name.
 		p := NewSopsProvider("/valid/config/path")
@@ -205,6 +215,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 	})
 
 	t.Run("ReturnsYAMLParseError", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		// Override YamlUnmarshal to simulate a parse error
 		p.shims.YamlUnmarshal = func(data []byte, v any) error {
@@ -223,7 +234,9 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 // =============================================================================
 
 func TestSopsProvider_Resolve(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsUnhandledForNonSopsVault", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		_, handled, err := p.Resolve(SecretRef{Vault: "op", Item: "item"})
 		if err != nil || handled {
@@ -232,6 +245,7 @@ func TestSopsProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsMaskedWhenLocked", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		// do NOT call LoadSecrets → stays locked
 		value, handled, err := p.Resolve(SecretRef{Vault: "sops", Item: "key"})
@@ -247,6 +261,7 @@ func TestSopsProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ResolvesSimpleKey", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		_ = p.LoadSecrets()
 
@@ -257,6 +272,7 @@ func TestSopsProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ResolvesItemDotField", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		_ = p.LoadSecrets()
 
@@ -267,6 +283,7 @@ func TestSopsProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForMissingKey", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		_ = p.LoadSecrets()
 
@@ -277,6 +294,7 @@ func TestSopsProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("CaseInsensitiveVaultMatch", func(t *testing.T) {
+		t.Parallel()
 		p := setupSopsMocks(t)
 		_ = p.LoadSecrets()
 

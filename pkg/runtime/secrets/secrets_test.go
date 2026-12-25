@@ -24,7 +24,9 @@ func setupSecretsTestMocks(t *testing.T) *shell.MockShell {
 // =============================================================================
 
 func TestNewResolver(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		r := secrets.NewResolver([]secrets.Provider{}, sh)
 		if r == nil {
@@ -38,7 +40,9 @@ func TestNewResolver(t *testing.T) {
 // =============================================================================
 
 func TestDeferredError(t *testing.T) {
+	t.Parallel()
 	t.Run("ErrorWithMessage", func(t *testing.T) {
+		t.Parallel()
 		err := &secrets.DeferredError{Expression: "secret(\"v\",\"i\",\"f\")", Message: "custom message"}
 		if err.Error() != "custom message" {
 			t.Errorf("expected %q, got %q", "custom message", err.Error())
@@ -46,6 +50,7 @@ func TestDeferredError(t *testing.T) {
 	})
 
 	t.Run("ErrorWithoutMessage", func(t *testing.T) {
+		t.Parallel()
 		err := &secrets.DeferredError{Expression: "secret(\"v\",\"i\",\"f\")"}
 		want := "deferred expression: secret(\"v\",\"i\",\"f\")"
 		if err.Error() != want {
@@ -55,7 +60,9 @@ func TestDeferredError(t *testing.T) {
 }
 
 func TestResolver_Resolve(t *testing.T) {
+	t.Parallel()
 	t.Run("DispatchesToMatchingProvider", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		var registered string
 		sh.RegisterResolvedSecretFunc = func(secret string) {
@@ -85,6 +92,7 @@ func TestResolver_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenNoProviderHandles", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		r := secrets.NewResolver([]secrets.Provider{secrets.NewMockProvider()}, sh)
 
@@ -101,6 +109,7 @@ func TestResolver_Resolve(t *testing.T) {
 	})
 
 	t.Run("PropagatesProviderError", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		p := &secrets.MockProvider{
 			ResolveFunc: func(ref secrets.SecretRef) (string, bool, error) {
@@ -116,6 +125,7 @@ func TestResolver_Resolve(t *testing.T) {
 	})
 
 	t.Run("SkipsUnhandledProviders", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		unhandled := &secrets.MockProvider{
 			ResolveFunc: func(ref secrets.SecretRef) (string, bool, error) {
@@ -139,6 +149,7 @@ func TestResolver_Resolve(t *testing.T) {
 	})
 
 	t.Run("NilShellDoesNotPanic", func(t *testing.T) {
+		t.Parallel()
 		p := &secrets.MockProvider{
 			ResolveFunc: func(ref secrets.SecretRef) (string, bool, error) {
 				return "val", true, nil
@@ -153,7 +164,9 @@ func TestResolver_Resolve(t *testing.T) {
 }
 
 func TestResolver_EvaluateHelper(t *testing.T) {
+	t.Parallel()
 	t.Run("ReturnsDeferredErrorWhenNotDeferred", func(t *testing.T) {
+		t.Parallel()
 		r := secrets.NewResolver([]secrets.Provider{}, nil)
 		result, err := r.EvaluateHelper([]any{"vault", "item", "field"}, false)
 		if result != nil {
@@ -169,6 +182,7 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 	})
 
 	t.Run("ResolvesWhenDeferred", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		p := &secrets.MockProvider{
 			ResolveFunc: func(ref secrets.SecretRef) (string, bool, error) {
@@ -187,6 +201,7 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 	})
 
 	t.Run("ResolvesTwoArgumentFormWithEmptyField", func(t *testing.T) {
+		t.Parallel()
 		sh := setupSecretsTestMocks(t)
 		var got secrets.SecretRef
 		p := &secrets.MockProvider{
@@ -210,6 +225,7 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForTooManyParams", func(t *testing.T) {
+		t.Parallel()
 		r := secrets.NewResolver([]secrets.Provider{}, nil)
 		_, err := r.EvaluateHelper([]any{"vault", "item", "field", "extra"}, true)
 		if err == nil {
@@ -218,6 +234,7 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForBadParams", func(t *testing.T) {
+		t.Parallel()
 		r := secrets.NewResolver([]secrets.Provider{}, nil)
 		_, err := r.EvaluateHelper([]any{"only-one"}, true)
 		if err == nil {
@@ -226,6 +243,7 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForNonStringParams", func(t *testing.T) {
+		t.Parallel()
 		r := secrets.NewResolver([]secrets.Provider{}, nil)
 		_, err := r.EvaluateHelper([]any{123, "item", "field"}, true)
 		if err == nil {
@@ -235,7 +253,9 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 }
 
 func TestResolver_LoadAll(t *testing.T) {
+	t.Parallel()
 	t.Run("CallsLoadSecretsOnAllProviders", func(t *testing.T) {
+		t.Parallel()
 		calls := 0
 		p1 := &secrets.MockProvider{LoadSecretsFunc: func() error { calls++; return nil }}
 		p2 := &secrets.MockProvider{LoadSecretsFunc: func() error { calls++; return nil }}
@@ -250,6 +270,7 @@ func TestResolver_LoadAll(t *testing.T) {
 	})
 
 	t.Run("ReturnsFirstError", func(t *testing.T) {
+		t.Parallel()
 		p := &secrets.MockProvider{LoadSecretsFunc: func() error { return fmt.Errorf("load error") }}
 		r := secrets.NewResolver([]secrets.Provider{p}, nil)
 		if err := r.LoadAll(); err == nil || !strings.Contains(err.Error(), "load error") {
@@ -259,6 +280,7 @@ func TestResolver_LoadAll(t *testing.T) {
 }
 
 func TestNormalizeExpression(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input    string
 		wantOut  string
@@ -292,6 +314,7 @@ func TestNormalizeExpression(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
 			out, ok := secrets.NormalizeExpression(tc.input)
 			if ok != tc.wantBool {
 				t.Errorf("NormalizeExpression(%q) ok=%v, want %v", tc.input, ok, tc.wantBool)
@@ -304,6 +327,7 @@ func TestNormalizeExpression(t *testing.T) {
 }
 
 func TestNormalizeLegacyBraces(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input string
 		want  string
@@ -318,6 +342,7 @@ func TestNormalizeLegacyBraces(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
 			got := secrets.NormalizeLegacyBraces(tc.input)
 			if got != tc.want {
 				t.Errorf("NormalizeLegacyBraces(%q) = %q, want %q", tc.input, got, tc.want)
@@ -327,6 +352,7 @@ func TestNormalizeLegacyBraces(t *testing.T) {
 }
 
 func TestIsCacheable(t *testing.T) {
+	t.Parallel()
 	cacheableInputs := []string{
 		`secret("vault", "item", "field")`,
 		`secret("sops", "database.password")`,
@@ -371,7 +397,9 @@ func isType(err error, target any) bool {
 }
 
 func TestMockProvider(t *testing.T) {
+	t.Parallel()
 	t.Run("LoadSecretsDefaultsToNil", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewMockProvider()
 		if err := p.LoadSecrets(); err != nil {
 			t.Errorf("expected nil, got %v", err)
@@ -379,6 +407,7 @@ func TestMockProvider(t *testing.T) {
 	})
 
 	t.Run("ResolveDefaultsToUnhandled", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewMockProvider()
 		_, handled, err := p.Resolve(secrets.SecretRef{Vault: "any"})
 		if err != nil || handled {
@@ -387,6 +416,7 @@ func TestMockProvider(t *testing.T) {
 	})
 
 	t.Run("LoadSecretsFuncCalled", func(t *testing.T) {
+		t.Parallel()
 		called := false
 		p := &secrets.MockProvider{LoadSecretsFunc: func() error { called = true; return nil }}
 		_ = p.LoadSecrets()
@@ -396,6 +426,7 @@ func TestMockProvider(t *testing.T) {
 	})
 
 	t.Run("ResolveFuncCalled", func(t *testing.T) {
+		t.Parallel()
 		p := &secrets.MockProvider{
 			ResolveFunc: func(ref secrets.SecretRef) (string, bool, error) {
 				return "val", true, nil

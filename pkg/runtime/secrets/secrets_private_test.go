@@ -9,6 +9,7 @@ import (
 // =============================================================================
 
 func TestIsSecretExpression(t *testing.T) {
+	t.Parallel()
 	trueInputs := []string{
 		"secret.op.vault.item.field",
 		"secrets.sops.key",
@@ -36,6 +37,7 @@ func TestIsSecretExpression(t *testing.T) {
 }
 
 func TestParseKeys(t *testing.T) {
+	t.Parallel()
 	f := func(input string, expected []string) {
 		t.Helper()
 		keys := parseKeys(input)

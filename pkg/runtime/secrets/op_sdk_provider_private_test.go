@@ -22,6 +22,7 @@ func resetGlobalClient() {
 // =============================================================================
 
 func TestNewOnePasswordSDKProvider(t *testing.T) {
+	t.Parallel()
 	vault := OnePasswordVault{ID: "sdk-vault", Name: "SDK Vault"}
 	p := NewOnePasswordSDKProvider(vault)
 	if p == nil {
@@ -43,6 +44,7 @@ func TestOnePasswordSDKProvider_Resolve(t *testing.T) {
 	vault := OnePasswordVault{ID: "sdk-vault", Name: "SDK Vault"}
 
 	t.Run("ReturnsUnhandledForDifferentVault", func(t *testing.T) {
+		t.Parallel()
 		p := NewOnePasswordSDKProvider(vault)
 		_, handled, err := p.Resolve(SecretRef{Vault: "other", Item: "item", Field: "field"})
 		if err != nil || handled {
@@ -51,6 +53,7 @@ func TestOnePasswordSDKProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsMaskedWhenLocked", func(t *testing.T) {
+		t.Parallel()
 		p := NewOnePasswordSDKProvider(vault)
 		value, handled, err := p.Resolve(SecretRef{Vault: "sdk-vault", Item: "item", Field: "password"})
 		if err != nil || !handled || value != "********" {
@@ -59,6 +62,7 @@ func TestOnePasswordSDKProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenFieldEmpty", func(t *testing.T) {
+		t.Parallel()
 		p := NewOnePasswordSDKProvider(vault)
 		p.unlocked = true
 		_, handled, err := p.Resolve(SecretRef{Vault: "sdk-vault", Item: "item", Field: ""})
@@ -232,6 +236,7 @@ func TestOnePasswordSDKProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("InterfaceCompliance", func(t *testing.T) {
+		t.Parallel()
 		var _ Provider = NewOnePasswordSDKProvider(vault)
 	})
 }

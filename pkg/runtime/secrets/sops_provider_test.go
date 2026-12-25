@@ -11,6 +11,7 @@ import (
 // =============================================================================
 
 func TestNewSopsProvider(t *testing.T) {
+	t.Parallel()
 	p := secrets.NewSopsProvider("/config/path")
 	if p == nil {
 		t.Fatal("expected provider, got nil")

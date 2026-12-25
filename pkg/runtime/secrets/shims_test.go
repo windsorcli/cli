@@ -9,7 +9,9 @@ import (
 )
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
 	t.Run("InitializesAllShims", func(t *testing.T) {
+		t.Parallel()
 		shims := secrets.NewShims()
 
 		// Test Stat shim
@@ -39,6 +41,7 @@ func TestNewShims(t *testing.T) {
 	})
 
 	t.Run("ResolveSecretHandlesNilClient", func(t *testing.T) {
+		t.Parallel()
 		shims := secrets.NewShims()
 
 		// Test ResolveSecret with nil client
@@ -52,6 +55,7 @@ func TestNewShims(t *testing.T) {
 	})
 
 	t.Run("StatUsesOsStat", func(t *testing.T) {
+		t.Parallel()
 		shims := secrets.NewShims()
 
 		// Test that Stat uses os.Stat

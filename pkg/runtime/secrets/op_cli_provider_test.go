@@ -15,6 +15,7 @@ import (
 // =============================================================================
 
 func TestOnePasswordCLIProvider_LoadSecrets(t *testing.T) {
+	t.Parallel()
 	p := secrets.NewOnePasswordCLIProvider(secrets.OnePasswordVault{ID: "v"})
 	if err := p.LoadSecrets(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -29,9 +30,11 @@ func TestOnePasswordCLIProvider_LoadSecrets(t *testing.T) {
 // =============================================================================
 
 func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
+	t.Parallel()
 	vault := secrets.OnePasswordVault{ID: "my-vault", Name: "My Vault", URL: "my.1p.com"}
 
 	t.Run("ReturnsUnhandledForDifferentVault", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		_, handled, err := p.Resolve(secrets.SecretRef{Vault: "other-vault", Item: "item", Field: "field"})
 		if err != nil || handled {
@@ -40,6 +43,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsMaskedWhenLocked", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		// not unlocked
 		value, handled, err := p.Resolve(secrets.SecretRef{Vault: "my-vault", Item: "item", Field: "password"})
@@ -49,6 +53,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenFieldEmpty", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
 		_, handled, err := p.Resolve(secrets.SecretRef{Vault: "my-vault", Item: "item", Field: ""})
@@ -58,6 +63,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ResolvesSuccessfully", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
 
@@ -75,6 +81,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("PropagatesCommandError", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
 
@@ -97,6 +104,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("PlacesItemAfterEndOfOptionsGuard", func(t *testing.T) {
+		t.Parallel()
 		// A config-controlled item name starting with "-" must be parsed as the operand op
 		// expects, not as an op flag (argument injection).
 		p := secrets.NewOnePasswordCLIProvider(vault)
@@ -121,6 +129,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("TrimsWhitespaceFromValue", func(t *testing.T) {
+		t.Parallel()
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
 
@@ -136,6 +145,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("RequestsJSONOutput", func(t *testing.T) {
+		t.Parallel()
 		// Given a provider that records the op argv
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
@@ -165,6 +175,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsMultiLineValueRaw", func(t *testing.T) {
+		t.Parallel()
 		// Given op returns a multi-line SSH private key as JSON
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
@@ -185,6 +196,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsValueWithEmbeddedQuoteRaw", func(t *testing.T) {
+		t.Parallel()
 		// Given op returns a value that holds double quotes
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
@@ -204,6 +216,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsSingleFieldFromArray", func(t *testing.T) {
+		t.Parallel()
 		// Given op returns the field as a one-element JSON array
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
@@ -223,6 +236,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenArrayHoldsSeveralFields", func(t *testing.T) {
+		t.Parallel()
 		// Given op returns two fields
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
@@ -242,6 +256,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenOutputIsNotJSON", func(t *testing.T) {
+		t.Parallel()
 		// Given op prints output that is not JSON
 		p := secrets.NewOnePasswordCLIProvider(vault)
 		p.SetUnlocked(true)
@@ -261,6 +276,7 @@ func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	})
 
 	t.Run("InterfaceCompliance", func(t *testing.T) {
+		t.Parallel()
 		var _ secrets.Provider = secrets.NewOnePasswordCLIProvider(vault)
 	})
 }

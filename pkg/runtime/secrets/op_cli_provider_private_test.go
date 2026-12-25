@@ -9,6 +9,7 @@ import (
 // =============================================================================
 
 func TestNewOnePasswordCLIProvider(t *testing.T) {
+	t.Parallel()
 	vault := OnePasswordVault{ID: "vault-id", Name: "My Vault", URL: "my.1p.com"}
 	p := NewOnePasswordCLIProvider(vault)
 	if p == nil {
