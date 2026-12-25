@@ -153,6 +153,7 @@ func TestToolsManager_checkAWSBinary(t *testing.T) {
 
 func Test_awsContextEnv(t *testing.T) {
 	t.Run("GlobalModeWithoutContextOrProfileReturnsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a tools manager in global mode with no aws.profile override AND no context
 		// name. This degenerate state is only reachable through a configHandler that
 		// returns "" from GetContext — the production handler always falls back to "local",
@@ -252,6 +253,7 @@ func Test_awsContextEnv(t *testing.T) {
 	})
 
 	t.Run("ProjectModeEmitsAWSProfileWhenContextHasProfile", func(t *testing.T) {
+		t.Parallel()
 		// Given a project-mode context whose .aws/config defines [profile local]
 		root := t.TempDir()
 		awsDir := filepath.Join(root, ".aws")
@@ -289,6 +291,7 @@ func Test_awsContextEnv(t *testing.T) {
 	})
 
 	t.Run("ProjectModeOmitsAWSProfileWhenContextHasNoProfile", func(t *testing.T) {
+		t.Parallel()
 		// Given a project-mode context with no .aws/ files written yet — the
 		// operator has not run `aws configure` here. Path X must still emit the
 		// file paths (write redirection) but suppress AWS_PROFILE so the SDK's
@@ -377,6 +380,7 @@ sso_account_id = 123456789012
 }
 
 func Test_detectAWSProfileState(t *testing.T) {
+	t.Parallel()
 	withReadFile := func(t *testing.T, contents string, readErr error) *BaseToolsManager {
 		t.Helper()
 		shims := NewShims()
@@ -390,6 +394,7 @@ func Test_detectAWSProfileState(t *testing.T) {
 	}
 
 	t.Run("NoFileReturnsNone", func(t *testing.T) {
+		t.Parallel()
 		toolsManager := withReadFile(t, "", os.ErrNotExist)
 		if got := toolsManager.detectAWSProfileState("/irrelevant", "prod"); got != awsProfileNone {
 			t.Errorf("expected awsProfileNone for missing file, got %v", got)
@@ -397,6 +402,7 @@ func Test_detectAWSProfileState(t *testing.T) {
 	})
 
 	t.Run("ProfileWithSsoSessionReturnsSSO", func(t *testing.T) {
+		t.Parallel()
 		toolsManager := withReadFile(t, `
 [profile prod]
 sso_session = company
@@ -410,6 +416,7 @@ region = us-east-1
 	})
 
 	t.Run("ProfileWithSsoStartUrlAloneReturnsSSO", func(t *testing.T) {
+		t.Parallel()
 		// Legacy SSO profile form (pre-IAM-Identity-Center-sessions) uses sso_start_url
 		// directly on the profile. detectAWSProfileState treats that as SSO too so expired
 		// tokens route to the sso-login hint.
@@ -425,6 +432,7 @@ sso_account_id = 123456789012
 	})
 
 	t.Run("ProfileWithAccessKeysReturnsKeys", func(t *testing.T) {
+		t.Parallel()
 		toolsManager := withReadFile(t, `
 [profile prod]
 aws_access_key_id = AKIATEST
@@ -437,6 +445,7 @@ region = us-west-2
 	})
 
 	t.Run("MissingProfileReturnsNone", func(t *testing.T) {
+		t.Parallel()
 		// Config file has sections for other profiles but nothing for `prod`.
 		toolsManager := withReadFile(t, `
 [profile dev]
@@ -448,6 +457,7 @@ aws_access_key_id = AKIADEV
 	})
 
 	t.Run("DefaultProfileUsesDefaultHeader", func(t *testing.T) {
+		t.Parallel()
 		// [default] uses a different header form than [profile <name>]; detection must
 		// route to the bare header when the profile name is literally "default".
 		toolsManager := withReadFile(t, `
@@ -460,6 +470,7 @@ aws_access_key_id = AKIADEFAULT
 	})
 
 	t.Run("CommentsAndBlankLinesIgnored", func(t *testing.T) {
+		t.Parallel()
 		toolsManager := withReadFile(t, `
 # header comment
 [profile prod]

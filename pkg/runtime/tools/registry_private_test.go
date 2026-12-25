@@ -17,7 +17,9 @@ import (
 // falls back to a bare error so a programmer typo in a check* function still produces a
 // readable message instead of panicking.
 func TestMissingToolError(t *testing.T) {
+	t.Parallel()
 	t.Run("RegisteredKeyIncludesVendorInstallHint", func(t *testing.T) {
+		t.Parallel()
 		// Given a key that is in the registry
 		err := missingToolError("terraform")
 
@@ -37,6 +39,7 @@ func TestMissingToolError(t *testing.T) {
 	})
 
 	t.Run("RegisteredKeyOmitsThirdPartyPackageManagers", func(t *testing.T) {
+		t.Parallel()
 		// Given a key that is in the registry
 		err := missingToolError("terraform")
 
@@ -53,6 +56,7 @@ func TestMissingToolError(t *testing.T) {
 	})
 
 	t.Run("UnregisteredKeyFallsBackToBareMessage", func(t *testing.T) {
+		t.Parallel()
 		// Given a key that is NOT in the registry (simulating a programmer typo in a
 		// future check* function)
 		err := missingToolError("nonexistent-tool")
@@ -73,7 +77,9 @@ func TestMissingToolError(t *testing.T) {
 // behavior when the version extractor returned an empty string (rendered as "(unknown)"
 // rather than producing a malformed message).
 func TestOutdatedToolError(t *testing.T) {
+	t.Parallel()
 	t.Run("RegisteredKeyShowsFoundAndMinimumVersions", func(t *testing.T) {
+		t.Parallel()
 		// Given a registered key and a found version below minimum
 		err := outdatedToolError("docker", "20.10.0")
 
@@ -96,6 +102,7 @@ func TestOutdatedToolError(t *testing.T) {
 	})
 
 	t.Run("EmptyFoundVersionRendersAsUnknown", func(t *testing.T) {
+		t.Parallel()
 		// Given a registered key but extractVersion returned ""
 		err := outdatedToolError("sops", "")
 
@@ -107,6 +114,7 @@ func TestOutdatedToolError(t *testing.T) {
 	})
 
 	t.Run("UnregisteredKeyFallsBackToBareMessage", func(t *testing.T) {
+		t.Parallel()
 		// Given a key that is NOT in the registry
 		err := outdatedToolError("ghost-tool", "0.0.1")
 
@@ -126,6 +134,7 @@ func TestOutdatedToolError(t *testing.T) {
 // is added that uses an unregistered key, errors silently degrade to the bare-fallback
 // format with no install hints — that's the failure mode this test catches at CI time.
 func TestToolRegistry_KeysMatchCheckFunctions(t *testing.T) {
+	t.Parallel()
 	// Each entry is a binary name passed to LookPath inside a check* function.
 	// "tofu" is included alongside "terraform" because GetTerraformCommand can return
 	// either depending on the configured driver; both must format errors identically.

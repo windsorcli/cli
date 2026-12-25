@@ -593,6 +593,7 @@ func TestToolsManager_GetTerraformCommand(t *testing.T) {
 	}
 
 	t.Run("PanicsWhenConfigHandlerIsNil", func(t *testing.T) {
+		t.Parallel()
 		// Given a shell
 		shell := sh.NewMockShell()
 		// When NewToolsManager is called with nil config handler

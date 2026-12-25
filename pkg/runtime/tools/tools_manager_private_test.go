@@ -482,6 +482,7 @@ func TestToolsManager_getTerraformDriver(t *testing.T) {
 	}
 
 	t.Run("PanicsWhenConfigHandlerOrShellIsNil", func(t *testing.T) {
+		t.Parallel()
 		// When NewToolsManager is called with nil config handler or shell
 		// Then it should panic
 		defer func() {

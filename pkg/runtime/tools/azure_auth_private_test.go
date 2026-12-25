@@ -103,6 +103,7 @@ func TestToolsManager_checkAzureBinary(t *testing.T) {
 }
 
 func Test_armTenantEndpoint(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		env  string
 		want string

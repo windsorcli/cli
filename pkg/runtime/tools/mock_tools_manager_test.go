@@ -12,7 +12,9 @@ import (
 
 // Tests for mock tools manager installation
 func TestMockToolsManager_Install(t *testing.T) {
+	t.Parallel()
 	t.Run("Install", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock tools manager with InstallFunc set
 		mock := tools.NewMockToolsManager()
 		mock.InstallFunc = func() error {
@@ -27,6 +29,7 @@ func TestMockToolsManager_Install(t *testing.T) {
 	})
 
 	t.Run("NoInstallFunc", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock tools manager without InstallFunc set
 		mock := tools.NewMockToolsManager()
 		// When Install is called
@@ -40,7 +43,9 @@ func TestMockToolsManager_Install(t *testing.T) {
 
 // Tests for mock tools manager version checking
 func TestMockToolsManager_Check(t *testing.T) {
+	t.Parallel()
 	t.Run("Check", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock tools manager with CheckFunc set
 		mock := tools.NewMockToolsManager()
 		mock.CheckFunc = func() error {
@@ -55,6 +60,7 @@ func TestMockToolsManager_Check(t *testing.T) {
 	})
 
 	t.Run("NoCheckFunc", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock tools manager without CheckFunc set
 		mock := tools.NewMockToolsManager()
 		// When Check is called

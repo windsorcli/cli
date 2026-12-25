@@ -256,17 +256,20 @@ func TestToolsManager_checkColima(t *testing.T) {
 
 // Tests for the x86-64-v2 microarchitecture baseline check (cli#1268)
 func TestCheckX86V2Baseline(t *testing.T) {
+	t.Parallel()
 	fullBaseline := x86V2Features{
 		HasCX16: true, HasPOPCNT: true, HasSSE3: true, HasSSSE3: true, HasSSE41: true, HasSSE42: true,
 	}
 
 	t.Run("SucceedsWhenEveryFeaturePresent", func(t *testing.T) {
+		t.Parallel()
 		if err := checkX86V2Baseline(fullBaseline); err != nil {
 			t.Errorf("Expected no error for a full v2 baseline, got: %v", err)
 		}
 	})
 
 	t.Run("NamesEachMissingFeature", func(t *testing.T) {
+		t.Parallel()
 		f := fullBaseline
 		f.HasPOPCNT = false
 		f.HasSSE42 = false
@@ -288,6 +291,7 @@ func TestCheckX86V2Baseline(t *testing.T) {
 	})
 
 	t.Run("FailsWhenEveryFeatureMissing", func(t *testing.T) {
+		t.Parallel()
 		err := checkX86V2Baseline(x86V2Features{})
 
 		if err == nil {
@@ -302,7 +306,9 @@ func TestCheckX86V2Baseline(t *testing.T) {
 }
 
 func TestCheckCPUMicroarchitecture(t *testing.T) {
+	t.Parallel()
 	t.Run("NoOpOnNonAMD64Architectures", func(t *testing.T) {
+		t.Parallel()
 		// runtime.GOARCH is fixed for this test binary, so this only exercises the
 		// gate directly when the test runner itself is non-amd64 (e.g. macOS/Linux
 		// arm64 in CI); the feature-level logic is covered by TestCheckX86V2Baseline.
@@ -772,6 +778,7 @@ func TestToolsManager_checkKubelogin(t *testing.T) {
 
 // Tests for version comparison logic
 func Test_compareVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		version1 string
@@ -793,6 +800,7 @@ func Test_compareVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given two version strings
 			// When comparing versions
 			result := compareVersion(tt.version1, tt.version2)
@@ -806,6 +814,7 @@ func Test_compareVersion(t *testing.T) {
 
 // Tests for version string extraction
 func Test_extractVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		input    string
@@ -825,6 +834,7 @@ func Test_extractVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Given a version string
 			// When extracting version
 			result := extractVersion(tt.input)
