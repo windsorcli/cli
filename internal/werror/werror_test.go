@@ -23,7 +23,11 @@ var errLeaf = errors.New("exit status 1")
 // =============================================================================
 
 func TestNew(t *testing.T) {
+	t.Parallel()
+
 	t.Run("KeepsTheMessageRemediationAndCause", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a message, a remediation, and a cause
 		message, remediation := "context value is malformed", "Run windsor set to fix it."
 
@@ -37,6 +41,8 @@ func TestNew(t *testing.T) {
 	})
 
 	t.Run("ErrorReturnsMessageWithoutCause", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a WindsorError with a cause
 		we := werror.New("terraform is not installed", "", errLeaf)
 
@@ -50,6 +56,8 @@ func TestNew(t *testing.T) {
 	})
 
 	t.Run("AllowsNilCause", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a WindsorError with no cause
 		we := werror.New("unknown flag", "", nil)
 
@@ -64,7 +72,11 @@ func TestNew(t *testing.T) {
 }
 
 func TestWrap(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNilError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no error
 		var err error
 
@@ -78,6 +90,8 @@ func TestWrap(t *testing.T) {
 	})
 
 	t.Run("PrefixesTheFormattedMessage", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an error
 		err := errLeaf
 
@@ -91,6 +105,8 @@ func TestWrap(t *testing.T) {
 	})
 
 	t.Run("KeepsTheChainWalkable", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a sentinel inside a WindsorError inside a frame
 		we := werror.New("apply failed", "", errLeaf)
 		wrapped := werror.Wrap(we, "applying component %s", "cluster")
@@ -114,7 +130,11 @@ func TestWrap(t *testing.T) {
 // =============================================================================
 
 func TestWindsorError_LogValue(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ExpandsToStructuredFields", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON logger and a WindsorError
 		var buf bytes.Buffer
 		logger := slog.New(slog.NewJSONHandler(&buf, nil))
@@ -137,6 +157,8 @@ func TestWindsorError_LogValue(t *testing.T) {
 	})
 
 	t.Run("AddsTheRemediationWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a JSON logger and a WindsorError with a remediation
 		var buf bytes.Buffer
 		logger := slog.New(slog.NewJSONHandler(&buf, nil))
@@ -160,7 +182,11 @@ func TestWindsorError_LogValue(t *testing.T) {
 }
 
 func TestBreadcrumbs(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ListsFramesOutermostFirst", func(t *testing.T) {
+		t.Parallel()
+
 		// Given frames around a WindsorError with a leaf cause
 		we := werror.New("terraform apply failed", "", errLeaf)
 		err := werror.Wrap(werror.Wrap(we, "running terraform apply"), "applying component cluster")
@@ -176,6 +202,8 @@ func TestBreadcrumbs(t *testing.T) {
 	})
 
 	t.Run("SkipsIntermediateErrorfWraps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an fmt.Errorf wrap between a frame and the leaf
 		err := werror.Wrap(fmt.Errorf("reading state: %w", errLeaf), "planning")
 
@@ -190,6 +218,8 @@ func TestBreadcrumbs(t *testing.T) {
 	})
 
 	t.Run("SkipsAMessageThePreviousEntryContains", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a frame around a WindsorError whose message quotes its cause
 		we := werror.New("file is not valid YAML: exit status 1", "", errors.New("exit status 1\n"))
 		err := werror.Wrap(we, "loading blueprint")
@@ -205,6 +235,8 @@ func TestBreadcrumbs(t *testing.T) {
 	})
 
 	t.Run("KeepsAMessageThatOnlyStartsThePreviousEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a WindsorError whose message starts with the text of its cause
 		err := werror.New("exit status 1 from terraform apply", "", errLeaf)
 
@@ -219,6 +251,8 @@ func TestBreadcrumbs(t *testing.T) {
 	})
 
 	t.Run("ReturnsNothingForNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no error
 		var err error
 
@@ -233,7 +267,11 @@ func TestBreadcrumbs(t *testing.T) {
 }
 
 func TestFind(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTheWindsorErrorUnderFramesAndErrorfWraps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a WindsorError under a frame and an fmt.Errorf wrap
 		we := werror.New("Apply failed.", "Run windsor plan.", errLeaf)
 		err := werror.Wrap(fmt.Errorf("running: %w", we), "applying cluster")
@@ -248,6 +286,8 @@ func TestFind(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheOutermostWindsorError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a WindsorError whose cause is another WindsorError
 		inner := werror.New("Inner failed.", "", errLeaf)
 		outer := werror.New("Outer failed.", "", inner)
@@ -262,6 +302,8 @@ func TestFind(t *testing.T) {
 	})
 
 	t.Run("DoesNotLookInsideAJoinedError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two WindsorErrors joined under a frame
 		err := werror.Wrap(errors.Join(werror.New("First failed.", "", nil), werror.New("Second failed.", "", nil)), "2 deletes failed")
 
@@ -275,6 +317,8 @@ func TestFind(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWithoutAWindsorError", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a frame around a plain error, and no error
 		err := werror.Wrap(errLeaf, "applying cluster")
 
