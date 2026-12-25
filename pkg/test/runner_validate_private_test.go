@@ -14,7 +14,11 @@ import (
 // =============================================================================
 
 func TestTestRunner_validateBlueprint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DetectsDuplicateTerraformComponents", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -36,6 +40,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsDuplicateTerraformComponentsByPath", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -54,6 +60,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsDuplicateKustomizations", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -75,6 +83,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsDuplicateKustomizationAgainstFluxCompiledTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain kustomization whose name collides with a flux: system's compiled tier name
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -105,6 +115,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsDuplicateKustomizationComponents", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -129,6 +141,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsCircularDependenciesInTerraform", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -150,6 +164,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsCircularDependenciesInKustomize", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -171,6 +187,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsCircularDependencyAcrossFluxTiers", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain kustomization and a flux: system install tier depending on each other
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -202,6 +220,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsInvalidTerraformDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -222,6 +242,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsInvalidKustomizeDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -242,6 +264,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("DetectsInvalidDependencyFromFluxResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux: system resources variant depending on a nonexistent kustomization
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -271,6 +295,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("AcceptsCrdLayerDependency", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a crds: layer and a root wired to it by the barrier
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -292,6 +318,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("AcceptsDependencyOnFluxCompiledTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain kustomization depending on a name compiled from a flux: system
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -319,6 +347,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 	})
 
 	t.Run("PassesValidBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -341,6 +371,8 @@ func TestTestRunner_validateBlueprint(t *testing.T) {
 }
 
 func TestTestRunner_validateKustomizePaths(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T, dirs ...string) (*TestRunner, string) {
 		t.Helper()
 		root := t.TempDir()
@@ -359,6 +391,8 @@ func TestTestRunner_validateKustomizePaths(t *testing.T) {
 	}
 
 	t.Run("PassesWhenPathAndComponentsExist", func(t *testing.T) {
+		t.Parallel()
+
 		r, _ := setup(t, "kustomize/copia/install/chart")
 		if got := r.validateKustomizePaths(bp("copia/install", "chart")); len(got) != 0 {
 			t.Errorf("expected no problems, got %v", got)
@@ -366,6 +400,8 @@ func TestTestRunner_validateKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ReportsMissingPath", func(t *testing.T) {
+		t.Parallel()
+
 		r, _ := setup(t)
 		got := r.validateKustomizePaths(bp("copia/install"))
 		if len(got) != 1 || !strings.Contains(got[0], "kustomize/copia/install") {
@@ -374,6 +410,8 @@ func TestTestRunner_validateKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ReportsMissingComponent", func(t *testing.T) {
+		t.Parallel()
+
 		r, _ := setup(t, "kustomize/copia/install")
 		got := r.validateKustomizePaths(bp("copia/install", "chart"))
 		if len(got) != 1 || !strings.Contains(got[0], `component "chart"`) {
@@ -382,6 +420,8 @@ func TestTestRunner_validateKustomizePaths(t *testing.T) {
 	})
 
 	t.Run("ReportsMisplacedTemplateKustomizeDirectory", func(t *testing.T) {
+		t.Parallel()
+
 		r, _ := setup(t, "contexts/_template/kustomize/copia/install")
 		got := r.validateKustomizePaths(bp("copia/install"))
 		if len(got) != 2 || !strings.Contains(got[1], "contexts/_template/kustomize") {

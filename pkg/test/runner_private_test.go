@@ -110,7 +110,11 @@ func hasTerraformComponent(bp *blueprintv1alpha1.Blueprint, name string) bool {
 // =============================================================================
 
 func TestTestRunner_runTestCase(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsPassedResultWhenNoExpectations", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case with no expectations
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -133,6 +137,8 @@ func TestTestRunner_runTestCase(t *testing.T) {
 	})
 
 	t.Run("ReturnsFailedResultWhenCompositionFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case where composition fails
 		// Set up a test runner without a blueprint.yaml so composition will fail
 		mocks := setupTestRunnerMocksForFailure(t)
@@ -159,6 +165,8 @@ func TestTestRunner_runTestCase(t *testing.T) {
 	})
 
 	t.Run("ReturnsPassedResultWhenExpectationsMet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case with met expectations
 		mocks := setupTestRunnerMocks(t)
 		// Update blueprint.yaml to include the expected component
@@ -195,6 +203,8 @@ terraform:
 	})
 
 	t.Run("ReturnsFailedResultWhenExpectationsNotMet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case with unmet expectations
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -222,6 +232,8 @@ terraform:
 	})
 
 	t.Run("ReturnsPassedResultWhenExclusionsRespected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case with respected exclusions
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -249,6 +261,8 @@ terraform:
 	})
 
 	t.Run("ReturnsFailedResultWhenExclusionsViolated", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case with violated exclusions
 		mocks := setupTestRunnerMocks(t)
 		// Update blueprint.yaml to include the component that should be excluded
@@ -285,6 +299,8 @@ terraform:
 	})
 
 	t.Run("ReturnsFailedResultWhenExpectConfigDisagreesWithComposedValue", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet whose config: block is gated by when:, mirroring the reported bug: an
 		// expect: config: assertion must fail once the contributing facet stops firing, not
 		// silently keep passing against a stale expectation
@@ -327,6 +343,8 @@ config:
 	})
 
 	t.Run("ReturnsPassedResultWhenErrorExpectedAndOccurs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case expecting an error and composition fails
 		// Set up a test runner without a blueprint.yaml so composition will fail
 		mocks := setupTestRunnerMocksForFailure(t)
@@ -351,6 +369,8 @@ config:
 	})
 
 	t.Run("ReturnsFailedResultWhenErrorExpectedButSucceeds", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test case expecting an error but composition succeeds
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -380,7 +400,11 @@ config:
 }
 
 func TestTestRunner_discoverTestFiles(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenDirectoryDoesNotExist", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -398,6 +422,8 @@ func TestTestRunner_discoverTestFiles(t *testing.T) {
 	})
 
 	t.Run("FindsTestYamlFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a directory with test files
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "tests")
@@ -420,6 +446,8 @@ func TestTestRunner_discoverTestFiles(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenWalkFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -437,7 +465,11 @@ func TestTestRunner_discoverTestFiles(t *testing.T) {
 }
 
 func TestTestRunner_parseTestFile(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ParsesValidTestFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a valid test file
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "tests")
@@ -468,6 +500,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorForInvalidYaml", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an invalid YAML file
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "tests")
@@ -487,6 +521,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorForNonexistentFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a nonexistent file
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -621,6 +657,8 @@ func TestTestRunner_runTestsSequentially(t *testing.T) {
 
 func TestTestRunner_createGenerator(t *testing.T) {
 	t.Run("CreatesGeneratorWithTerraformOutputs", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -646,6 +684,8 @@ func TestTestRunner_createGenerator(t *testing.T) {
 	})
 
 	t.Run("CreatesGeneratorWithTerraformEnabledButNoOutputs", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -665,6 +705,8 @@ func TestTestRunner_createGenerator(t *testing.T) {
 	})
 
 	t.Run("HandlesLoadBlueprintError", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocksForFailure(t)
 		runner := createRunnerForFailure(mocks)
 
@@ -682,6 +724,8 @@ func TestTestRunner_createGenerator(t *testing.T) {
 	})
 
 	t.Run("RegistersMockHelperWhenTerraformOutputsProvided", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -707,6 +751,8 @@ func TestTestRunner_createGenerator(t *testing.T) {
 	})
 
 	t.Run("RegistersMockHelperEvenWhenTerraformDisabled", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -732,6 +778,8 @@ func TestTestRunner_createGenerator(t *testing.T) {
 	})
 
 	t.Run("ErrorsWhenFacetTerraformInputReferencesUnregisteredComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet whose terraform component eagerly references terraform_output()
 		// for a sibling component that is gated by a `when:` condition the test disables.
 		// This mirrors the failure mode the bug report describes: windsor bootstrap errors
@@ -779,6 +827,8 @@ terraform:
 	})
 
 	t.Run("ResolvesWhenFacetTerraformInputReferencesRegisteredComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the same facet but a config that enables the dns-zone component
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
@@ -817,6 +867,8 @@ terraform:
 	})
 
 	t.Run("PopulatesBlueprintConfigFromFacetConfigBlock", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet contributing a config: block
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
@@ -855,6 +907,8 @@ config:
 	})
 
 	t.Run("CrossFieldRuleSpanningStaticAndDynamicFires", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
 		// gateway (dynamic) requires dns.private_domain (static) when access is private.
@@ -919,6 +973,8 @@ allOf:
 	})
 
 	t.Run("ResolvesEnvExpressionsFromCaseEnvMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet whose terraform component is gated on an env() expression
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
@@ -982,6 +1038,8 @@ terraform:
 	})
 
 	t.Run("SchemaDefaultResolvesForFallbackFreeReadWhenOptedIn", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a schema default for network.cidr_block and a facet that reads it with no ?? fallback
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
@@ -1023,6 +1081,8 @@ terraform:
 	})
 
 	t.Run("SchemaDefaultSkippedForFallbackFreeReadByDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the same schema default and fallback-free facet read
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
@@ -1064,6 +1124,8 @@ terraform:
 	})
 
 	t.Run("SeedsWindsorContextIntoEnvByDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet whose component is gated on env('WINDSOR_CONTEXT') == 'test'
 		mocks := setupTestRunnerMocks(t)
 		templateDir := filepath.Join(mocks.TmpDir, "contexts", "_template")
@@ -1100,6 +1162,8 @@ terraform:
 // =============================================================================
 
 func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
+	t.Parallel()
+
 	setupEvaluatorForHelperTest := func(t *testing.T) evaluator.ExpressionEvaluator {
 		t.Helper()
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -1110,6 +1174,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	}
 
 	t.Run("ReturnsMockedValueWhenKeyExists", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				if componentID == "compute" {
@@ -1146,6 +1212,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenKeyDoesNotExist", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				return map[string]any{
@@ -1167,6 +1235,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenComponentDoesNotExist", func(t *testing.T) {
+		t.Parallel()
+
 		// The helper itself never errors on an unknown component — it resolves to nil so the ??
 		// fallback can apply. The runner performs the registration check after Generate() returns
 		// using the references collected by the recordReference callback.
@@ -1189,6 +1259,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("InvokesRecordReferenceForEveryComponentReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a helper wired with a recordReference callback
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
@@ -1220,6 +1292,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("EvaluatesImmediatelyEvenWhenDeferredIsFalse", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				return map[string]any{"key": "value"}, nil
@@ -1239,6 +1313,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("HandlesNestedArrayValues", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				if componentID == "compute" {
@@ -1270,6 +1346,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("HandlesStringValues", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				return map[string]any{
@@ -1291,6 +1369,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForInvalidArguments", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				return make(map[string]any), nil
@@ -1310,6 +1390,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForNonStringComponent", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				return make(map[string]any), nil
@@ -1329,6 +1411,8 @@ func TestRegisterTerraformOutputHelperForMock(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForNonStringKey", func(t *testing.T) {
+		t.Parallel()
+
 		mockProvider := &terraform.MockTerraformProvider{
 			GetTerraformOutputsFunc: func(componentID string) (map[string]any, error) {
 				return make(map[string]any), nil

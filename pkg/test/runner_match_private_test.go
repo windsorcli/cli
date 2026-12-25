@@ -13,7 +13,11 @@ import (
 // =============================================================================
 
 func TestTestRunner_matchBlueprint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNoDiffsWhenExpectationsMet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint matching expectations
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -46,6 +50,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("MatchesCrdReferences", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint whose crds: layer carries a reference
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -68,6 +74,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenTerraformComponentNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint missing expected component
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -90,6 +98,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenTerraformComponentNotFoundByPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint missing expected component matched by path
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -112,6 +122,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenKustomizationNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint missing expected kustomization
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -134,6 +146,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ChecksPropertyMismatchesWhenComponentFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with component having wrong properties
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -160,6 +174,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ChecksKustomizationPropertyMismatchesWhenFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with kustomization having wrong properties
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -186,6 +202,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenExpectIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -208,6 +226,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenFluxSystemNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint missing the expected flux: system
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -230,6 +250,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("MatchesFluxSystemInstallAndNamedResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint carrying a flux: system with an install tier and a named resources variant
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -270,6 +292,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenFluxSystemInstallAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux: system whose install tier was excluded by a when: condition
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -296,6 +320,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenFluxSystemResourcesVariantNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux: system whose expected resources variant was gated off by when:
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -327,6 +353,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenConfigMatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint carrying a resolved config scope
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -352,6 +380,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenConfigValueMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint whose config scope disagrees with the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -378,6 +408,8 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenConfigBlockNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint that never resolved the expected config block, e.g. because
 		// the contributing facet's when: evaluated to false
 		mocks := setupTestRunnerMocks(t)
@@ -402,7 +434,11 @@ func TestTestRunner_matchBlueprint(t *testing.T) {
 }
 
 func TestTestRunner_matchExclusions(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNoDiffsWhenExcludeIsNil", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -420,6 +456,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenExclusionsRespected", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint without excluded components
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -446,6 +484,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenExcludedTerraformExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with an excluded component
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -472,6 +512,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenExcludedKustomizationExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with an excluded kustomization
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -498,6 +540,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("UsesPathWhenNameIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a component matched by path
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -524,6 +568,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("CatchesExcludedComponentCompiledFromFluxSystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a resources tier compiled from a flux: system carries the component a fixture excludes —
 		// this is the scenario that silently passed before findKustomization searched AllKustomizations()
 		mocks := setupTestRunnerMocks(t)
@@ -558,6 +604,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenExcludedFluxSystemAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint without the excluded flux: system at all
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -580,6 +628,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenExcludedFluxSystemExistsEntirely", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint carrying a flux: system a fixture asserts must not exist at all
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -606,6 +656,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ChecksOnlyConfigMapsWhenExclusionListsConfigMaps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a present system and an exclusion that names only one of its ConfigMaps
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -631,6 +683,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ChecksOnlySecretsWhenExclusionListsSecrets", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a present system and an exclusion that names only one of its Secrets
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -656,6 +710,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenExcludedResourcesVariantExistsWithinPresentSystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux: system whose install tier legitimately remains while one resources variant
 		// should have been gated off by when: — the system itself must not be reported as excludable
 		mocks := setupTestRunnerMocks(t)
@@ -695,6 +751,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("AllowsComponentAbsentFromOtherwiseExistingKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that legitimately exists for an unrelated component, with the
 		// excluded component genuinely absent — the previous whole-entry-presence check would
 		// have always flagged this as a false positive merely because the kustomization exists,
@@ -724,6 +782,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReportsOnlyTheExcludedComponentAmongOthers", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with several components, only one of which is excluded
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -750,6 +810,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("AllowsComponentAbsentFromOtherwiseExistingFluxInstallTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system's install tier that legitimately exists for an unrelated component,
 		// with the excluded component genuinely absent
 		mocks := setupTestRunnerMocks(t)
@@ -784,6 +846,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReportsExcludedComponentPresentInFluxInstallTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system's install tier that still carries the excluded component
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -816,6 +880,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReportsExcludedComponentPresentInNamedResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a named resources variant that still carries the excluded component alongside
 		// another one
 		mocks := setupTestRunnerMocks(t)
@@ -853,6 +919,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("AllowsComponentAbsentFromNamedResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a named resources variant that legitimately exists for an unrelated component
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -890,6 +958,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReportsExcludedComponentPresentInUnnamedResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an unnamed resources variant located by findFluxVariant's components-subset
 		// match, which carries an extra, unrelated component alongside the excluded one — the
 		// subset match already guarantees the excluded component is present, so this must not
@@ -932,6 +1002,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReportsExcludedConfigValuePresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint whose config scope still carries the excluded value, e.g.
 		// because the contributing facet's when: was not actually forced off
 		mocks := setupTestRunnerMocks(t)
@@ -959,6 +1031,8 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenExcludedConfigValueAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint whose config scope no longer matches the excluded value
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -986,7 +1060,11 @@ func TestTestRunner_matchExclusions(t *testing.T) {
 }
 
 func TestTestRunner_findTerraformComponent(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FindsByName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with named components
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1007,6 +1085,8 @@ func TestTestRunner_findTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("FindsByPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with path-only components
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1027,6 +1107,8 @@ func TestTestRunner_findTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty blueprint
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1044,7 +1126,11 @@ func TestTestRunner_findTerraformComponent(t *testing.T) {
 }
 
 func TestTestRunner_findKustomization(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FindsByName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with kustomizations
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1065,6 +1151,8 @@ func TestTestRunner_findKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty blueprint
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1081,6 +1169,8 @@ func TestTestRunner_findKustomization(t *testing.T) {
 	})
 
 	t.Run("FindsInstallTierCompiledFromFluxSystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint whose only kustomization comes from a flux: system's install tier
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1107,6 +1197,8 @@ func TestTestRunner_findKustomization(t *testing.T) {
 	})
 
 	t.Run("FindsResourcesTierCompiledFromFluxSystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint whose flux: system has both an install and a resources tier
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1137,7 +1229,11 @@ func TestTestRunner_findKustomization(t *testing.T) {
 }
 
 func TestTestRunner_findFluxSystem(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FindsByName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a flux: system
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1158,6 +1254,8 @@ func TestTestRunner_findFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint without the named system
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1175,7 +1273,11 @@ func TestTestRunner_findFluxSystem(t *testing.T) {
 }
 
 func TestTestRunner_findFluxVariant(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FindsByName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given actual variants including one with a matching name
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1195,6 +1297,8 @@ func TestTestRunner_findFluxVariant(t *testing.T) {
 	})
 
 	t.Run("FindsByComponentSubsetWhenNameUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given multiple unnamed/merged variants distinguished only by their components
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1214,6 +1318,8 @@ func TestTestRunner_findFluxVariant(t *testing.T) {
 	})
 
 	t.Run("FallsBackToSoleVariantWhenNeitherNameNorComponentsGiven", func(t *testing.T) {
+		t.Parallel()
+
 		// Given exactly one actual variant and an expectation identifying it by neither name nor components
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1232,6 +1338,8 @@ func TestTestRunner_findFluxVariant(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNoVariantMatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given actual variants that share nothing with the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1251,7 +1359,11 @@ func TestTestRunner_findFluxVariant(t *testing.T) {
 }
 
 func TestTestRunner_matchTerraformComponent(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNoDiffsWhenAllFieldsMatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given matching component and expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1280,6 +1392,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenSourceMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given component with wrong source
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1304,6 +1418,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenPathMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given component with wrong path
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1328,6 +1444,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenDependencyMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given component missing a dependency
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1352,6 +1470,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("UsesPathAsIdentifierWhenNameEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given expectation with only path
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1376,6 +1496,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenInputsMatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given component with matching inputs
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1407,6 +1529,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenInputValueMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given component with mismatched input value
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1435,6 +1559,8 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenInputKeyMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given component missing an input key
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1462,7 +1588,11 @@ func TestTestRunner_matchTerraformComponent(t *testing.T) {
 }
 
 func TestTestRunner_matchKustomization(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNoDiffsWhenAllFieldsMatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given matching kustomization and expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1493,6 +1623,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenPathMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization with wrong path
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1517,6 +1649,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenSourceMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization with wrong source
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1541,6 +1675,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenDependencyMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization missing a dependency
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1565,6 +1701,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenComponentMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization missing a component
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1589,6 +1727,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenSubstitutionsMatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization with matching substitutions
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1618,6 +1758,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenSubstitutionValueMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization with mismatched substitution value
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1646,6 +1788,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenSubstitutionKeyMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given kustomization missing a substitution key
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1672,6 +1816,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenTimeoutMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose timeout differs from the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1696,6 +1842,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenTimeoutUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an expectation naming a timeout the actual kustomization never sets
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1716,6 +1864,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenTimeoutMatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose timeout matches the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1739,6 +1889,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenIntervalMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose interval differs from the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1762,6 +1914,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenRetryIntervalMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose retryInterval differs from the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1785,6 +1939,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenDeleteTimeoutMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose deleteTimeout differs from the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1808,6 +1964,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenDeleteTimeoutMatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose deleteTimeout matches the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1831,6 +1989,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenWaitMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose wait differs from the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1850,6 +2010,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenWaitMatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose wait matches the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1868,6 +2030,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenHealthCheckMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization missing an expected health check
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1895,6 +2059,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenHealthCheckPresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose health checks include the expected one
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1919,6 +2085,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenHealthCheckLeavesNamespaceAndAPIVersionUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a fixture that only names kind and name, leaving apiVersion and namespace
 		// unset since the actual namespace defaults to the kustomization's own
 		mocks := setupTestRunnerMocks(t)
@@ -1947,6 +2115,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenHealthCheckExprMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization missing an expected CEL health check expression
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1974,6 +2144,8 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenHealthCheckExprPresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose health check expressions include the expected one
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -1999,7 +2171,11 @@ func TestTestRunner_matchKustomization(t *testing.T) {
 }
 
 func TestTestRunner_matchFluxSystem(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNoDiffsWhenAllFieldsMatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an actual system matching every asserted field
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2035,6 +2211,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenPathMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2049,6 +2227,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("PathFallsBackToNameWhenActualPathOmitted", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an actual system with no Path, and an expected Path equal to the system's Name
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2066,6 +2246,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenActualPathOmittedAndNameDoesNotMatchExpectedPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an actual system with no Path, and an expected Path different from the system's Name
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2083,6 +2265,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenSourceMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2097,6 +2281,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenWhenMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2111,6 +2297,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenStrategyMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2125,6 +2313,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenDependsOnMissing", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2139,6 +2329,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenOrdinalUnset", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2154,6 +2346,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenOrdinalMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2169,6 +2363,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenGlobalDependencyExpectedTrueButActualFalse", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2183,6 +2379,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffWhenGlobalDependencyNotAsserted", func(t *testing.T) {
+		t.Parallel()
+
 		// The zero value (false) is indistinguishable from "not asserted" — a documented limitation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2198,6 +2396,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("DelegatesInstallMismatchesToMatchKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an install tier missing an expected component
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2219,6 +2419,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenResourcesVariantWhenMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a matched resources variant whose when: differs from expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2244,6 +2446,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenSecretMatchesRawExpression", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system whose Secret holds the authored expression, and an expectation of that expression
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2279,6 +2483,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenSecretDataValueMismatches", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Secret data key whose expression differs from the expectation
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2302,6 +2508,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenSecretDataKeyMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Secret that lacks an expected data key
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2325,6 +2533,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenSecretMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with no Secret of the expected name
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2345,6 +2555,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenSecretNamespaceAndTypeMismatch", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Secret placed in another namespace with another type
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2370,6 +2582,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenConfigMapMatchesDataAndFiles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ConfigMap with a data key and a file key, and an expectation of both
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2406,6 +2620,8 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffsWhenConfigMapDiffers", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ConfigMap that differs from the expectation in each compared field
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2451,7 +2667,11 @@ func TestTestRunner_matchFluxSystem(t *testing.T) {
 }
 
 func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNoDiffsWhenNeitherInstallNorResourcesPresent", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2466,6 +2686,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenExcludedInstallExists", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2480,6 +2702,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenExcludedResourcesVariantExists", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -2504,6 +2728,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenExcludedSecretExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system that carries a Secret the exclusion names without data:
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2527,6 +2753,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsNoDiffsWhenExcludedSecretAbsent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system without the excluded Secret
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2550,6 +2778,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReportsOnlyExcludedDataKeysThatExist", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Secret that holds one of two excluded data keys
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2573,6 +2803,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenExcludedConfigMapExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system that carries a ConfigMap the exclusion names without data:
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2596,6 +2828,8 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 	})
 
 	t.Run("ReturnsDiffWhenExcludedConfigMapKeyExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a ConfigMap with a file key, and an exclusion of that key and of an absent key
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -2627,7 +2861,11 @@ func TestTestRunner_matchFluxSystemExclusions(t *testing.T) {
 // =============================================================================
 
 func TestContains(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTrueWhenItemExists", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a slice with items
 		slice := []string{"a", "b", "c"}
 
@@ -2641,6 +2879,8 @@ func TestContains(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenItemDoesNotExist", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a slice with items
 		slice := []string{"a", "b", "c"}
 
@@ -2654,6 +2894,8 @@ func TestContains(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForEmptySlice", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty slice
 		slice := []string{}
 
@@ -2668,7 +2910,11 @@ func TestContains(t *testing.T) {
 }
 
 func TestContainsAll(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTrueWhenEveryNeedleIsPresent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a haystack containing every needle
 		haystack := []string{"a", "b", "c"}
 
@@ -2682,6 +2928,8 @@ func TestContainsAll(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenAnyNeedleIsMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a haystack missing one needle
 		haystack := []string{"a", "b"}
 
@@ -2695,6 +2943,8 @@ func TestContainsAll(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForEmptyNeedles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty set of needles
 		haystack := []string{"a"}
 
@@ -2709,31 +2959,43 @@ func TestContainsAll(t *testing.T) {
 }
 
 func TestDeepEqual(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTrueForEqualStrings", func(t *testing.T) {
+		t.Parallel()
+
 		if !deepEqual("hello", "hello") {
 			t.Error("Expected true for equal strings")
 		}
 	})
 
 	t.Run("ReturnsFalseForUnequalStrings", func(t *testing.T) {
+		t.Parallel()
+
 		if deepEqual("hello", "world") {
 			t.Error("Expected false for unequal strings")
 		}
 	})
 
 	t.Run("ReturnsTrueForEqualIntegers", func(t *testing.T) {
+		t.Parallel()
+
 		if !deepEqual(42, 42) {
 			t.Error("Expected true for equal integers")
 		}
 	})
 
 	t.Run("ReturnsTrueForBothNil", func(t *testing.T) {
+		t.Parallel()
+
 		if !deepEqual(nil, nil) {
 			t.Error("Expected true for both nil")
 		}
 	})
 
 	t.Run("ReturnsFalseForOneNil", func(t *testing.T) {
+		t.Parallel()
+
 		if deepEqual("hello", nil) {
 			t.Error("Expected false when one is nil")
 		}
@@ -2743,6 +3005,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForEqualMaps", func(t *testing.T) {
+		t.Parallel()
+
 		a := map[string]any{"key": "value", "num": 42}
 		b := map[string]any{"key": "value", "num": 42}
 		if !deepEqual(a, b) {
@@ -2751,6 +3015,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForUnequalMaps", func(t *testing.T) {
+		t.Parallel()
+
 		a := map[string]any{"key": "value1"}
 		b := map[string]any{"key": "value2"}
 		if deepEqual(a, b) {
@@ -2759,6 +3025,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForMapsDifferentLength", func(t *testing.T) {
+		t.Parallel()
+
 		a := map[string]any{"key": "value", "extra": "field"}
 		b := map[string]any{"key": "value"}
 		if deepEqual(a, b) {
@@ -2767,6 +3035,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForMapMissingKey", func(t *testing.T) {
+		t.Parallel()
+
 		a := map[string]any{"key1": "value"}
 		b := map[string]any{"key2": "value"}
 		if deepEqual(a, b) {
@@ -2775,6 +3045,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForEqualSlices", func(t *testing.T) {
+		t.Parallel()
+
 		a := []any{"one", "two", 3}
 		b := []any{"one", "two", 3}
 		if !deepEqual(a, b) {
@@ -2783,6 +3055,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForUnequalSlices", func(t *testing.T) {
+		t.Parallel()
+
 		a := []any{"one", "two"}
 		b := []any{"one", "three"}
 		if deepEqual(a, b) {
@@ -2791,6 +3065,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForSlicesDifferentLength", func(t *testing.T) {
+		t.Parallel()
+
 		a := []any{"one", "two", "three"}
 		b := []any{"one", "two"}
 		if deepEqual(a, b) {
@@ -2799,6 +3075,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForNestedStructures", func(t *testing.T) {
+		t.Parallel()
+
 		a := map[string]any{
 			"nested": map[string]any{"inner": "value"},
 			"list":   []any{1, 2, 3},
@@ -2813,12 +3091,16 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForEquivalentNumericTypes", func(t *testing.T) {
+		t.Parallel()
+
 		if !deepEqual(42, 42.0) {
 			t.Error("Expected true for equivalent numeric values via string comparison")
 		}
 	})
 
 	t.Run("ReturnsFalseForMapVsNonMap", func(t *testing.T) {
+		t.Parallel()
+
 		a := map[string]any{"key": "value"}
 		b := "not a map"
 		if deepEqual(a, b) {
@@ -2827,6 +3109,8 @@ func TestDeepEqual(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForSliceVsNonSlice", func(t *testing.T) {
+		t.Parallel()
+
 		a := []any{"one", "two"}
 		b := "not a slice"
 		if deepEqual(a, b) {

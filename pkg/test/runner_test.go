@@ -85,7 +85,11 @@ func setupTestRunnerMocksForFailure(t *testing.T) *TestRunnerMocks {
 // =============================================================================
 
 func TestNewTestRunner(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CreatesTestRunnerWithProjectRootAndComposer", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project root and composer
 		mocks := setupTestRunnerMocks(t)
 
@@ -102,6 +106,8 @@ func TestNewTestRunner(t *testing.T) {
 	})
 
 	t.Run("CreatesTestRunnerWithRealDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a real runtime with real dependencies
 		tmpDir := t.TempDir()
 		mockShell := shell.NewMockShell()
@@ -144,7 +150,11 @@ func TestNewTestRunner(t *testing.T) {
 // =============================================================================
 
 func TestTestRunner_Run(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsErrorWhenNoTestFilesFound", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner with no test files
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
@@ -159,6 +169,8 @@ func TestTestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenFilterMatchesNoTests", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner with test files
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "contexts", "_template", "tests")
@@ -179,6 +191,8 @@ cases:
 	})
 
 	t.Run("RunsAllTestCasesSuccessfully", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner with test files and mock composer
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "contexts", "_template", "tests")
@@ -204,6 +218,8 @@ cases:
 	})
 
 	t.Run("FiltersTestsByName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner with multiple test cases
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "contexts", "_template", "tests")
@@ -232,6 +248,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenRunTestCaseFails", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocksForFailure(t)
 		testsDir := filepath.Join(mocks.TmpDir, "contexts", "_template", "tests")
 		createTestFile(t, testsDir, "error.test.yaml", `
@@ -259,6 +277,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenTestFileParsingFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner with an invalid test file
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "contexts", "_template", "tests")
@@ -278,6 +298,8 @@ cases:
 	})
 
 	t.Run("UsesRunFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -301,6 +323,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenRunFuncReturnsError", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -319,6 +343,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenDiscoverTestFilesFails", func(t *testing.T) {
+		t.Parallel()
+
 		if goruntime.GOOS == "windows" {
 			t.Skip("Skipping on Windows: os.Chmod with 0000 does not prevent directory operations")
 		}
@@ -345,7 +371,11 @@ cases:
 }
 
 func TestTestRunner_RunAndPrint(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsErrorWhenRunFails", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -364,6 +394,8 @@ func TestTestRunner_RunAndPrint(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenTestsFail", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -384,6 +416,8 @@ func TestTestRunner_RunAndPrint(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenAllTestsPass", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -401,6 +435,8 @@ func TestTestRunner_RunAndPrint(t *testing.T) {
 	})
 
 	t.Run("HandlesEmptyResults", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -416,6 +452,8 @@ func TestTestRunner_RunAndPrint(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenNoTestFilesFound", func(t *testing.T) {
+		t.Parallel()
+
 		tmpDir := t.TempDir()
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
@@ -438,6 +476,8 @@ func TestTestRunner_RunAndPrint(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenFilterMatchesNoTests", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -463,6 +503,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenTestFileParseFails", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -481,6 +523,8 @@ cases:
 	})
 
 	t.Run("UsesRunFuncWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -501,6 +545,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenRunFuncReturnsError", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -519,6 +565,8 @@ cases:
 	})
 
 	t.Run("ReturnsErrorWhenDiscoverTestFilesFails", func(t *testing.T) {
+		t.Parallel()
+
 		if goruntime.GOOS == "windows" {
 			t.Skip("Skipping on Windows: os.Chmod with 0000 does not prevent directory operations")
 		}
@@ -547,6 +595,8 @@ cases:
 	})
 
 	t.Run("ReturnsNilWhenNoTestCasesAndNoFilter", func(t *testing.T) {
+		t.Parallel()
+
 		mocks := setupTestRunnerMocks(t)
 		runner := createRunnerWithMockGenerator(mocks)
 
@@ -566,6 +616,8 @@ cases: []
 
 func TestTestRunner_DoesNotPersistContext(t *testing.T) {
 	t.Run("DoesNotWriteContextFile", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a test runner with test files
 		mocks := setupTestRunnerMocks(t)
 		testsDir := filepath.Join(mocks.TmpDir, "contexts", "_template", "tests")
