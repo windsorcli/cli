@@ -168,7 +168,11 @@ func bundleBuilder(dirs map[string]string, pulled *[]string) *artifact.MockArtif
 // =============================================================================
 
 func TestCycloneDX(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesOneComponentForEachEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tree with charts, images and a source
 		tree := testTree()
 
@@ -221,6 +225,8 @@ func TestCycloneDX(t *testing.T) {
 	})
 
 	t.Run("KeepsOneComponentForEachPackageURL", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a chart and an image tag that name the same OCI repository and tag
 		tree := flatTree(inventory.Inventory{Artifacts: []inventory.Entry{
 			{Kind: inventory.KindChart, Transport: inventory.TransportOCI, Reference: "ghcr.io/fluent/helm-charts/fluent-operator", Name: "fluent-operator", Version: "4.3.0"},
@@ -244,6 +250,8 @@ func TestCycloneDX(t *testing.T) {
 	})
 
 	t.Run("OmitsMetadataWithNoName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty tree
 		tree := inventory.SourceTree{}
 
@@ -260,6 +268,8 @@ func TestCycloneDX(t *testing.T) {
 	})
 
 	t.Run("GivesTheSameBytesForTheSameTree", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tree
 		tree := testTree()
 
@@ -283,6 +293,8 @@ func TestCycloneDX(t *testing.T) {
 	})
 
 	t.Run("ListsEachArtifactOnceAndTheSourcesThatPullIt", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tree in which the blueprint and core both pull busybox, and core names base
 		busybox := inventory.Entry{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: "docker.io/library/busybox", Version: "1.37"}
 		etcd := inventory.Entry{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: "quay.io/coreos/etcd", Version: "v3.7.2"}
@@ -341,7 +353,11 @@ func TestCycloneDX(t *testing.T) {
 }
 
 func TestBundleBOMWriter(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NormalizesAndDedupesTheTags", func(t *testing.T) {
+		t.Parallel()
+
 		// Given tags for an HTTP chart, an OCI chart and one Docker Hub image in two files, and no blueprint
 		tags := []artifact.ArtifactTag{
 			{Type: artifact.ArtifactTagImage, Name: "busybox", Version: "1.37", File: "terraform/main.tf", Line: 3},
@@ -384,6 +400,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("AddsTheComponentsAndEdgesOfASourceBOM", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a bundled blueprint that names core, and a cached core artifact whose BOM names base
 		coreTree := inventory.SourceTree{
 			Artifacts: []inventory.Entry{{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: "quay.io/coreos/etcd", Version: "v3.7.2"}},
@@ -440,6 +458,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ScansASourceArtifactWithNoBOM", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached core artifact with no BOM, a tagged file, and a blueprint that names base
 		coreDir, baseDir := t.TempDir(), t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"metadata.yaml": "name: core\n"})
@@ -473,6 +493,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("DescendsIntoASourceThatTheSourceBOMDoesNotHold", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached core artifact whose BOM lists its own image only, and whose blueprint names base
 		coreBOM, err := inventory.CycloneDX(inventory.SourceTree{Artifacts: []inventory.Entry{
 			{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: "quay.io/coreos/etcd", Version: "v3.7.2"},
@@ -505,6 +527,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("RecordsTheDigestOfThePulledSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached core artifact with the digest of its pull, and a tag in the URL only
 		coreDir := t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"metadata.yaml": "name: core\n"})
@@ -533,6 +557,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("MatchesASourceInTheSourceBOMByItsTagAndNotItsDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a core BOM that lists base with the digest of its pull, and a blueprint in core that names base
 		coreBOM, err := inventory.CycloneDX(inventory.SourceTree{Sources: []inventory.SourceTree{{
 			Name:  "base",
@@ -563,6 +589,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("KeepsOneComponentForASourceThatASourceBOMListsUnderAnotherDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint that names core and base, and a core BOM that lists base with no digest
 		coreBOM, err := inventory.CycloneDX(inventory.SourceTree{Sources: []inventory.SourceTree{{
 			Name:      "base",
@@ -607,6 +635,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ListsTwoSourcesWithOneURLOnce", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a bundled blueprint that names one core artifact under two names
 		coreDir := t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"metadata.yaml": "name: core\n"})
@@ -630,6 +660,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForSourcesNestedTooDeep", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a chain of cached sources in which each names the next
 		dirs := make(map[string]string)
 		for i := 0; i <= 20; i++ {
@@ -651,6 +683,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReadsOnlyTheNameAndURLOfEachSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a bundled blueprint whose source has an install expression
 		var pulled []string
 		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil)
@@ -665,6 +699,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("KeepsTheBundleAuthoritativeOverASourceBOM", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a core BOM that claims an edge from the bundle, an edge from the bundle image, an edge to a
 		// missing ref, a different version of the bundle image, and a nested component with no bom-ref
 		coreBOM := `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
@@ -715,6 +751,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForTooManySources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a bundled blueprint that names more sources than the limit
 		dir := t.TempDir()
 		writeArtifactTar(t, dir, map[string]string{"metadata.yaml": "name: s\n"})
@@ -738,6 +776,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenAPullFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a builder whose pull fails
 		var pulled []string
 		builder := bundleBuilder(nil, &pulled)
@@ -756,6 +796,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForAMalformedBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a bundled blueprint that does not parse
 		var pulled []string
 		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil)
@@ -770,6 +812,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("WritesTheRegistryDigestOfEachTagWithNoDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an image tagged in two files, an HTTP chart, a pinned image and a chart with a version range
 		tags := []artifact.ArtifactTag{
 			{Type: artifact.ArtifactTagImage, Name: "busybox", Version: "1.37", File: "a.yaml", Line: 1},
@@ -815,6 +859,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("LooksUpTheTagsOfASourceWithNoBOM", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached core artifact with no BOM, whose files tag one image
 		coreDir := t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"metadata.yaml": "name: core\n"})
@@ -837,6 +883,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReadsNoDigestForTheComponentsOfASourceBOM", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached core artifact whose BOM lists an image with no digest
 		coreBOM, err := inventory.CycloneDX(inventory.SourceTree{Artifacts: []inventory.Entry{
 			{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: "quay.io/coreos/etcd", Version: "v3.7.2"},
@@ -866,6 +914,8 @@ func TestBundleBOMWriter(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenADigestLookupFails", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tag whose registry does not answer
 		tags := []artifact.ArtifactTag{{Type: artifact.ArtifactTagImage, Name: "ghcr.io/example/app", Version: "1.0.0", File: "a.yaml", Line: 1}}
 		lookup := &fakeDigests{err: errors.New("connection refused")}

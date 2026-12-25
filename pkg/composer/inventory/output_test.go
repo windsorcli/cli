@@ -29,7 +29,11 @@ func testInventory() inventory.Inventory {
 // =============================================================================
 
 func TestEntry_Upstream(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FormatsEachKind", func(t *testing.T) {
+		t.Parallel()
+
 		// Given one entry of each transport
 		inv := testInventory()
 
@@ -52,7 +56,11 @@ func TestEntry_Upstream(t *testing.T) {
 }
 
 func TestFluxMirror(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesExactTagSelectors", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an inventory with charts, images and a blueprint
 		inv := testInventory()
 
@@ -99,6 +107,8 @@ func TestFluxMirror(t *testing.T) {
 	})
 
 	t.Run("IncludesReferrersUnlessTheImageHasNoReferrers", func(t *testing.T) {
+		t.Parallel()
+
 		// Given one image with referrers and one image with no referrers
 		inv := inventory.Inventory{Artifacts: []inventory.Entry{
 			{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: "docker.elastic.co/beats/filebeat", Version: "9.0.0", Destination: "mirror.test:5000/beats/filebeat:9.0.0", NoReferrers: true},
@@ -118,6 +128,8 @@ func TestFluxMirror(t *testing.T) {
 	})
 
 	t.Run("WritesBlueprintsAsArtifacts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a tagged blueprint and a blueprint with only a digest, both with a destination
 		inv := inventory.Inventory{Artifacts: []inventory.Entry{
 			{Kind: inventory.KindBlueprint, Transport: inventory.TransportOCI, Reference: "ghcr.io/windsorcli/core", Version: "v0.9.0", Destination: "mirror.test:5000/windsorcli/core:v0.9.0"},
@@ -149,6 +161,8 @@ func TestFluxMirror(t *testing.T) {
 	})
 
 	t.Run("NeedsChartsToForCharts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an inventory with charts
 		inv := testInventory()
 
@@ -163,7 +177,11 @@ func TestFluxMirror(t *testing.T) {
 }
 
 func TestListLines(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WritesDestinationAndUpstream", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an inventory
 		inv := testInventory()
 

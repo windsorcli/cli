@@ -70,7 +70,11 @@ func writeFile(t *testing.T, dir, rel, content string) {
 // =============================================================================
 
 func TestNewLister(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PanicsWithoutRuntime", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no runtime
 		defer func() {
 			// Then NewLister panics
@@ -84,6 +88,8 @@ func TestNewLister(t *testing.T) {
 	})
 
 	t.Run("PanicsWithoutArtifactBuilder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given no artifact builder
 		m := setupMocks(t)
 		defer func() {
@@ -123,7 +129,11 @@ func terraformTag(name string) string {
 }
 
 func TestBaseLister_List(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ListsEachOCIBlueprintSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with two oci:// sources, a duplicate and a Git source
 		m := setupMocks(t)
 		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
@@ -162,6 +172,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("ListsTheArtifactTagsOfTheProjectAndEachSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project and a cached core source that carry artifact tags
 		m := setupMocks(t)
 		project, core := t.TempDir(), t.TempDir()
@@ -204,12 +216,16 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("KeepsNoReferrersWhenTwoTagsNameTheSameImage", func(t *testing.T) {
+		t.Parallel()
+
 		cases := map[string][2]string{
 			"FalseFirst": {" referrers=false", ""},
 			"FalseLast":  {"", " referrers=false"},
 		}
 		for name, attributes := range cases {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
 				// Given two tags for the same image, and only one has referrers=false
 				m := setupMocks(t)
 				project := t.TempDir()
@@ -234,6 +250,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("ListsTheBlueprintsAndTagsOfNestedSources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a composed blueprint whose sources hold a parent blueprint and a blueprint it declares
 		m := setupMocks(t)
 		parent, child := t.TempDir(), t.TempDir()
@@ -297,6 +315,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("PutsASourceLoopAtTheTop", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two cached sources that each name the other
 		m := setupMocks(t)
 		first, second := t.TempDir(), t.TempDir()
@@ -331,6 +351,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("GivesASourceTheDigestOfItsCachedPull", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a cached source with the digest of its pull, and a tag in the URL only
 		m := setupMocks(t)
 		dir := t.TempDir()
@@ -358,6 +380,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("NotesASourceWhoseTagsItCannotRead", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Git source and an oci:// source that is not in the cache
 		m := setupMocks(t)
 		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
@@ -382,6 +406,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("LeavesOutAFacetTagThatTheTraceProvesUnused", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet with two tags and a trace that proves one unused and cannot resolve the other
 		m := setupMocks(t)
 		project := t.TempDir()
@@ -406,6 +432,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("IgnoresTheTraceWithAll", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet tag that the trace proves unused
 		m := setupMocks(t)
 		project := t.TempDir()
@@ -426,6 +454,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("ListsOnlyTheTagsOfTheFilesThatTheBlueprintUses", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project and a cached source with used and unused files
 		m := setupMocks(t)
 		project, core := t.TempDir(), t.TempDir()
@@ -493,6 +523,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("ListsWholeSourcesWithAll", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project with a kustomize directory that the blueprint does not use
 		m := setupMocks(t)
 		project := t.TempDir()
@@ -513,6 +545,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("NotesAnEntryWhoseSourceTheBlueprintDoesNotDefine", func(t *testing.T) {
+		t.Parallel()
+
 		// Given entries that name undefined sources, and an entry whose declared source has no cache
 		m := setupMocks(t)
 		m.runtime.ProjectRoot = t.TempDir()
@@ -541,6 +575,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("PrefixesAScanNoteWithItsSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization whose path is not in the project
 		m := setupMocks(t)
 		m.runtime.ProjectRoot = t.TempDir()
@@ -563,6 +599,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForAMalformedTag", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a project file with a tag that has no version line
 		m := setupMocks(t)
 		project := t.TempDir()
@@ -580,6 +618,8 @@ func TestBaseLister_List(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForNilBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a lister
 		m := setupMocks(t)
 		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
@@ -599,6 +639,8 @@ func TestBaseLister_List(t *testing.T) {
 // =============================================================================
 
 func TestBaseLister_ImageMirrors(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T, registries map[string]any, images ...string) *inventory.Result {
 		t.Helper()
 		result, err := listImages(t, registries, images...)
@@ -619,6 +661,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	}
 
 	t.Run("UsesTheEndpointWithoutItsScheme", func(t *testing.T) {
+		t.Parallel()
+
 		for _, endpoint := range []string{"harbor.example.com:8443/windsor", "http://harbor.example.com:8443/windsor", "https://harbor.example.com:8443/windsor/"} {
 			// Given an entry with an endpoint
 			registries := map[string]any{"ghcr.io": map[string]any{"endpoint": endpoint}}
@@ -634,6 +678,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("UsesTheLocalHostAsTheUpstream", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry whose images name a different host than its key
 		registries := map[string]any{"registry-1.docker.io": map[string]any{"local": "docker.io", "endpoint": "harbor.example.com/docker"}}
 
@@ -647,6 +693,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("UsesTheCatchAllForAHostWithNoEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a catch-all entry and an entry for one host
 		registries := map[string]any{
 			"*":       map[string]any{"endpoint": "harbor.example.com/all"},
@@ -666,6 +714,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("DoesNotUseTheKeyAsAMirror", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry with no endpoint and no hostname
 		registries := map[string]any{"ghcr.io": map[string]any{"remote": "https://ghcr.io"}}
 
@@ -679,6 +729,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("GivesNoDestinationToAnEntryWithOnlyAHostname", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a pull-through cache with a hostname and no endpoint
 		registries := map[string]any{"ghcr.io": map[string]any{"remote": "https://ghcr.io", "hostname": "ghcr.test", "hostport": 5002}}
 
@@ -692,6 +744,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("DoesNotUseTheCatchAllForAnEntryWithNoEndpoint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a pull-through cache with no endpoint and a catch-all entry
 		registries := map[string]any{
 			"ghcr.io": map[string]any{"remote": "https://ghcr.io", "hostname": "ghcr.test"},
@@ -708,6 +762,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("GivesNoDestinationToAnImageOnItsMirrorHost", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a catch-all entry and an image already on the mirror host
 		registries := map[string]any{"*": map[string]any{"endpoint": "harbor.example.com/windsor"}}
 
@@ -721,6 +777,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("FailsWhenTwoEntriesGiveOneHostDifferentMirrors", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two entries that name one upstream host
 		registries := map[string]any{
 			"docker.io":            map[string]any{"endpoint": "a.example.com"},
@@ -737,6 +795,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("FailsWhenTwoImagesHaveTheSameDestination", func(t *testing.T) {
+		t.Parallel()
+
 		// Given one catch-all entry and two images with the same path on different hosts
 		registries := map[string]any{"*": map[string]any{"endpoint": "harbor.example.com"}}
 
@@ -750,6 +810,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("GivesABlueprintTheMirrorOfItsHost", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a mirror for ghcr.io and an oci:// blueprint source on ghcr.io
 		m := setupMocks(t)
 		setRegistries(t, m.configHandler, map[string]any{"ghcr.io": map[string]any{"endpoint": "http://mirror.test:5000"}})
@@ -769,6 +831,8 @@ func TestBaseLister_ImageMirrors(t *testing.T) {
 	})
 
 	t.Run("FailsWhenAnImageAndABlueprintHaveTheSameDestination", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a catch-all mirror, an image, and a blueprint with one path and tag on two hosts
 		m := setupMocks(t)
 		setRegistries(t, m.configHandler, map[string]any{"*": map[string]any{"endpoint": "harbor.example.com"}})
@@ -829,6 +893,8 @@ func listTagged(t *testing.T, registries map[string]any, tags ...string) (*inven
 }
 
 func TestCheckDestinationDigests(t *testing.T) {
+	t.Parallel()
+
 	list := func(t *testing.T, tags ...string) error {
 		t.Helper()
 		_, err := listTagged(t, map[string]any{"*": map[string]any{"endpoint": "harbor.example.com"}}, tags...)
@@ -839,6 +905,8 @@ func TestCheckDestinationDigests(t *testing.T) {
 	}
 
 	t.Run("FailsWhenImagesDifferOnlyByDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two images with one tag and different digests on different hosts
 		// When the images are listed
 		err := list(t, worker("ghcr.io", "sha256:"+strings.Repeat("a", 64)), worker("quay.io", "sha256:"+strings.Repeat("b", 64)))
@@ -850,6 +918,8 @@ func TestCheckDestinationDigests(t *testing.T) {
 	})
 
 	t.Run("AllowsOneImageOnTwoHosts", func(t *testing.T) {
+		t.Parallel()
+
 		// Given one image on two hosts, with one digest
 		// When the images are listed
 		err := list(t, worker("ghcr.io", "sha256:"+strings.Repeat("a", 64)), worker("quay.io", "sha256:"+strings.Repeat("a", 64)))

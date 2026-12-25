@@ -121,7 +121,11 @@ func startChartRepo(t *testing.T, files map[string]string) (string, *atomic.Int3
 // =============================================================================
 
 func TestRegistryDigests_Digest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTheIndexDigestOfAMultiPlatformImage", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that holds an image index at example/app:1.0.0
 		host := startRegistry(t)
 		idx, err := random.Index(64, 1, 2)
@@ -144,6 +148,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheManifestDigestOfAnOCIChart", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a registry that holds a chart at charts/openebs:4.6.2
 		host := startRegistry(t)
 		img, err := random.Image(64, 1)
@@ -166,6 +172,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenTheTagIsNotInTheRegistry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty registry
 		host := startRegistry(t)
 		entry := inventory.Entry{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: host + "/example/app", Version: "1.0.0"}
@@ -180,6 +188,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("ReturnsTheIndexDigestOfAnHTTPChartAndReadsTheIndexOnce", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Helm repository whose index gives cert-manager v1.17.0 and v1.18.0 a digest
 		repo, indexRequests := startChartRepo(t, map[string]string{
 			"/index.yaml": "apiVersion: v1\nentries:\n  cert-manager:\n  - version: v1.18.0\n    digest: " + strings.Repeat("b", 64) +
@@ -207,6 +217,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("HashesTheArchiveWhenTheIndexGivesNoDigest", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Helm repository whose index gives a relative archive URL and no digest
 		archive := "chart archive bytes"
 		repo, _ := startChartRepo(t, map[string]string{
@@ -228,6 +240,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenTheChartVersionIsNotInTheIndex", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Helm repository whose index has no app 2.0.0
 		repo, _ := startChartRepo(t, map[string]string{"/index.yaml": "entries:\n  app:\n  - version: 1.0.0\n    digest: abc\n"})
 
@@ -241,6 +255,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorWhenTheIndexIsMissing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a Helm repository with no index
 		repo, _ := startChartRepo(t, nil)
 
@@ -254,6 +270,8 @@ func TestRegistryDigests_Digest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForAGitChart", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a chart in a Git repository
 		entry := inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportGit, Reference: "https://github.com/example/charts", Name: "app", Version: "1.0.0"}
 
