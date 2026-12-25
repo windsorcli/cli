@@ -65,7 +65,11 @@ func kustomizationNames(all []v1alpha1.Kustomization) []string {
 // =============================================================================
 
 func TestBlueprint_CrdsRenderAsScalarList(t *testing.T) {
+	t.Parallel()
+
 	t.Run("MarshalsAsFlatScalarList", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint whose crds: is a flat list of local refs
 		bp := &v1alpha1.Blueprint{
 			Kind: "Blueprint",
@@ -92,6 +96,8 @@ func TestBlueprint_CrdsRenderAsScalarList(t *testing.T) {
 	})
 
 	t.Run("UnmarshalsFlatScalarList", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the natural flat form facets and test assertions author
 		const doc = `
 kind: Blueprint
@@ -113,7 +119,11 @@ crds:
 }
 
 func TestSource_CrdsRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ParsesAndRendersScalarCrdsUnderSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a source that carries its own flat CRD list (installed in the background when install:true)
 		const doc = `
 name: core
@@ -141,7 +151,11 @@ crds:
 }
 
 func TestCrdKustomizationName(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DefaultSourceTakesBaseName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the default/project source (empty name)
 		if got := v1alpha1.CrdKustomizationName(""); got != "crds" {
 			t.Errorf("expected crds, got %q", got)
@@ -149,6 +163,8 @@ func TestCrdKustomizationName(t *testing.T) {
 	})
 
 	t.Run("NamedSourceIsSuffixed", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a named source
 		if got := v1alpha1.CrdKustomizationName("core"); got != "crds-core" {
 			t.Errorf("expected crds-core, got %q", got)
@@ -157,7 +173,11 @@ func TestCrdKustomizationName(t *testing.T) {
 }
 
 func TestIsCrdLayerName(t *testing.T) {
+	t.Parallel()
+
 	t.Run("MatchesBaseAndNamespacedNames", func(t *testing.T) {
+		t.Parallel()
+
 		// Given the synthesized CRD layer namespace
 		for _, name := range []string{"crds", "crds-core", "crds-acme-oci"} {
 			if !v1alpha1.IsCrdLayerName(name) {
@@ -174,7 +194,11 @@ func TestIsCrdLayerName(t *testing.T) {
 }
 
 func TestIsLocalTemplateSource(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsFalseForNonTemplateSource", func(t *testing.T) {
+		t.Parallel()
+
 		source := v1alpha1.Source{Name: "other", Url: ""}
 		if v1alpha1.IsLocalTemplateSource(source) {
 			t.Error("Expected false for non-template source")
@@ -182,6 +206,8 @@ func TestIsLocalTemplateSource(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseForTemplateWithURL", func(t *testing.T) {
+		t.Parallel()
+
 		source := v1alpha1.Source{Name: "template", Url: "https://github.com/example/repo.git"}
 		if v1alpha1.IsLocalTemplateSource(source) {
 			t.Error("Expected false for template source with URL")
@@ -189,6 +215,8 @@ func TestIsLocalTemplateSource(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueForTemplateWithEmptyURL", func(t *testing.T) {
+		t.Parallel()
+
 		source := v1alpha1.Source{Name: "template", Url: ""}
 		if !v1alpha1.IsLocalTemplateSource(source) {
 			t.Error("Expected true for template source with empty URL")
@@ -197,13 +225,19 @@ func TestIsLocalTemplateSource(t *testing.T) {
 }
 
 func TestHasRemoteTemplateSource(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsFalseForEmptySources", func(t *testing.T) {
+		t.Parallel()
+
 		if v1alpha1.HasRemoteTemplateSource([]v1alpha1.Source{}) {
 			t.Error("Expected false for empty sources")
 		}
 	})
 
 	t.Run("ReturnsFalseWhenOnlyLocalTemplate", func(t *testing.T) {
+		t.Parallel()
+
 		sources := []v1alpha1.Source{{Name: "template", Url: ""}}
 		if v1alpha1.HasRemoteTemplateSource(sources) {
 			t.Error("Expected false when only local template")
@@ -211,6 +245,8 @@ func TestHasRemoteTemplateSource(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenTemplateHasURL", func(t *testing.T) {
+		t.Parallel()
+
 		sources := []v1alpha1.Source{
 			{Name: "template", Url: "https://github.com/example/repo.git"},
 		}
@@ -220,6 +256,8 @@ func TestHasRemoteTemplateSource(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenMultipleSourcesIncludeRemoteTemplate", func(t *testing.T) {
+		t.Parallel()
+
 		sources := []v1alpha1.Source{
 			{Name: "other", Url: "https://other.com/repo.git"},
 			{Name: "template", Url: "https://github.com/example/repo.git"},
@@ -231,7 +269,11 @@ func TestHasRemoteTemplateSource(t *testing.T) {
 }
 
 func TestBlueprint_DeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		blueprint := &v1alpha1.Blueprint{
 			Metadata: v1alpha1.Metadata{
 				Name: "test-blueprint",
@@ -288,6 +330,8 @@ func TestBlueprint_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("EmptyBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		var blueprint *v1alpha1.Blueprint
 		copy := blueprint.DeepCopy()
 		if copy != nil {
@@ -296,6 +340,8 @@ func TestBlueprint_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesBackend", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a declared backend terminus
 		blueprint := &v1alpha1.Blueprint{Backend: "cluster"}
 
@@ -309,6 +355,8 @@ func TestBlueprint_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("DeepCopiesConfigIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a nested config scope
 		blueprint := &v1alpha1.Blueprint{
 			Config: map[string]any{
@@ -329,7 +377,11 @@ func TestBlueprint_DeepCopy(t *testing.T) {
 }
 
 func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
+	t.Parallel()
+
 	t.Run("CopiesExports", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint that exports a config block
 		blueprint := &v1alpha1.Blueprint{Exports: []string{"lb_effective"}}
 
@@ -344,6 +396,8 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 	})
 
 	t.Run("CopiesSourceInstallField", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		blueprint := &v1alpha1.Blueprint{
 			Sources: []v1alpha1.Source{
@@ -368,6 +422,8 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 	})
 
 	t.Run("CopiesCrdsDeeply", func(t *testing.T) {
+		t.Parallel()
+
 		blueprint := &v1alpha1.Blueprint{
 			Crds:    []string{"cert-manager-1.16.2"},
 			Sources: []v1alpha1.Source{{Name: "core", Crds: []string{"gateway-api-1.5.1"}}},
@@ -392,6 +448,8 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 	})
 
 	t.Run("CopiesFluxSystemsDeeply", func(t *testing.T) {
+		t.Parallel()
+
 		blueprint := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -433,6 +491,8 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 	})
 
 	t.Run("CopiesTerraformComponentEnabledField", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		blueprint := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -456,6 +516,8 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 	})
 
 	t.Run("CopiesKustomizationEnabledField", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		blueprint := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -479,6 +541,8 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 	})
 
 	t.Run("CopiesTopLevelSubstitutions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with top-level Substitutions
 		blueprint := &v1alpha1.Blueprint{
 			Substitutions: map[string]string{
@@ -507,7 +571,11 @@ func TestBlueprint_DeepCopy_WithNewFields(t *testing.T) {
 }
 
 func TestTerraformComponent_DeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		component := &v1alpha1.TerraformComponent{
 			Source:      "test-source",
 			Path:        "test/path",
@@ -565,6 +633,8 @@ func TestTerraformComponent_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("NilComponent", func(t *testing.T) {
+		t.Parallel()
+
 		var component *v1alpha1.TerraformComponent
 		copy := component.DeepCopy()
 		if copy != nil {
@@ -573,6 +643,8 @@ func TestTerraformComponent_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("EmptyFields", func(t *testing.T) {
+		t.Parallel()
+
 		component := &v1alpha1.TerraformComponent{
 			Source: "test-source",
 			Path:   "test/path",
@@ -601,6 +673,8 @@ func TestTerraformComponent_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("IncludesNameInDeepCopy", func(t *testing.T) {
+		t.Parallel()
+
 		component := &v1alpha1.TerraformComponent{
 			Name:   "test-component",
 			Source: "test-source",
@@ -616,7 +690,11 @@ func TestTerraformComponent_DeepCopy(t *testing.T) {
 }
 
 func TestTerraformComponent_GetID(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNameWhenPresent", func(t *testing.T) {
+		t.Parallel()
+
 		component := &v1alpha1.TerraformComponent{
 			Name: "my-component",
 			Path: "terraform/path",
@@ -630,6 +708,8 @@ func TestTerraformComponent_GetID(t *testing.T) {
 	})
 
 	t.Run("ReturnsPathWhenNameNotPresent", func(t *testing.T) {
+		t.Parallel()
+
 		component := &v1alpha1.TerraformComponent{
 			Path: "terraform/path",
 		}
@@ -642,6 +722,8 @@ func TestTerraformComponent_GetID(t *testing.T) {
 	})
 
 	t.Run("ReturnsPathWhenNameIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		component := &v1alpha1.TerraformComponent{
 			Name: "",
 			Path: "terraform/path",
@@ -656,7 +738,11 @@ func TestTerraformComponent_GetID(t *testing.T) {
 }
 
 func TestBlueprint_BackendComponentID(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsBackendFieldWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		// Given Blueprint.Backend names a component in TerraformComponents
 		bp := &v1alpha1.Blueprint{
 			Backend: "cluster",
@@ -671,6 +757,8 @@ func TestBlueprint_BackendComponentID(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenBackendUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given Blueprint.Backend is not set, even when a component happens to be named "backend"
 		bp := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -684,6 +772,8 @@ func TestBlueprint_BackendComponentID(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyWhenNilBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		var bp *v1alpha1.Blueprint
 		if got := bp.BackendComponentID(); got != "" {
 			t.Errorf("Expected empty string, got %q", got)
@@ -691,6 +781,8 @@ func TestBlueprint_BackendComponentID(t *testing.T) {
 	})
 
 	t.Run("DoesNotValidateExistence", func(t *testing.T) {
+		t.Parallel()
+
 		// BackendComponentID is a pure accessor and returns whatever Blueprint.Backend
 		// holds even when it does not resolve to a declared component. The composer
 		// validation layer is responsible for rejecting unresolved references at
@@ -703,7 +795,11 @@ func TestBlueprint_BackendComponentID(t *testing.T) {
 }
 
 func TestBlueprint_BackendComponents(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTerminusPlusAllPriorComponents", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with backend components (vpc, iam, cluster) and a non-backend one (workloads)
 		bp := &v1alpha1.Blueprint{
 			Backend: "cluster",
@@ -728,6 +824,8 @@ func TestBlueprint_BackendComponents(t *testing.T) {
 	})
 
 	t.Run("ReturnsSingleComponentWhenBackendIsFirst", func(t *testing.T) {
+		t.Parallel()
+
 		bp := &v1alpha1.Blueprint{
 			Backend: "backend",
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -744,6 +842,8 @@ func TestBlueprint_BackendComponents(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenBackendUnset", func(t *testing.T) {
+		t.Parallel()
+
 		bp := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{{Path: "vpc"}, {Path: "cluster"}},
 		}
@@ -754,6 +854,8 @@ func TestBlueprint_BackendComponents(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenBackendDoesNotResolve", func(t *testing.T) {
+		t.Parallel()
+
 		// Validation should reject this at load time, but BackendComponents returns nil
 		// when the named component is not found so a callsite that runs without
 		// validation does not panic.
@@ -768,6 +870,8 @@ func TestBlueprint_BackendComponents(t *testing.T) {
 	})
 
 	t.Run("ReturnsNilWhenNilBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		var bp *v1alpha1.Blueprint
 		if components := bp.BackendComponents(); components != nil {
 			t.Errorf("Expected nil for nil blueprint, got %+v", components)
@@ -775,6 +879,8 @@ func TestBlueprint_BackendComponents(t *testing.T) {
 	})
 
 	t.Run("MembersPointIntoBlueprintSlice", func(t *testing.T) {
+		t.Parallel()
+
 		// The returned slice holds pointers into Blueprint.TerraformComponents so callers
 		// can mutate component state in place if needed (e.g., for in-flight orchestration
 		// bookkeeping). Verify the addresses match.
@@ -795,6 +901,8 @@ func TestBlueprint_BackendComponents(t *testing.T) {
 }
 
 func TestBlueprint_IsBackendComponent(t *testing.T) {
+	t.Parallel()
+
 	bp := &v1alpha1.Blueprint{
 		Backend: "cluster",
 		TerraformComponents: []v1alpha1.TerraformComponent{
@@ -806,12 +914,16 @@ func TestBlueprint_IsBackendComponent(t *testing.T) {
 	}
 
 	t.Run("ReportsTrueForTerminusComponent", func(t *testing.T) {
+		t.Parallel()
+
 		if !bp.IsBackendComponent("cluster") {
 			t.Error("Expected cluster (terminus) to be a backend component")
 		}
 	})
 
 	t.Run("ReportsTrueForComponentBeforeTerminus", func(t *testing.T) {
+		t.Parallel()
+
 		for _, id := range []string{"vpc", "iam"} {
 			if !bp.IsBackendComponent(id) {
 				t.Errorf("Expected %q (declared before terminus) to be a backend component", id)
@@ -820,24 +932,32 @@ func TestBlueprint_IsBackendComponent(t *testing.T) {
 	})
 
 	t.Run("ReportsFalseForComponentAfterTerminus", func(t *testing.T) {
+		t.Parallel()
+
 		if bp.IsBackendComponent("workloads") {
 			t.Error("Expected workloads (declared after terminus) to be non-backend")
 		}
 	})
 
 	t.Run("ReportsFalseForUnknownComponent", func(t *testing.T) {
+		t.Parallel()
+
 		if bp.IsBackendComponent("ghost") {
 			t.Error("Expected unknown component to be non-backend")
 		}
 	})
 
 	t.Run("ReportsFalseForEmptyID", func(t *testing.T) {
+		t.Parallel()
+
 		if bp.IsBackendComponent("") {
 			t.Error("Expected empty ID to be non-backend")
 		}
 	})
 
 	t.Run("ReportsFalseWhenBackendUnset", func(t *testing.T) {
+		t.Parallel()
+
 		external := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{{Path: "vpc"}, {Path: "cluster"}},
 		}
@@ -848,7 +968,11 @@ func TestBlueprint_IsBackendComponent(t *testing.T) {
 }
 
 func TestBlueprint_BackendYAMLRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	t.Run("UnmarshalsBackendField", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`kind: Blueprint
 apiVersion: blueprints.windsorcli.dev/v1alpha1
 metadata:
@@ -882,6 +1006,8 @@ terraform:
 	})
 
 	t.Run("MarshalsBackendField", func(t *testing.T) {
+		t.Parallel()
+
 		bp := v1alpha1.Blueprint{Backend: "cluster"}
 		out, err := yaml.Marshal(&bp)
 		if err != nil {
@@ -893,6 +1019,8 @@ terraform:
 	})
 
 	t.Run("OmitsBackendFieldWhenEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		bp := v1alpha1.Blueprint{}
 		out, err := yaml.Marshal(&bp)
 		if err != nil {
@@ -907,7 +1035,11 @@ terraform:
 // The `flux:` key is a preferred alias of `kustomize:` on the blueprint, mirroring Facet.
 // flux: on a blueprint is a distinct FluxSystems collection, separate from kustomize:.
 func TestBlueprint_FluxSystems(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FluxKeyParsesSystemEntriesSeparateFromKustomize", func(t *testing.T) {
+		t.Parallel()
+
 		src := `kind: Blueprint
 kustomize:
   - name: plain
@@ -939,7 +1071,11 @@ flux:
 }
 
 func TestKustomization_DeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+
 		interval := v1alpha1.DurationString{Duration: 5 * time.Minute}
 		retryInterval := v1alpha1.DurationString{Duration: 2 * time.Minute}
 		timeout := v1alpha1.DurationString{Duration: 10 * time.Minute}
@@ -1065,6 +1201,8 @@ func TestKustomization_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("NilKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		var kustomization *v1alpha1.Kustomization
 		copy := kustomization.DeepCopy()
 		if copy != nil {
@@ -1073,6 +1211,8 @@ func TestKustomization_DeepCopy(t *testing.T) {
 	})
 
 	t.Run("EmptyFields", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:   "test-kustomization",
 			Path:   "test/path",
@@ -1106,7 +1246,11 @@ func TestKustomization_DeepCopy(t *testing.T) {
 }
 
 func TestKustomization_UnmarshalYAML(t *testing.T) {
+	t.Parallel()
+
 	t.Run("UnmarshalsDurationStrings", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`name: test-kustomization
 path: test/path
 interval: 5m
@@ -1154,6 +1298,8 @@ deleteTimeout: 45m
 	})
 
 	t.Run("UnmarshalsDurationObjects", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`name: test-kustomization
 path: test/path
 interval:
@@ -1190,6 +1336,8 @@ timeout:
 	})
 
 	t.Run("RejectsInvalidDurationString", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with an interval that is not a duration
 		yamlData := []byte("name: test\ninterval: soon\n")
 
@@ -1207,6 +1355,8 @@ timeout:
 	})
 
 	t.Run("RejectsInvalidDurationObject", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with an interval object that is not a duration
 		yamlData := []byte("name: test\ninterval:\n  duration: soon\n")
 
@@ -1225,7 +1375,11 @@ timeout:
 }
 
 func TestKustomization_MarshalYAML_OmitsEmptyName(t *testing.T) {
+	t.Parallel()
+
 	t.Run("UnnamedInlineFluxVariantEmitsNoName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system whose install and resources variant have no explicit name
 		system := v1alpha1.FluxSystem{
 			Name:      "cni",
@@ -1251,7 +1405,11 @@ func TestKustomization_MarshalYAML_OmitsEmptyName(t *testing.T) {
 }
 
 func TestSource_Install(t *testing.T) {
+	t.Parallel()
+
 	t.Run("IsNilWhenNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		source := v1alpha1.Source{
 			Name: "test-source",
 			Url:  "oci://example.com/repo:tag",
@@ -1265,6 +1423,8 @@ func TestSource_Install(t *testing.T) {
 	})
 
 	t.Run("CanBeSetToFalse", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		source := v1alpha1.Source{
 			Name:    "test-source",
@@ -1283,6 +1443,8 @@ func TestSource_Install(t *testing.T) {
 	})
 
 	t.Run("SupportsExpression", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`name: test-source
 url: oci://example.com/repo:tag
 install: "${some.condition ?? true}"`)
@@ -1308,6 +1470,8 @@ install: "${some.condition ?? true}"`)
 	})
 
 	t.Run("PreservesValueInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		source := v1alpha1.Source{
 			Name:    "test-source",
@@ -1336,7 +1500,11 @@ install: "${some.condition ?? true}"`)
 }
 
 func TestTerraformComponent_Enabled(t *testing.T) {
+	t.Parallel()
+
 	t.Run("IsNilWhenNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		component := v1alpha1.TerraformComponent{
 			Path: "test/path",
 		}
@@ -1349,6 +1517,8 @@ func TestTerraformComponent_Enabled(t *testing.T) {
 	})
 
 	t.Run("CanBeSetToFalse", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		component := v1alpha1.TerraformComponent{
 			Path:    "test/path",
@@ -1366,6 +1536,8 @@ func TestTerraformComponent_Enabled(t *testing.T) {
 	})
 
 	t.Run("SupportsExpression", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`path: test/path
 enabled: "${cluster.driver != ''}"`)
 
@@ -1390,6 +1562,8 @@ enabled: "${cluster.driver != ''}"`)
 	})
 
 	t.Run("PreservesValueInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		component := v1alpha1.TerraformComponent{
 			Path:    "test/path",
@@ -1416,6 +1590,8 @@ enabled: "${cluster.driver != ''}"`)
 	})
 
 	t.Run("IsCopiedInDeepCopy", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		original := &v1alpha1.TerraformComponent{
 			Path:    "test/path",
@@ -1445,7 +1621,11 @@ enabled: "${cluster.driver != ''}"`)
 }
 
 func TestKustomization_Enabled(t *testing.T) {
+	t.Parallel()
+
 	t.Run("IsNilWhenNotSet", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := v1alpha1.Kustomization{
 			Name: "test-kustomization",
 		}
@@ -1458,6 +1638,8 @@ func TestKustomization_Enabled(t *testing.T) {
 	})
 
 	t.Run("CanBeSetToFalse", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		kustomization := v1alpha1.Kustomization{
 			Name:    "test-kustomization",
@@ -1475,6 +1657,8 @@ func TestKustomization_Enabled(t *testing.T) {
 	})
 
 	t.Run("SupportsExpression", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`name: test-kustomization
 enabled: "${observability.enabled ?? true}"`)
 
@@ -1499,6 +1683,8 @@ enabled: "${observability.enabled ?? true}"`)
 	})
 
 	t.Run("PreservesValueInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		kustomization := v1alpha1.Kustomization{
 			Name:    "test-kustomization",
@@ -1525,6 +1711,8 @@ enabled: "${observability.enabled ?? true}"`)
 	})
 
 	t.Run("IsCopiedInDeepCopy", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		original := &v1alpha1.Kustomization{
 			Name:    "test-kustomization",
@@ -1554,7 +1742,11 @@ enabled: "${observability.enabled ?? true}"`)
 }
 
 func TestKustomization_Secrets(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DeepCopyClonesSecretsIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization carrying a named secret with a data key
 		original := &v1alpha1.Kustomization{
 			Name:    "cdn-install",
@@ -1578,6 +1770,8 @@ func TestKustomization_Secrets(t *testing.T) {
 	})
 
 	t.Run("SecretsNeverMarshalToYAML", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with a literal secret in its compiled carrier
 		k := v1alpha1.Kustomization{
 			Name:    "cdn-install",
@@ -1599,7 +1793,11 @@ func TestKustomization_Secrets(t *testing.T) {
 }
 
 func TestFluxSystem_Secrets(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DeepCopyClonesSecretsIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system with a named secret carrying namespaces and a data key
 		original := &v1alpha1.FluxSystem{
 			Name:    "cdn",
@@ -1627,6 +1825,8 @@ func TestFluxSystem_Secrets(t *testing.T) {
 	})
 
 	t.Run("UnmarshalsNestedSecretsFromYAML", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system authored with a nested secrets: map using the data: form
 		data := []byte(`
 name: cdn
@@ -1655,6 +1855,8 @@ install:
 	})
 
 	t.Run("UnmarshalsExplicitNamespacesFromYAML", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system whose secret names the namespaces to place it into
 		data := []byte(`
 name: pki
@@ -1685,7 +1887,11 @@ install:
 }
 
 func TestFluxSystem_ConfigMaps(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DeepCopyClonesConfigMapsIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system with a ConfigMap that carries every field
 		original := &v1alpha1.FluxSystem{
 			Name: "telemetry",
@@ -1716,6 +1922,8 @@ func TestFluxSystem_ConfigMaps(t *testing.T) {
 	})
 
 	t.Run("KustomizationDeepCopyClonesConfigMaps", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a compiled tier that carries a ConfigMap
 		original := &v1alpha1.Kustomization{
 			Name:       "telemetry-install",
@@ -1733,6 +1941,8 @@ func TestFluxSystem_ConfigMaps(t *testing.T) {
 	})
 
 	t.Run("UnmarshalsConfigMapsFromYAML", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system authored with a configMaps: entry
 		data := []byte(`
 name: telemetry
@@ -1770,6 +1980,8 @@ configMaps:
 	})
 
 	t.Run("FileDataNeverMarshalsToYAML", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system whose ConfigMap carries expanded file data
 		system := v1alpha1.FluxSystem{
 			Name:       "telemetry",
@@ -1794,7 +2006,11 @@ configMaps:
 }
 
 func TestConfigMapEntry_ComposedData(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FileKeyReplacesDataKey", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry with a data key and a file key of the same name
 		entry := v1alpha1.ConfigMapEntry{
 			Data:     map[string]string{"settings.json": "{}", "MODE": "on"},
@@ -1812,6 +2028,8 @@ func TestConfigMapEntry_ComposedData(t *testing.T) {
 	})
 
 	t.Run("ReturnsNewMap", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry with data keys
 		entry := v1alpha1.ConfigMapEntry{Data: map[string]string{"MODE": "on"}}
 
@@ -1826,6 +2044,8 @@ func TestConfigMapEntry_ComposedData(t *testing.T) {
 }
 
 func TestSecretMap_UnmarshalYAML(t *testing.T) {
+	t.Parallel()
+
 	decode := func(doc string) (v1alpha1.FluxSystem, error) {
 		var sys v1alpha1.FluxSystem
 		err := yaml.Unmarshal([]byte(doc), &sys)
@@ -1833,6 +2053,8 @@ func TestSecretMap_UnmarshalYAML(t *testing.T) {
 	}
 
 	t.Run("ReadsAMapOfEntries", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a secrets: map
 		sys, err := decode("name: a\nsecrets:\n  s1:\n    data:\n      k: ${x.y}\n")
 
@@ -1849,6 +2071,8 @@ func TestSecretMap_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("ReadsAnExpression", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a secrets: scalar that holds one expression
 		sys, err := decode("name: a\nsecrets: >-\n  ${fromPairs(items)}\n")
 
@@ -1863,6 +2087,8 @@ func TestSecretMap_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("RefusesAScalarThatIsNotAnExpression", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a plain string
 		_, err := decode("name: a\nsecrets: plain\n")
 
@@ -1874,7 +2100,11 @@ func TestSecretMap_UnmarshalYAML(t *testing.T) {
 }
 
 func TestSource_Digest(t *testing.T) {
+	t.Parallel()
+
 	t.Run("NeverSerializes", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a source that carries a resolved digest
 		src := v1alpha1.Source{Name: "core", Url: "oci://ghcr.io/windsorcli/core:latest", Digest: "sha256:abc"}
 
@@ -1894,6 +2124,8 @@ func TestSource_Digest(t *testing.T) {
 	})
 
 	t.Run("DeepCopyKeepsIt", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a digest on a source
 		bp := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{{Name: "core", Digest: "sha256:abc"}}}
 

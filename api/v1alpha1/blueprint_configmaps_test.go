@@ -15,6 +15,8 @@ import (
 // =============================================================================
 
 func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
+	t.Parallel()
+
 	decode := func(t *testing.T, doc string) (v1alpha1.Blueprint, error) {
 		t.Helper()
 		var bp v1alpha1.Blueprint
@@ -23,6 +25,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	}
 
 	t.Run("ReadsTheFlatForm", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry whose values are all scalars
 		doc := "configMaps:\n  settings:\n    DOMAIN: example.com\n    PORT: 8080\n    files: x\n"
 
@@ -40,6 +44,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("ReadsTheDataForm", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry with its keys under data
 		doc := "configMaps:\n  settings:\n    data:\n      DOMAIN: example.com\n      PORT: 8080\n"
 
@@ -57,6 +63,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("ReadsAnEmptyDataFormAsAnEmptyEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry with an empty data key
 		doc := "configMaps:\n  settings:\n    data:\n"
 
@@ -73,6 +81,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("ReadsBothFormsInOneBlueprint", func(t *testing.T) {
+		t.Parallel()
+
 		// Given one flat entry and one data entry
 		doc := "configMaps:\n  old:\n    A: a\n  new:\n    data:\n      B: b\n"
 
@@ -89,6 +99,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("EmptyEntryGivesEmptyData", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an empty entry and an entry with empty data
 		doc := "configMaps:\n  empty: {}\n  nodata:\n    data: {}\n"
 
@@ -108,8 +120,12 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("RejectsFluxSystemKeys", func(t *testing.T) {
+		t.Parallel()
+
 		for _, key := range []string{"files", "namespaces", "input"} {
 			t.Run(key, func(t *testing.T) {
+				t.Parallel()
+
 				// Given a data entry that also sets a flux system key
 				doc := "configMaps:\n  settings:\n    data:\n      A: a\n    " + key + ": [x]\n"
 				if key == "input" {
@@ -128,6 +144,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("RejectsAFilesListWithoutData", func(t *testing.T) {
+		t.Parallel()
+
 		// Given an entry that sets only a files list
 		doc := "configMaps:\n  scripts:\n    files: [automations/*.py]\n"
 
@@ -141,6 +159,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("RejectsUnknownKeyInDataForm", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a data entry with an extra key
 		doc := "configMaps:\n  settings:\n    data:\n      A: a\n    extra: b\n"
 
@@ -154,6 +174,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("OmittedFieldStaysNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with no configMaps
 		doc := "kind: Blueprint\n"
 
@@ -175,6 +197,8 @@ func TestBlueprintConfigMaps_UnmarshalYAML(t *testing.T) {
 // =============================================================================
 
 func TestIsFlatConfigMapEntry(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name  string
 		entry map[string]any
@@ -189,6 +213,8 @@ func TestIsFlatConfigMapEntry(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			// Given a raw entry
 			// When it is classified
 			got := v1alpha1.IsFlatConfigMapEntry(tc.entry)

@@ -17,7 +17,11 @@ import (
 // =============================================================================
 
 func TestBlueprint_StrategicMerge(t *testing.T) {
+	t.Parallel()
+
 	t.Run("MergesTerraformComponentsStrategically", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with terraform components
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -84,6 +88,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesNamedTerraformComponentsByComponentID", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a named terraform component
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -185,6 +191,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("PreservesNestedInputOriginsAcrossDeepMergedTopLevelKeys", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -252,6 +260,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesNamedComponentWithUnnamedComponentByPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with an unnamed component
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -285,6 +295,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("TerraformFiltersEmptyStringDependsOn", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a terraform component
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -314,6 +326,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationsStrategically", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with kustomizations
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -385,6 +399,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationPruneWaitForceFields", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base kustomization with prune/wait/force unset
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -419,6 +435,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationDestroyOnlyField", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -454,6 +472,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationEnabledField", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -492,6 +512,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesTerraformComponentEnabledField", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -530,6 +552,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationSubstitutions", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -572,6 +596,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationSubstitutionsOverwritesExisting", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -611,6 +637,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesKustomizationSubstitutionsIntoNilMap", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -642,6 +670,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("HandlesDependencyAwareInsertion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with ordered components
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -675,6 +705,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("ReordersExistingComponentsWhenDependenciesChange", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with components in wrong order
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -724,6 +756,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("DetectsDependencyCycles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with components that create a cycle
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -755,6 +789,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("DetectsKustomizationDependencyCycles", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with kustomizations that create a cycle
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -784,6 +820,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("PreservesExistingComponentsNotInOverlay", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with existing components
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -847,6 +885,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("HandlesNilOverlay", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint
 		base := &v1alpha1.Blueprint{
 			Metadata: v1alpha1.Metadata{Name: "test"},
@@ -862,6 +902,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesMetadataAndRepository", func(t *testing.T) {
+		t.Parallel()
+
 		secretName := "base-secret"
 		updatedSecretName := "updated-secret"
 		// Given a base blueprint
@@ -917,6 +959,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesBackendWhenOverlaySetsIt", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint without a backend declaration
 		base := &v1alpha1.Blueprint{}
 
@@ -931,6 +975,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("OverwritesBackendWhenOverlaySetsIt", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with one backend
 		base := &v1alpha1.Blueprint{Backend: "old-backend"}
 
@@ -945,6 +991,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("PreservesBackendWhenOverlayLeavesItEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a backend
 		base := &v1alpha1.Blueprint{Backend: "cluster"}
 
@@ -959,6 +1007,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("RepositoryReplacementWhenOverlayHasURL", func(t *testing.T) {
+		t.Parallel()
+
 		baseSecretName := "base-secret"
 		// Given a base blueprint with repository
 		base := &v1alpha1.Blueprint{
@@ -995,6 +1045,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("RepositoryNotReplacedWhenOverlayURLEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		baseSecretName := "base-secret"
 		// Given a base blueprint with repository
 		base := &v1alpha1.Blueprint{
@@ -1029,6 +1081,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesSourcesUniquely", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with sources
 		base := &v1alpha1.Blueprint{
 			Sources: []v1alpha1.Source{
@@ -1067,6 +1121,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("EmptyOverlayDoesNothing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with content
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -1091,6 +1147,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("KustomizationDependencyAwareInsertion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with ordered kustomizations
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1141,6 +1199,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("KustomizationUpdatesFieldsSelectively", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a kustomization
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1183,6 +1243,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("KustomizationPreservesExistingComponents", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with kustomization that has components
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1233,6 +1295,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("KustomizationFiltersEmptyStringDependsOn", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a kustomization
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1262,6 +1326,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("KustomizationMultipleDependencyInsertion", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with multiple kustomizations
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1320,6 +1386,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("ComplexDependencyOrdering", func(t *testing.T) {
+		t.Parallel()
+
 		// Test the complex dependency scenario described by the user
 		// where pki-* components are separated by dns, but dns depends on both pki-base and ingress
 
@@ -1396,6 +1464,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesTopLevelSubstitutionsFromNilBase", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with no Substitutions and an overlay with values
 		base := &v1alpha1.Blueprint{}
 		overlay := &v1alpha1.Blueprint{
@@ -1421,6 +1491,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("OverlaySubstitutionsOverrideBase", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with Substitutions and an overlay with overlapping key
 		base := &v1alpha1.Blueprint{
 			Substitutions: map[string]string{
@@ -1447,6 +1519,8 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 	})
 
 	t.Run("MergesSameNameFluxSystemsAcrossSourcesInsteadOfReplacing", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint (one source's already-composed facets) with a cert-manager
 		// system carrying an install and one resources variant
 		base := &v1alpha1.Blueprint{
@@ -1492,7 +1566,11 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 }
 
 func TestBlueprint_StrategicMerge_Crds(t *testing.T) {
+	t.Parallel()
+
 	t.Run("UnionsOverlayRefsDeduped", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base and overlay sharing one local ref
 		base := &v1alpha1.Blueprint{Crds: []string{"cert-manager-1.16.2"}}
 		overlay := &v1alpha1.Blueprint{Crds: []string{"cert-manager-1.16.2", "gateway-api-1.5.1"}}
@@ -1510,7 +1588,11 @@ func TestBlueprint_StrategicMerge_Crds(t *testing.T) {
 }
 
 func TestBlueprint_ReplaceTerraformComponent(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReplacesExistingComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a terraform component
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -1574,6 +1656,8 @@ func TestBlueprint_ReplaceTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("AppendsNewComponent", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with existing components
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -1613,6 +1697,8 @@ func TestBlueprint_ReplaceTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("MaintainsDependencyOrder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with ordered components
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -1658,7 +1744,11 @@ func TestBlueprint_ReplaceTerraformComponent(t *testing.T) {
 }
 
 func TestBlueprint_ReplaceKustomization(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReplacesExistingKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with a kustomization
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1722,6 +1812,8 @@ func TestBlueprint_ReplaceKustomization(t *testing.T) {
 	})
 
 	t.Run("AppendsNewKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with existing kustomizations
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1765,6 +1857,8 @@ func TestBlueprint_ReplaceKustomization(t *testing.T) {
 	})
 
 	t.Run("MaintainsDependencyOrder", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base blueprint with ordered kustomizations
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
@@ -1809,7 +1903,11 @@ func TestBlueprint_ReplaceKustomization(t *testing.T) {
 }
 
 func TestBlueprint_RemoveTerraformComponent(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RemovesInputsFromExistingComponent", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -1852,6 +1950,8 @@ func TestBlueprint_RemoveTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("RemovesDependenciesFromExistingComponent", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -1884,6 +1984,8 @@ func TestBlueprint_RemoveTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("RemovesBothInputsAndDependencies", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -1924,6 +2026,8 @@ func TestBlueprint_RemoveTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenComponentNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -1954,6 +2058,8 @@ func TestBlueprint_RemoveTerraformComponent(t *testing.T) {
 	})
 
 	t.Run("PreservesIndexFields", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
 				{
@@ -1988,7 +2094,11 @@ func TestBlueprint_RemoveTerraformComponent(t *testing.T) {
 }
 
 func TestBlueprint_RemoveKustomization(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RemovesDependenciesFromExistingKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2020,6 +2130,8 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 	})
 
 	t.Run("RemovesComponentsFromExistingKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2050,6 +2162,8 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 	})
 
 	t.Run("RemovesPatchesByPath", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2087,6 +2201,8 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 	})
 
 	t.Run("RemovesPatchesByContent", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2124,6 +2240,8 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 	})
 
 	t.Run("RemovesSubstitutionsFromExistingKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2161,6 +2279,8 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenKustomizationNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2189,6 +2309,8 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 	})
 
 	t.Run("PreservesIndexField", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			Kustomizations: []v1alpha1.Kustomization{
 				{
@@ -2225,7 +2347,11 @@ func TestBlueprint_RemoveKustomization(t *testing.T) {
 }
 
 func TestBlueprint_RemoveFluxSystem(t *testing.T) {
+	t.Parallel()
+
 	t.Run("RemovesDependsOnFromExistingSystem", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2253,6 +2379,8 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 	})
 
 	t.Run("RemovesInstallComponentsFromExistingSystem", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2280,6 +2408,8 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 	})
 
 	t.Run("LeavesInstallUnchangedWhenRemovalHasNoInstall", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2307,6 +2437,8 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 	})
 
 	t.Run("DropsNamedResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2337,6 +2469,8 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 	})
 
 	t.Run("DropsUnnamedResourcesVariant", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2366,6 +2500,8 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 	})
 
 	t.Run("NoOpWhenSystemNotFound", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2394,6 +2530,8 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 	})
 
 	t.Run("PreservesIndexField", func(t *testing.T) {
+		t.Parallel()
+
 		base := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
 				{
@@ -2430,7 +2568,11 @@ func TestBlueprint_RemoveFluxSystem(t *testing.T) {
 }
 
 func TestBlueprint_UpsertFluxSystem(t *testing.T) {
+	t.Parallel()
+
 	t.Run("AppendsWhenNoExistingSystemOfThatName", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with no cert-manager system yet
 		b := &v1alpha1.Blueprint{}
 
@@ -2446,6 +2588,8 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 	})
 
 	t.Run("MergesInsteadOfReplacingOnNameCollision", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint already carrying a cert-manager system with an install and one
 		// resources variant (as if written by one source's already-merged facets)
 		b := &v1alpha1.Blueprint{
@@ -2488,6 +2632,8 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 	})
 
 	t.Run("PreservesSecretsContributedToAnExistingSystem", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint already carrying a telemetry system with no secrets (as if from a base source)
 		b := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{{
@@ -2515,6 +2661,8 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 	})
 
 	t.Run("UnionsSecretsAcrossBothSidesOnNameCollision", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system that already carries one secret
 		b := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{{
@@ -2539,6 +2687,8 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 	})
 
 	t.Run("UnionsSecretNamespacesAcrossBothSidesOnNameCollision", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system whose secret already targets one namespace
 		b := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{{
@@ -2563,6 +2713,8 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 	})
 
 	t.Run("KeepsSecretTypeOnNameCollision", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system whose secret sets a type
 		b := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{{
@@ -2586,6 +2738,8 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 	})
 
 	t.Run("MergesConfigMapsOnNameCollision", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system that already carries a ConfigMap
 		b := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{{
@@ -2611,7 +2765,11 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 }
 
 func TestMergeConfigMapEntries(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilWhenBothSidesAreEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given two empty ConfigMap maps
 		// When merging them
 		got := v1alpha1.MergeConfigMapEntries(nil, map[string]v1alpha1.ConfigMapEntry{})
@@ -2623,6 +2781,8 @@ func TestMergeConfigMapEntries(t *testing.T) {
 	})
 
 	t.Run("MergesEachFieldOfASharedEntry", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base entry and an overlay entry with the same name
 		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {
 			Namespaces: []string{"system-telemetry"},
@@ -2661,6 +2821,8 @@ func TestMergeConfigMapEntries(t *testing.T) {
 	})
 
 	t.Run("KeepsBaseInputWhenOverlayInputIsEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base entry with an input and an overlay entry without one
 		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Input: "${base}"}}
 		overlay := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "1"}}}
@@ -2675,6 +2837,8 @@ func TestMergeConfigMapEntries(t *testing.T) {
 	})
 
 	t.Run("OverlayWinsPerProjectFilesPattern", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base and an overlay entry that record project files for one shared pattern
 		base := map[string]v1alpha1.ConfigMapEntry{"scripts": {ProjectFiles: map[string][]string{"a/*": {"a/1"}, "b/*": {"b/1"}}}}
 		overlay := map[string]v1alpha1.ConfigMapEntry{"scripts": {ProjectFiles: map[string][]string{"b/*": {"b/2"}}}}
@@ -2693,6 +2857,8 @@ func TestMergeConfigMapEntries(t *testing.T) {
 	})
 
 	t.Run("DoesNotMutateEitherInput", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base entry and an overlay entry with the same name
 		base := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "base"}, Files: []string{"./a"}}}
 		overlay := map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"a": "overlay"}, Files: []string{"./b"}}}
@@ -2712,7 +2878,11 @@ func TestMergeConfigMapEntries(t *testing.T) {
 }
 
 func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DeepCopyIndependentOfOriginal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with decryption set
 		original := &v1alpha1.Kustomization{
 			Name:       "k",
@@ -2731,6 +2901,8 @@ func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {
 	})
 
 	t.Run("NilDecryptionDeepCopiesToNil", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization without decryption
 		original := &v1alpha1.Kustomization{Name: "k"}
 
@@ -2744,6 +2916,8 @@ func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {
 	})
 
 	t.Run("OverlayDecryptionWinsAndIsCopied", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base with no decryption and an overlay that sets it
 		base := v1alpha1.Kustomization{Name: "k"}
 		overlay := v1alpha1.Kustomization{Name: "k", Decryption: &v1alpha1.Decryption{Provider: "sops", SecretRef: &v1alpha1.DecryptionSecretRef{Name: "sops-age"}}}
@@ -2764,6 +2938,8 @@ func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {
 	})
 
 	t.Run("NilOverlayDecryptionLeavesBaseIntact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base that already has decryption and an overlay that does not set it
 		base := v1alpha1.Kustomization{Name: "k", Decryption: &v1alpha1.Decryption{Provider: "sops", SecretRef: &v1alpha1.DecryptionSecretRef{Name: "sops-age"}}}
 		overlay := v1alpha1.Kustomization{Name: "k"}
@@ -2779,7 +2955,11 @@ func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {
 }
 
 func TestKustomization_DeleteTimeout_Merge(t *testing.T) {
+	t.Parallel()
+
 	t.Run("OverlayDeleteTimeoutWins", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base with no delete timeout and an overlay that sets one
 		base := v1alpha1.Kustomization{Name: "k"}
 		overlay := v1alpha1.Kustomization{Name: "k", DeleteTimeout: &v1alpha1.DurationString{Duration: 45 * time.Minute}}
@@ -2794,6 +2974,8 @@ func TestKustomization_DeleteTimeout_Merge(t *testing.T) {
 	})
 
 	t.Run("NilOverlayDeleteTimeoutLeavesBaseIntact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base that already has a delete timeout and an overlay that does not set one
 		base := v1alpha1.Kustomization{Name: "k", DeleteTimeout: &v1alpha1.DurationString{Duration: 45 * time.Minute}}
 		overlay := v1alpha1.Kustomization{Name: "k"}
@@ -2809,7 +2991,11 @@ func TestKustomization_DeleteTimeout_Merge(t *testing.T) {
 }
 
 func TestDeepMergeMaps_EmptyOverlayDoesNotOverwritePopulated(t *testing.T) {
+	t.Parallel()
+
 	t.Run("EmptyStringOverlayDoesNotOverwriteNonEmptyBase", func(t *testing.T) {
+		t.Parallel()
+
 		base := map[string]any{"key": "populated"}
 		overlay := map[string]any{"key": ""}
 		got := v1alpha1.DeepMergeMaps(base, overlay)
@@ -2818,6 +3004,8 @@ func TestDeepMergeMaps_EmptyOverlayDoesNotOverwritePopulated(t *testing.T) {
 		}
 	})
 	t.Run("EmptySliceOverlayDoesNotOverwriteNonEmptyBase", func(t *testing.T) {
+		t.Parallel()
+
 		base := map[string]any{"patches": []any{"a", "b"}}
 		overlay := map[string]any{"patches": []any{}}
 		got := v1alpha1.DeepMergeMaps(base, overlay)
@@ -2830,6 +3018,8 @@ func TestDeepMergeMaps_EmptyOverlayDoesNotOverwritePopulated(t *testing.T) {
 		}
 	})
 	t.Run("EmptyOverlayValueForKeyMissingInBaseIsAdded", func(t *testing.T) {
+		t.Parallel()
+
 		base := map[string]any{"a": 1}
 		overlay := map[string]any{"new_empty": "", "new_slice": []any{}, "new_map": map[string]any{}}
 		got := v1alpha1.DeepMergeMaps(base, overlay)
@@ -2844,6 +3034,8 @@ func TestDeepMergeMaps_EmptyOverlayDoesNotOverwritePopulated(t *testing.T) {
 		}
 	})
 	t.Run("EmptyOverlayOverwritesBaseKeyWithNilValue", func(t *testing.T) {
+		t.Parallel()
+
 		base := map[string]any{"key": nil}
 		overlay := map[string]any{"key": ""}
 		got := v1alpha1.DeepMergeMaps(base, overlay)
@@ -2854,12 +3046,18 @@ func TestDeepMergeMaps_EmptyOverlayDoesNotOverwritePopulated(t *testing.T) {
 }
 
 func TestToMapStringAny(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNil", func(t *testing.T) {
+		t.Parallel()
+
 		if v1alpha1.ToMapStringAny(nil) != nil {
 			t.Error("Expected nil for nil input")
 		}
 	})
 	t.Run("ReturnsNilForNonMap", func(t *testing.T) {
+		t.Parallel()
+
 		if v1alpha1.ToMapStringAny("string") != nil {
 			t.Error("Expected nil for string")
 		}
@@ -2868,6 +3066,8 @@ func TestToMapStringAny(t *testing.T) {
 		}
 	})
 	t.Run("ConvertsMapStringAnyIdentity", func(t *testing.T) {
+		t.Parallel()
+
 		in := map[string]any{"a": 1, "b": "x"}
 		out := v1alpha1.ToMapStringAny(in)
 		if out == nil {
@@ -2878,6 +3078,8 @@ func TestToMapStringAny(t *testing.T) {
 		}
 	})
 	t.Run("ConvertsYAMLMapInterfaceToMapStringAny", func(t *testing.T) {
+		t.Parallel()
+
 		var v any
 		if err := yaml.Unmarshal([]byte("a: 1\nb: hello\nnested:\n  x: 10"), &v); err != nil {
 			t.Fatalf("Unmarshal: %v", err)
@@ -2900,6 +3102,8 @@ func TestToMapStringAny(t *testing.T) {
 		}
 	})
 	t.Run("ConvertsNestedMapAndSlice", func(t *testing.T) {
+		t.Parallel()
+
 		var v any
 		if err := yaml.Unmarshal([]byte("list:\n  - 1\n  - two"), &v); err != nil {
 			t.Fatalf("Unmarshal: %v", err)
@@ -2920,12 +3124,18 @@ func TestToMapStringAny(t *testing.T) {
 }
 
 func TestToSliceAny(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNil", func(t *testing.T) {
+		t.Parallel()
+
 		if v1alpha1.ToSliceAny(nil) != nil {
 			t.Error("Expected nil for nil input")
 		}
 	})
 	t.Run("ReturnsNilForNonSlice", func(t *testing.T) {
+		t.Parallel()
+
 		if v1alpha1.ToSliceAny("string") != nil {
 			t.Error("Expected nil for string")
 		}
@@ -2934,6 +3144,8 @@ func TestToSliceAny(t *testing.T) {
 		}
 	})
 	t.Run("ConvertsSliceIdentity", func(t *testing.T) {
+		t.Parallel()
+
 		in := []any{1, "x", true}
 		out := v1alpha1.ToSliceAny(in)
 		if out == nil {
@@ -2944,6 +3156,8 @@ func TestToSliceAny(t *testing.T) {
 		}
 	})
 	t.Run("ConvertsYAMLSliceToSliceAny", func(t *testing.T) {
+		t.Parallel()
+
 		var v any
 		if err := yaml.Unmarshal([]byte("[1, two, 3]"), &v); err != nil {
 			t.Fatalf("Unmarshal: %v", err)
@@ -2959,6 +3173,8 @@ func TestToSliceAny(t *testing.T) {
 		}
 	})
 	t.Run("ConvertsNestedSliceAndMap", func(t *testing.T) {
+		t.Parallel()
+
 		var v any
 		if err := yaml.Unmarshal([]byte("- a: 1\n  b: 2\n- 3"), &v); err != nil {
 			t.Fatalf("Unmarshal: %v", err)
@@ -2983,7 +3199,11 @@ func TestToSliceAny(t *testing.T) {
 }
 
 func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ValidatesUniqueComponentIDs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with components with unique IDs
 		blueprint := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -3002,6 +3222,8 @@ func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T)
 	})
 
 	t.Run("RejectsDuplicateNames", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with two components with the same name
 		blueprint := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -3023,6 +3245,8 @@ func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T)
 	})
 
 	t.Run("RejectsDuplicatePaths", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with two unnamed components with the same path
 		blueprint := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -3044,6 +3268,8 @@ func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T)
 	})
 
 	t.Run("RejectsNameMatchingPath", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with a component name that matches another component's path
 		blueprint := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -3065,6 +3291,8 @@ func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T)
 	})
 
 	t.Run("RejectsSamePathWithDifferentSources", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a blueprint with two components with the same path and different sources
 		blueprint := &v1alpha1.Blueprint{
 			TerraformComponents: []v1alpha1.TerraformComponent{
@@ -3087,7 +3315,11 @@ func TestBlueprint_ReplaceTerraformComponent_ValidatesComponentIDs(t *testing.T)
 }
 
 func TestBlueprint_StrategicMerge_SourceSecretName(t *testing.T) {
+	t.Parallel()
+
 	t.Run("KeepsBaseSecretNameWhenOverlayHasNone", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base source with a pull secret and an overlay source of the same name without one
 		base := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{
 			{Name: "copia", Url: "oci://pkg.example.com/copia/blueprint", SecretName: "mirror-login-secret"},
@@ -3114,6 +3346,8 @@ func TestBlueprint_StrategicMerge_SourceSecretName(t *testing.T) {
 	})
 
 	t.Run("OverlaySecretNameWins", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base source and an overlay source that both name a pull secret
 		base := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{{Name: "copia", SecretName: "old"}}}
 		overlay := &v1alpha1.Blueprint{Sources: []v1alpha1.Source{{Name: "copia", SecretName: "new"}}}

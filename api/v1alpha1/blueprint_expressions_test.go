@@ -13,7 +13,11 @@ import (
 // =============================================================================
 
 func TestBoolExpression_MarshalYAML(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PreservesExpressionInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`destroy: "${shouldDestroy}"`)
 
 		var component struct {
@@ -62,6 +66,8 @@ func TestBoolExpression_MarshalYAML(t *testing.T) {
 	})
 
 	t.Run("PreservesBooleanValueInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`destroy: true`)
 
 		var component struct {
@@ -108,7 +114,11 @@ func TestBoolExpression_MarshalYAML(t *testing.T) {
 }
 
 func TestIntExpression_MarshalYAML(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PreservesExpressionInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`parallelism: "${cluster.parallelism ?? 10}"`)
 
 		var component struct {
@@ -157,6 +167,8 @@ func TestIntExpression_MarshalYAML(t *testing.T) {
 	})
 
 	t.Run("PreservesIntegerValueInRoundTrip", func(t *testing.T) {
+		t.Parallel()
+
 		yamlData := []byte(`parallelism: 5`)
 
 		var component struct {
@@ -203,7 +215,11 @@ func TestIntExpression_MarshalYAML(t *testing.T) {
 }
 
 func TestBoolExpression_IsEnabled(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsTrueWhenNil", func(t *testing.T) {
+		t.Parallel()
+
 		var expr *v1alpha1.BoolExpression
 		if !expr.IsEnabled() {
 			t.Error("Expected IsEnabled to return true when nil")
@@ -211,6 +227,8 @@ func TestBoolExpression_IsEnabled(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenValueIsTrue", func(t *testing.T) {
+		t.Parallel()
+
 		trueVal := true
 		expr := &v1alpha1.BoolExpression{Value: &trueVal, IsExpr: false}
 		if !expr.IsEnabled() {
@@ -219,6 +237,8 @@ func TestBoolExpression_IsEnabled(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenValueIsFalse", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		expr := &v1alpha1.BoolExpression{Value: &falseVal, IsExpr: false}
 		if expr.IsEnabled() {
@@ -227,6 +247,8 @@ func TestBoolExpression_IsEnabled(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenIsExpression", func(t *testing.T) {
+		t.Parallel()
+
 		expr := &v1alpha1.BoolExpression{IsExpr: true, Expr: "${some.condition ?? true}"}
 		if !expr.IsEnabled() {
 			t.Error("Expected IsEnabled to return true when IsExpr is true")
@@ -234,6 +256,8 @@ func TestBoolExpression_IsEnabled(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenValueIsNilButNotExpression", func(t *testing.T) {
+		t.Parallel()
+
 		expr := &v1alpha1.BoolExpression{Value: nil, IsExpr: false}
 		if !expr.IsEnabled() {
 			t.Error("Expected IsEnabled to return true when Value is nil and not expression")
@@ -242,7 +266,11 @@ func TestBoolExpression_IsEnabled(t *testing.T) {
 }
 
 func TestBoolExpression_IsInstalled(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsFalseWhenNil", func(t *testing.T) {
+		t.Parallel()
+
 		var expr *v1alpha1.BoolExpression
 		if expr.IsInstalled() {
 			t.Error("Expected IsInstalled to return false when nil")
@@ -250,6 +278,8 @@ func TestBoolExpression_IsInstalled(t *testing.T) {
 	})
 
 	t.Run("ReturnsTrueWhenValueIsTrue", func(t *testing.T) {
+		t.Parallel()
+
 		trueVal := true
 		expr := &v1alpha1.BoolExpression{Value: &trueVal, IsExpr: false}
 		if !expr.IsInstalled() {
@@ -258,6 +288,8 @@ func TestBoolExpression_IsInstalled(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenValueIsFalse", func(t *testing.T) {
+		t.Parallel()
+
 		falseVal := false
 		expr := &v1alpha1.BoolExpression{Value: &falseVal, IsExpr: false}
 		if expr.IsInstalled() {
@@ -266,6 +298,8 @@ func TestBoolExpression_IsInstalled(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenIsExpression", func(t *testing.T) {
+		t.Parallel()
+
 		expr := &v1alpha1.BoolExpression{IsExpr: true, Expr: "${some.condition ?? true}"}
 		if expr.IsInstalled() {
 			t.Error("Expected IsInstalled to return false when IsExpr is true")
@@ -273,6 +307,8 @@ func TestBoolExpression_IsInstalled(t *testing.T) {
 	})
 
 	t.Run("ReturnsFalseWhenValueIsNilButNotExpression", func(t *testing.T) {
+		t.Parallel()
+
 		expr := &v1alpha1.BoolExpression{Value: nil, IsExpr: false}
 		if expr.IsInstalled() {
 			t.Error("Expected IsInstalled to return false when Value is nil and not expression")

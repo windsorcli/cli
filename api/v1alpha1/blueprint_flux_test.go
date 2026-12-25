@@ -17,7 +17,11 @@ import (
 // =============================================================================
 
 func TestKustomization_ToFluxKustomization(t *testing.T) {
+	t.Parallel()
+
 	t.Run("BasicConversionWithDefaults", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test/path",
@@ -59,6 +63,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithAllFieldsSet", func(t *testing.T) {
+		t.Parallel()
+
 		interval := v1alpha1.DurationString{Duration: 5 * time.Minute}
 		retryInterval := v1alpha1.DurationString{Duration: 2 * time.Minute}
 		timeout := v1alpha1.DurationString{Duration: 10 * time.Minute}
@@ -136,6 +142,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithSubstitutions", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test/path",
@@ -159,6 +167,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithoutSubstitutions", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test/path",
@@ -173,6 +183,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("CrdLayerSkipsPostBuildEvenWithConfigMaps", func(t *testing.T) {
+		t.Parallel()
+
 		configMaps := map[string]map[string]string{"values-common": {"key": "value"}}
 
 		// A normal kustomization picks up the global ConfigMaps via PostBuild.
@@ -191,6 +203,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithOCISource", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:   "test-kustomization",
 			Path:   "test/path",
@@ -215,6 +229,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithGitSource", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:   "test-kustomization",
 			Path:   "test/path",
@@ -239,6 +255,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithEmptyPath", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "",
@@ -252,6 +270,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithPathBackslashes", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test\\path\\with\\backslashes",
@@ -265,6 +285,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithDestroyTrue", func(t *testing.T) {
+		t.Parallel()
+
 		destroy := true
 		kustomization := &v1alpha1.Kustomization{
 			Name:    "test-kustomization",
@@ -280,6 +302,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithDestroyFalse", func(t *testing.T) {
+		t.Parallel()
+
 		destroy := false
 		kustomization := &v1alpha1.Kustomization{
 			Name:    "test-kustomization",
@@ -295,6 +319,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithDestroyNil", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:    "test-kustomization",
 			Path:    "test/path",
@@ -309,6 +335,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithEmptySourceUsesDefault", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:   "test-kustomization",
 			Path:   "test/path",
@@ -323,6 +351,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithTemplateSourceLocalUsesDefault", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:   "test-kustomization",
 			Path:   "test/path",
@@ -338,6 +368,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithTemplateSourceRemoteUsesTemplate", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name:   "test-kustomization",
 			Path:   "test/path",
@@ -353,6 +385,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithZeroIntervalUsesDefault", func(t *testing.T) {
+		t.Parallel()
+
 		zeroInterval := v1alpha1.DurationString{Duration: 0}
 		kustomization := &v1alpha1.Kustomization{
 			Name:     "test-kustomization",
@@ -368,6 +402,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithPatchesWithoutTarget", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test/path",
@@ -392,6 +428,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithEmptyPatchIgnored", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test/path",
@@ -410,6 +448,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("WithPathOnlyPatchIgnored", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a patch with a path and no inline content
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
@@ -431,6 +471,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("TypeMetaAndObjectMeta", func(t *testing.T) {
+		t.Parallel()
+
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
 			Path: "test/path",
@@ -453,6 +495,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("NamespaceFieldOverridesDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that pins its own namespace
 		kustomization := &v1alpha1.Kustomization{
 			Name:      "test-kustomization",
@@ -481,6 +525,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("SourceRefNamespaceStaysEmptyWhenNamespaceNotOverridden", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that does not override its namespace
 		kustomization := &v1alpha1.Kustomization{
 			Name: "test-kustomization",
@@ -498,6 +544,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DependsOnReferencesUseDefaultNamespaceEvenWhenNamespaceOverridden", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that overrides its own namespace and has dependencies
 		kustomization := &v1alpha1.Kustomization{
 			Name:      "test-kustomization",
@@ -518,6 +566,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("TargetNamespacePopulatesSpec", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that asks Flux to rewrite reconciled resource namespaces
 		kustomization := &v1alpha1.Kustomization{
 			Name:            "test-kustomization",
@@ -539,6 +589,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DefaultIntervalIsSameRegardlessOfGitopsMode", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with no explicit Interval or Source (resolves to the
 		// blueprint's own/primary source)
 		kustomization := &v1alpha1.Kustomization{Name: "k", Path: "p"}
@@ -559,6 +611,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DefaultIntervalIsShortWhenSourceResolvesToPrimaryRepository", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with no explicit Source (falls back to the blueprint's own
 		// default source, e.g. the top-level repository: field)
 		kustomization := &v1alpha1.Kustomization{Name: "k", Path: "p"}
@@ -574,6 +628,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DefaultIntervalIsLongForNamedVendorSource", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that explicitly names a vendor source distinct from the
 		// blueprint's default source
 		kustomization := &v1alpha1.Kustomization{Name: "k", Path: "p", Source: "core"}
@@ -589,6 +645,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("BlueprintIntervalOverrideBeatsDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that explicitly sets a short Interval
 		override := v1alpha1.DurationString{Duration: 2 * time.Minute}
 		kustomization := &v1alpha1.Kustomization{Name: "k", Path: "p", Interval: &override}
@@ -603,6 +661,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DecryptionUnsetByDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with no Decryption
 		kustomization := &v1alpha1.Kustomization{Name: "k", Path: "p"}
 
@@ -616,6 +676,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DecryptionThreadedIntoSpec", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization declaring sops decryption via a key Secret
 		kustomization := &v1alpha1.Kustomization{
 			Name:       "k",
@@ -639,6 +701,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 	})
 
 	t.Run("DecryptionProviderOnlyOmitsSecretRef", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with a provider but no secretRef
 		kustomization := &v1alpha1.Kustomization{
 			Name:       "k",
@@ -660,6 +724,8 @@ func TestKustomization_ToFluxKustomization(t *testing.T) {
 }
 
 func TestKustomization_HealthCheckExprs(t *testing.T) {
+	t.Parallel()
+
 	cnpgReady := v1alpha1.HealthCheckExpr{
 		APIVersion: "postgresql.cnpg.io/v1",
 		Kind:       "Cluster",
@@ -667,6 +733,8 @@ func TestKustomization_HealthCheckExprs(t *testing.T) {
 	}
 
 	t.Run("UnmarshalsCamelCaseKeys", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization authored with healthCheckExprs
 		yamlData := []byte(`name: identity-resources-database
 healthCheckExprs:
@@ -706,6 +774,8 @@ healthCheckExprs:
 	})
 
 	t.Run("ConvertsToFluxHealthCheckExprs", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a waiting kustomization with a CNPG health check
 		wait := true
 		kustomization := &v1alpha1.Kustomization{
@@ -731,6 +801,8 @@ healthCheckExprs:
 	})
 
 	t.Run("OmitsFluxHealthCheckExprsWhenUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with no health check expressions
 		kustomization := &v1alpha1.Kustomization{Name: "policy"}
 
@@ -744,6 +816,8 @@ healthCheckExprs:
 	})
 
 	t.Run("DeepCopyIndependentOfOriginal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with a health check expression
 		original := &v1alpha1.Kustomization{Name: "k", HealthCheckExprs: []v1alpha1.HealthCheckExpr{cnpgReady}}
 
@@ -758,6 +832,8 @@ healthCheckExprs:
 	})
 
 	t.Run("OverlayReplacesMatchingApiVersionAndKind", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base and an overlay gating the same resource kind
 		base := v1alpha1.Kustomization{Name: "k", HealthCheckExprs: []v1alpha1.HealthCheckExpr{cnpgReady}}
 		overlay := v1alpha1.Kustomization{Name: "k", HealthCheckExprs: []v1alpha1.HealthCheckExpr{{
@@ -779,6 +855,8 @@ healthCheckExprs:
 	})
 
 	t.Run("OverlayAppendsUnmatchedKindAndLeavesBaseIntact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base gating one kind and an overlay gating another
 		base := v1alpha1.Kustomization{Name: "k", HealthCheckExprs: []v1alpha1.HealthCheckExpr{cnpgReady}}
 		overlay := v1alpha1.Kustomization{Name: "k", HealthCheckExprs: []v1alpha1.HealthCheckExpr{{
@@ -803,6 +881,8 @@ healthCheckExprs:
 	})
 
 	t.Run("EmptyOverlayLeavesBaseExpressions", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base with a health check and an overlay without one
 		base := v1alpha1.Kustomization{Name: "k", HealthCheckExprs: []v1alpha1.HealthCheckExpr{cnpgReady}}
 		overlay := v1alpha1.Kustomization{Name: "k"}
@@ -818,6 +898,8 @@ healthCheckExprs:
 }
 
 func TestKustomization_HealthChecks(t *testing.T) {
+	t.Parallel()
+
 	webhookDeployment := v1alpha1.HealthCheckRef{
 		APIVersion: "apps/v1",
 		Kind:       "Deployment",
@@ -826,6 +908,8 @@ func TestKustomization_HealthChecks(t *testing.T) {
 	}
 
 	t.Run("UnmarshalsCamelCaseKeys", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization authored with healthChecks
 		yamlData := []byte(`name: policy-install
 healthChecks:
@@ -861,6 +945,8 @@ healthChecks:
 	})
 
 	t.Run("ConvertsToFluxHealthChecksAndForcesWaitFalse", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization that explicitly requests Wait true, alongside a health check ref
 		wait := true
 		kustomization := &v1alpha1.Kustomization{
@@ -892,6 +978,8 @@ healthChecks:
 	})
 
 	t.Run("OmitsFluxHealthChecksWhenUnsetAndLeavesWaitAlone", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with no health check references
 		kustomization := &v1alpha1.Kustomization{Name: "policy"}
 
@@ -910,6 +998,8 @@ healthChecks:
 	})
 
 	t.Run("DeepCopyIndependentOfOriginal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a kustomization with a health check reference
 		original := &v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{webhookDeployment}}
 
@@ -924,6 +1014,8 @@ healthChecks:
 	})
 
 	t.Run("OverlayReplacesMatchingReference", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base and an overlay naming the same resource
 		base := v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{webhookDeployment}}
 		overlay := v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{{
@@ -943,6 +1035,8 @@ healthChecks:
 	})
 
 	t.Run("OverlayReplacesMatchingReferenceRegardlessOfNamespace", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base entry with Namespace left empty (defaults to the kustomization's own
 		// namespace) and an overlay entry naming the same resource with Namespace spelled out
 		base := v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{{
@@ -966,6 +1060,8 @@ healthChecks:
 	})
 
 	t.Run("OverlayAppendsUnmatchedReferenceAndLeavesBaseIntact", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base naming one resource and an overlay naming another
 		base := v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{webhookDeployment}}
 		overlay := v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{{
@@ -991,6 +1087,8 @@ healthChecks:
 	})
 
 	t.Run("EmptyOverlayLeavesBaseReferences", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a base with a health check reference and an overlay without one
 		base := v1alpha1.Kustomization{Name: "k", HealthChecks: []v1alpha1.HealthCheckRef{webhookDeployment}}
 		overlay := v1alpha1.Kustomization{Name: "k"}
@@ -1006,7 +1104,11 @@ healthChecks:
 }
 
 func TestFluxSystem_TierNameMethods(t *testing.T) {
+	t.Parallel()
+
 	t.Run("MatchTheCompiledTierNames", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with an install tier, a named variant, and an unnamed variant
 		sys := v1alpha1.FluxSystem{
 			Name:    "demo",
@@ -1028,7 +1130,11 @@ func TestFluxSystem_TierNameMethods(t *testing.T) {
 }
 
 func TestFluxSystem_TierNames(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsInstallThenResourcesVariantNames", func(t *testing.T) {
+		t.Parallel()
+
 		sys := v1alpha1.FluxSystem{
 			Name:    "cert-manager",
 			Install: &v1alpha1.Kustomization{Components: []string{"helm-release"}},
@@ -1053,6 +1159,8 @@ func TestFluxSystem_TierNames(t *testing.T) {
 	})
 
 	t.Run("ReturnsEmptyForSystemWithNoTiers", func(t *testing.T) {
+		t.Parallel()
+
 		sys := v1alpha1.FluxSystem{Name: "empty-sys"}
 
 		if names := sys.TierNames(); len(names) != 0 {
@@ -1061,6 +1169,8 @@ func TestFluxSystem_TierNames(t *testing.T) {
 	})
 
 	t.Run("ReturnsInstallForADeclaredTierWithNoComponents", func(t *testing.T) {
+		t.Parallel()
+
 		// A declared install tier renders even with no components: its own
 		// kustomization.yaml can carry real content (a namespace, say) on its own.
 		sys := v1alpha1.FluxSystem{Name: "cert-manager", Install: &v1alpha1.Kustomization{}}
@@ -1073,6 +1183,8 @@ func TestFluxSystem_TierNames(t *testing.T) {
 	})
 
 	t.Run("DoesNotLeakAnUnrelatedSystemsNamePrefixCollision", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system literally named "cert-manager-resources", distinct from "cert-manager"
 		sys := v1alpha1.FluxSystem{
 			Name:    "cert-manager-resources",
@@ -1088,7 +1200,11 @@ func TestFluxSystem_TierNames(t *testing.T) {
 }
 
 func TestFluxSystem_EffectivePath(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsPathWhenSet", func(t *testing.T) {
+		t.Parallel()
+
 		sys := v1alpha1.FluxSystem{Name: "cert-manager", Path: "custom-path"}
 
 		if got := sys.EffectivePath(); got != "custom-path" {
@@ -1097,6 +1213,8 @@ func TestFluxSystem_EffectivePath(t *testing.T) {
 	})
 
 	t.Run("FallsBackToNameWhenPathUnset", func(t *testing.T) {
+		t.Parallel()
+
 		sys := v1alpha1.FluxSystem{Name: "cert-manager"}
 
 		if got := sys.EffectivePath(); got != "cert-manager" {
@@ -1106,7 +1224,11 @@ func TestFluxSystem_EffectivePath(t *testing.T) {
 }
 
 func TestBlueprint_AllKustomizations_InstallTierTimeoutDefault(t *testing.T) {
+	t.Parallel()
+
 	t.Run("InstallTierFallsBackToInstallTimeoutDefaultWhenUnset", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system whose install tier sets no timeout of its own
 		bp := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
@@ -1134,6 +1256,8 @@ func TestBlueprint_AllKustomizations_InstallTierTimeoutDefault(t *testing.T) {
 	})
 
 	t.Run("ExplicitInstallTimeoutOverridesTheDefault", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a flux system whose install tier sets its own timeout
 		bp := &v1alpha1.Blueprint{
 			FluxSystems: []v1alpha1.FluxSystem{
@@ -1159,11 +1283,15 @@ func TestBlueprint_AllKustomizations_InstallTierTimeoutDefault(t *testing.T) {
 // =============================================================================
 
 func TestCompileFluxSystemTiers_Secrets(t *testing.T) {
+	t.Parallel()
+
 	secretsMap := func() map[string]v1alpha1.SecretEntry {
 		return map[string]v1alpha1.SecretEntry{"cloudflare-creds": {Data: map[string]string{"api_token": "${cdn.cloudflare_api_key}"}}}
 	}
 
 	t.Run("AttachesSecretsToInstallTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with an install tier, a resources tier, and secrets
 		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
 			Name:      "cdn",
@@ -1190,6 +1318,8 @@ func TestCompileFluxSystemTiers_Secrets(t *testing.T) {
 	})
 
 	t.Run("FallsBackToResourcesTierWhenNoInstall", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with only a resources tier
 		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
 			Name:      "cdn",
@@ -1212,11 +1342,15 @@ func TestCompileFluxSystemTiers_Secrets(t *testing.T) {
 }
 
 func TestCompileFluxSystemTiers_ConfigMaps(t *testing.T) {
+	t.Parallel()
+
 	configMaps := func() map[string]v1alpha1.ConfigMapEntry {
 		return map[string]v1alpha1.ConfigMapEntry{"dashboards": {Data: map[string]string{"title": "node"}, FileData: map[string]string{"node.json": "{}"}}}
 	}
 
 	t.Run("AttachesConfigMapsToInstallTier", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with an install tier, a resources tier, and ConfigMaps
 		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
 			Name:       "telemetry",
@@ -1243,6 +1377,8 @@ func TestCompileFluxSystemTiers_ConfigMaps(t *testing.T) {
 	})
 
 	t.Run("FallsBackToResourcesTierWhenNoInstall", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a system with only a resources tier
 		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
 			Name:       "telemetry",

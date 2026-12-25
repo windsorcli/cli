@@ -15,7 +15,11 @@ import (
 // =============================================================================
 
 func TestFacetDeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNilFacet", func(t *testing.T) {
+		t.Parallel()
+
 		var f *v1alpha1.Facet
 		result := f.DeepCopy()
 		if result != nil {
@@ -24,6 +28,8 @@ func TestFacetDeepCopy(t *testing.T) {
 	})
 
 	t.Run("CreatesDeepCopyOfFacet", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.Facet{
 			Kind:       "Facet",
 			ApiVersion: "blueprints.windsorcli.dev/v1alpha1",
@@ -132,6 +138,8 @@ func TestFacetDeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesBackend", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet that names the backend terminus
 		original := &v1alpha1.Facet{Backend: "cluster"}
 
@@ -145,6 +153,8 @@ func TestFacetDeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesRoot", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet with a template root
 		original := &v1alpha1.Facet{Root: "/blueprint/contexts/_template"}
 
@@ -158,6 +168,8 @@ func TestFacetDeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesMessagesIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet carrying post-run messages
 		original := &v1alpha1.Facet{
 			Metadata: v1alpha1.Metadata{Name: "test-facet"},
@@ -183,6 +195,8 @@ func TestFacetDeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesRequiresIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.Facet{
 			Metadata: v1alpha1.Metadata{Name: "test-facet"},
 			Requires: []v1alpha1.RequirementBlock{
@@ -214,7 +228,11 @@ func TestFacetDeepCopy(t *testing.T) {
 }
 
 func TestRequirementBlockDeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNilBlock", func(t *testing.T) {
+		t.Parallel()
+
 		var r *v1alpha1.RequirementBlock
 		result := r.DeepCopy()
 		if result != nil {
@@ -223,6 +241,8 @@ func TestRequirementBlockDeepCopy(t *testing.T) {
 	})
 
 	t.Run("CreatesDeepCopyOfRequirementBlock", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.RequirementBlock{
 			When:    "provider == 'aws'",
 			Paths:   []string{"aws.region", "aws.account_id"},
@@ -249,7 +269,11 @@ func TestRequirementBlockDeepCopy(t *testing.T) {
 }
 
 func TestRequirementBlockUnmarshalYAML(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ErrorsWhenNeitherWhenNorPaths", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a block with only a message, which checks nothing
 		var f v1alpha1.Facet
 
@@ -268,6 +292,8 @@ func TestRequirementBlockUnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("ErrorsWhenPathsListEmptyAndNoWhen", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a block with an empty paths list and no when
 		var f v1alpha1.Facet
 
@@ -286,6 +312,8 @@ func TestRequirementBlockUnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("ErrorsWhenNoPathsAndNoMessage", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a conflict block with a when and no message
 		var f v1alpha1.Facet
 
@@ -304,6 +332,8 @@ func TestRequirementBlockUnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("AcceptsConflictBlock", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a block with a when and a message and no paths
 		var f v1alpha1.Facet
 
@@ -323,6 +353,8 @@ func TestRequirementBlockUnmarshalYAML(t *testing.T) {
 	})
 
 	t.Run("AcceptsValidBlock", func(t *testing.T) {
+		t.Parallel()
+
 		var f v1alpha1.Facet
 		err := yaml.Unmarshal([]byte(`requires:
   - paths:
@@ -338,7 +370,11 @@ func TestRequirementBlockUnmarshalYAML(t *testing.T) {
 }
 
 func TestConditionalTerraformComponentDeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNilComponent", func(t *testing.T) {
+		t.Parallel()
+
 		var c *v1alpha1.ConditionalTerraformComponent
 		result := c.DeepCopy()
 		if result != nil {
@@ -347,6 +383,8 @@ func TestConditionalTerraformComponentDeepCopy(t *testing.T) {
 	})
 
 	t.Run("CreatesDeepCopyOfConditionalTerraformComponent", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.ConditionalTerraformComponent{
 			TerraformComponent: v1alpha1.TerraformComponent{
 				Path:      "network/aws-vpc",
@@ -381,6 +419,8 @@ func TestConditionalTerraformComponentDeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesRequiresIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.ConditionalTerraformComponent{
 			TerraformComponent: v1alpha1.TerraformComponent{Path: "network/aws-vpc"},
 			When:               "platform == 'aws'",
@@ -409,7 +449,11 @@ func TestConditionalTerraformComponentDeepCopy(t *testing.T) {
 }
 
 func TestConditionalKustomizationDeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReturnsNilForNilKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		var k *v1alpha1.ConditionalKustomization
 		result := k.DeepCopy()
 		if result != nil {
@@ -418,6 +462,8 @@ func TestConditionalKustomizationDeepCopy(t *testing.T) {
 	})
 
 	t.Run("CreatesDeepCopyOfConditionalKustomization", func(t *testing.T) {
+		t.Parallel()
+
 		interval := &v1alpha1.DurationString{}
 		original := &v1alpha1.ConditionalKustomization{
 			Kustomization: v1alpha1.Kustomization{
@@ -460,6 +506,8 @@ func TestConditionalKustomizationDeepCopy(t *testing.T) {
 	})
 
 	t.Run("PreservesRequiresIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.ConditionalKustomization{
 			Kustomization: v1alpha1.Kustomization{Name: "ingress"},
 			When:          "ingress.enabled == true",
@@ -487,6 +535,8 @@ func TestConditionalKustomizationDeepCopy(t *testing.T) {
 	})
 
 	t.Run("CopiesSubstituteIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.ConditionalKustomization{
 			Kustomization: v1alpha1.Kustomization{
 				Name:       "cert-manager",
@@ -508,7 +558,11 @@ func TestConditionalKustomizationDeepCopy(t *testing.T) {
 }
 
 func TestConfigBlockDeepCopy(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PreservesRequiresIndependently", func(t *testing.T) {
+		t.Parallel()
+
 		original := &v1alpha1.ConfigBlock{
 			Name: "talos",
 			When: "platform == 'docker'",
@@ -538,7 +592,11 @@ func TestConfigBlockDeepCopy(t *testing.T) {
 }
 
 func TestFacetYAMLTags(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FacetMarshalsAndUnmarshalsYAML", func(t *testing.T) {
+		t.Parallel()
+
 		facet := v1alpha1.Facet{
 			Kind:       "Facet",
 			ApiVersion: "blueprints.windsorcli.dev/v1alpha1",
@@ -601,6 +659,8 @@ func TestFacetYAMLTags(t *testing.T) {
 	})
 
 	t.Run("FacetMarshalsAndUnmarshalsBackend", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a facet that names a backend terminus
 		facet := v1alpha1.Facet{
 			Kind:       "Facet",
@@ -627,6 +687,8 @@ func TestFacetYAMLTags(t *testing.T) {
 	})
 
 	t.Run("FacetOmitsBackendWhenEmpty", func(t *testing.T) {
+		t.Parallel()
+
 		facet := v1alpha1.Facet{Metadata: v1alpha1.Metadata{Name: "no-backend"}}
 		data, err := yaml.Marshal(&facet)
 		if err != nil {
@@ -638,6 +700,8 @@ func TestFacetYAMLTags(t *testing.T) {
 	})
 
 	t.Run("FacetUnmarshalsConfig", func(t *testing.T) {
+		t.Parallel()
+
 		facetYAML := []byte(`kind: Facet
 apiVersion: blueprints.windsorcli.dev/v1alpha1
 metadata:
@@ -686,6 +750,8 @@ terraform:
 	})
 
 	t.Run("FacetMarshalsConfig", func(t *testing.T) {
+		t.Parallel()
+
 		block := v1alpha1.ConfigBlock{
 			Name: "talos",
 			When: "provider == 'docker'",
@@ -714,6 +780,8 @@ terraform:
 	})
 
 	t.Run("ConfigBlockUnmarshalErrorsWhenValueMissing", func(t *testing.T) {
+		t.Parallel()
+
 		y := []byte(`name: talos
 when: provider == 'incus'
 controlplanes: ${cluster.controlplanes}
@@ -729,6 +797,8 @@ controlplanes: ${cluster.controlplanes}
 	})
 
 	t.Run("ConfigBlockUnmarshalsOrdinal", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config block with a positive ordinal and one with a negative ordinal
 		for _, tc := range []struct {
 			yaml string
@@ -751,6 +821,8 @@ controlplanes: ${cluster.controlplanes}
 	})
 
 	t.Run("ConfigBlockUnmarshalErrorsWhenOrdinalIsNotAnInteger", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config block whose ordinal is a string
 		var block v1alpha1.ConfigBlock
 
@@ -764,6 +836,8 @@ controlplanes: ${cluster.controlplanes}
 	})
 
 	t.Run("ConfigBlockUnmarshalErrorsWhenOrdinalHasAFraction", func(t *testing.T) {
+		t.Parallel()
+
 		// Given a config block whose ordinal has a fraction
 		var block v1alpha1.ConfigBlock
 
@@ -777,6 +851,8 @@ controlplanes: ${cluster.controlplanes}
 	})
 
 	t.Run("FacetUnmarshalsRequires", func(t *testing.T) {
+		t.Parallel()
+
 		facetYAML := []byte(`kind: Facet
 apiVersion: blueprints.windsorcli.dev/v1alpha1
 metadata:
@@ -838,6 +914,8 @@ requires:
 	})
 
 	t.Run("FacetMarshalsRequires", func(t *testing.T) {
+		t.Parallel()
+
 		facet := v1alpha1.Facet{
 			Kind:       "Facet",
 			ApiVersion: "blueprints.windsorcli.dev/v1alpha1",
@@ -867,6 +945,8 @@ requires:
 	})
 
 	t.Run("FacetUnmarshalsDurationStrings", func(t *testing.T) {
+		t.Parallel()
+
 		facetYAML := []byte(`kind: Facet
 apiVersion: blueprints.windsorcli.dev/v1alpha1
 metadata:
@@ -911,6 +991,8 @@ kustomize:
 	})
 
 	t.Run("ConfigBlockUnmarshalsAndMarshalsRequires", func(t *testing.T) {
+		t.Parallel()
+
 		y := []byte(`name: talos
 when: platform == 'docker'
 requires:
@@ -955,6 +1037,8 @@ value:
 	})
 
 	t.Run("ConditionalTerraformComponentUnmarshalsRequires", func(t *testing.T) {
+		t.Parallel()
+
 		y := []byte(`kind: Facet
 apiVersion: blueprints.windsorcli.dev/v1alpha1
 metadata:
@@ -986,6 +1070,8 @@ terraform:
 	})
 
 	t.Run("ConditionalKustomizationUnmarshalsRequires", func(t *testing.T) {
+		t.Parallel()
+
 		y := []byte(`kind: Facet
 apiVersion: blueprints.windsorcli.dev/v1alpha1
 metadata:
@@ -1019,7 +1105,11 @@ kustomize:
 // flux: is a distinct collection of system entries; kustomize: remains the plain-Kustomization
 // passthrough. The two do not merge.
 func TestFacet_FluxSystems(t *testing.T) {
+	t.Parallel()
+
 	t.Run("FluxKeyParsesSystemEntriesSeparateFromKustomize", func(t *testing.T) {
+		t.Parallel()
+
 		src := `kind: Facet
 kustomize:
   - name: gateway-cilium
