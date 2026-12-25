@@ -14,7 +14,9 @@ import (
 
 // TestMockEnvPrinter_NewMockEnvPrinter tests the NewMockEnvPrinter constructor
 func TestMockEnvPrinter_NewMockEnvPrinter(t *testing.T) {
+	t.Parallel()
 	t.Run("CreateMockEnvPrinterWithoutContainer", func(t *testing.T) {
+		t.Parallel()
 		// When creating a new mock environment without an injector
 		printer := env.NewMockEnvPrinter()
 		// Then no error should be returned
@@ -26,7 +28,9 @@ func TestMockEnvPrinter_NewMockEnvPrinter(t *testing.T) {
 
 // TestMockEnvPrinter_GetEnvVars tests the GetEnvVars method of the MockEnvPrinter
 func TestMockEnvPrinter_GetEnvVars(t *testing.T) {
+	t.Parallel()
 	t.Run("DefaultGetEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -44,6 +48,7 @@ func TestMockEnvPrinter_GetEnvVars(t *testing.T) {
 	})
 
 	t.Run("CustomGetEnvVars", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		expectedEnvVars := map[string]string{
@@ -70,7 +75,9 @@ func TestMockEnvPrinter_GetEnvVars(t *testing.T) {
 
 // TestMockEnvPrinter_Print tests the Print method of the MockEnvPrinter
 func TestMockEnvPrinter_Print(t *testing.T) {
+	t.Parallel()
 	t.Run("DefaultPrint", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -84,6 +91,7 @@ func TestMockEnvPrinter_Print(t *testing.T) {
 	})
 
 	t.Run("CustomPrint", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		expectedError := fmt.Errorf("custom print error")
@@ -103,7 +111,9 @@ func TestMockEnvPrinter_Print(t *testing.T) {
 
 // TestMockPrinter_GetAlias tests the GetAlias method of the MockEnvPrinter
 func TestMockPrinter_GetAlias(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		expectedAlias := map[string]string{"test": "echo test"}
@@ -125,6 +135,7 @@ func TestMockPrinter_GetAlias(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -145,7 +156,9 @@ func TestMockPrinter_GetAlias(t *testing.T) {
 
 // TestMockEnvPrinter_PrintAlias tests the PrintAlias method of the MockEnvPrinter
 func TestMockEnvPrinter_PrintAlias(t *testing.T) {
+	t.Parallel()
 	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		printer.PrintAliasFunc = func() error {
@@ -162,6 +175,7 @@ func TestMockEnvPrinter_PrintAlias(t *testing.T) {
 	})
 
 	t.Run("NotImplemented", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -177,7 +191,9 @@ func TestMockEnvPrinter_PrintAlias(t *testing.T) {
 
 // TestMockEnvPrinter_PostEnvHook tests the PostEnvHook method of the MockEnvPrinter
 func TestMockEnvPrinter_PostEnvHook(t *testing.T) {
+	t.Parallel()
 	t.Run("DefaultPostEnvHook", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -191,6 +207,7 @@ func TestMockEnvPrinter_PostEnvHook(t *testing.T) {
 	})
 
 	t.Run("CustomPostEnvHook", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		expectedError := fmt.Errorf("custom post env hook error")
@@ -210,7 +227,9 @@ func TestMockEnvPrinter_PostEnvHook(t *testing.T) {
 
 // TestMockEnvPrinter_Reset tests the Reset method of the MockEnvPrinter
 func TestMockEnvPrinter_Reset(t *testing.T) {
+	t.Parallel()
 	t.Run("DefaultReset", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -221,6 +240,7 @@ func TestMockEnvPrinter_Reset(t *testing.T) {
 	})
 
 	t.Run("CustomReset", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		resetCalled := false
@@ -240,7 +260,9 @@ func TestMockEnvPrinter_Reset(t *testing.T) {
 
 // TestMockEnvPrinter_GetManagedEnv tests the GetManagedEnv method of the MockEnvPrinter
 func TestMockEnvPrinter_GetManagedEnv(t *testing.T) {
+	t.Parallel()
 	t.Run("CustomGetManagedEnv", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		expectedEnv := []string{"VAR1", "VAR2"}
@@ -258,6 +280,7 @@ func TestMockEnvPrinter_GetManagedEnv(t *testing.T) {
 	})
 
 	t.Run("DefaultGetManagedEnv", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 
@@ -274,7 +297,9 @@ func TestMockEnvPrinter_GetManagedEnv(t *testing.T) {
 
 // TestMockEnvPrinter_GetManagedAlias tests the GetManagedAlias method of the MockEnvPrinter
 func TestMockEnvPrinter_GetManagedAlias(t *testing.T) {
+	t.Parallel()
 	t.Run("CustomGetManagedAlias", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with custom implementation
 		printer := env.NewMockEnvPrinter()
 		expectedAlias := []string{"alias1", "alias2"}
@@ -292,6 +317,7 @@ func TestMockEnvPrinter_GetManagedAlias(t *testing.T) {
 	})
 
 	t.Run("DefaultGetManagedAlias", func(t *testing.T) {
+		t.Parallel()
 		// Given a mock environment printer with default implementation
 		printer := env.NewMockEnvPrinter()
 

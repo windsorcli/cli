@@ -7,7 +7,9 @@ import (
 )
 
 func TestNewShims(t *testing.T) {
+	t.Parallel()
 	t.Run("CreatesShimsWithAllFunctions", func(t *testing.T) {
+		t.Parallel()
 		// Given a new Shims instance
 		// When NewShims is called
 		shims := env.NewShims()

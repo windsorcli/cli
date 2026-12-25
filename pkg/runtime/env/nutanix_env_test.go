@@ -194,6 +194,7 @@ func TestNutanixEnv_GetEnvVars(t *testing.T) {
 func TestNewNutanixEnvPrinter_Panics(t *testing.T) {
 	mocks := setupNutanixEnvMocks(t, &cliconfig.Context{})
 	t.Run("NilShell", func(t *testing.T) {
+		t.Parallel()
 		defer func() {
 			if recover() == nil {
 				t.Error("expected panic")
@@ -202,6 +203,7 @@ func TestNewNutanixEnvPrinter_Panics(t *testing.T) {
 		env.NewNutanixEnvPrinter(nil, mocks.ConfigHandler, nil)
 	})
 	t.Run("NilConfigHandler", func(t *testing.T) {
+		t.Parallel()
 		defer func() {
 			if recover() == nil {
 				t.Error("expected panic")
