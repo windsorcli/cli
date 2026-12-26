@@ -325,25 +325,26 @@ func MergeFluxVariants(existing, overlay []FluxVariant) []FluxVariant {
 }
 
 // MergeKustomizationFields deep-merges overlay onto base and returns the result. Neither input changes.
-// Components and DependsOn accumulate without duplicates, and Components are sorted. Patches accumulate.
+// Components and DependsOn accumulate without duplicates. Components keep the order of base, and new
+// overlay components follow in overlay order, because kustomize applies them in that order. The merge
+// removes empty-string components. Patches accumulate.
 // Substitutions copy in. For every other field, a value that overlay sets replaces the base value.
 // HealthCheckExprs and HealthChecks accumulate. An overlay HealthCheckExpr replaces a base entry with
 // the same APIVersion and Kind, and an overlay HealthCheck replaces one with the same APIVersion, Kind,
 // and Name. Namespace is not part of the match, because it defaults to the kustomization's namespace.
 func MergeKustomizationFields(base, overlay Kustomization) Kustomization {
 	existing := base
-	existing.Components = slices.Clone(base.Components)
+	existing.Components = slices.DeleteFunc(slices.Clone(base.Components), func(c string) bool { return c == "" })
 	existing.DependsOn = slices.Clone(base.DependsOn)
 	existing.Patches = slices.Clone(base.Patches)
 	existing.HealthCheckExprs = slices.Clone(base.HealthCheckExprs)
 	existing.HealthChecks = slices.Clone(base.HealthChecks)
 	existing.Substitutions = maps.Clone(base.Substitutions)
 	for _, component := range overlay.Components {
-		if component == "" || !slices.Contains(existing.Components, component) {
+		if component != "" && !slices.Contains(existing.Components, component) {
 			existing.Components = append(existing.Components, component)
 		}
 	}
-	slices.Sort(existing.Components)
 	for _, dep := range overlay.DependsOn {
 		if dep != "" && !slices.Contains(existing.DependsOn, dep) {
 			existing.DependsOn = append(existing.DependsOn, dep)
@@ -658,9 +659,8 @@ func (b *Blueprint) strategicMergeTerraformComponent(component TerraformComponen
 
 // strategicMergeKustomization performs a strategic merge of the provided Kustomization into the Blueprint.
 // It merges components and dependencies, updates fields if provided, and maintains dependency order.
-// Empty-string components are always appended so facet-defined placeholder slots are preserved;
-// other components are appended only when not already present. Patches from the provided
-// kustomization are appended to existing patches. Returns an error if a dependency cycle is detected during sorting.
+// MergeKustomizationFields sets the merge rules for the fields of an existing kustomization. Returns
+// an error if a dependency cycle is detected during sorting.
 func (b *Blueprint) strategicMergeKustomization(kustomization Kustomization) error {
 	if kustomization.Name == "" {
 		return nil

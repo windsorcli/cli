@@ -42,6 +42,21 @@ are never in the same sort, so the ordinal table cannot rank a source's
 facets against yours — they are evaluated in separate passes and only
 meet at the merge in step 3.
 
+## Component order
+
+Kustomize applies the `components` of a kustomization in list order, so a
+patch component must follow the component that creates its target. A merge
+keeps that order:
+
+- The components that are already in the list keep their positions.
+- A later facet or a context `blueprint.yaml` adds its new components at
+  the end, in the order that it declares them.
+- A component that is already in the list stays where it is, even when a
+  later entry declares it in another position.
+
+To put one component before another, declare both in that order in the
+entry that adds them first.
+
 ## Removals
 
 A terraform, kustomization, or flux system entry with `strategy: remove`
