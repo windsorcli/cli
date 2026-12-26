@@ -60,11 +60,12 @@ type VersionMarker struct {
 // Helpers
 // =============================================================================
 
-// BuildVersionMarker captures a settled (idle) marker from the applied blueprint: the repository
-// source (keyed by the blueprint name) and every declared remote source, each with its resolved
-// reference. Local template sources are skipped — they track the working tree and have no version.
-// It errors on a source-name collision (two sources sharing a name, or a source matching the
-// repository's blueprint name) rather than silently overwriting and misrepresenting what was applied.
+// BuildVersionMarker captures a settled (idle) marker from the applied blueprint: every declared
+// remote source and the repository, each with its resolved reference. Local template sources are
+// skipped, because they track the working tree and have no version. The key of the repository is the
+// blueprint name. When a source has that name, the key is "repository:<name>". Markers that clusters
+// already store never had both entries under one name, so their keys do not change. It returns an
+// error when two sources share a name.
 func BuildVersionMarker(blueprint *blueprintv1alpha1.Blueprint) (VersionMarker, error) {
 	marker := VersionMarker{
 		SchemaVersion:  versionMarkerSchemaVersion,
@@ -74,30 +75,26 @@ func BuildVersionMarker(blueprint *blueprintv1alpha1.Blueprint) (VersionMarker, 
 	if blueprint == nil {
 		return marker, nil
 	}
-	addSource := func(name string, ref SourceRef) error {
-		if _, exists := marker.AppliedSources[name]; exists {
-			return fmt.Errorf("duplicate source name %q; cannot record an unambiguous version marker", name)
-		}
-		marker.AppliedSources[name] = ref
-		return nil
-	}
-	if blueprint.Repository.Url != "" {
-		if err := addSource(blueprint.Metadata.Name, SourceRef{
-			URL: blueprint.Repository.Url,
-			Ref: effectiveRef(blueprint.Repository.Ref),
-		}); err != nil {
-			return VersionMarker{}, err
-		}
-	}
 	for _, source := range blueprint.Sources {
 		if blueprintv1alpha1.IsLocalTemplateSource(source) {
 			continue
 		}
-		if err := addSource(source.Name, SourceRef{
+		if _, exists := marker.AppliedSources[source.Name]; exists {
+			return VersionMarker{}, fmt.Errorf("duplicate source name %q; cannot record an unambiguous version marker", source.Name)
+		}
+		marker.AppliedSources[source.Name] = SourceRef{
 			URL: source.Url,
 			Ref: effectiveRef(source.Ref),
-		}); err != nil {
-			return VersionMarker{}, err
+		}
+	}
+	if blueprint.Repository.Url != "" {
+		key := blueprint.Metadata.Name
+		if _, exists := marker.AppliedSources[key]; exists {
+			key = "repository:" + key
+		}
+		marker.AppliedSources[key] = SourceRef{
+			URL: blueprint.Repository.Url,
+			Ref: effectiveRef(blueprint.Repository.Ref),
 		}
 	}
 	return marker, nil

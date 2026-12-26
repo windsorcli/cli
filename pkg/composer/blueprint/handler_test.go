@@ -2513,7 +2513,15 @@ func (m *mockComposerImpl) Compose(loaders []blueprint.BlueprintLoader, initLoad
 }
 
 type mockWriterImpl struct {
-	writeFunc func(bp *blueprintv1alpha1.Blueprint, overwrite bool, initBlueprintURLs ...string) error
+	updateFunc func(urls map[string]string) error
+	writeFunc  func(bp *blueprintv1alpha1.Blueprint, overwrite bool, initBlueprintURLs ...string) error
+}
+
+func (m *mockWriterImpl) UpdateSourceURLs(urls map[string]string) error {
+	if m.updateFunc != nil {
+		return m.updateFunc(urls)
+	}
+	return nil
 }
 
 func (m *mockWriterImpl) Write(bp *blueprintv1alpha1.Blueprint, overwrite bool, initBlueprintURLs ...string) error {
@@ -2564,4 +2572,123 @@ func (m *mockLoaderImpl) GetSourceName() string {
 		return m.getSourceNameFunc()
 	}
 	return ""
+}
+
+func TestHandler_DeclaredSourceChanges(t *testing.T) {
+	setup := func(t *testing.T, userBlueprint string) *blueprint.BaseBlueprintHandler {
+		t.Helper()
+		mocks := setupHandlerMocks(t)
+		mocks.ArtifactBuilder.ListTagsFunc = func(string) ([]string, error) { return []string{"v0.1.0", "v0.2.0"}, nil }
+		if err := os.WriteFile(filepath.Join(mocks.Runtime.ConfigRoot, "blueprint.yaml"), []byte(userBlueprint), 0644); err != nil {
+			t.Fatalf("seed blueprint.yaml: %v", err)
+		}
+		handler := blueprint.NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder)
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "home", Url: "oci://ghcr.io/windsorcli/home:v0.1.0"},
+				{Name: "addons", Url: "oci://ghcr.io/acme/addons:v0.1.0"},
+			},
+		})
+		return handler
+	}
+	const declaresHome = "sources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\n"
+
+	t.Run("UpgradesOnlyTheSourcesThatTheUserDeclares", func(t *testing.T) {
+		// Given a composed source that blueprint.yaml does not declare
+		handler := setup(t, declaresHome)
+
+		// When upgrading to the latest versions
+		upgrades, err := handler.UpgradeSourcesToLatest()
+
+		// Then only the declared source moves
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(upgrades) != 1 || upgrades[0].Name != "home" {
+			t.Errorf("Expected only home to move, got %v", upgrades)
+		}
+	})
+
+	t.Run("RefusesToRetargetAnUndeclaredSource", func(t *testing.T) {
+		// Given a composed source that blueprint.yaml does not declare
+		handler := setup(t, declaresHome)
+
+		// When retargeting it
+		_, err := handler.RetargetSource("addons", "oci://ghcr.io/acme/addons:v0.2.0")
+
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "not declared") {
+			t.Errorf("Expected a not declared error, got %v", err)
+		}
+	})
+
+	t.Run("WritesTheNewURLsToTheUserBlueprint", func(t *testing.T) {
+		// Given the changes of an upgrade
+		var got map[string]string
+		mocks := setupHandlerMocks(t)
+		writer := &mockWriterImpl{updateFunc: func(urls map[string]string) error { got = urls; return nil }}
+		handler := blueprint.NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder, blueprint.HandlerOverrides(nil, nil, writer))
+		if err := os.WriteFile(filepath.Join(mocks.Runtime.ConfigRoot, "blueprint.yaml"), []byte(declaresHome), 0644); err != nil {
+			t.Fatalf("seed blueprint.yaml: %v", err)
+		}
+
+		// When persisting them
+		err := handler.UpdateSourceURLs([]blueprint.SourceUpgrade{{Name: "home", From: "a", To: "b"}})
+
+		// Then the writer gets the new URL of each source
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(got) != 1 || got["home"] != "b" {
+			t.Errorf("Expected home to b, got %v", got)
+		}
+	})
+
+	t.Run("CreatesTheUserBlueprintWhenTheContextHasNone", func(t *testing.T) {
+		// Given a context without blueprint.yaml
+		created := false
+		mocks := setupHandlerMocks(t)
+		writer := &mockWriterImpl{
+			writeFunc: func(_ *blueprintv1alpha1.Blueprint, overwrite bool, _ ...string) error {
+				created = overwrite
+				return nil
+			},
+			updateFunc: func(map[string]string) error { return fmt.Errorf("no file to update") },
+		}
+		handler := blueprint.NewBlueprintHandler(mocks.Runtime, mocks.ArtifactBuilder, blueprint.HandlerOverrides(nil, nil, writer))
+
+		// When persisting the changes of an upgrade
+		err := handler.UpdateSourceURLs([]blueprint.SourceUpgrade{{Name: "home", From: "a", To: "b"}})
+
+		// Then the handler writes a new file
+		if err != nil || !created {
+			t.Errorf("Expected a new file, got created=%v err=%v", created, err)
+		}
+	})
+
+	t.Run("RefusesTwoSourcesWithOneName", func(t *testing.T) {
+		// Given a blueprint.yaml that declares home twice
+		handler := setup(t, declaresHome+"  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\n")
+
+		// When checking the source names
+		err := handler.CheckSourceNames()
+
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "two sources") {
+			t.Errorf("Expected a duplicate source error, got %v", err)
+		}
+	})
+
+	t.Run("AcceptsSourcesWithDifferentNames", func(t *testing.T) {
+		// Given a blueprint.yaml with one source
+		handler := setup(t, declaresHome)
+
+		// When checking the source names
+		err := handler.CheckSourceNames()
+
+		// Then it passes
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+	})
 }

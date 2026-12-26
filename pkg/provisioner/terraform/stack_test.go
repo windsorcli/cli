@@ -338,6 +338,39 @@ func TestStack_Up(t *testing.T) {
 		}
 	})
 
+	t.Run("ReportsThatAnApplyStartedOnlyFromTheFirstApplyCommand", func(t *testing.T) {
+		for _, failing := range []string{"init", "apply"} {
+			// Given a stack whose shell fails on this terraform command
+			stack, mocks := setup(t)
+			fail := func(command string, args []string) (string, error) {
+				if command == "terraform" && slices.Contains(args, failing) {
+					return "", fmt.Errorf("mock error running terraform %s", failing)
+				}
+				if slices.Contains(args, "show") {
+					return `{"values":{"root_module":{"resources":[]}}}`, nil
+				}
+				return "", nil
+			}
+			mocks.Shell.ExecProgressWithEnvFunc = func(_ string, command string, _ map[string]string, args ...string) (string, error) {
+				return fail(command, args)
+			}
+			mocks.Shell.ExecSilentWithEnvFunc = func(command string, _ map[string]string, args ...string) (string, error) {
+				return fail(command, args)
+			}
+
+			// When Up fails
+			_, err := stack.Up(context.Background(), createTestBlueprint())
+
+			// Then ApplyStarted is true only for the apply failure
+			if err == nil {
+				t.Fatalf("Expected an error when terraform %s fails", failing)
+			}
+			if got := stack.ApplyStarted(); got != (failing == "apply") {
+				t.Errorf("Expected ApplyStarted %v after %s failed, got %v", failing == "apply", failing, got)
+			}
+		}
+	})
+
 	t.Run("ReturnsErrorWhenOnApplyHookFails", func(t *testing.T) {
 		stack, _ := setup(t)
 		blueprint := createTestBlueprint()

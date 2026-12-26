@@ -3,6 +3,7 @@ package blueprint_test
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -755,6 +756,174 @@ func TestWriter_Write(t *testing.T) {
 		}
 		if marshalledBlueprint.Sources[0].Install != nil {
 			t.Error("Expected install: false to be stripped from source")
+		}
+	})
+}
+
+func TestBlueprintWriter_UpdateSourceURLs(t *testing.T) {
+	const original = `# The home context.
+kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: home
+sources:
+  # The home source has the context's name.
+  - name: home
+    url: oci://ghcr.io/windsorcli/home:v0.1.0 # pinned for now
+    ref:
+      # The tag must match the URL.
+      tag: v0.1.0 # old
+    install: true
+  - name: loft
+    url: "oci://ghcr.io/windsorcli/loft:v1.0.0"
+kustomize:
+  # Local entries.
+  - name: media
+    path: media
+    source: loft
+
+  - name: backup
+    path: backup
+    source: loft
+`
+
+	update := func(t *testing.T, content string, urls map[string]string) (string, error) {
+		t.Helper()
+		mocks := setupWriterMocks(t)
+		path := filepath.Join(mocks.Runtime.ConfigRoot, "blueprint.yaml")
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatalf("seed blueprint.yaml: %v", err)
+		}
+		err := blueprint.NewBlueprintWriter(mocks.Runtime).UpdateSourceURLs(urls)
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatalf("read blueprint.yaml: %v", readErr)
+		}
+		return string(data), err
+	}
+
+	t.Run("ChangesOnlyTheMovedSources", func(t *testing.T) {
+		// Given a file with comments, local entries, and a source named like the context
+		// When both sources move
+		got, err := update(t, original, map[string]string{
+			"home": "oci://ghcr.io/windsorcli/home:v0.2.0",
+			"loft": "oci://ghcr.io/windsorcli/loft:v1.1.0",
+		})
+
+		// Then only the URLs and the cleared ref change
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := strings.NewReplacer(
+			"home:v0.1.0 # pinned", "home:v0.2.0 # pinned",
+			"    ref:\n      # The tag must match the URL.\n      tag: v0.1.0 # old\n",
+			"      # The tag must match the URL.\n      # old\n",
+			`loft:v1.0.0"`, `loft:v1.1.0"`,
+		).Replace(original)
+		if got != want {
+			t.Errorf("Unexpected file:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	cases := []struct {
+		name, content, want string
+	}{
+		{
+			"AddsAURLThatTheFileLeavesOut",
+			"sources:\n- name: home\n  install: true\n",
+			"sources:\n- name: home\n  url: oci://ghcr.io/windsorcli/home:v0.2.0\n  install: true\n",
+		},
+		{
+			"ReplacesAFlowStyleRef",
+			"sources:\n  - {name: home, url: 'oci://ghcr.io/windsorcli/home:v0.1.0', ref: {tag: v0.1.0}}\n",
+			"sources:\n  - {name: home, url: 'oci://ghcr.io/windsorcli/home:v0.2.0', ref: {}}\n",
+		},
+		{
+			"EmptiesARefThatStartsTheEntry",
+			"sources:\n  - ref:\n      tag: v0.1.0\n    name: home\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\n",
+			"sources:\n  - ref: {}\n    name: home\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\n",
+		},
+		{
+			"KeepsWindowsLineEndings",
+			"sources:\r\n  - name: home\r\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\r\n    ref:\r\n      tag: v0.1.0\r\n",
+			"sources:\r\n  - name: home\r\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\r\n",
+		},
+		{
+			"ReplacesAFlowStyleRefAfterAShorterURL",
+			"sources:\n- {name: home, url: oci://ghcr.io/windsorcli/a-much-longer-repository-name:v0.1.0, ref: {tag: x}}\n",
+			"sources:\n- {name: home, url: oci://ghcr.io/windsorcli/home:v0.2.0, ref: {}}\n",
+		},
+		{
+			"KeepsWindowsLineEndingsWithComments",
+			"# c\r\nsources:\r\n  - name: home # n\r\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\r\n",
+			"# c\r\nsources:\r\n  - name: home # n\r\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\r\n",
+		},
+		{
+			"EditsAFileWithACommentBeforeTheDocumentMarker",
+			"# head\n---\nsources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\n",
+			"# head\n---\nsources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\n",
+		},
+		{
+			"KeepsAByteOrderMark",
+			"\ufeffsources:\n- name: home\n  url: oci://ghcr.io/windsorcli/home:v0.1.0\n",
+			"\ufeffsources:\n- name: home\n  url: oci://ghcr.io/windsorcli/home:v0.2.0\n",
+		},
+		{
+			"RemovesARefThatHasAShallowCommentInside",
+			"sources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\n    ref:\n    # why\n      semver: ~0.1.0\n",
+			"sources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\n    # why\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Given the file, when the home source moves
+			got, err := update(t, c.content, map[string]string{"home": "oci://ghcr.io/windsorcli/home:v0.2.0"})
+
+			// Then the file has only the expected change
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			if got != c.want {
+				t.Errorf("Unexpected file: %q, want %q", got, c.want)
+			}
+		})
+	}
+
+	t.Run("ChangesTwoSourcesOnOneLine", func(t *testing.T) {
+		// Given two sources in one flow sequence
+		content := "sources: [{name: home, url: oci://x/home:v0.1.0}, {name: loft, url: oci://x/loft:v1.0.0}]\n"
+
+		// When both move
+		got, err := update(t, content, map[string]string{"home": "oci://x/home:v0.10.0", "loft": "oci://x/loft:v1.1.0"})
+
+		// Then both URLs change
+		want := "sources: [{name: home, url: oci://x/home:v0.10.0}, {name: loft, url: oci://x/loft:v1.1.0}]\n"
+		if err != nil || got != want {
+			t.Errorf("Unexpected result: %v: %q", err, got)
+		}
+	})
+
+	t.Run("RefusesASourceThatTheFileDoesNotList", func(t *testing.T) {
+		// Given a file without the addons source
+		// When addons moves
+		got, err := update(t, original, map[string]string{"addons": "oci://ghcr.io/acme/addons:v0.2.0"})
+
+		// Then it fails and the file is unchanged
+		if err == nil || got != original {
+			t.Errorf("Expected an error and no change, got %v", err)
+		}
+	})
+
+	t.Run("RefusesAnEditThatItCannotMakeSafely", func(t *testing.T) {
+		// Given a URL that two sources share through an anchor
+		content := "sources:\n  - name: home\n    url: &u oci://ghcr.io/windsorcli/home:v0.1.0\n  - name: copy\n    url: *u\n"
+
+		// When home moves
+		got, err := update(t, content, map[string]string{"home": "oci://ghcr.io/windsorcli/home:v0.2.0"})
+
+		// Then it fails and the file is unchanged
+		if err == nil || got != content {
+			t.Errorf("Expected an error and no change, got %v: %q", err, got)
 		}
 	})
 }

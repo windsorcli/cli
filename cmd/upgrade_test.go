@@ -21,6 +21,7 @@ import (
 	"github.com/windsorcli/cli/pkg/composer/terraform"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
+	"github.com/windsorcli/cli/pkg/provisioner/stacklock"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
@@ -456,10 +457,8 @@ func TestUpgradeCmd_Latest(t *testing.T) {
 			}}, nil
 		}
 		persisted := false
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				persisted = true
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			persisted = true
 			return nil
 		}
 		proj := newApplyAllProject(mocks)
@@ -476,7 +475,7 @@ func TestUpgradeCmd_Latest(t *testing.T) {
 
 		// Then it resolves latest, persists the bump, reports it, and proceeds
 		if !persisted {
-			t.Error("Expected the resolved versions to be persisted via Write(true)")
+			t.Error("Expected the resolved versions to be persisted to blueprint.yaml")
 		}
 		if !strings.Contains(out.String(), "Upgraded core") {
 			t.Errorf("Expected an upgrade report, got: %q", out.String())
@@ -539,10 +538,8 @@ func TestUpgradeCmd_Latest(t *testing.T) {
 			}}, nil
 		}
 		var order []string
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				order = append(order, "write")
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			order = append(order, "write")
 			return nil
 		}
 		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
@@ -710,10 +707,8 @@ func TestUpgradeCmd_Source(t *testing.T) {
 			gotName, gotURL = name, url
 			return "oci://ghcr.io/windsorcli/core:v0.3.0", nil
 		}
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				persisted = true
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			persisted = true
 			return nil
 		}
 		proj := newApplyAllProject(mocks)
@@ -734,7 +729,7 @@ func TestUpgradeCmd_Source(t *testing.T) {
 			t.Errorf("Expected retarget core to new URL, got %q=%q", gotName, gotURL)
 		}
 		if !persisted {
-			t.Error("Expected the bump to be persisted via Write(true)")
+			t.Error("Expected the bump to be persisted to blueprint.yaml")
 		}
 		if !strings.Contains(out.String(), "Retargeted core") {
 			t.Errorf("Expected a retarget report, got: %q", out.String())
@@ -750,10 +745,8 @@ func TestUpgradeCmd_Source(t *testing.T) {
 			order = append(order, "retarget")
 			return "oci://ghcr.io/windsorcli/core:v0.3.0", nil
 		}
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				order = append(order, "write")
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			order = append(order, "write")
 			return nil
 		}
 		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
@@ -968,10 +961,8 @@ func TestUpgradeCmd_Source(t *testing.T) {
 		mocks.BlueprintHandler.RetargetSourceFunc = func(name, url string) (string, error) {
 			return "", fmt.Errorf("source %q is not declared in the blueprint", name)
 		}
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				persisted = true
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			persisted = true
 			return nil
 		}
 		proj := newApplyAllProject(mocks)
@@ -1033,10 +1024,8 @@ func TestUpgradeCmd_Source(t *testing.T) {
 			return "oci://ghcr.io/windsorcli/core:v0.6.0", nil
 		}
 		persisted := false
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				persisted = true
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			persisted = true
 			return nil
 		}
 		applied := false
@@ -1084,10 +1073,8 @@ func TestUpgradeCmd_Source(t *testing.T) {
 			return "oci://ghcr.io/windsorcli/core:v0.6.0", nil
 		}
 		persisted := false
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				persisted = true
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			persisted = true
 			return nil
 		}
 		proj := newApplyAllProject(mocks)
@@ -1128,10 +1115,8 @@ func TestUpgradeCmd_Source(t *testing.T) {
 			return "", nil
 		}
 		persisted := false
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) > 0 && overwrite[0] {
-				persisted = true
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			persisted = true
 			return nil
 		}
 		proj := newApplyAllProject(mocks)
@@ -1276,10 +1261,7 @@ func TestUpgradeCmd_Prompt(t *testing.T) {
 				To:   "oci://ghcr.io/windsorcli/core:v0.6.0",
 			}}, nil
 		}
-		mocks.BlueprintHandler.WriteFunc = func(overwrite ...bool) error {
-			if len(overwrite) == 0 || !overwrite[0] {
-				return nil
-			}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
 			return os.WriteFile(blueprintPath, []byte(bumpedBlueprint), 0644)
 		}
 		mocks.KubernetesManager.ListPrunableKustomizationsFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) ([]string, error) {
@@ -1439,6 +1421,177 @@ func TestUpgradeCmd_Prompt(t *testing.T) {
 		}
 		if result.blueprint != originalBlueprint {
 			t.Errorf("Expected blueprint.yaml restored, got %q", result.blueprint)
+		}
+	})
+}
+
+func TestUpgradeCmd_BlueprintFile(t *testing.T) {
+	suppressProcessStdout(t)
+	suppressProcessStderr(t)
+
+	const original = "sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.5.0\n"
+	const bumped = "sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.6.0\n"
+
+	run := func(t *testing.T, setup func(*ApplyMocks)) (string, error) {
+		t.Helper()
+		*cliCmd.UpgradeYes = false
+		t.Cleanup(func() { *cliCmd.UpgradeYes = false })
+		mocks := setupUpgradeTest(t)
+		var path string
+		mocks.BlueprintHandler.UpgradeSourcesToLatestFunc = func() ([]blueprint.SourceUpgrade, error) {
+			return []blueprint.SourceUpgrade{{Name: "core", From: "v0.5.0", To: "v0.6.0"}}, nil
+		}
+		mocks.BlueprintHandler.UpdateSourceURLsFunc = func([]blueprint.SourceUpgrade) error {
+			return os.WriteFile(path, []byte(bumped), 0644)
+		}
+		setup(mocks)
+		proj := newApplyAllProject(mocks)
+		path = filepath.Join(proj.Runtime.ConfigRoot, "blueprint.yaml")
+		if err := os.MkdirAll(proj.Runtime.ConfigRoot, 0755); err != nil {
+			t.Fatalf("create config root: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(original), 0644); err != nil {
+			t.Fatalf("seed blueprint.yaml: %v", err)
+		}
+		cmd := makeApplyTestCmd(cliCmd.UpgradeCmd)
+		cmd.SetArgs([]string{"--yes"})
+		cmd.SetContext(stdcontext.WithValue(stdcontext.Background(), cliCmd.ProjectOverridesKey, proj))
+		err := cmd.Execute()
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatalf("read blueprint.yaml: %v", readErr)
+		}
+		return string(data), err
+	}
+
+	t.Run("StopsOnTwoSourcesWithOneNameBeforeAnyChange", func(t *testing.T) {
+		// Given a blueprint.yaml that declares core twice
+		applied := false
+		got, err := run(t, func(mocks *ApplyMocks) {
+			mocks.BlueprintHandler.CheckSourceNamesFunc = func() error {
+				return fmt.Errorf("blueprint.yaml declares two sources with the name %q", "core")
+			}
+			mocks.TerraformStack.UpFunc = func(*blueprintv1alpha1.Blueprint, ...func(stdcontext.Context, string) (bool, error)) (bool, error) {
+				applied = true
+				return false, nil
+			}
+		})
+
+		// Then it fails before it writes the file or applies Terraform
+		if err == nil || !strings.Contains(err.Error(), "two sources") {
+			t.Fatalf("Expected a duplicate source error, got %v", err)
+		}
+		if got != original || applied {
+			t.Errorf("Expected no write and no apply, got applied=%v file=%q", applied, got)
+		}
+	})
+
+	t.Run("RestoresTheFileWhenRecomposeFails", func(t *testing.T) {
+		// Given a failure after the write and before any apply, with --yes
+		got, err := run(t, func(mocks *ApplyMocks) {
+			written := false
+			write := mocks.BlueprintHandler.UpdateSourceURLsFunc
+			mocks.BlueprintHandler.UpdateSourceURLsFunc = func(changes []blueprint.SourceUpgrade) error {
+				written = true
+				return write(changes)
+			}
+			mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
+				if written {
+					return fmt.Errorf("recompose failed")
+				}
+				return nil
+			}
+		})
+
+		// Then the file has its original content
+		if err == nil || got != original {
+			t.Errorf("Expected an error and the original file, got %v: %q", err, got)
+		}
+	})
+
+	t.Run("RestoresTheFileWhenTerraformFailsBeforeItAppliesAnything", func(t *testing.T) {
+		// Given a terraform init failure
+		got, err := run(t, func(mocks *ApplyMocks) {
+			mocks.TerraformStack.UpFunc = func(*blueprintv1alpha1.Blueprint, ...func(stdcontext.Context, string) (bool, error)) (bool, error) {
+				return false, fmt.Errorf("terraform init failed")
+			}
+		})
+
+		// Then the file has its original content
+		if err == nil || got != original {
+			t.Errorf("Expected an error and the original file, got %v: %q", err, got)
+		}
+	})
+
+	t.Run("KeepsAFileThatAnotherRunChangedAfterTheWrite", func(t *testing.T) {
+		// Given a second run that writes the file before this run fails
+		const other = "sources: []\n"
+		got, err := run(t, func(mocks *ApplyMocks) {
+			mocks.TerraformStack.UpFunc = func(*blueprintv1alpha1.Blueprint, ...func(stdcontext.Context, string) (bool, error)) (bool, error) {
+				path := filepath.Join(mocks.Runtime.ConfigRoot, "blueprint.yaml")
+				if writeErr := os.WriteFile(path, []byte(other), 0644); writeErr != nil {
+					return false, writeErr
+				}
+				return false, fmt.Errorf("lock lost")
+			}
+		})
+
+		// Then the content of the second run stays
+		if err == nil || got != other {
+			t.Errorf("Expected a failure and the other content, got %v and %q", err, got)
+		}
+	})
+
+	t.Run("KeepsTheFileWhenAnotherRunHoldsTheStackLock", func(t *testing.T) {
+		// Given a second run that takes the stack lock after this run writes the file
+		got, err := run(t, func(mocks *ApplyMocks) {
+			write := mocks.BlueprintHandler.UpdateSourceURLsFunc
+			mocks.BlueprintHandler.UpdateSourceURLsFunc = func(changes []blueprint.SourceUpgrade) error {
+				lock, lockErr := stacklock.ForRuntime(mocks.Runtime)
+				if lockErr != nil {
+					return lockErr
+				}
+				release, lockErr := lock.Acquire(stdcontext.Background(), stacklock.NewInfo(mocks.Runtime, "apply"), 0)
+				if lockErr != nil {
+					return lockErr
+				}
+				t.Cleanup(func() { release() })
+				return write(changes)
+			}
+		})
+
+		// Then the new versions stay, and the error says why
+		if err == nil || got != bumped || !strings.Contains(err.Error(), "keeps the new versions") {
+			t.Errorf("Expected a lock error and the new content, got %v and %q", err, got)
+		}
+	})
+
+	t.Run("KeepsTheFileWhenATerraformApplyFails", func(t *testing.T) {
+		// Given a failure after a terraform apply started
+		got, err := run(t, func(mocks *ApplyMocks) {
+			mocks.TerraformStack.UpFunc = func(*blueprintv1alpha1.Blueprint, ...func(stdcontext.Context, string) (bool, error)) (bool, error) {
+				return false, fmt.Errorf("terraform apply failed")
+			}
+			mocks.TerraformStack.ApplyStartedFunc = func() bool { return true }
+		})
+
+		// Then the file keeps the new versions
+		if err == nil || got != bumped {
+			t.Errorf("Expected an error and the new file, got %v: %q", err, got)
+		}
+	})
+
+	t.Run("KeepsTheFileWhenInstallFails", func(t *testing.T) {
+		// Given a failure while the cluster takes the new blueprint
+		got, err := run(t, func(mocks *ApplyMocks) {
+			mocks.KubernetesManager.ApplyBlueprintFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+				return fmt.Errorf("install failed")
+			}
+		})
+
+		// Then the file keeps the new versions
+		if err == nil || got != bumped {
+			t.Errorf("Expected an error and the new file, got %v: %q", err, got)
 		}
 	})
 }

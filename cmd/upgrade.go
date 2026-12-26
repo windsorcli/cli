@@ -5,7 +5,9 @@ package cmd
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -61,6 +63,10 @@ var upgradeStdinIsTerminal = func() bool {
 // The prompt comes after composition, because its plan needs the new blueprint.
 // It requests all tool requirements, as apply does.
 // After the Up step, it generates the blueprint again with the terraform outputs.
+// A failure before a terraform apply or the install restores blueprint.yaml, because the cluster
+// still runs the old versions. A later failure keeps the new file, which matches what may be applied.
+// The command does not restore the file when another run changed it after the write, or holds the
+// stack lock.
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade",
 	Short: "Move sources to their latest version and reconcile the blueprint.",
@@ -85,16 +91,19 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 	},
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (runErr error) {
 		proj, err := configureProject(cmd)
 		if err != nil {
+			return err
+		}
+		if err := proj.Composer.BlueprintHandler.CheckSourceNames(); err != nil {
 			return err
 		}
 		proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
 
 		interactive := !upgradeYes && upgradeStdinIsTerminal()
 		if !upgradeYes && !interactive {
-			msg := "upgrade rewrites blueprint.yaml and reconciles the cluster (apply, wait, prune); run it in a terminal to confirm, re-run with --yes to proceed, or use `windsor plan` to preview"
+			msg := "upgrade changes blueprint.yaml and reconciles the cluster (apply, wait, prune); run it in a terminal to confirm, re-run with --yes to proceed, or use `windsor plan` to preview"
 			fmt.Fprintln(cmd.ErrOrStderr(), msg)
 			silenceErrorsOnAncestors(cmd)
 			return fmt.Errorf("%s", msg)
@@ -125,22 +134,23 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 		}
 
 		blueprintPath := filepath.Join(proj.Runtime.ConfigRoot, "blueprint.yaml")
-		var snapshot []byte
-		if interactive {
-			snapshot, err = snapshotFile(blueprintPath)
-			if err != nil {
-				return err
-			}
+		snapshot, err := snapshotFile(blueprintPath)
+		if err != nil {
+			return err
 		}
-		abort := func(cause error) error {
-			if !interactive {
-				return cause
+		installStarted, keepFile := false, false
+		var written []byte
+		defer func() {
+			if runErr == nil || installStarted || keepFile || proj.Provisioner.TerraformApplyStarted() {
+				return
+			}
+			if current, readErr := snapshotFile(blueprintPath); written != nil && (readErr != nil || !bytes.Equal(current, written)) {
+				return
 			}
 			if restoreErr := restoreFile(blueprintPath, snapshot); restoreErr != nil {
-				return fmt.Errorf("%w; also failed to restore blueprint.yaml: %v", cause, restoreErr)
+				runErr = fmt.Errorf("%w; also failed to restore blueprint.yaml: %v", runErr, restoreErr)
 			}
-			return cause
-		}
+		}()
 
 		var changes sourceChanges
 		if len(upgradeSources) > 0 {
@@ -149,14 +159,17 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 			changes, err = upgradeToLatest(proj)
 		}
 		if err != nil {
-			return abort(err)
+			return err
+		}
+		if written, err = snapshotFile(blueprintPath); err != nil {
+			return err
 		}
 		if err := recomposeBlueprint(proj); err != nil {
-			return abort(err)
+			return err
 		}
 		blueprint = proj.Composer.BlueprintHandler.Generate()
 		if blueprint == nil {
-			return abort(fmt.Errorf("blueprint is not available"))
+			return fmt.Errorf("blueprint is not available")
 		}
 		changes = proj.Composer.BlueprintHandler.AddChangelogUrls(changes)
 		reportChangelogs(cmd.Context(), changes)
@@ -172,13 +185,13 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 			}
 			if !confirmUpgrade(cmd.InOrStdin(), cmd.ErrOrStderr(), proj.Runtime.ContextName, changes, prunable, pruneErr) {
 				silenceErrorsOnAncestors(cmd)
-				return abort(fmt.Errorf("upgrade cancelled; blueprint.yaml is unchanged"))
+				return fmt.Errorf("upgrade cancelled; blueprint.yaml is unchanged")
 			}
 		} else {
 			printSourceChanges(cmd.OutOrStdout(), changes, len(upgradeSources) > 0)
 		}
 
-		return stacklock.With(cmd.Context(), proj.Runtime, "upgrade", lockTimeout, func() error {
+		err = stacklock.With(cmd.Context(), proj.Runtime, "upgrade", lockTimeout, func() error {
 			if len(changes) > 0 {
 				if err := regenerateTerraform(proj); err != nil {
 					return err
@@ -202,6 +215,7 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 				return werror.Wrap(err, "error recording version transition")
 			}
 
+			installStarted = true
 			if err := proj.Provisioner.Install(cmd.Context(), blueprint, true); err != nil {
 				return werror.Wrap(err, "error installing blueprint")
 			}
@@ -224,6 +238,12 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 
 			return nil
 		})
+		var busy *stacklock.LockBusyError
+		if errors.As(err, &busy) && len(changes) > 0 {
+			keepFile = true
+			return fmt.Errorf("%w; blueprint.yaml keeps the new versions because that run can use them", err)
+		}
+		return err
 	},
 }
 
@@ -446,14 +466,14 @@ func upgradeToLatest(proj *project.Project) (sourceChanges, error) {
 	if len(upgrades) == 0 {
 		return nil, nil
 	}
-	if err := proj.Composer.BlueprintHandler.Write(true); err != nil {
+	if err := proj.Composer.BlueprintHandler.UpdateSourceURLs(upgrades); err != nil {
 		return nil, werror.Wrap(err, "failed to persist source upgrades to blueprint.yaml")
 	}
 	return upgrades, nil
 }
 
 // recomposeBlueprint loads the blueprint from disk again and composes it against the current content of the sources.
-// RetargetSource and UpgradeSourcesToLatest change only the source URLs in memory, and Write does not compose again.
+// RetargetSource and UpgradeSourcesToLatest change only the source URLs in memory, and UpdateSourceURLs does not compose again.
 // Without this call, Up, Install, and Wait build manifests from the blueprint that was composed before the source change.
 func recomposeBlueprint(proj *project.Project) error {
 	if err := proj.Composer.BlueprintHandler.LoadBlueprint(); err != nil {
@@ -484,7 +504,7 @@ func parseSourceSpec(spec string) (name, url string, err error) {
 }
 
 // retargetSources applies each name=url spec to the declared sources of the context and returns the changes.
-// It writes the changes to blueprint.yaml with the writer that init uses.
+// It writes only the new URL of each source to blueprint.yaml, so local entries and comments stay.
 // An unknown source name or a malformed spec stops the operation before the write, so blueprint.yaml never changes partly.
 // checkSourceDowngrades refuses downgrades before this function runs.
 func retargetSources(proj *project.Project, specs []string) (sourceChanges, error) {
@@ -501,7 +521,7 @@ func retargetSources(proj *project.Project, specs []string) (sourceChanges, erro
 		changes = append(changes, blueprint.SourceUpgrade{Name: name, From: previous, To: url})
 	}
 
-	if err := proj.Composer.BlueprintHandler.Write(true); err != nil {
+	if err := proj.Composer.BlueprintHandler.UpdateSourceURLs(changes); err != nil {
 		return nil, werror.Wrap(err, "failed to persist source changes to blueprint.yaml")
 	}
 	return changes, nil
