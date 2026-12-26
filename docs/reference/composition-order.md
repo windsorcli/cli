@@ -42,6 +42,23 @@ are never in the same sort, so the ordinal table cannot rank a source's
 facets against yours — they are evaluated in separate passes and only
 meet at the merge in step 3.
 
+## Component order
+
+Kustomize applies the `components` of a kustomization in list order, so a
+patch component MUST follow the component that creates its target. The order
+of a list depends on what builds it. A list from a single facet keeps the order
+that the facet declares.
+
+A context `blueprint.yaml` that overrides a kustomization or a flux tier keeps
+the order that the facets and sources composed. Windsor adds the new components
+of the override at the end, in the order that the override declares them. A
+component that is already in the list stays where it is, even when the override
+declares it in another position.
+
+A merge between two sources or two facets sorts the list by name. A name such
+as `openebs` sorts before `openebs/single-node`, but a patch component whose
+name sorts before its target is applied first.
+
 ## Removals
 
 A terraform, kustomization, or flux system entry with `strategy: remove`

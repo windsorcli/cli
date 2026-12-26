@@ -175,6 +175,121 @@ func TestComposer_Compose(t *testing.T) {
 		}
 	})
 
+	t.Run("KeepsDeclaredComponentOrderWhenContextOverridesKustomization", func(t *testing.T) {
+		// Given a facet-composed kustomization and a context override of it
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+
+		trueVal := true
+		templateBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "jellyfin-install", Components: []string{"jellyfin", "gpu/intel"}},
+			},
+		}
+		userBp := &blueprintv1alpha1.Blueprint{
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "template", Install: &blueprintv1alpha1.BoolExpression{Value: &trueVal, IsExpr: false}},
+			},
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "jellyfin-install", Components: []string{"gpu/intel", "extra", ""}},
+			},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("template", templateBp),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the declared order stays and the new component comes last
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(result.Kustomizations) != 1 {
+			t.Fatalf("Expected 1 kustomization, got %d", len(result.Kustomizations))
+		}
+		want := []string{"jellyfin", "gpu/intel", "extra"}
+		if !slices.Equal(result.Kustomizations[0].Components, want) {
+			t.Errorf("Expected components %v, got %v", want, result.Kustomizations[0].Components)
+		}
+	})
+
+	t.Run("KeepsDeclaredComponentOrderWhenContextOverridesFluxTiers", func(t *testing.T) {
+		// Given a flux system with an install tier and a resources variant, and a context override of both
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		templateBp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:    "jellyfin",
+				Install: &blueprintv1alpha1.Kustomization{Components: []string{"jellyfin", "gpu/intel"}},
+				Resources: []blueprintv1alpha1.FluxVariant{
+					{Kustomization: blueprintv1alpha1.Kustomization{Name: "routes", Components: []string{"gateway", "auth"}}},
+				},
+			}},
+		}
+		userBp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:    "jellyfin",
+				Install: &blueprintv1alpha1.Kustomization{Components: []string{"gpu/intel", "extra", ""}},
+				Resources: []blueprintv1alpha1.FluxVariant{
+					{Kustomization: blueprintv1alpha1.Kustomization{Name: "routes", Components: []string{"auth"}}},
+				},
+			}},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("template", templateBp),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then each tier keeps the composed order, and the new component comes last
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(result.FluxSystems) != 1 || result.FluxSystems[0].Install == nil || len(result.FluxSystems[0].Resources) != 1 {
+			t.Fatalf("Expected 1 flux system with both tiers, got %+v", result.FluxSystems)
+		}
+		wantInstall := []string{"jellyfin", "gpu/intel", "extra"}
+		if !slices.Equal(result.FluxSystems[0].Install.Components, wantInstall) {
+			t.Errorf("Expected install components %v, got %v", wantInstall, result.FluxSystems[0].Install.Components)
+		}
+		wantRoutes := []string{"gateway", "auth"}
+		if !slices.Equal(result.FluxSystems[0].Resources[0].Components, wantRoutes) {
+			t.Errorf("Expected resources components %v, got %v", wantRoutes, result.FluxSystems[0].Resources[0].Components)
+		}
+	})
+
+	t.Run("SortsComponentsWhenSourcesMergeOneKustomization", func(t *testing.T) {
+		// Given two sources that build one kustomization, with the patch component declared first
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		patchBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"openebs/single-node"}}},
+		}
+		baseBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"openebs"}}},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("first", patchBp),
+			createMockBlueprintLoader("second", baseBp),
+		}
+
+		// When composing with no context override
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the merge sorts the components, so the target comes before its patch
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{"openebs", "openebs/single-node"}
+		if len(result.Kustomizations) != 1 || !slices.Equal(result.Kustomizations[0].Components, want) {
+			t.Errorf("Expected components %v, got %+v", want, result.Kustomizations)
+		}
+	})
+
 	t.Run("MergesSourcesInOrderFromUserBlueprint", func(t *testing.T) {
 		// Given multiple sources and user blueprint specifying order
 		mocks := setupComposerMocks(t)

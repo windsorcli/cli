@@ -325,7 +325,9 @@ func MergeFluxVariants(existing, overlay []FluxVariant) []FluxVariant {
 }
 
 // MergeKustomizationFields deep-merges overlay onto base and returns the result. Neither input changes.
-// Components and DependsOn accumulate without duplicates, and Components are sorted. Patches accumulate.
+// Components and DependsOn accumulate without duplicates. Components are sorted, so merges between sources
+// and between facets give one order. The composer keeps the composed order for a context override.
+// Patches accumulate.
 // Substitutions copy in. For every other field, a value that overlay sets replaces the base value.
 // HealthCheckExprs and HealthChecks accumulate. An overlay HealthCheckExpr replaces a base entry with
 // the same APIVersion and Kind, and an overlay HealthCheck replaces one with the same APIVersion, Kind,
