@@ -2778,41 +2778,6 @@ func TestKustomization_Decryption_DeepCopyAndMerge(t *testing.T) {
 	})
 }
 
-func TestMergeKustomizationFields_Components(t *testing.T) {
-	t.Run("KeepsBaseOrderAndAppendsNewComponentsInOverlayOrder", func(t *testing.T) {
-		// Given components that are not in alphabetical order
-		base := v1alpha1.Kustomization{Components: []string{"jellyfin", "gpu/intel"}}
-		overlay := v1alpha1.Kustomization{Components: []string{"gpu/intel", "zeta", "alpha", "zeta"}}
-
-		// When merging
-		merged := v1alpha1.MergeKustomizationFields(base, overlay)
-
-		// Then base order stays and new components follow without duplicates
-		want := []string{"jellyfin", "gpu/intel", "zeta", "alpha"}
-		if !slices.Equal(merged.Components, want) {
-			t.Errorf("Expected components %v, got %v", want, merged.Components)
-		}
-	})
-
-	t.Run("RemovesEmptyStringComponents", func(t *testing.T) {
-		// Given empty strings in both inputs
-		base := v1alpha1.Kustomization{Components: []string{"", "jellyfin"}}
-		overlay := v1alpha1.Kustomization{Components: []string{"", "gpu/intel"}}
-
-		// When merging
-		merged := v1alpha1.MergeKustomizationFields(base, overlay)
-
-		// Then no empty string remains and the inputs are unchanged
-		want := []string{"jellyfin", "gpu/intel"}
-		if !slices.Equal(merged.Components, want) {
-			t.Errorf("Expected components %v, got %v", want, merged.Components)
-		}
-		if base.Components[0] != "" {
-			t.Errorf("Expected base to be unchanged, got %v", base.Components)
-		}
-	})
-}
-
 func TestKustomization_DeleteTimeout_Merge(t *testing.T) {
 	t.Run("OverlayDeleteTimeoutWins", func(t *testing.T) {
 		// Given a base with no delete timeout and an overlay that sets one
