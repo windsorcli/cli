@@ -868,6 +868,11 @@ kustomize:
 			"\ufeffsources:\n- name: home\n  url: oci://ghcr.io/windsorcli/home:v0.1.0\n",
 			"\ufeffsources:\n- name: home\n  url: oci://ghcr.io/windsorcli/home:v0.2.0\n",
 		},
+		{
+			"RemovesARefThatHasAShallowCommentInside",
+			"sources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.1.0\n    ref:\n    # why\n      semver: ~0.1.0\n",
+			"sources:\n  - name: home\n    url: oci://ghcr.io/windsorcli/home:v0.2.0\n    # why\n",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

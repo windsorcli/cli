@@ -497,15 +497,13 @@ func removeRef(lines []string, spans map[int][]lineSpan, edits map[int]lineEdit,
 	for next := index + 1; next < len(lines); next++ {
 		text := strings.TrimRight(lines[next], "\r\n")
 		trimmed := strings.TrimLeft(text, " ")
-		if trimmed == "" {
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
 		if len(text)-len(trimmed) <= column {
 			break
 		}
-		if !strings.HasPrefix(trimmed, "#") {
-			edits[next] = lineEdit{remove: true}
-		}
+		edits[next] = lineEdit{remove: true}
 	}
 	if startsItem {
 		end := len([]rune(strings.TrimRight(lines[index], "\r\n")))

@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -64,7 +65,8 @@ var upgradeStdinIsTerminal = func() bool {
 // After the Up step, it generates the blueprint again with the terraform outputs.
 // A failure before a terraform apply or the install restores blueprint.yaml, because the cluster
 // still runs the old versions. A later failure keeps the new file, which matches what may be applied.
-// The command does not restore the file when another run changed it after the write.
+// The command does not restore the file when another run changed it after the write, or holds the
+// stack lock.
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade",
 	Short: "Move sources to their latest version and reconcile the blueprint.",
@@ -136,10 +138,10 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 		if err != nil {
 			return err
 		}
-		installStarted := false
+		installStarted, keepFile := false, false
 		var written []byte
 		defer func() {
-			if runErr == nil || installStarted || proj.Provisioner.TerraformApplyStarted() {
+			if runErr == nil || installStarted || keepFile || proj.Provisioner.TerraformApplyStarted() {
 				return
 			}
 			if current, readErr := snapshotFile(blueprintPath); written != nil && (readErr != nil || !bytes.Equal(current, written)) {
@@ -189,7 +191,7 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 			printSourceChanges(cmd.OutOrStdout(), changes, len(upgradeSources) > 0)
 		}
 
-		return stacklock.With(cmd.Context(), proj.Runtime, "upgrade", lockTimeout, func() error {
+		err = stacklock.With(cmd.Context(), proj.Runtime, "upgrade", lockTimeout, func() error {
 			if len(changes) > 0 {
 				if err := regenerateTerraform(proj); err != nil {
 					return err
@@ -236,6 +238,12 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 
 			return nil
 		})
+		var busy *stacklock.LockBusyError
+		if errors.As(err, &busy) && len(changes) > 0 {
+			keepFile = true
+			return fmt.Errorf("%w; blueprint.yaml keeps the new versions because that run can use them", err)
+		}
+		return err
 	},
 }
 

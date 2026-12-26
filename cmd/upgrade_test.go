@@ -21,6 +21,7 @@ import (
 	"github.com/windsorcli/cli/pkg/composer/terraform"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
+	"github.com/windsorcli/cli/pkg/provisioner/stacklock"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
@@ -1538,6 +1539,30 @@ func TestUpgradeCmd_BlueprintFile(t *testing.T) {
 		// Then the content of the second run stays
 		if err == nil || got != other {
 			t.Errorf("Expected a failure and the other content, got %v and %q", err, got)
+		}
+	})
+
+	t.Run("KeepsTheFileWhenAnotherRunHoldsTheStackLock", func(t *testing.T) {
+		// Given a second run that takes the stack lock after this run writes the file
+		got, err := run(t, func(mocks *ApplyMocks) {
+			write := mocks.BlueprintHandler.UpdateSourceURLsFunc
+			mocks.BlueprintHandler.UpdateSourceURLsFunc = func(changes []blueprint.SourceUpgrade) error {
+				lock, lockErr := stacklock.ForRuntime(mocks.Runtime)
+				if lockErr != nil {
+					return lockErr
+				}
+				release, lockErr := lock.Acquire(stdcontext.Background(), stacklock.NewInfo(mocks.Runtime, "apply"), 0)
+				if lockErr != nil {
+					return lockErr
+				}
+				t.Cleanup(func() { release() })
+				return write(changes)
+			}
+		})
+
+		// Then the new versions stay, and the error says why
+		if err == nil || got != bumped || !strings.Contains(err.Error(), "keeps the new versions") {
+			t.Errorf("Expected a lock error and the new content, got %v and %q", err, got)
 		}
 	})
 
