@@ -66,6 +66,7 @@ type TerraformStack struct {
 	shims                  *Shims
 	terraformEnv           *envvars.TerraformEnvPrinter
 	postApply              []func(ctx context.Context, id string) error
+	applyStarted           bool
 	initCache              map[initCacheKey]struct{}
 	initCacheMu            sync.Mutex
 	sharedBackendWarning   sync.Once
@@ -129,6 +130,7 @@ type Stack interface {
 	KubernetesStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error)
 	ReconfigureBackend(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PostApply(fns ...func(ctx context.Context, id string) error)
+	ApplyStarted() bool
 	DestroyAll(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	Plan(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PlanAll(blueprint *blueprintv1alpha1.Blueprint) error
@@ -188,6 +190,12 @@ func NewStack(rt *runtime.Runtime, opts ...*TerraformStack) Stack {
 // printed). Hooks are consumed and cleared at the start of the next Up call so they are not retained.
 func (s *TerraformStack) PostApply(fns ...func(ctx context.Context, id string) error) {
 	s.postApply = append(s.postApply, fns...)
+}
+
+// ApplyStarted reports whether Up or Apply started a terraform apply command. A command that
+// failed can leave resources behind, so it counts.
+func (s *TerraformStack) ApplyStarted() bool {
+	return s.applyStarted
 }
 
 // Up runs terraform init, plan, and apply for each component in order. It removes the backend
@@ -265,6 +273,7 @@ func (s *TerraformStack) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 			applyArgs = append(applyArgs, terraformArgs.ApplyArgs...)
 			applyEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
 			debug.Log("terraform apply for %s: TF_VAR_kubelogin_mode=%q (effective)", component.Path, s.effectiveTerraformEnvValue(applyEnv, "TF_VAR_kubelogin_mode"))
+			s.applyStarted = true
 			if _, err = s.runtime.Shell.ExecProgressWithEnv(fmt.Sprintf("Applying Terraform changes in %s", component.Path), terraformCommand, applyEnv, applyArgs...); err != nil {
 				return werror.Wrap(err, "error running terraform apply for %s", component.Path)
 			}
@@ -347,6 +356,7 @@ func (s *TerraformStack) Apply(ctx context.Context, blueprint *blueprintv1alpha1
 		applyArgs = append(applyArgs, noColorArgs()...)
 		applyArgs = append(applyArgs, terraformArgs.ApplyArgs...)
 		applyEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
+		s.applyStarted = true
 		if _, err := s.runtime.Shell.ExecProgressWithEnv(fmt.Sprintf("Applying Terraform changes in %s", component.Path), terraformCommand, applyEnv, applyArgs...); err != nil {
 			return werror.Wrap(err, "error running terraform apply for %s", component.Path)
 		}

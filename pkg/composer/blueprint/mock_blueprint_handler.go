@@ -14,7 +14,9 @@ type MockBlueprintHandler struct {
 	WriteFunc                        func(overwrite ...bool) error
 	RetargetSourceFunc               func(name, url string) (string, error)
 	UpgradeSourcesToLatestFunc       func() ([]SourceUpgrade, error)
+	UpdateSourceURLsFunc             func(changes []SourceUpgrade) error
 	AddChangelogUrlsFunc             func(changes []SourceUpgrade) []SourceUpgrade
+	CheckSourceNamesFunc             func() error
 	GetDeclaredSourcesFunc           func() ([]blueprintv1alpha1.Source, error)
 	GetTerraformComponentsFunc       func() []blueprintv1alpha1.TerraformComponent
 	GenerateFunc                     func() *blueprintv1alpha1.Blueprint
@@ -100,6 +102,14 @@ func (m *MockBlueprintHandler) RetargetSource(name, url string) (string, error) 
 	return "", nil
 }
 
+// UpdateSourceURLs calls the mock UpdateSourceURLsFunc if set, otherwise returns nil.
+func (m *MockBlueprintHandler) UpdateSourceURLs(changes []SourceUpgrade) error {
+	if m.UpdateSourceURLsFunc != nil {
+		return m.UpdateSourceURLsFunc(changes)
+	}
+	return nil
+}
+
 // UpgradeSourcesToLatest calls the mock UpgradeSourcesToLatestFunc if set, otherwise returns nil.
 func (m *MockBlueprintHandler) UpgradeSourcesToLatest() ([]SourceUpgrade, error) {
 	if m.UpgradeSourcesToLatestFunc != nil {
@@ -114,6 +124,14 @@ func (m *MockBlueprintHandler) AddChangelogUrls(changes []SourceUpgrade) []Sourc
 		return m.AddChangelogUrlsFunc(changes)
 	}
 	return changes
+}
+
+// CheckSourceNames calls the mock CheckSourceNamesFunc if set, otherwise returns nil.
+func (m *MockBlueprintHandler) CheckSourceNames() error {
+	if m.CheckSourceNamesFunc != nil {
+		return m.CheckSourceNamesFunc()
+	}
+	return nil
 }
 
 // GetDeclaredSources calls the mock GetDeclaredSourcesFunc if set, otherwise returns nil.

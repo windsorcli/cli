@@ -81,6 +81,8 @@ type BlueprintHandler interface {
 	Write(overwrite ...bool) error
 	RetargetSource(name, url string) (string, error)
 	UpgradeSourcesToLatest() ([]SourceUpgrade, error)
+	UpdateSourceURLs(changes []SourceUpgrade) error
+	CheckSourceNames() error
 	AddChangelogUrls(changes []SourceUpgrade) []SourceUpgrade
 	GetDeclaredSources() ([]blueprintv1alpha1.Source, error)
 	GetTerraformComponents() []blueprintv1alpha1.TerraformComponent
@@ -254,12 +256,30 @@ func (h *BaseBlueprintHandler) Write(overwrite ...bool) error {
 	return h.writer.Write(toWrite, shouldOverwrite, h.initBlueprintURLs...)
 }
 
+// UpdateSourceURLs writes the new URL of each change to the sources of blueprint.yaml. It does
+// not change another field. See BlueprintWriter.UpdateSourceURLs.
+// A context without blueprint.yaml gets a new file.
+func (h *BaseBlueprintHandler) UpdateSourceURLs(changes []SourceUpgrade) error {
+	declared, err := h.declaredSourceNames()
+	if err != nil {
+		return err
+	}
+	if declared == nil {
+		return h.Write(true)
+	}
+	urls := make(map[string]string, len(changes))
+	for _, change := range changes {
+		urls[change.Name] = change.To
+	}
+	return h.writer.UpdateSourceURLs(urls)
+}
+
 // RetargetSource repoints an already-declared source to a new tagged OCI URL and returns the
 // source's previous URL for diff reporting. The new URL must include a version tag, validated via
 // OCI parsing; the tag is carried in the URL (the canonical source form), so any prior ref fields
 // are cleared. It errors when the source name is not declared, since adding or removing a source is
 // a structural edit to blueprint.yaml rather than a retarget. RetargetSource mutates the composed
-// blueprint in memory only; call Write to persist.
+// blueprint in memory only; call UpdateSourceURLs to persist.
 func (h *BaseBlueprintHandler) RetargetSource(name, url string) (string, error) {
 	if h.composedBlueprint == nil {
 		return "", fmt.Errorf("blueprint not loaded")
@@ -267,8 +287,12 @@ func (h *BaseBlueprintHandler) RetargetSource(name, url string) (string, error) 
 	if _, err := artifact.ParseOCIReference(url); err != nil {
 		return "", werror.Wrap(err, "invalid source url %q", url)
 	}
+	declared, err := h.declaredSourceNames()
+	if err != nil {
+		return "", err
+	}
 	for i := range h.composedBlueprint.Sources {
-		if h.composedBlueprint.Sources[i].Name == name {
+		if h.composedBlueprint.Sources[i].Name == name && (declared == nil || declared[name]) {
 			previous := h.composedBlueprint.Sources[i].Url
 			h.composedBlueprint.Sources[i].Url = url
 			h.composedBlueprint.Sources[i].Ref = blueprintv1alpha1.Reference{}
@@ -280,9 +304,9 @@ func (h *BaseBlueprintHandler) RetargetSource(name, url string) (string, error) 
 		"Add the source to blueprint.yaml, then run the command again.", nil)
 }
 
-// UpgradeSourcesToLatest moves each remote OCI source pinned to a semver to the highest stable tag
+// UpgradeSourcesToLatest moves each declared remote OCI source pinned to a semver to the highest stable tag
 // this CLI is compatible with (see artifact.ResolveCompatibleTag), mutating the composed blueprint
-// in memory (call Write to persist) and returning the changes for reporting. Sources that are not
+// in memory (call UpdateSourceURLs to persist) and returning the changes for reporting. Sources that are not
 // OCI, not semver-pinned, or already at the latest compatible tag are left untouched. All tags are
 // resolved before any source is mutated, so a registry failure mid-resolution leaves the in-memory
 // blueprint untouched.
@@ -297,9 +321,16 @@ func (h *BaseBlueprintHandler) UpgradeSourcesToLatest() ([]SourceUpgrade, error)
 		change SourceUpgrade
 	}
 
+	declared, err := h.declaredSourceNames()
+	if err != nil {
+		return nil, err
+	}
 	var planned []plannedUpgrade
 	for i := range h.composedBlueprint.Sources {
 		src := h.composedBlueprint.Sources[i]
+		if declared != nil && !declared[src.Name] {
+			continue
+		}
 		if !strings.HasPrefix(src.Url, "oci://") {
 			continue
 		}
@@ -397,6 +428,24 @@ func (h *BaseBlueprintHandler) GetDeclaredSources() ([]blueprintv1alpha1.Source,
 		return nil, nil
 	}
 	return userBp.Sources, nil
+}
+
+// CheckSourceNames returns an error when blueprint.yaml declares two sources with one name.
+// Upgrade calls it before it writes or applies anything.
+func (h *BaseBlueprintHandler) CheckSourceNames() error {
+	sources, err := h.GetDeclaredSources()
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		if seen[source.Name] {
+			return werror.New(fmt.Sprintf("blueprint.yaml declares two sources with the name %q", source.Name),
+				"Give each source in blueprint.yaml a different name, then run the command again.", nil)
+		}
+		seen[source.Name] = true
+	}
+	return nil
 }
 
 // GetTerraformComponents returns a copy of the composed blueprint's terraform components with
@@ -508,6 +557,23 @@ func (h *BaseBlueprintHandler) GetConfigScope() map[string]any {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// declaredSourceNames returns the names of the sources in blueprint.yaml. An upgrade can change
+// only these. It returns nil when the context has no blueprint.yaml, so every source can change.
+func (h *BaseBlueprintHandler) declaredSourceNames() (map[string]bool, error) {
+	sources, err := h.GetDeclaredSources()
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to read blueprint.yaml")
+	}
+	if h.userBlueprintLoader.GetBlueprint() == nil {
+		return nil, nil
+	}
+	names := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		names[source.Name] = true
+	}
+	return names, nil
+}
 
 // cachedChangelogUrl returns the changelogUrl of the cached metadata.yaml of ociURL.
 // It returns an empty string when ociURL is not OCI, or the cache has no readable metadata.yaml.

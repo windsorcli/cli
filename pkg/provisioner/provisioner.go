@@ -419,6 +419,11 @@ func (i *Provisioner) Close() {
 	}
 }
 
+// TerraformApplyStarted reports whether this Provisioner started a terraform apply command.
+func (i *Provisioner) TerraformApplyStarted() bool {
+	return i.TerraformStack != nil && i.TerraformStack.ApplyStarted()
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
