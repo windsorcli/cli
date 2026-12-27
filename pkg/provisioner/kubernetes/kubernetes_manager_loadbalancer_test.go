@@ -969,4 +969,70 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 			t.Fatalf("Expected no error, got %v", err)
 		}
 	})
+
+	// failInventoryReads makes the first count reads of gateway-resources fail after its resume wait ends.
+	failInventoryReads := func(kubernetesClient *client.MockKubernetesClient, count int) {
+		get, patch := kubernetesClient.GetResourceFunc, kubernetesClient.PatchResourceFunc
+		resumed, settled := false, false
+		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			if name == "gateway-resources" && strings.Contains(string(data), `"suspend":false`) {
+				resumed = true
+			}
+			return patch(ctx, gvr, namespace, name, pt, data, opts)
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			obj, err := get(gvr, namespace, name)
+			if name != "gateway-resources" || !resumed || err != nil {
+				return obj, err
+			}
+			if !settled {
+				settled = true
+				err = unstructured.SetNestedField(obj.Object, int64(0), "status", "observedGeneration")
+				return obj, err
+			}
+			if count > 0 {
+				count--
+				return nil, fmt.Errorf("the server is currently unable to handle the request")
+			}
+			return obj, nil
+		}
+	}
+
+	t.Run("ToleratesTransientInventoryReadErrorBeforeDelete", func(t *testing.T) {
+		// Given an inventory read that fails two times before the delete
+		var events []string
+		kubernetesClient := recreatedLoadBalancer(1, &events)
+		failInventoryReads(kubernetesClient, 2)
+		manager := newManager(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the destroy finishes in order
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Equal(events, []string{"delete gateway-resources", "service released", "delete lb-install"}) {
+			t.Errorf("Expected an ordered destroy, got %v", events)
+		}
+	})
+
+	t.Run("DeletesNothingWhenInventoryReadKeepsFailing", func(t *testing.T) {
+		// Given an inventory read that never succeeds before the delete
+		var events []string
+		kubernetesClient := recreatedLoadBalancer(1, &events)
+		failInventoryReads(kubernetesClient, 1_000_000)
+		manager := newManager(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the error names the inventory read and nothing is deleted
+		if err == nil || !strings.Contains(err.Error(), "error reading the inventory") {
+			t.Errorf("Expected an inventory read error, got %v", err)
+		}
+		if len(events) > 0 {
+			t.Errorf("Expected no delete, got %v", events)
+		}
+	})
 }

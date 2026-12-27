@@ -106,7 +106,7 @@ func (k *BaseKubernetesManager) remediateLoadBalancerOwners(eligible []blueprint
 // Thus, this method waits for each LoadBalancer Service that the inventory owns before it returns.
 // When the delete fails, it marks those Services, because Flux can finish the delete before a retry.
 func (k *BaseKubernetesManager) deleteKustomizationAndLoadBalancers(ctx context.Context, kustomization blueprintv1alpha1.Kustomization, namespace string, expectWaitForTermination *bool) error {
-	owned, _, err := k.ownedInventorySet([]blueprintv1alpha1.Kustomization{kustomization}, namespace)
+	owned, err := k.readOwnedInventory(ctx, kustomization, namespace)
 	if err != nil {
 		return werror.Wrap(err, "error reading the inventory of kustomization %s/%s", namespace, kustomization.Name)
 	}
@@ -117,6 +117,22 @@ func (k *BaseKubernetesManager) deleteKustomizationAndLoadBalancers(ctx context.
 		return err
 	}
 	return k.waitForOwnedLoadBalancers(ctx, owned)
+}
+
+// readOwnedInventory returns the inventory set of one Kustomization, in the form of ownedInventorySet.
+// It tolerates KustomizationWaitMaxReadFailures read errors, so a short API failure does not block the delete.
+func (k *BaseKubernetesManager) readOwnedInventory(ctx context.Context, kustomization blueprintv1alpha1.Kustomization, namespace string) (map[string]bool, error) {
+	for readFailures := 1; ; readFailures++ {
+		owned, _, err := k.ownedInventorySet([]blueprintv1alpha1.Kustomization{kustomization}, namespace)
+		if err == nil {
+			return owned, nil
+		}
+		if readFailures > k.Timing.KustomizationWaitMaxReadFailures {
+			return nil, err
+		}
+		presenter.Progress(ctx, fmt.Sprintf("retrying after a read error (%d/%d)", readFailures, k.Timing.KustomizationWaitMaxReadFailures))
+		k.Shims.TimeSleep(k.Timing.KustomizationWaitPollInterval)
+	}
 }
 
 // waitForOwnedLoadBalancers waits until no LoadBalancer Service has a deleted owner in owned.
