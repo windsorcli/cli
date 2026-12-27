@@ -1,0 +1,214 @@
+# Lint rules for this repository. Run them with `task lint`.
+#
+# Each block that starts with a package comment excludes one package from the
+# rules. Delete the entry of a package when its code obeys the rules, and keep
+# the comment line so that two changes merge without a conflict.
+version: "2"
+run:
+  build-tags: [integration]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+linters:
+  default: none
+  enable: [errorlint, forbidigo, funlen, gocognit, interfacebloat, lll, nolintlint, revive, testpackage]
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - {pattern: '^fmt\.Errorf$', pkg: '^fmt$', msg: use werror}
+        - {pattern: '^errors\.New$', pkg: '^errors$', msg: use werror}
+    funlen: {lines: 80, statements: 50, ignore-comments: true}
+    gocognit: {min-complexity: 30}
+    interfacebloat: {max: 10}
+    lll: {line-length: 120, tab-width: 1}
+    nolintlint: {require-explanation: true, require-specific: true}
+    revive:
+      rules:
+        - {name: argument-limit, arguments: [5]}
+        - {name: context-as-argument}
+    testpackage: {skip-regexp: '(^|/)export_test\.go$'}
+  exclusions:
+    rules:
+      - {path: '_test\.go$', linters: [forbidigo, funlen, gocognit, interfacebloat, revive]}
+      - {path: '(^|/)mock_[^/]*\.go$', linters: [forbidigo]}
+      - {source: '^var [eE]rr\w* = errors\.New\(', linters: [forbidigo]}
+      # The integration tests stay outside the rules.
+      - {path: '^integration/', text: '.'}
+      # api/config/v1alpha2
+      - {path: '^api/config/v1alpha2/[^/]+\.go$', text: '.'}
+      # api/v1alpha1
+      - {path: '^api/v1alpha1/[^/]+\.go$', text: '.'}
+      # cmd
+      - {path: '^cmd/[^/]+\.go$', text: '.'}
+      # cmd/windsor
+      - {path: '^cmd/windsor/[^/]+\.go$', text: '.'}
+      # internal/gendocs
+      - {path: '^internal/gendocs/[^/]+\.go$', text: '.'}
+      # internal/logging
+      - {path: '^internal/logging/[^/]+\.go$', text: '.'}
+      # internal/presenter
+      - {path: '^internal/presenter/[^/]+\.go$', text: '.'}
+      # internal/shims
+      - {path: '^internal/shims/[^/]+\.go$', text: '.'}
+      # internal/werror
+      - {path: '^internal/werror/[^/]+\.go$', text: '.'}
+      # pkg/composer
+      - {path: '^pkg/composer/[^/]+\.go$', text: '.'}
+      # pkg/composer/artifact
+      - {path: '^pkg/composer/artifact/[^/]+\.go$', text: '.'}
+      # pkg/composer/blueprint
+      - {path: '^pkg/composer/blueprint/[^/]+\.go$', text: '.'}
+      # pkg/composer/inventory
+      - {path: '^pkg/composer/inventory/[^/]+\.go$', text: '.'}
+      # pkg/composer/terraform
+      - {path: '^pkg/composer/terraform/[^/]+\.go$', text: '.'}
+      # pkg/constants
+      - {path: '^pkg/constants/[^/]+\.go$', text: '.'}
+      # pkg/debug
+      - {path: '^pkg/debug/[^/]+\.go$', text: '.'}
+      # pkg/project
+      - {path: '^pkg/project/[^/]+\.go$', text: '.'}
+      # pkg/provisioner
+      - {path: '^pkg/provisioner/[^/]+\.go$', text: '.'}
+      # pkg/provisioner/cluster
+      - {path: '^pkg/provisioner/cluster/[^/]+\.go$', text: '.'}
+      # pkg/provisioner/flux
+      - {path: '^pkg/provisioner/flux/[^/]+\.go$', text: '.'}
+      # pkg/provisioner/kubernetes
+      - {path: '^pkg/provisioner/kubernetes/[^/]+\.go$', text: '.'}
+      # pkg/provisioner/kubernetes/client
+      - {path: '^pkg/provisioner/kubernetes/client/[^/]+\.go$', text: '.'}
+      # pkg/provisioner/stacklock
+      - {path: '^pkg/provisioner/stacklock/[^/]+\.go$', text: '.'}
+      # pkg/provisioner/terraform
+      - {path: '^pkg/provisioner/terraform/[^/]+\.go$', text: '.'}
+      # pkg/runtime
+      - {path: '^pkg/runtime/[^/]+\.go$', text: '.'}
+      # pkg/runtime/config
+      - {path: '^pkg/runtime/config/[^/]+\.go$', text: '.'}
+      # pkg/runtime/dotenv
+      - {path: '^pkg/runtime/dotenv/[^/]+\.go$', text: '.'}
+      # pkg/runtime/env
+      - {path: '^pkg/runtime/env/[^/]+\.go$', text: '.'}
+      # pkg/runtime/evaluator
+      - {path: '^pkg/runtime/evaluator/[^/]+\.go$', text: '.'}
+      # pkg/runtime/git
+      - {path: '^pkg/runtime/git/[^/]+\.go$', text: '.'}
+      # pkg/runtime/internal/awsprofile
+      - {path: '^pkg/runtime/internal/awsprofile/[^/]+\.go$', text: '.'}
+      # pkg/runtime/migrate
+      - {path: '^pkg/runtime/migrate/[^/]+\.go$', text: '.'}
+      # pkg/runtime/secrets
+      - {path: '^pkg/runtime/secrets/[^/]+\.go$', text: '.'}
+      # pkg/runtime/shell
+      - {path: '^pkg/runtime/shell/[^/]+\.go$', text: '.'}
+      # pkg/runtime/terraform
+      - {path: '^pkg/runtime/terraform/[^/]+\.go$', text: '.'}
+      # pkg/runtime/tools
+      - {path: '^pkg/runtime/tools/[^/]+\.go$', text: '.'}
+      # pkg/test
+      - {path: '^pkg/test/[^/]+\.go$', text: '.'}
+      # pkg/tui
+      - {path: '^pkg/tui/[^/]+\.go$', text: '.'}
+      # pkg/tui/plan
+      - {path: '^pkg/tui/plan/[^/]+\.go$', text: '.'}
+      # pkg/workstation
+      - {path: '^pkg/workstation/[^/]+\.go$', text: '.'}
+      # pkg/workstation/network
+      - {path: '^pkg/workstation/network/[^/]+\.go$', text: '.'}
+      # pkg/workstation/virt
+      - {path: '^pkg/workstation/virt/[^/]+\.go$', text: '.'}
+formatters:
+  enable: [golines]
+  settings:
+    golines: {max-len: 120, tab-len: 1}
+  exclusions:
+    paths:
+      # The integration tests stay outside the rules.
+      - '^integration/'
+      # api/config/v1alpha2
+      - '^api/config/v1alpha2/[^/]+\.go$'
+      # api/v1alpha1
+      - '^api/v1alpha1/[^/]+\.go$'
+      # cmd
+      - '^cmd/[^/]+\.go$'
+      # cmd/windsor
+      - '^cmd/windsor/[^/]+\.go$'
+      # internal/gendocs
+      - '^internal/gendocs/[^/]+\.go$'
+      # internal/logging
+      - '^internal/logging/[^/]+\.go$'
+      # internal/presenter
+      - '^internal/presenter/[^/]+\.go$'
+      # internal/shims
+      - '^internal/shims/[^/]+\.go$'
+      # internal/werror
+      - '^internal/werror/[^/]+\.go$'
+      # pkg/composer
+      - '^pkg/composer/[^/]+\.go$'
+      # pkg/composer/artifact
+      - '^pkg/composer/artifact/[^/]+\.go$'
+      # pkg/composer/blueprint
+      - '^pkg/composer/blueprint/[^/]+\.go$'
+      # pkg/composer/inventory
+      - '^pkg/composer/inventory/[^/]+\.go$'
+      # pkg/composer/terraform
+      - '^pkg/composer/terraform/[^/]+\.go$'
+      # pkg/constants
+      - '^pkg/constants/[^/]+\.go$'
+      # pkg/debug
+      - '^pkg/debug/[^/]+\.go$'
+      # pkg/project
+      - '^pkg/project/[^/]+\.go$'
+      # pkg/provisioner
+      - '^pkg/provisioner/[^/]+\.go$'
+      # pkg/provisioner/cluster
+      - '^pkg/provisioner/cluster/[^/]+\.go$'
+      # pkg/provisioner/flux
+      - '^pkg/provisioner/flux/[^/]+\.go$'
+      # pkg/provisioner/kubernetes
+      - '^pkg/provisioner/kubernetes/[^/]+\.go$'
+      # pkg/provisioner/kubernetes/client
+      - '^pkg/provisioner/kubernetes/client/[^/]+\.go$'
+      # pkg/provisioner/stacklock
+      - '^pkg/provisioner/stacklock/[^/]+\.go$'
+      # pkg/provisioner/terraform
+      - '^pkg/provisioner/terraform/[^/]+\.go$'
+      # pkg/runtime
+      - '^pkg/runtime/[^/]+\.go$'
+      # pkg/runtime/config
+      - '^pkg/runtime/config/[^/]+\.go$'
+      # pkg/runtime/dotenv
+      - '^pkg/runtime/dotenv/[^/]+\.go$'
+      # pkg/runtime/env
+      - '^pkg/runtime/env/[^/]+\.go$'
+      # pkg/runtime/evaluator
+      - '^pkg/runtime/evaluator/[^/]+\.go$'
+      # pkg/runtime/git
+      - '^pkg/runtime/git/[^/]+\.go$'
+      # pkg/runtime/internal/awsprofile
+      - '^pkg/runtime/internal/awsprofile/[^/]+\.go$'
+      # pkg/runtime/migrate
+      - '^pkg/runtime/migrate/[^/]+\.go$'
+      # pkg/runtime/secrets
+      - '^pkg/runtime/secrets/[^/]+\.go$'
+      # pkg/runtime/shell
+      - '^pkg/runtime/shell/[^/]+\.go$'
+      # pkg/runtime/terraform
+      - '^pkg/runtime/terraform/[^/]+\.go$'
+      # pkg/runtime/tools
+      - '^pkg/runtime/tools/[^/]+\.go$'
+      # pkg/test
+      - '^pkg/test/[^/]+\.go$'
+      # pkg/tui
+      - '^pkg/tui/[^/]+\.go$'
+      # pkg/tui/plan
+      - '^pkg/tui/plan/[^/]+\.go$'
+      # pkg/workstation
+      - '^pkg/workstation/[^/]+\.go$'
+      # pkg/workstation/network
+      - '^pkg/workstation/network/[^/]+\.go$'
+      # pkg/workstation/virt
+      - '^pkg/workstation/virt/[^/]+\.go$'

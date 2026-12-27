@@ -1,5 +1,5 @@
 // The WindsorError is a user-facing error with a remediation and a wrapped cause.
-// It provides New for user-facing errors and Wrap for named breadcrumb frames.
+// It provides New for user-facing errors, Wrap for named breadcrumb frames, and Errorf for other errors.
 // Breadcrumbs reads frame messages from the chain structure, and Find gets the WindsorError to render.
 
 package werror
@@ -44,6 +44,12 @@ func Wrap(err error, format string, args ...any) error {
 		return nil
 	}
 	return &frame{msg: fmt.Sprintf(format, args...), err: err}
+}
+
+// Errorf returns the error that fmt.Errorf returns, so %w wraps a cause and Breadcrumbs adds no entry.
+// Use New when the user can fix the problem, and Wrap to add context.
+func Errorf(format string, args ...any) error {
+	return fmt.Errorf(format, args...) //nolint:forbidigo // Only werror constructs an error with fmt.Errorf.
 }
 
 // =============================================================================

@@ -22,6 +22,12 @@ description: Apply Windsor test workflow and design standards for unit tests. Us
   dense algorithmic branches (see `pkg/composer/terraform/oci_module_resolver_private_test.go`'s
   `HandlesEdgeCases`). "It's more convenient to call the private function directly" is not the bar;
   "no reasonable sequence of public calls exercises this branch" is.
+- A white-box file needs `//nolint:testpackage` and a reason on its `package` line. Its coverage
+  does not count. `task lint` requires 80% black-box coverage for each package that
+  `.golangci.yaml` does not exclude.
+- Do not call `t.Parallel()` in a unit test.
+- Do not wait for a real delay when the package has a `TimeSleep` shim. Replace the shim.
+- CI runs the unit tests with `-race`. Guard the state that a mock shares with another goroutine.
 - Keep tests resilient to refactors that preserve behavior — a black-box test by construction doesn't
   care which file or private method the behavior lives in, only that the public contract holds.
 - Use Go standard `testing` package. No `testify`, no `ginkgo`, no external test frameworks.
@@ -164,6 +170,8 @@ go test ./pkg/<package>/... -v
 go test ./pkg/<package>/... -run TestName
 go test -coverprofile=coverage.out ./pkg/<package>
 go tool cover -func=coverage.out
+go test -race ./pkg/<package>
+task lint
 ```
 
 Filtered via task:

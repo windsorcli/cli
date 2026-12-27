@@ -259,6 +259,63 @@ jobs:
             exit 1
           fi
 
+  lint:
+    if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7 renovate: depName=actions/setup-go
+        with:
+          go-version-file: go.mod
+
+      - name: Read the golangci-lint version from aqua.yaml
+        id: golangci
+        run: |
+          version=$(sed -n 's|.*golangci/golangci-lint@\(v[0-9.]*\).*|\1|p' aqua.yaml)
+          if [ -z "$version" ]; then
+            echo "::error::aqua.yaml does not pin golangci/golangci-lint."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0 renovate: depName=golangci/golangci-lint-action
+        with:
+          version: ${{ steps.golangci.outputs.version }}
+          install-only: true
+
+      - name: Install Task
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@v3.55.0
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Run the lint rules, the source rules, and the coverage floors
+        run: task lint
+
+      - name: Test that the lint rules report a package with no exclusion
+        run: go test -count=1 ./internal/qualitycheck
+
+  race:
+    if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    env:
+      CI: true
+      GOTRACEBACK: all
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7 renovate: depName=actions/setup-go
+        with:
+          go-version-file: go.mod
+
+      - name: Run the unit tests with the race detector
+        run: go test -race ./api/... ./internal/... ./pkg/... ./cmd/...
+
   docs-check:
     if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest

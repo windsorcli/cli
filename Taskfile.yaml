@@ -7,7 +7,6 @@ tasks:
       - go mod tidy
       - go mod verify
       - go install github.com/spf13/cobra-cli@latest
-      - go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
       - go test -v ./cmd
 
   build:
@@ -135,6 +134,13 @@ tasks:
           echo "$unformatted"
           exit 1
         fi
+
+  lint:
+    desc: Run the lint rules, the source rules, and the coverage floors. CI fails on a finding.
+    cmds:
+      - golangci-lint run
+      - go run ./internal/qualitycheck source
+      - go run ./internal/qualitycheck coverage
 
   scan:
     desc: Scan for security vulnerabilities

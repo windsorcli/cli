@@ -17,6 +17,7 @@ packages:
 - name: kubernetes/kubectl@v1.34.3 # renovate: ignore
 - name: go-task/task@v3.55.0
 - name: golang/go@go1.27.5
+- name: golangci/golangci-lint@v2.16.0
 - name: getsops/sops@v3.11.0
 - name: docker/cli@v27.4.1
 - name: docker/compose@v5.8.1

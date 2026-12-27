@@ -62,23 +62,26 @@ Every implementation file begins with a 4-line class header:
 
 Every function and method has a header comment. No explanatory comments inside function bodies — context belongs in the header.
 
-### Function length
+### Function limits
 
-Functions may be long when a single cohesive operation warrants it — this codebase does not chase
-artificially small functions. But length has a ceiling, checked against the codebase's own current
-distribution rather than picked arbitrarily: **under 100 lines is the norm** (the large majority of
-functions today), **100–150 lines is a look-twice zone** (worth a second read to confirm the body is
-genuinely one operation, not several stitched together), and **150+ lines should split** into private
-helper methods in the same file's Private Methods section — currently only a handful of functions in
-the whole codebase exceed that, and each is worth checking against this bar as its file comes up for
-cleanup. The one standing exception is mechanical, field-by-field methods (`DeepCopy`, marshal/
-unmarshal glue) where every line is a distinct field and splitting would fragment one operation into
-several without reducing its actual complexity.
+`task lint` checks these limits:
+
+| Rule | Limit |
+| --- | --- |
+| Function length | 80 lines and 50 statements |
+| Cognitive complexity | 30 |
+| Parameters | 5, with `context.Context` first |
+| Line length | 120 characters, formatted by `golines` |
+
+Split a long function into private methods in the Private Methods section of the same file. A
+function can stay over a limit with a `//nolint:<linter> // reason` comment, for example a
+field-by-field `DeepCopy`.
+
+`.golangci.yaml` excludes the packages that do not meet the rules yet. Do not add an entry.
 
 ### No planning or process artifacts in comments
 
-A comment — header or, in the rare permitted case, in-body — documents current behavior only. It
-never contains:
+A comment documents current behavior only. It never contains:
 
 - **WIP or historical narrative** — "TODO: revisit after X ships," "previously did Y, now does Z,"
   fix-history explanations. The codebase is always "now"; history lives in git and PR descriptions,
@@ -90,15 +93,15 @@ never contains:
 - **Phase or wave labels** — "Phase 2:", "Wave 1 cleanup:" — these are release-planning vocabulary,
   not descriptions of behavior, and go stale the moment the release ships.
 
-## In-body comments are a smell, not a tool
+## No comments in function bodies
 
-The non-negotiable: **do not write explanatory comments inside function bodies.** Not single lines, not multi-line "novels," not "// Note: ..." asides. If you feel the urge to explain *why* the code does what it does at the point of the code, that belongs in:
+Do not write a comment in a function body, except a `//nolint`, `//go:`, or `#nosec` directive. `task lint`
+reports one. Test files keep their Given, When, and Then comments. If you want to explain the code,
+put the explanation in one of these places:
 
-1. **The function header** — for behavior that callers and future readers need to understand.
-2. **The PR description or chat reply** — for justification of an implementation choice the reader can infer from the code itself.
-3. **Nowhere** — if the code is self-evident from naming and structure (the common case).
-
-In-body comments are reserved for the rare case where a hidden constraint, subtle invariant, or known bug would surprise a reader who only sees the local code. If removing the comment would not confuse a future reader, the comment must not exist.
+1. The function header, for behavior that callers and future readers must understand.
+2. The PR description or chat reply, for the reason of an implementation choice.
+3. Nowhere, when names and structure make the code clear.
 
 ### Anti-patterns to delete on sight
 
@@ -129,7 +132,7 @@ The replacement for all three is the same: delete the comment. If the rationale 
 
 ### Header novels are also bad, just less obvious
 
-Function headers should describe behavior, not narrate motivation. **Hard ceiling: 6 lines for function/method headers, 1 line for struct fields.** A header that runs longer is usually doing the same job as an in-body novel — moved up to a "legal" location. Trim to: *what it does*, *what it returns*, and *the one constraint a caller must know about*. Drop incident history, design alternatives considered, and "Note on X" tangents — those belong in the commit message.
+Function headers should describe behavior, not narrate motivation. **Hard ceiling: 4 lines for function and method headers, 1 line for struct fields.** `task lint` checks the function headers. A header that runs longer is usually doing the same job as an in-body novel — moved up to a "legal" location. Trim to: *what it does*, *what it returns*, and *the one constraint a caller must know about*. Drop incident history, design alternatives considered, and "Note on X" tangents — those belong in the commit message.
 
 Struct fields are not docstring real estate. They get one short line — the name and the type already carry most of the meaning, and the surrounding type's header carries the rest. A 5-line explanation of *what this field means and how downstream code uses it* belongs in the type header or the consuming function's header, never on the field itself.
 
@@ -154,11 +157,23 @@ Backend string `yaml:"backend,omitempty"`
 
 The same hard ceiling applies to constants, package-level variables, and type aliases. If you cannot say what it is in one line, the name is wrong.
 
+## Construct errors with werror
+
+Use `werror.New` for a problem that the user can fix, `werror.Wrap` to add context, and
+`werror.Errorf` for other errors. Do not call `fmt.Errorf` or `errors.New` in a function body.
+Sentinels stay as `var ErrX = errors.New(...)`.
+
+## Shims and interfaces
+
+Keep shims on a struct that a test can give to the constructor. Do not declare a package variable
+with a function type outside test files. The consumer declares an interface, with 10 methods or
+fewer.
+
 ## Error classification
 
 **Detect error categories with `errors.As` / `errors.Is` against typed errors. Do not use `strings.Contains(err.Error(), ...)` to classify errors.**
 
-Error text is part of the surface, not the contract. It varies between library versions, between providers (ghcr, ECR, ACR, GAR all phrase the "denied" case differently), and gets reshaped every time an upstream layer wraps with `fmt.Errorf("...: %w", err)`. Substring matching on those strings produces three failure modes that have already bitten this codebase:
+Error text is part of the surface, not the contract. It varies between library versions, between providers (ghcr, ECR, ACR, GAR all phrase the "denied" case differently), and gets reshaped every time an upstream layer wraps it. Substring matching on those strings produces three failure modes that have already bitten this codebase:
 
 1. **False negatives.** A new library version or a different provider returns a string your pattern list does not match, and an auth failure silently looks like a generic error to the caller.
 2. **False positives.** Generic patterns like `"POST https://"` or `"blobs/uploads"` flag *any* push error as an auth error, even when the real cause is a network reset, a malformed manifest, or a 5xx from the registry.
@@ -222,12 +237,11 @@ All tests for public methods belong under a single `// Test Public Methods` head
 ## Editing checklist
 
 - Section headers are valid, in required order, and use generic category names only.
-- All functions have header comments.
-- No inline comments inside function bodies.
+- All functions have header comments of 4 lines or fewer.
+- No comments inside function bodies, except directives.
 - No header comment cites an ADR, ticket/issue number, WIP marker, phase/wave label, or "previously
   X now Y" narrative — it describes current behavior only.
-- No function exceeds ~150 lines without a specific reason (mechanical field-by-field methods are
-  the only standing exception); 100–150 is worth a second look.
+- `task lint` passes.
 - Naming is consistent with existing package terminology.
 - No dump files introduced.
 - No `strings.Contains(err.Error(), ...)` (or equivalent) for error classification. Use `errors.As` / `errors.Is` against typed errors; if a library lacks one, define a typed wrapper at the boundary.

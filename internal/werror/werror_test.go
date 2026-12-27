@@ -109,6 +109,46 @@ func TestWrap(t *testing.T) {
 	})
 }
 
+func TestErrorf(t *testing.T) {
+	t.Run("GivesTheTextAndTraceOfFmtErrorf", func(t *testing.T) {
+		// Given a format with a %w verb
+		want := fmt.Errorf("reading %s: %w", "state", errLeaf)
+
+		// When the error is created
+		err := werror.Errorf("reading %s: %w", "state", errLeaf)
+
+		// Then the message and the breadcrumbs are the same as with fmt.Errorf
+		if err.Error() != want.Error() {
+			t.Errorf("expected %q, got %q", want.Error(), err.Error())
+		}
+		got := werror.Breadcrumbs(werror.Wrap(err, "planning"))
+		if expected := werror.Breadcrumbs(werror.Wrap(want, "planning")); !reflect.DeepEqual(got, expected) {
+			t.Errorf("expected %v, got %v", expected, got)
+		}
+	})
+
+	t.Run("WrapsTheCause", func(t *testing.T) {
+		// Given an error that Errorf wraps
+		err := werror.Errorf("reading state: %w", errLeaf)
+
+		// Then errors.Is finds the cause
+		if !errors.Is(err, errLeaf) {
+			t.Errorf("expected %v to wrap %v", err, errLeaf)
+		}
+	})
+
+	t.Run("KeepsTheOuterWindsorErrorFindable", func(t *testing.T) {
+		// Given a WindsorError that Errorf wraps
+		we := werror.New("context value is malformed", "", nil)
+		err := werror.Errorf("loading: %w", we)
+
+		// Then Find returns it
+		if werror.Find(err) != we {
+			t.Errorf("expected Find to return %v", we)
+		}
+	})
+}
+
 // =============================================================================
 // Test Public Methods
 // =============================================================================
