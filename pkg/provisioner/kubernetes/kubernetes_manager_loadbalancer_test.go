@@ -653,4 +653,161 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 			t.Errorf("Expected exactly 1 delete, got %d", deleteCount)
 		}
 	})
+
+	// recreatedLoadBalancer simulates a Gateway Service that appears when Flux resumes gateway-resources.
+	// The Service stays for livePolls service lists after the Kustomization is deleted. events records each step.
+	recreatedLoadBalancer := func(livePolls int, events *[]string) *client.MockKubernetesClient {
+		kubernetesClient := client.NewMockKubernetesClient()
+		gone := map[string]bool{}
+		resumed, released := false, false
+		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			if name == "gateway-resources" && strings.Contains(string(data), `"suspend":false`) {
+				resumed = true
+			}
+			return &unstructured.Unstructured{}, nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			if gvr.Resource != "kustomizations" || gone[name] {
+				return nil, fmt.Errorf("%s %q not found", gvr.Resource, name)
+			}
+			if name == "gateway-resources" {
+				return kustomizationWithInventory(gatewayInventoryID), nil
+			}
+			return kustomizationWithInventory("_system-lb__Namespace"), nil
+		}
+		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
+			gone[name] = true
+			*events = append(*events, "delete "+name)
+			return nil
+		}
+		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
+			if gvr != servicesGVR || !resumed || released {
+				return &unstructured.UnstructuredList{}, nil
+			}
+			if gone["gateway-resources"] {
+				if livePolls == 0 {
+					released = true
+					*events = append(*events, "service released")
+					return &unstructured.UnstructuredList{}, nil
+				}
+				livePolls--
+			}
+			return &unstructured.UnstructuredList{Items: []unstructured.Unstructured{lbService("system-gateway", "cilium-gateway-external", &gatewayOwner)}}, nil
+		}
+		kubernetesClient.ResourceForFunc = func(gvk schema.GroupVersionKind) (schema.GroupVersionResource, error) {
+			if gvk.Kind == "Namespace" {
+				return schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}, nil
+			}
+			return gatewaysGVR, nil
+		}
+		kubernetesClient.IsNamespacedFunc = func(gvk schema.GroupVersionKind) (bool, error) {
+			return gvk.Kind != "Namespace", nil
+		}
+		return kubernetesClient
+	}
+	newManager := func(t *testing.T, kubernetesClient *client.MockKubernetesClient) *kubernetes.BaseKubernetesManager {
+		t.Helper()
+		manager := kubernetes.NewKubernetesManager(kubernetesClient, setupKubernetesMocks(t).ConfigHandler)
+		manager.Timing.KustomizationWaitPollInterval = 5 * time.Millisecond
+		manager.Timing.KustomizationReconcileTimeout = 100 * time.Millisecond
+		manager.Timing.KustomizationReconcileSleep = 5 * time.Millisecond
+		manager.Timing.LoadBalancerTeardownTimeout = 100 * time.Millisecond
+		return manager
+	}
+	gatewayAfterController := []blueprintv1alpha1.Kustomization{
+		{Name: "lb-install"},
+		{Name: "gateway-resources", DependsOn: []string{"lb-install"}},
+	}
+
+	t.Run("KeepsControllerUntilRecreatedLoadBalancerReleases", func(t *testing.T) {
+		// Given a Gateway Service that appears again when its Kustomization resumes
+		var events []string
+		manager := newManager(t, recreatedLoadBalancer(3, &events))
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the load balancer controller is deleted only after the Service is gone
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		expected := []string{"delete gateway-resources", "service released", "delete lb-install"}
+		if !slices.Equal(events, expected) {
+			t.Errorf("Expected events %v, got %v", expected, events)
+		}
+	})
+
+	t.Run("KeepsControllerWhenRecreatedLoadBalancerNeverReleases", func(t *testing.T) {
+		// Given a Gateway Service that appears again and never releases
+		var events []string
+		manager := newManager(t, recreatedLoadBalancer(1_000_000, &events))
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the error names the Service and the load balancer controller stays
+		if err == nil || !strings.Contains(err.Error(), "system-gateway/cilium-gateway-external") {
+			t.Errorf("Expected an error that names the Service, got %v", err)
+		}
+		if slices.Contains(events, "delete lb-install") {
+			t.Errorf("Expected lb-install to stay, got %v", events)
+		}
+	})
+
+	t.Run("ToleratesTransientListErrorAfterDelete", func(t *testing.T) {
+		// Given a Service list that fails one time after the Kustomization is deleted
+		var events []string
+		kubernetesClient := recreatedLoadBalancer(1, &events)
+		list, failed := kubernetesClient.ListResourcesFunc, false
+		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
+			if len(events) > 0 && !failed {
+				failed = true
+				return nil, fmt.Errorf("the server is currently unable to handle the request")
+			}
+			return list(gvr, namespace)
+		}
+		manager := newManager(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the destroy finishes in order
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !failed || !slices.Equal(events, []string{"delete gateway-resources", "service released", "delete lb-install"}) {
+			t.Errorf("Expected an ordered destroy after one list error, got failed=%v events=%v", failed, events)
+		}
+	})
+
+	t.Run("IgnoresLoadBalancerWhoseOwnerFluxKeeps", func(t *testing.T) {
+		// Given a Gateway that Flux keeps after its Kustomization is deleted
+		var events []string
+		kubernetesClient := recreatedLoadBalancer(1_000_000, &events)
+		get := kubernetesClient.GetResourceFunc
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			if gvr == gatewaysGVR {
+				return &unstructured.Unstructured{Object: map[string]any{
+					"metadata": map[string]any{
+						"namespace":   namespace,
+						"name":        name,
+						"annotations": map[string]any{"kustomize.toolkit.fluxcd.io/prune": "disabled"},
+					},
+				}}, nil
+			}
+			return get(gvr, namespace, name)
+		}
+		manager := newManager(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the destroy does not wait for the Service
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Equal(events, []string{"delete gateway-resources", "delete lb-install"}) {
+			t.Errorf("Expected both kustomizations deleted, got %v", events)
+		}
+	})
 }

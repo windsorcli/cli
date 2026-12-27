@@ -171,7 +171,7 @@ func (k *BaseKubernetesManager) DeleteBlueprint(ctx context.Context, blueprint *
 		k.waitForResumeReconcile(kustomization.Name, namespace)
 		destroy := kustomization.Destroy.ToBool()
 		expectWaitForTermination := destroy == nil || *destroy
-		if err := k.deleteKustomization(opCtx, kustomization.Name, namespace, &expectWaitForTermination, kustomizationDeleteTimeout(kustomization), true); err != nil {
+		if err := k.deleteKustomizationAndLoadBalancers(opCtx, kustomization, namespace, &expectWaitForTermination); err != nil {
 			failure := werror.Wrap(err, "failed to delete kustomization %q", kustomization.Name)
 			end(failure)
 			failures = append(failures, failure)

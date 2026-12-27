@@ -6,11 +6,13 @@
 package kubernetes
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -98,6 +100,88 @@ func (k *BaseKubernetesManager) remediateLoadBalancerOwners(eligible []blueprint
 		}
 	}
 	return nil
+}
+
+// deleteKustomizationAndLoadBalancers deletes a resumed Kustomization during a full teardown.
+// The resume before the delete lets Flux create a Gateway again after remediateLoadBalancerOwners removed it.
+// The controller of that Gateway then creates a new LoadBalancer Service, and Flux does not wait for it.
+// Thus, this method waits for each LoadBalancer Service that the inventory owns before it returns.
+func (k *BaseKubernetesManager) deleteKustomizationAndLoadBalancers(ctx context.Context, kustomization blueprintv1alpha1.Kustomization, namespace string, expectWaitForTermination *bool) error {
+	owned, _, err := k.ownedInventorySet([]blueprintv1alpha1.Kustomization{kustomization}, namespace)
+	if err != nil {
+		return werror.Wrap(err, "error reading the inventory of kustomization %s/%s", namespace, kustomization.Name)
+	}
+	if err := k.deleteKustomization(ctx, kustomization.Name, namespace, expectWaitForTermination, kustomizationDeleteTimeout(kustomization), true); err != nil {
+		return err
+	}
+	return k.waitForOwnedLoadBalancers(ctx, owned)
+}
+
+// waitForOwnedLoadBalancers waits until no LoadBalancer Service has a deleted owner in owned.
+// It ignores a Service that is itself in owned, because Flux waits for that Service.
+// It tolerates KustomizationWaitMaxReadFailures consecutive read errors.
+// After LoadBalancerTeardownTimeout, it returns an error that names the Service.
+func (k *BaseKubernetesManager) waitForOwnedLoadBalancers(ctx context.Context, owned map[string]bool) error {
+	if len(owned) == 0 {
+		return nil
+	}
+	deadline := k.Shims.TimeNow().Add(k.Timing.LoadBalancerTeardownTimeout)
+	readFailures := 0
+	for {
+		svc, err := k.firstReleasingLoadBalancer(owned)
+		if err == nil && svc == nil {
+			return nil
+		}
+		if err != nil {
+			readFailures++
+			if readFailures > k.Timing.KustomizationWaitMaxReadFailures {
+				return werror.Wrap(err, "error checking load balancer services")
+			}
+		} else {
+			readFailures = 0
+			if !k.Shims.TimeNow().Before(deadline) {
+				return werror.New(fmt.Sprintf("load balancer service %s/%s is still present after its owner was deleted", svc.GetNamespace(), svc.GetName()),
+					fmt.Sprintf("Inspect it with `kubectl get svc %s -n %s -o yaml`. Make sure that it is gone before you retry, because a retry does not wait for it.", svc.GetName(), svc.GetNamespace()), nil)
+			}
+			presenter.Progress(ctx, fmt.Sprintf("waiting for load balancer service %s/%s to delete", svc.GetNamespace(), svc.GetName()))
+		}
+		k.Shims.TimeSleep(k.Timing.KustomizationWaitPollInterval)
+	}
+}
+
+// firstReleasingLoadBalancer returns the first LoadBalancer Service whose owner in owned is gone or terminating.
+// It returns nil when there is none, and it does not return a Service that is itself in owned.
+// It ignores a Service with a live owner, because Flux can keep that owner on purpose.
+func (k *BaseKubernetesManager) firstReleasingLoadBalancer(owned map[string]bool) (*unstructured.Unstructured, error) {
+	services, err := k.client.ListResources(servicesGVR, "")
+	if err != nil {
+		return nil, werror.Wrap(err, "error listing services")
+	}
+	if services == nil {
+		return nil, nil
+	}
+	for i := range services.Items {
+		svc := &services.Items[i]
+		if !isLoadBalancerService(svc) {
+			continue
+		}
+		target, found, err := k.ownedRootForService(svc, owned)
+		if err != nil {
+			return nil, err
+		}
+		if !found || target.gvr == servicesGVR {
+			continue
+		}
+		owner, err := k.client.GetResource(target.gvr, target.namespace, target.name)
+		if err != nil && !isNotFoundError(err) {
+			return nil, werror.Wrap(err, "error reading load balancer owner %s/%s", target.namespace, target.name)
+		}
+		if err == nil && owner != nil && owner.GetDeletionTimestamp() == nil {
+			continue
+		}
+		return svc, nil
+	}
+	return nil, nil
 }
 
 // ownedInventorySet returns the set of resources managed by the eligible kustomizations, keyed by
