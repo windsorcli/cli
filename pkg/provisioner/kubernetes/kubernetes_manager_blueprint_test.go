@@ -2864,7 +2864,9 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 	t.Run("AbandonedInventoryUsesCurrentDestroySettingNotStaleLiveField", func(t *testing.T) {
 		// Given a live kustomization with a stale MirrorPrune policy whose blueprint entry now sets destroy true
 		kubernetesClient := client.NewMockKubernetesClient()
+		deleted, readsAfterDelete := false, 0
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
+			deleted = true
 			return nil
 		}
 		liveObj := &unstructured.Unstructured{Object: map[string]any{
@@ -2877,11 +2879,12 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 				},
 			},
 		}}
-		calls := 0
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
 			if name == "test-kustomization" {
-				calls++
-				if calls <= 5 {
+				if deleted {
+					readsAfterDelete++
+				}
+				if readsAfterDelete <= 1 {
 					return liveObj, nil
 				}
 				return nil, fmt.Errorf("the server could not find the requested resource")
