@@ -2,9 +2,12 @@ package kubernetes_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -183,6 +186,10 @@ func TestKubernetesManager_ApplyConfigMap(t *testing.T) {
 }
 
 func TestKubernetesManager_ApplySecret(t *testing.T) {
+	checksumKey := func(f *fixture, name string) string {
+		return f.cluster.get(secretsGVR, "apps", name).GetAnnotations()["windsorcli.dev/checksum-key"]
+	}
+
 	t.Run("WritesAnOpaqueSecretWithOwnershipLabels", func(t *testing.T) {
 		// Given an empty cluster
 		f := newFixture(t)
@@ -280,6 +287,77 @@ func TestKubernetesManager_ApplySecret(t *testing.T) {
 			t.Error("expected the replacement secret to be dockerconfigjson")
 		}
 	})
+
+	t.Run("KeepsTheChecksumKeyAcrossApplies", func(t *testing.T) {
+		// Given a secret that was applied once
+		f := newFixture(t)
+		if err := f.manager.ApplySecret("api-token", "apps", "", map[string]string{"token": "first"}, "cluster"); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		first := checksumKey(f, "api-token")
+
+		// When it is applied again with another value
+		err := f.manager.ApplySecret("api-token", "apps", "", map[string]string{"token": "second"}, "cluster")
+
+		// Then the key is not empty and stays the same
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got := checksumKey(f, "api-token"); first == "" || got != first {
+			t.Errorf("expected the key %q to stay, got %q", first, got)
+		}
+	})
+
+	t.Run("KeepsTheChecksumKeyWhenTheTypeChanges", func(t *testing.T) {
+		// Given an Opaque secret with a checksum key
+		f := newFixture(t)
+		f.cluster.seed(secretsGVR, map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": map[string]any{"name": "pull", "namespace": "apps", "annotations": map[string]any{"windsorcli.dev/checksum-key": "test-key"}}})
+
+		// When docker credentials are applied under the same name
+		err := f.manager.ApplySecret("pull", "apps", "", map[string]string{"docker-username": "me", "docker-password": "pw"}, "cluster")
+
+		// Then the replacement secret has the same key
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got := checksumKey(f, "pull"); len(f.cluster.deletes) != 1 || got != "test-key" {
+			t.Errorf("expected a recreated secret with the same key, got %q and deletes %v", got, f.cluster.deletes)
+		}
+	})
+
+	t.Run("GivesEachSecretItsOwnChecksumKey", func(t *testing.T) {
+		// Given an empty cluster
+		f := newFixture(t)
+
+		// When two secrets with the same data are applied
+		errA := f.manager.ApplySecret("a", "apps", "", map[string]string{"token": "same"}, "cluster")
+		errB := f.manager.ApplySecret("b", "apps", "", map[string]string{"token": "same"}, "cluster")
+
+		// Then their keys differ
+		if errA != nil || errB != nil {
+			t.Fatalf("expected no errors, got %v, %v", errA, errB)
+		}
+		if checksumKey(f, "a") == checksumKey(f, "b") {
+			t.Error("expected a different key for each secret")
+		}
+	})
+
+	t.Run("WritesNothingWhenTheSecretCannotBeRead", func(t *testing.T) {
+		// Given a cluster that fails to read the secret
+		f := newFixture(t)
+		f.cluster.fail = failOn("get", "api-token", errors.New("timeout"))
+
+		// When the secret is applied
+		err := f.manager.ApplySecret("api-token", "apps", "", map[string]string{"token": "s3cret"}, "cluster")
+
+		// Then the read error is returned and no secret is stored
+		if err == nil || !strings.Contains(err.Error(), `failed to read secret "api-token"`) {
+			t.Errorf("expected a read error, got %v", err)
+		}
+		if f.cluster.get(secretsGVR, "apps", "api-token") != nil {
+			t.Error("expected no secret to be written")
+		}
+	})
 }
 
 func TestKubernetesManager_PruneSecrets(t *testing.T) {
@@ -364,11 +442,21 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	envRef := map[string]any{"containers": []any{map[string]any{"name": "app", "env": []any{map[string]any{"name": "TOKEN", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "api-token", "key": "token"}}}}}}}
 	volumeRef := map[string]any{"volumes": []any{map[string]any{"name": "creds", "secret": map[string]any{"secretName": "api-token"}}}}
 	initEnvFrom := map[string]any{"initContainers": []any{map[string]any{"name": "init", "envFrom": []any{map[string]any{"secretRef": map[string]any{"name": "api-token"}}}}}}
+	placedSecret := func(name string, annotations map[string]any) map[string]any {
+		return map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": name, "namespace": "apps", "annotations": annotations}}
+	}
+	key := map[string]any{"windsorcli.dev/checksum-key": "test-key"}
+	const wantChecksum = "404cbfc000f0c8cbdb458462a0e0c58512e3a6d854270c420f1370b67005592b"
+	checksumOf := func(f *fixture, name string) string {
+		value, _, _ := unstructured.NestedString(f.cluster.get(deploymentsGVR, "apps", name).Object, "spec", "template", "metadata", "annotations", "checksum.windsorcli.dev/api-token")
+		return value
+	}
 	unrelated := map[string]any{"containers": []any{map[string]any{"name": "app"}}}
 
-	t.Run("StampsTheDigestOnEveryWorkloadThatReferencesTheSecret", func(t *testing.T) {
+	t.Run("StampsTheChecksumOnEveryWorkloadThatReferencesTheSecret", func(t *testing.T) {
 		// Given workloads that reference the secret by env, volume, and init envFrom, and one that does not
 		f := newFixture(t)
+		f.cluster.seed(secretsGVR, placedSecret("api-token", key))
 		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, nil))
 		f.cluster.seed(statefulSetsGVR, workload("StatefulSet", "db", volumeRef, nil))
 		f.cluster.seed(daemonSetsGVR, workload("DaemonSet", "agent", initEnvFrom, nil))
@@ -377,7 +465,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		// When the workloads are rolled for the secret
 		err := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "abc123")
 
-		// Then each referencing workload carries the digest annotation and the other is untouched
+		// Then each referencing workload carries the checksum annotation and the other is untouched
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -386,8 +474,8 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 			name string
 		}{{deploymentsGVR, "web"}, {statefulSetsGVR, "db"}, {daemonSetsGVR, "agent"}} {
 			value, _, _ := unstructured.NestedString(f.cluster.get(target.gvr, "apps", target.name).Object, "spec", "template", "metadata", "annotations", "checksum.windsorcli.dev/api-token")
-			if value != "abc123" {
-				t.Errorf("expected %s to carry the digest, got %q", target.name, value)
+			if value != wantChecksum {
+				t.Errorf("expected %s to carry the checksum, got %q", target.name, value)
 			}
 		}
 		if len(f.cluster.patches) != 3 {
@@ -395,10 +483,11 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		}
 	})
 
-	t.Run("LeavesAWorkloadThatAlreadyCarriesTheDigest", func(t *testing.T) {
-		// Given a workload already annotated with the digest
+	t.Run("LeavesAWorkloadThatAlreadyCarriesTheChecksum", func(t *testing.T) {
+		// Given a workload already annotated with the checksum of the digest
 		f := newFixture(t)
-		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, map[string]any{"checksum.windsorcli.dev/api-token": "abc123"}))
+		f.cluster.seed(secretsGVR, placedSecret("api-token", key))
+		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, map[string]any{"checksum.windsorcli.dev/api-token": wantChecksum}))
 
 		// When the workloads are rolled with the same digest
 		err := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "abc123")
@@ -413,6 +502,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		// Given a workload that references a secret with a 70-character name
 		f := newFixture(t)
 		long := strings.Repeat("a", 70)
+		f.cluster.seed(secretsGVR, placedSecret(long, key))
 		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", map[string]any{"volumes": []any{map[string]any{"secret": map[string]any{"secretName": long}}}}, nil))
 
 		// When the workloads are rolled for that secret
@@ -437,6 +527,7 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	t.Run("ReturnsTheListError", func(t *testing.T) {
 		// Given a cluster whose list fails
 		f := newFixture(t)
+		f.cluster.seed(secretsGVR, placedSecret("api-token", key))
 		f.cluster.fail = func(op string, gvr schema.GroupVersionResource, _, _ string) error {
 			if op == "list" && gvr.Resource == "statefulsets" {
 				return errors.New("forbidden")
@@ -450,6 +541,101 @@ func TestKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		// Then the error names the resource and namespace
 		if err == nil || !strings.Contains(err.Error(), `listing statefulsets in namespace "apps"`) {
 			t.Errorf("expected a list error, got %v", err)
+		}
+	})
+
+	t.Run("WritesOnlyTheKeyedChecksumOfThePlacedData", func(t *testing.T) {
+		// Given a secret placed by the manager and a workload that references it
+		f := newFixture(t)
+		if err := f.manager.ApplySecret("api-token", "apps", "", map[string]string{"token": "s3cret"}, "cluster"); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, nil))
+		sum := sha256.Sum256([]byte("token\x00s3cret\x00"))
+		digest := hex.EncodeToString(sum[:])
+
+		// When the workloads are rolled with the SHA-256 of the data
+		err := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", digest)
+
+		// Then the workload has a 64-character checksum, and no object holds the digest
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got := checksumOf(f, "web"); len(got) != 64 {
+			t.Errorf("expected a 64-character checksum, got %q", got)
+		}
+		stored := fmt.Sprint(f.cluster.get(deploymentsGVR, "apps", "web").Object, f.cluster.get(secretsGVR, "apps", "api-token").Object, f.cluster.patches)
+		if strings.Contains(stored, digest) {
+			t.Errorf("expected the digest in no object, got %s", stored)
+		}
+	})
+
+	t.Run("ReplacesAnOldChecksumOnce", func(t *testing.T) {
+		// Given a placed secret and a workload whose annotation holds the bare digest
+		f := newFixture(t)
+		f.cluster.seed(secretsGVR, placedSecret("api-token", key))
+		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, map[string]any{"checksum.windsorcli.dev/api-token": "abc123"}))
+
+		// When the workloads are rolled twice with the same digest
+		firstErr := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "abc123")
+		secondErr := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "abc123")
+
+		// Then one patch replaces the digest with the keyed checksum
+		if firstErr != nil || secondErr != nil {
+			t.Fatalf("expected no errors, got %v, %v", firstErr, secondErr)
+		}
+		if len(f.cluster.patches) != 1 || checksumOf(f, "web") != wantChecksum {
+			t.Errorf("expected one patch to the keyed checksum, got %v", f.cluster.patches)
+		}
+	})
+
+	t.Run("RollsAgainWhenTheDigestChanges", func(t *testing.T) {
+		// Given a workload that has the checksum of the first digest
+		f := newFixture(t)
+		f.cluster.seed(secretsGVR, placedSecret("api-token", key))
+		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, map[string]any{"checksum.windsorcli.dev/api-token": wantChecksum}))
+
+		// When the workloads are rolled with another digest
+		err := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "def456")
+
+		// Then the workload gets a new checksum
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got := checksumOf(f, "web"); len(f.cluster.patches) != 1 || got == wantChecksum || got == "def456" {
+			t.Errorf("expected one patch to a new checksum, got %q and patches %v", got, f.cluster.patches)
+		}
+	})
+
+	t.Run("FailsWhenTheSecretHasNoChecksumKey", func(t *testing.T) {
+		// Given a secret without a checksum key and a workload that references it
+		f := newFixture(t)
+		f.cluster.seed(secretsGVR, placedSecret("api-token", nil))
+		f.cluster.seed(deploymentsGVR, workload("Deployment", "web", envRef, nil))
+
+		// When the workloads are rolled
+		err := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "abc123")
+
+		// Then the error names the annotation, and nothing is patched
+		if we := windsorError(t, err); !strings.Contains(we.Message, "apps/api-token has no windsorcli.dev/checksum-key annotation") || we.Remediation == "" {
+			t.Errorf("unexpected error %q with hint %q", we.Message, we.Remediation)
+		}
+		if len(f.cluster.patches) != 0 {
+			t.Errorf("expected no patches, got %v", f.cluster.patches)
+		}
+	})
+
+	t.Run("ReturnsTheSecretReadError", func(t *testing.T) {
+		// Given a secret that cannot be read
+		f := newFixture(t)
+		f.cluster.fail = failOn("get", "api-token", errors.New("forbidden"))
+
+		// When the workloads are rolled
+		err := f.manager.RollWorkloadsForSecret(context.Background(), "apps", "api-token", "abc123")
+
+		// Then the error names the secret
+		if err == nil || !strings.Contains(err.Error(), `reading the checksum key of secret "api-token"`) {
+			t.Errorf("expected a read error, got %v", err)
 		}
 	})
 }
