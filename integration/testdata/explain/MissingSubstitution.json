@@ -1,0 +1,16 @@
+{
+  "path": "kustomize.monitoring.substitutions.nonexistent",
+  "value": "",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "composed blueprint",
+      "facet": "",
+      "line": 0,
+      "expression": "",
+      "effective": false,
+      "strategy": "",
+      "reads": []
+    }
+  ]
+}

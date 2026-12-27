@@ -1,6 +1,7 @@
 package blueprint_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,6 +290,66 @@ func TestExplainPath_String(t *testing.T) {
 
 		if s != "" {
 			t.Errorf("expected empty string, got %q", s)
+		}
+	})
+}
+
+func TestExplainTrace_MarshalJSON(t *testing.T) {
+	t.Run("WritesEveryFieldOfTheTrace", func(t *testing.T) {
+		// Given a trace with a contribution that has nested reads
+		trace := &blueprint.ExplainTrace{
+			Path:     "terraform.x.inputs.y",
+			Value:    "v",
+			Deferred: true,
+			Contributions: []blueprint.ExplainContribution{{
+				SourceName:   "template",
+				FacetPath:    filepath.Join("facets", "a.yaml"),
+				AbsFacetPath: filepath.Join("project", "facets", "a.yaml"),
+				Line:         4,
+				Ordinal:      100,
+				Strategy:     "merge",
+				Expression:   "${a.b}",
+				Effective:    true,
+				ScopeRefs: []blueprint.ExplainScopeRef{{
+					Name:      "a.b",
+					Source:    filepath.Join("project", "facets", "b.yaml"),
+					FacetPath: filepath.Join("facets", "b.yaml"),
+					Line:      9,
+					Nested:    []blueprint.ExplainScopeRef{{Name: "c", Status: "not set"}},
+				}},
+			}},
+		}
+
+		// When the trace is marshaled
+		got, err := json.Marshal(trace)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the JSON has every contract field and only the relative facet paths
+		want := `{"path":"terraform.x.inputs.y","value":"v","deferred":true,"contributions":[` +
+			`{"source":"template","facet":"facets/a.yaml","line":4,"expression":"${a.b}","effective":true,"strategy":"merge","reads":[` +
+			`{"name":"a.b","status":"resolved","facet":"facets/b.yaml","line":9,"reads":[` +
+			`{"name":"c","status":"not set","facet":"","line":0,"reads":[]}]}]}]}`
+		if string(got) != want {
+			t.Errorf("Expected %s, got %s", want, got)
+		}
+	})
+
+	t.Run("WritesEmptyContributionsAsList", func(t *testing.T) {
+		// Given a trace with no contributions
+		trace := blueprint.ExplainTrace{Path: "substitutions.x"}
+
+		// When the trace is marshaled
+		got, err := json.Marshal(trace)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then contributions is an empty list
+		want := `{"path":"substitutions.x","value":"","deferred":false,"contributions":[]}`
+		if string(got) != want {
+			t.Errorf("Expected %s, got %s", want, got)
 		}
 	})
 }
@@ -1218,12 +1279,34 @@ func TestExplain(t *testing.T) {
 		// When explaining the map input
 		trace, err := h.Explain("terraform.x.inputs.tags")
 
-		// Then the trace should format the map (JSON, possibly truncated)
+		// Then the trace should format the map as JSON
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if trace.Value == "" {
 			t.Error("expected non-empty value for map input")
+		}
+	})
+
+	t.Run("KeepsLongMapValueComplete", func(t *testing.T) {
+		// Given a map input that is longer than one line of output
+		long := strings.Repeat("x", 200)
+		bp := &blueprintv1alpha1.Blueprint{
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
+				{Name: "x", Inputs: map[string]any{"tags": map[string]any{"env": long}}},
+			},
+		}
+		h := setupExplainHandler(t, bp, nil, nil, nil)
+
+		// When explaining the map input
+		trace, err := h.Explain("terraform.x.inputs.tags")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the value is the complete JSON
+		if want := `{"env":"` + long + `"}`; trace.Value != want {
+			t.Errorf("expected %q, got %q", want, trace.Value)
 		}
 	})
 

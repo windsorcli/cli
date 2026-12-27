@@ -40,6 +40,7 @@ var (
 	DownCmd                   = downCmd
 	EnvCmd                    = envCmd
 	ExecCmd                   = execCmd
+	ExplainJSON               = &explainJSON
 	FormatFlag                = &formatFlag
 	InitArch                  = &initArch
 	InitAwsEndpointURL        = &initAwsEndpointURL

@@ -14,6 +14,9 @@ import (
 	"github.com/windsorcli/cli/pkg/project"
 )
 
+// explainJSON selects JSON output for the explain command.
+var explainJSON bool
+
 var explainCmd = &cobra.Command{
 	Use:   "explain <path>",
 	Short: "Trace a blueprint value back to its sources.",
@@ -37,7 +40,9 @@ Status markers in the output:
     (not set)   the referenced facet config was never provided
     (cycle)     the expression chain forms a cycle
 
-A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.`,
+A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.
+
+With --json, the contributions include the overridden ones, and 'reads' holds the references of each effective expression.`,
 	Example: `# Where does the cluster endpoint come from?
 windsor explain terraform.cluster.inputs.cluster_endpoint
 
@@ -45,7 +50,10 @@ windsor explain terraform.cluster.inputs.cluster_endpoint
 windsor explain kustomize.dns.substitutions.external_domain
 
 # Inspect a list field's contributions
-windsor explain terraform.cluster.inputs.common_config_patches.components`,
+windsor explain terraform.cluster.inputs.common_config_patches.components
+
+# Print the trace as JSON
+windsor explain terraform.cluster.inputs.cluster_endpoint --json`,
 	Annotations: map[string]string{
 		"docs.seealso": "[`show`](show.md), [`plan`](plan.md)\n" +
 			"[Facets reference](../facets.md), [Blueprint reference](../blueprint.md)",
@@ -57,10 +65,12 @@ windsor explain terraform.cluster.inputs.common_config_patches.components`,
 
 // init registers the explain command with the root command.
 func init() {
+	explainCmd.Flags().BoolVar(&explainJSON, "json", false, "Output as JSON instead of text.")
 	rootCmd.AddCommand(explainCmd)
 }
 
 // runExplain composes the blueprint with a trace collector and prints the trace for the path in args.
+// With --json, it prints the trace as JSON, and stdout holds nothing else.
 // It still prints the trace when the blueprint fails validation, and then it prints the validation error as a warning.
 // The trace and the errors hide the sensitive values of the context.
 func runExplain(cmd *cobra.Command, args []string) error {
@@ -102,7 +112,14 @@ func runExplain(cmd *cobra.Command, args []string) error {
 	if bh, ok := proj.Composer.BlueprintHandler.(*blueprint.BaseBlueprintHandler); ok {
 		deferredPaths = bh.GetDeferredPaths()
 	}
-	printTrace(trace, deferredPaths)
+	trace.Deferred = deferredPaths[trace.Path] || strings.Contains(trace.Value, "${")
+	if explainJSON {
+		if err := outputResource(trace, true, "trace"); err != nil {
+			return err
+		}
+	} else {
+		printTrace(trace)
+	}
 	if validationErr != nil {
 		fmt.Fprintf(os.Stderr, "\033[33mWarning: %v\033[0m\n", validationErr)
 	}
@@ -111,8 +128,7 @@ func runExplain(cmd *cobra.Command, args []string) error {
 
 // printTrace prints the path and value of t, then each source that sets the value.
 // For a components list, it prints each effective component with its index.
-// It marks a value as deferred when deferredPaths has the path or the value has an expression.
-func printTrace(t *blueprint.ExplainTrace, deferredPaths map[string]bool) {
+func printTrace(t *blueprint.ExplainTrace) {
 	isList := strings.HasSuffix(t.Path, ".components")
 	if isList {
 		fmt.Printf("%s\n", t.Path)
@@ -128,14 +144,10 @@ func printTrace(t *blueprint.ExplainTrace, deferredPaths map[string]bool) {
 		return
 	}
 	value := t.Value
-	isDeferred := deferredPaths != nil && deferredPaths[t.Path]
-	if !isDeferred {
-		isDeferred = strings.Contains(value, "${")
-	}
 	switch {
 	case value == "":
 		fmt.Printf("%s (empty)\n", t.Path)
-	case isDeferred:
+	case t.Deferred:
 		fmt.Printf("%s (deferred)\n", t.Path)
 	case len(value) > 60:
 		fmt.Printf("%s\n", t.Path)

@@ -1,0 +1,55 @@
+{
+  "path": "terraform.networking.inputs.net_config_ref",
+  "value": "{\"lb_start\":\"10.5.1.10\",\"primary_cidr\":\"10.5.0.0/16\"}",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/option-explain-test.yaml",
+      "line": 22,
+      "expression": "${net_config}",
+      "effective": true,
+      "strategy": "merge",
+      "reads": [
+        {
+          "name": "net_config",
+          "status": "resolved",
+          "facet": "facets/option-explain-test.yaml",
+          "line": 10,
+          "reads": [
+            {
+              "name": "net_config.lb_start",
+              "status": "resolved",
+              "facet": "facets/option-explain-test.yaml",
+              "line": 13,
+              "reads": [
+                {
+                  "name": "network.loadbalancer_ips.start",
+                  "status": "resolved",
+                  "facet": "",
+                  "line": 0,
+                  "reads": []
+                }
+              ]
+            },
+            {
+              "name": "net_config.primary_cidr",
+              "status": "resolved",
+              "facet": "facets/option-explain-test.yaml",
+              "line": 12,
+              "reads": [
+                {
+                  "name": "network.cidr_block",
+                  "status": "resolved",
+                  "facet": "",
+                  "line": 0,
+                  "reads": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

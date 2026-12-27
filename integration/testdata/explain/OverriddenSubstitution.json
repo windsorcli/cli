@@ -1,0 +1,25 @@
+{
+  "path": "kustomize.monitoring.substitutions.log_level",
+  "value": "debug",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/option-explain-test.yaml",
+      "line": 32,
+      "expression": "info",
+      "effective": false,
+      "strategy": "merge",
+      "reads": []
+    },
+    {
+      "source": "template",
+      "facet": "facets/option-ordinal-override.yaml",
+      "line": 35,
+      "expression": "debug",
+      "effective": true,
+      "strategy": "merge",
+      "reads": []
+    }
+  ]
+}

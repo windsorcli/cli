@@ -2,6 +2,7 @@ package blueprint_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,6 +93,24 @@ func TestDefaultTraceCollector_RecordConfigBlock(t *testing.T) {
 		}
 		if records[0].Line != 10 {
 			t.Errorf("expected line 10, got %d", records[0].Line)
+		}
+	})
+
+	t.Run("SortsNestedPaths", func(t *testing.T) {
+		// Given a trace collector and a map with expressions at two depths
+		c := blueprint.NewTraceCollector()
+		value := map[string]any{
+			"e": "${x.e}", "b": "${x.b}", "d": "${x.d}", "a": "${x.a}",
+			"c": map[string]any{"z": "${x.z}", "y": "${x.y}"},
+		}
+
+		// When recording the map as a config block
+		c.RecordConfigBlock("config.block", blueprint.ConfigBlockRecord{FacetPath: "/f.yaml", RawValue: value})
+
+		// Then the nested paths are in alphabetical order
+		want := []string{"a", "b", "c.y", "c.z", "d", "e"}
+		if got := c.ConfigBlocks("config.block")[0].NestedPaths; !slices.Equal(got, want) {
+			t.Errorf("expected nested paths %v, got %v", want, got)
 		}
 	})
 

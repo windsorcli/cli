@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -48,12 +49,14 @@ type ExplainPath struct {
 // ExplainScopeRef describes a scope variable referenced in an expression, its resolution status,
 // and the source location of the config block that defines it (if applicable). Nested holds
 // refs for expressions or map keys that contain expressions, recursively until origins.
+// Source is the absolute facet path, and FacetPath is the shortened display form.
 type ExplainScopeRef struct {
-	Name   string
-	Status string
-	Source string
-	Line   int
-	Nested []ExplainScopeRef
+	Name      string
+	Status    string
+	Source    string
+	FacetPath string
+	Line      int
+	Nested    []ExplainScopeRef
 }
 
 // ExplainContribution describes one source that contributed to the value (facet file, source name, etc.).
@@ -80,10 +83,40 @@ type ExplainContribution struct {
 }
 
 // ExplainTrace holds the result of explaining a path: the value and its contributions.
+// Deferred is true when the value depends on a terraform output that is not yet available.
 type ExplainTrace struct {
 	Path          string
 	Value         string
+	Deferred      bool
 	Contributions []ExplainContribution
+}
+
+// explainTraceJSON is the JSON form of an ExplainTrace.
+type explainTraceJSON struct {
+	Path          string                    `json:"path"`
+	Value         string                    `json:"value"`
+	Deferred      bool                      `json:"deferred"`
+	Contributions []explainContributionJSON `json:"contributions"`
+}
+
+// explainContributionJSON is the JSON form of an ExplainContribution.
+type explainContributionJSON struct {
+	Source     string            `json:"source"`
+	Facet      string            `json:"facet"`
+	Line       int               `json:"line"`
+	Expression string            `json:"expression"`
+	Effective  bool              `json:"effective"`
+	Strategy   string            `json:"strategy"`
+	Reads      []explainReadJSON `json:"reads"`
+}
+
+// explainReadJSON is the JSON form of an ExplainScopeRef.
+type explainReadJSON struct {
+	Name   string            `json:"name"`
+	Status string            `json:"status"`
+	Facet  string            `json:"facet"`
+	Line   int               `json:"line"`
+	Reads  []explainReadJSON `json:"reads"`
 }
 
 // =============================================================================
@@ -106,6 +139,30 @@ func (p ExplainPath) String() string {
 	default:
 		return ""
 	}
+}
+
+// MarshalJSON returns the trace with every contribution, also the overridden ones. Each field is always
+// present, and an empty list is []. Facet paths are relative to the template root with forward slashes,
+// so the output does not depend on the project directory.
+func (t ExplainTrace) MarshalJSON() ([]byte, error) {
+	out := explainTraceJSON{
+		Path:          t.Path,
+		Value:         t.Value,
+		Deferred:      t.Deferred,
+		Contributions: make([]explainContributionJSON, 0, len(t.Contributions)),
+	}
+	for _, c := range t.Contributions {
+		out.Contributions = append(out.Contributions, explainContributionJSON{
+			Source:     c.SourceName,
+			Facet:      filepath.ToSlash(c.FacetPath),
+			Line:       c.Line,
+			Expression: c.Expression,
+			Effective:  c.Effective,
+			Strategy:   c.Strategy,
+			Reads:      explainReads(c.ScopeRefs),
+		})
+	}
+	return json.Marshal(out)
 }
 
 // Explain delegates to the trace collector if set, otherwise returns an error. The handler
@@ -347,7 +404,27 @@ func getNestedValue(m map[string]any, key string) (any, bool) {
 	return current, true
 }
 
-// formatValue formats a value for display, using JSON for maps and arrays with truncation.
+// explainReads converts scope references and their nested references to the JSON form.
+// A reference with an empty status has a value, and its JSON status is "resolved".
+func explainReads(refs []ExplainScopeRef) []explainReadJSON {
+	reads := make([]explainReadJSON, 0, len(refs))
+	for _, ref := range refs {
+		status := ref.Status
+		if status == "" {
+			status = "resolved"
+		}
+		reads = append(reads, explainReadJSON{
+			Name:   ref.Name,
+			Status: status,
+			Facet:  filepath.ToSlash(ref.FacetPath),
+			Line:   ref.Line,
+			Reads:  explainReads(ref.Nested),
+		})
+	}
+	return reads
+}
+
+// formatValue returns a string value unchanged, a map or array as JSON, and any other value as text.
 func formatValue(v any) string {
 	if v == nil {
 		return ""
@@ -362,18 +439,10 @@ func formatValue(v any) string {
 		if err := encoder.Encode(val); err != nil {
 			return fmt.Sprintf("%v", val)
 		}
-		return truncate(strings.TrimSuffix(b.String(), "\n"), 80)
+		return strings.TrimSuffix(b.String(), "\n")
 	default:
-		return truncate(fmt.Sprintf("%v", val), 80)
+		return fmt.Sprintf("%v", val)
 	}
-}
-
-// truncate shortens a string to maxLen characters, appending "..." if truncated.
-func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen-3] + "..."
 }
 
 // findComponentValueLine returns the line of a specific component list entry within the

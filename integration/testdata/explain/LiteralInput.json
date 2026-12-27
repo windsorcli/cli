@@ -1,0 +1,24 @@
+{
+  "path": "terraform.networking.inputs.cidr_block",
+  "value": "10.5.0.0/16",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/option-explain-test.yaml",
+      "line": 21,
+      "expression": "${network.cidr_block ?? '10.0.0.0/16'}",
+      "effective": true,
+      "strategy": "merge",
+      "reads": [
+        {
+          "name": "network.cidr_block",
+          "status": "resolved",
+          "facet": "",
+          "line": 0,
+          "reads": []
+        }
+      ]
+    }
+  ]
+}

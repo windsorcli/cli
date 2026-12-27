@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -187,15 +188,54 @@ func TestExplainCmd(t *testing.T) {
 			t.Errorf("Expected redacted errors, got %v", err)
 		}
 	})
+
+	t.Run("PrintsTraceAsJSON", func(t *testing.T) {
+		// Given a deferred trace with an overridden and an effective contribution
+		mocks := setupShowTest(t)
+		trace := &blueprint.ExplainTrace{
+			Path:  "terraform.cluster.inputs.endpoint",
+			Value: "${terraform_output('compute', 'endpoint')}",
+			Contributions: []blueprint.ExplainContribution{
+				{SourceName: "template", FacetPath: "facets/base.yaml", Line: 3, Strategy: "merge", Expression: "localhost"},
+				{SourceName: "template", FacetPath: "facets/aws.yaml", Line: 7, Strategy: "merge", Expression: "remote", Effective: true},
+			},
+		}
+
+		// When explain runs with --json
+		stdout, err := runExplain(t, mocks, trace, trace.Path, "--json")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then stdout is one JSON object with the value, the deferred mark, and both contributions
+		var got struct {
+			Path          string
+			Value         string
+			Deferred      bool
+			Contributions []struct {
+				Facet     string
+				Effective bool
+			}
+		}
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+			t.Fatalf("Expected valid JSON, got %v\n%s", err, stdout)
+		}
+		if got.Path != trace.Path || got.Value != trace.Value || !got.Deferred {
+			t.Errorf("Expected the path, value, and deferred mark of the trace, got %+v", got)
+		}
+		if len(got.Contributions) != 2 || got.Contributions[0].Effective || !got.Contributions[1].Effective {
+			t.Errorf("Expected an overridden and an effective contribution, got %+v", got.Contributions)
+		}
+	})
 }
 
 // =============================================================================
 // Test Helpers
 // =============================================================================
 
-// runExplain runs windsor explain for path against a project built from mocks and returns process stdout.
+// runExplain runs windsor explain with flags for path against a project built from mocks and returns process stdout.
 // A non-nil trace replaces the blueprint handler's Explain result.
-func runExplain(t *testing.T, mocks *ShowMocks, trace *blueprint.ExplainTrace, path string) (string, error) {
+func runExplain(t *testing.T, mocks *ShowMocks, trace *blueprint.ExplainTrace, path string, flags ...string) (string, error) {
 	t.Helper()
 	if trace != nil {
 		mocks.BlueprintHandler.ExplainFunc = func(string) (*blueprint.ExplainTrace, error) { return trace, nil }
@@ -219,12 +259,13 @@ func runExplain(t *testing.T, mocks *ShowMocks, trace *blueprint.ExplainTrace, p
 
 	root := cliCmd.RootCmd()
 	root.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
-	root.SetArgs([]string{"explain", path})
+	root.SetArgs(append([]string{"explain", path}, flags...))
 	root.SetErr(io.Discard)
 	t.Cleanup(func() {
 		root.SetContext(context.Background())
 		root.SetArgs([]string{})
 		root.SetErr(nil)
+		*cliCmd.ExplainJSON = false
 	})
 	execErr := cliCmd.Execute()
 

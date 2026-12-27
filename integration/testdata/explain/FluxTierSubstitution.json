@@ -1,0 +1,25 @@
+{
+  "path": "kustomize.demo-install.substitutions.greeting",
+  "value": "goodbye",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/demo.yaml",
+      "line": 15,
+      "expression": "hello",
+      "effective": false,
+      "strategy": "merge",
+      "reads": []
+    },
+    {
+      "source": "template",
+      "facet": "facets/demo-overlay.yaml",
+      "line": 15,
+      "expression": "goodbye",
+      "effective": true,
+      "strategy": "merge",
+      "reads": []
+    }
+  ]
+}
