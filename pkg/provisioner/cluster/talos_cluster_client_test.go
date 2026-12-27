@@ -26,6 +26,7 @@ import (
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 
 	"github.com/windsorcli/cli/internal/werror"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -2363,6 +2364,71 @@ func TestPollUntil(t *testing.T) {
 		// Then it returns the context error
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Expected context.DeadlineExceeded, got %v", err)
+		}
+	})
+}
+
+func TestTalosClusterClient_BootstrapManifests(t *testing.T) {
+	setup := func(t *testing.T) *TalosClusterClient {
+		t.Helper()
+		t.Setenv("TALOSCONFIG", "/tmp/talosconfig")
+		client := NewTalosClusterClient()
+		client.shims = setupDefaultShims()
+		return client
+	}
+
+	t.Run("ReturnsTheManifestsOfTheNode", func(t *testing.T) {
+		// Given a node that renders one manifest
+		client := setup(t)
+		var node string
+		client.shims.TalosWithNode = func(ctx context.Context, address string) context.Context {
+			node = address
+			return ctx
+		}
+		client.shims.TalosBootstrapManifests = func(ctx context.Context, c *talosclient.Client) ([]*unstructured.Unstructured, error) {
+			return []*unstructured.Unstructured{{Object: map[string]any{"kind": "DaemonSet"}}}, nil
+		}
+
+		// When the manifests are read
+		manifests, err := client.BootstrapManifests(context.Background(), "10.0.0.1")
+
+		// Then the request targets the node and returns its manifest
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if node != "10.0.0.1" || len(manifests) != 1 {
+			t.Errorf("Expected 1 manifest from 10.0.0.1, got %d from %q", len(manifests), node)
+		}
+	})
+
+	t.Run("ReturnsTheReadError", func(t *testing.T) {
+		// Given a Talos API that rejects the list request
+		client := setup(t)
+		readErr := errors.New("permission denied")
+		client.shims.TalosBootstrapManifests = func(ctx context.Context, c *talosclient.Client) ([]*unstructured.Unstructured, error) {
+			return nil, readErr
+		}
+
+		// When the manifests are read
+		_, err := client.BootstrapManifests(context.Background(), "10.0.0.1")
+
+		// Then the read error is returned
+		if !errors.Is(err, readErr) {
+			t.Errorf("Expected read error, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorWithoutATalosconfig", func(t *testing.T) {
+		// Given no talosconfig
+		client := setup(t)
+		t.Setenv("TALOSCONFIG", "")
+
+		// When the manifests are read
+		_, err := client.BootstrapManifests(context.Background(), "10.0.0.1")
+
+		// Then an error is returned
+		if err == nil {
+			t.Error("Expected an error")
 		}
 	})
 }

@@ -624,3 +624,45 @@ func TestUpgradeCluster_RejectsOfflineTimeoutAboveTimeout(t *testing.T) {
 		t.Errorf("expected an offline-timeout error, got: %s", stderr)
 	}
 }
+
+// =============================================================================
+// Integration Tests — upgrade bootstrap-manifests
+// =============================================================================
+
+func TestUpgradeBootstrapManifests_DescribesItsFlags(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "plan")
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"upgrade", "bootstrap-manifests", "--help"}, env)
+	if err != nil {
+		t.Fatalf("expected help to succeed: %v\nstderr: %s", err, stderr)
+	}
+	for _, flag := range []string{"--node", "--timeout"} {
+		if !strings.Contains(string(stdout), flag) {
+			t.Errorf("expected help to list %s, got: %s", flag, stdout)
+		}
+	}
+}
+
+func TestUpgradeBootstrapManifests_FailsWithMissingNodeFlag(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "plan")
+	_, stderr, err := helpers.RunCLI(dir, []string{"upgrade", "bootstrap-manifests"}, env)
+	if err == nil {
+		t.Fatal("expected failure for missing --node flag, got success")
+	}
+	if !strings.Contains(string(stderr), "node") {
+		t.Errorf("expected stderr to mention 'node', got: %s", stderr)
+	}
+}
+
+func TestUpgradeBootstrapManifests_FailsWhenNotInTrustedDirectory(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.CopyFixtureOnly(t, "plan")
+	_, stderr, err := helpers.RunCLI(dir, []string{"upgrade", "bootstrap-manifests", "--node", "10.0.0.1"}, env)
+	if err == nil {
+		t.Fatal("expected failure but command succeeded")
+	}
+	if !strings.Contains(string(stderr), "trusted") {
+		t.Errorf("expected stderr to mention 'trusted', got: %s", stderr)
+	}
+}

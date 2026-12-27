@@ -11,10 +11,14 @@ import (
 	"io"
 	"net/http"
 
+	cosiresource "github.com/cosi-project/runtime/pkg/resource"
+	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
+	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
 	"github.com/windsorcli/cli/internal/shims"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // =============================================================================
@@ -41,6 +45,9 @@ type Shims struct {
 	TalosEtcdMemberList func(ctx context.Context, client *client.Client, req *machine.EtcdMemberListRequest) (*machine.EtcdMemberListResponse, error)
 	TalosEtcdStatus     func(ctx context.Context, client *client.Client) (*machine.EtcdStatusResponse, error)
 	TalosEtcdAlarmList  func(ctx context.Context, client *client.Client) (*machine.EtcdAlarmListResponse, error)
+
+	// Kubernetes manifest operations
+	TalosBootstrapManifests func(ctx context.Context, client *client.Client) ([]*unstructured.Unstructured, error)
 
 	// HTTP operations
 	HTTPDo func(client *http.Client, req *http.Request) (*http.Response, error)
@@ -98,6 +105,20 @@ func NewShims() *Shims {
 		},
 		TalosEtcdAlarmList: func(ctx context.Context, c *client.Client) (*machine.EtcdAlarmListResponse, error) {
 			return c.EtcdAlarmList(ctx)
+		},
+		TalosBootstrapManifests: func(ctx context.Context, c *client.Client) ([]*unstructured.Unstructured, error) {
+			kind := cosiresource.NewMetadata(k8s.ControlPlaneNamespaceName, k8s.ManifestType, "", cosiresource.VersionUndefined)
+			manifests, err := safe.StateList[*k8s.Manifest](ctx, c.COSI, kind)
+			if err != nil {
+				return nil, err
+			}
+			var objects []*unstructured.Unstructured
+			for manifest := range manifests.All() {
+				for _, item := range manifest.TypedSpec().Items {
+					objects = append(objects, &unstructured.Unstructured{Object: item.Object})
+				}
+			}
+			return objects, nil
 		},
 		HTTPDo: func(c *http.Client, req *http.Request) (*http.Response, error) {
 			return c.Do(req)

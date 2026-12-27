@@ -9,7 +9,7 @@ windsor upgrade [flags]
 
 With no arguments, move every declared OCI source to its latest stable version, then reconcile: apply terraform and the Flux blueprint, wait, and prune kustomizations this context no longer declares. Use --source name=url to move named sources to specific versions instead. In a terminal, upgrade first prints the source moves and the kustomizations it would prune, then asks to proceed; --yes skips the prompt. Without a terminal, --yes is required.
 
-Use the 'cluster' or 'node' subcommand to upgrade Talos nodes instead.
+Use the 'cluster' or 'node' subcommand to upgrade Talos nodes instead. Use the 'bootstrap-manifests' subcommand after a Kubernetes version change.
 
 ## Flags
 
@@ -21,6 +21,7 @@ Use the 'cluster' or 'node' subcommand to upgrade Talos nodes instead.
 
 ## Subcommands
 
+- [`windsor upgrade bootstrap-manifests`](upgrade-bootstrap-manifests.md) — Sync the Talos bootstrap manifests to the cluster.
 - [`windsor upgrade cluster`](upgrade-cluster.md) — Upgrade several cluster nodes.
 - [`windsor upgrade node`](upgrade-node.md) — Upgrade a single cluster node and wait for it to rejoin.
 

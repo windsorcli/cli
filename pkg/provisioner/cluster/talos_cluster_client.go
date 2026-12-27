@@ -26,6 +26,7 @@ import (
 	"github.com/windsorcli/cli/pkg/constants"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -164,6 +165,21 @@ func (c *TalosClusterClient) WaitForNodesHealthy(ctx context.Context, nodeAddres
 	}
 
 	return fmt.Errorf("timeout waiting for nodes to be ready")
+}
+
+// BootstrapManifests returns the Kubernetes objects that nodeAddress renders for bootstrap, such as
+// kube-proxy and CoreDNS. Returns an error if the Talos API cannot be read.
+func (c *TalosClusterClient) BootstrapManifests(ctx context.Context, nodeAddress string) ([]*unstructured.Unstructured, error) {
+	if err := c.ensureClient(); err != nil {
+		return nil, werror.Wrap(err, "failed to initialize Talos client")
+	}
+	nodeClient, err := c.shims.TalosNewClient(ctx, client.WithConfig(c.config))
+	if err != nil {
+		return nil, err
+	}
+	defer c.shims.TalosClose(nodeClient)
+
+	return c.shims.TalosBootstrapManifests(c.shims.TalosWithNode(ctx, nodeAddress), nodeClient)
 }
 
 // UpgradeNodes upgrades the specified nodes to the specified image.

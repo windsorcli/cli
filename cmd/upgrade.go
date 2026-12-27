@@ -1,5 +1,5 @@
 // The upgrade command moves the sources to their latest version and reconciles the blueprint.
-// It provides the upgrade cluster and upgrade node subcommands for the nodes of the cluster.
+// It provides the upgrade cluster, node, and bootstrap-manifests subcommands for the cluster.
 
 package cmd
 
@@ -72,7 +72,7 @@ var upgradeCmd = &cobra.Command{
 	Short: "Move sources to their latest version and reconcile the blueprint.",
 	Long: `With no arguments, move every declared OCI source to its latest stable version, then reconcile: apply terraform and the Flux blueprint, wait, and prune kustomizations this context no longer declares. Use --source name=url to move named sources to specific versions instead. In a terminal, upgrade first prints the source moves and the kustomizations it would prune, then asks to proceed; --yes skips the prompt. Without a terminal, --yes is required.
 
-Use the 'cluster' or 'node' subcommand to upgrade Talos nodes instead.`,
+Use the 'cluster' or 'node' subcommand to upgrade Talos nodes instead. Use the 'bootstrap-manifests' subcommand after a Kubernetes version change.`,
 	Example: `# Review the plan, confirm at the prompt, then move all sources to their latest stable version and reconcile
 windsor upgrade
 
@@ -669,11 +669,79 @@ func checkSourceDowngrades(cmd *cobra.Command, proj *project.Project, specs []st
 	return nil
 }
 
+var (
+	upgradeManifestsNode    string
+	upgradeManifestsTimeout time.Duration
+)
+
+var upgradeBootstrapManifestsCmd = &cobra.Command{
+	Use:   "bootstrap-manifests",
+	Short: "Sync the Talos bootstrap manifests to the cluster.",
+	Long:  "Apply the bootstrap manifests that a Talos control-plane node renders, such as kube-proxy and CoreDNS. Talos does not update these objects after a Kubernetes version change. The command does not prune objects or edit the machine config. It reverts manual edits to the fields that the manifests set. It reads TALOSCONFIG and KUBECONFIG and does not need talosctl.",
+	Example: `# After a Kubernetes version change, update kube-proxy and CoreDNS
+windsor upgrade bootstrap-manifests --node=10.5.0.10`,
+	Annotations: map[string]string{
+		"docs.seealso": "[`upgrade cluster`](upgrade-cluster.md)\n[`upgrade node`](upgrade-node.md)",
+		"docs.source":  "cmd/upgrade.go",
+	},
+	Args:         cobra.NoArgs,
+	SilenceUsage: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		var rtOpts []*runtime.Runtime
+		if overridesVal := cmd.Context().Value(runtimeOverridesKey); overridesVal != nil {
+			rtOpts = []*runtime.Runtime{overridesVal.(*runtime.Runtime)}
+		}
+
+		rt := runtime.NewRuntime(rtOpts...)
+
+		if err := rt.Shell.CheckTrustedDirectory(); err != nil {
+			return werror.New("not in a trusted directory", trustDirectoryHint, err)
+		}
+
+		if err := rt.ConfigHandler.LoadConfig(); err != nil {
+			return err
+		}
+
+		if !rt.ConfigHandler.IsLoaded() {
+			return werror.New("nothing to upgrade", initProjectHint, nil)
+		}
+
+		if err := rt.LoadEnvironment(false); err != nil {
+			return werror.Wrap(err, "failed to load environment")
+		}
+
+		comp := composer.NewComposer(rt)
+		prov := provisioner.NewProvisioner(rt, comp.BlueprintHandler)
+
+		ctx := cmd.Context()
+		if upgradeManifestsTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, upgradeManifestsTimeout)
+			defer cancel()
+		}
+
+		outputFunc := func(output string) {
+			fmt.Fprintln(cmd.OutOrStdout(), output)
+		}
+
+		if err := prov.SyncBootstrapManifests(ctx, upgradeManifestsNode, outputFunc); err != nil {
+			return werror.Wrap(err, "bootstrap manifest sync failed")
+		}
+
+		return nil
+	},
+}
+
 // init registers the upgrade command, its subcommands and its flags with the root command.
 func init() {
 	rootCmd.AddCommand(upgradeCmd)
 	upgradeCmd.AddCommand(upgradeClusterCmd)
 	upgradeCmd.AddCommand(upgradeNodeCmd)
+	upgradeCmd.AddCommand(upgradeBootstrapManifestsCmd)
+
+	upgradeBootstrapManifestsCmd.Flags().StringVar(&upgradeManifestsNode, "node", "", "Control-plane node IP address. Required.")
+	upgradeBootstrapManifestsCmd.Flags().DurationVar(&upgradeManifestsTimeout, "timeout", 5*time.Minute, "Time limit for the sync and the rollout wait. Set 0 for no limit.")
+	_ = upgradeBootstrapManifestsCmd.MarkFlagRequired("node")
 
 	upgradeCmd.Flags().StringArrayVar(&upgradeSources, "source", nil, "Retarget a declared source to a new tagged URL (name=url); repeatable. Persisted to blueprint.yaml.")
 	upgradeCmd.Flags().BoolVar(&upgradeYes, "yes", false, "Skip the confirmation prompt.")
