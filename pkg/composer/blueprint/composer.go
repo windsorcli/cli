@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -221,6 +222,7 @@ func CrdLayers(bp *blueprintv1alpha1.Blueprint) []CrdInstallLayer {
 // The user backend applies only when the sources and facets declare no backend. A context
 // blueprint.yaml can hold a saved copy of an earlier facet backend, and that copy must not override
 // the facet backend. When the two backends differ, a warning tells the operator to remove the user backend.
+// The override keeps the composed component order, as keepComposedComponentOrder describes.
 func (c *BaseBlueprintComposer) applyUserBlueprint(result *blueprintv1alpha1.Blueprint, user *blueprintv1alpha1.Blueprint, sourceFilePath string, configScope map[string]any) error {
 	if user == nil {
 		return nil
@@ -254,7 +256,12 @@ func (c *BaseBlueprintComposer) applyUserBlueprint(result *blueprintv1alpha1.Blu
 		}
 	}
 
-	return result.StrategicMerge(userCopy)
+	composed := result.DeepCopy()
+	if err := result.StrategicMerge(userCopy); err != nil {
+		return err
+	}
+	keepComposedComponentOrder(result, composed, userCopy)
+	return nil
 }
 
 // dropEmptyCompositionFragments removes template/expr parsing placeholders and empty entries
@@ -587,6 +594,64 @@ func (c *BaseBlueprintComposer) validateReservedNames(bp *blueprintv1alpha1.Blue
 		}
 	}
 	return nil
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// keepComposedComponentOrder reorders the components that a context override merged into result.
+// Each kustomization and flux tier that the override names gets the order that composed holds,
+// followed by the new override components in override order. Kustomize applies components in list
+// order, so a sorted list can put a patch before its target. The merges between sources and between
+// facets sort the list, and this function does not change them.
+func keepComposedComponentOrder(result, composed, override *blueprintv1alpha1.Blueprint) {
+	for _, over := range override.Kustomizations {
+		sameName := func(k blueprintv1alpha1.Kustomization) bool { return k.Name == over.Name }
+		i := slices.IndexFunc(result.Kustomizations, sameName)
+		j := slices.IndexFunc(composed.Kustomizations, sameName)
+		if i < 0 || j < 0 {
+			continue
+		}
+		composed.Kustomizations[j].Components = appendComponents(composed.Kustomizations[j].Components, over.Components)
+		result.Kustomizations[i].Components = composed.Kustomizations[j].Components
+	}
+
+	for _, over := range override.FluxSystems {
+		sameName := func(sys blueprintv1alpha1.FluxSystem) bool { return sys.Name == over.Name }
+		i := slices.IndexFunc(result.FluxSystems, sameName)
+		j := slices.IndexFunc(composed.FluxSystems, sameName)
+		if i < 0 || j < 0 {
+			continue
+		}
+		before, after := composed.FluxSystems[j], result.FluxSystems[i]
+		if over.Install != nil && before.Install != nil {
+			before.Install.Components = appendComponents(before.Install.Components, over.Install.Components)
+			after.Install.Components = before.Install.Components
+		}
+		for _, variant := range over.Resources {
+			sameVariant := func(v blueprintv1alpha1.FluxVariant) bool { return v.Name == variant.Name }
+			a := slices.IndexFunc(after.Resources, sameVariant)
+			b := slices.IndexFunc(before.Resources, sameVariant)
+			if a < 0 || b < 0 {
+				continue
+			}
+			before.Resources[b].Components = appendComponents(before.Resources[b].Components, variant.Components)
+			after.Resources[a].Components = before.Resources[b].Components
+		}
+	}
+}
+
+// appendComponents returns composed followed by the components of added that composed does not hold.
+// It removes empty strings and duplicates.
+func appendComponents(composed, added []string) []string {
+	var components []string
+	for _, component := range slices.Concat(composed, added) {
+		if component != "" && !slices.Contains(components, component) {
+			components = append(components, component)
+		}
+	}
+	return components
 }
 
 // =============================================================================
