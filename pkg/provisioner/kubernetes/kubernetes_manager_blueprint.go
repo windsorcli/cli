@@ -107,6 +107,7 @@ func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blue
 // DeleteBlueprint runs the destroy-only Kustomizations, then deletes the regular ones, dependents first.
 // Each delete waits under spec.deletionPolicy=WaitForTermination, so cloud resources release first.
 // It first resumes each Kustomization that run-once mode suspended.
+// It waits for the load balancers that an earlier destroy left behind, before it deletes a regular one.
 // When a regular delete fails, it skips only the dependency closure of that Kustomization.
 // A retry walks the full blueprint again, and a Kustomization that is already gone returns at once.
 func (k *BaseKubernetesManager) DeleteBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -150,6 +151,10 @@ func (k *BaseKubernetesManager) DeleteBlueprint(ctx context.Context, blueprint *
 		}
 	}
 
+	if err := k.waitForPendingLoadBalancers(ctx); err != nil {
+		return k.abortDestroy(eligible, namespace, werror.Wrap(err, "destroy aborted"))
+	}
+
 	if err := k.remediateLoadBalancerOwners(eligible, namespace); err != nil {
 		return k.abortDestroy(eligible, namespace, werror.Wrap(err, "destroy aborted"))
 	}
@@ -171,7 +176,7 @@ func (k *BaseKubernetesManager) DeleteBlueprint(ctx context.Context, blueprint *
 		k.waitForResumeReconcile(kustomization.Name, namespace)
 		destroy := kustomization.Destroy.ToBool()
 		expectWaitForTermination := destroy == nil || *destroy
-		if err := k.deleteKustomization(opCtx, kustomization.Name, namespace, &expectWaitForTermination, kustomizationDeleteTimeout(kustomization), true); err != nil {
+		if err := k.deleteKustomizationAndLoadBalancers(opCtx, kustomization, namespace, &expectWaitForTermination); err != nil {
 			failure := werror.Wrap(err, "failed to delete kustomization %q", kustomization.Name)
 			end(failure)
 			failures = append(failures, failure)
