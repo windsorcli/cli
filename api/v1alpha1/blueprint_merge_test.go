@@ -384,6 +384,27 @@ func TestBlueprint_StrategicMerge(t *testing.T) {
 		}
 	})
 
+	t.Run("KeepsDeclaredComponentOrderAndDropsLaterDuplicates", func(t *testing.T) {
+		// Given a base and an overlay whose component names sort in reverse
+		base := &v1alpha1.Blueprint{
+			Kustomizations: []v1alpha1.Kustomization{{Name: "csi", Components: []string{"zfs", "shared"}}},
+		}
+		overlay := &v1alpha1.Blueprint{
+			Kustomizations: []v1alpha1.Kustomization{{Name: "csi", Components: []string{"shared", "aio"}}},
+		}
+
+		// When strategic merging
+		if err := base.StrategicMerge(overlay); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the declared order stays, and a duplicate keeps its first position
+		want := []string{"zfs", "shared", "aio"}
+		if got := base.Kustomizations[0].Components; !slices.Equal(got, want) {
+			t.Errorf("expected components %v, got %v", want, got)
+		}
+	})
+
 	t.Run("MergesKustomizationPruneWaitForceFields", func(t *testing.T) {
 		// Given a base kustomization with prune/wait/force unset
 		base := &v1alpha1.Blueprint{

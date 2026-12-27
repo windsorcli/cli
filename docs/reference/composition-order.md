@@ -44,20 +44,20 @@ meet at the merge in step 3.
 
 ## Component order
 
-Kustomize applies the `components` of a kustomization in list order, so a
-patch component MUST follow the component that creates its target. The order
-of a list depends on what builds it. A list from a single facet keeps the order
-that the facet declares.
+Kustomize applies the `components` of a kustomization in list order. A patch
+component MUST follow the component that creates its target. Windsor keeps the
+declared order, and a component name has no effect on it:
 
-A context `blueprint.yaml` that overrides a kustomization or a flux tier keeps
-the order that the facets and sources composed. Windsor adds the new components
-of the override at the end, in the order that the override declares them. A
-component that is already in the list stays where it is, even when the override
-declares it in another position.
+- Facets of one source add their components by `ordinal`, then by facet name.
+  An entry that sets its own `ordinal:` uses that value. The components of one
+  entry keep the declared order.
+- A source adds the components of its blueprint.yaml before the components of
+  its facets.
+- Sources add their components in merge order (step 3).
+- A context `blueprint.yaml` that overrides a kustomization or a flux tier adds
+  its new components at the end, in the order that the override declares them.
 
-A merge between two sources or two facets sorts the list by name. A name such
-as `openebs` sorts before `openebs/single-node`, but a patch component whose
-name sorts before its target is applied first.
+A duplicate component keeps its first position.
 
 ## Removals
 

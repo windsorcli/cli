@@ -262,29 +262,29 @@ func TestComposer_Compose(t *testing.T) {
 		}
 	})
 
-	t.Run("SortsComponentsWhenSourcesMergeOneKustomization", func(t *testing.T) {
-		// Given two sources that build one kustomization, with the patch component declared first
+	t.Run("KeepsDeclaredComponentOrderWhenSourcesMergeOneKustomization", func(t *testing.T) {
+		// Given two sources that build one kustomization, whose component names sort in reverse
 		mocks := setupComposerMocks(t)
 		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
-		patchBp := &blueprintv1alpha1.Blueprint{
-			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"openebs/single-node"}}},
-		}
 		baseBp := &blueprintv1alpha1.Blueprint{
-			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"openebs"}}},
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"zfs", "shared"}}},
+		}
+		patchBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"shared", "aio"}}},
 		}
 		loaders := []blueprint.BlueprintLoader{
-			createMockBlueprintLoader("first", patchBp),
-			createMockBlueprintLoader("second", baseBp),
+			createMockBlueprintLoader("first", baseBp),
+			createMockBlueprintLoader("second", patchBp),
 		}
 
 		// When composing with no context override
 		result, err := composer.Compose(loaders, nil, "", nil)
 
-		// Then the merge sorts the components, so the target comes before its patch
+		// Then the merge keeps the source order, and a duplicate keeps its first position
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		want := []string{"openebs", "openebs/single-node"}
+		want := []string{"zfs", "shared", "aio"}
 		if len(result.Kustomizations) != 1 || !slices.Equal(result.Kustomizations[0].Components, want) {
 			t.Errorf("Expected components %v, got %+v", want, result.Kustomizations)
 		}
