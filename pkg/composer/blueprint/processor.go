@@ -214,7 +214,7 @@ func (p *BaseBlueprintProcessor) ProcessGlobally(sources []SourceFacetSet) (map[
 	if len(combined) == 0 {
 		return nil, nil
 	}
-	sort.Slice(combined, func(i, j int) bool {
+	sort.SliceStable(combined, func(i, j int) bool {
 		oi, oj := resolvedFacetOrdinal(combined[i]), resolvedFacetOrdinal(combined[j])
 		if oi != oj {
 			return oi < oj
