@@ -135,7 +135,7 @@ windsor show artifacts --all -o cyclonedx`,
 var showBlueprintCmd = &cobra.Command{
 	Use:   "blueprint",
 	Short: "Display the fully rendered blueprint.",
-	Long:  `Print the fully composed blueprint to stdout, including all fields from underlying sources and computed values, except post-run messages (which bootstrap and up print separately, when applicable). Defaults to YAML; use --json for JSON. Unresolved deferred values render as '<deferred>' by default; use --raw to keep the original expression text instead. YAML output replaces a string longer than 20 lines with a placeholder; use --full to print every value. JSON output always prints every value.`,
+	Long:  `Print the fully composed blueprint to stdout, including all fields from underlying sources and computed values, except post-run messages (which bootstrap and up print separately, when applicable). Defaults to YAML; use --json for JSON. Unresolved deferred values render as '<deferred>' by default; use --raw to keep the original expression text instead. YAML output replaces a string longer than 20 lines with a placeholder; use --full to print every value. JSON output does not shorten strings. A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.`,
 	Example: `# Print the composed blueprint as YAML
 windsor show blueprint
 
@@ -154,7 +154,7 @@ windsor show blueprint --json`,
 	},
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		_, blueprint, deferredPaths, validationErr := getBlueprint(cmd)
+		proj, blueprint, deferredPaths, validationErr := getBlueprint(cmd)
 		if blueprint == nil {
 			if validationErr != nil {
 				return validationErr
@@ -162,7 +162,7 @@ windsor show blueprint --json`,
 			return fmt.Errorf("failed to generate blueprint")
 		}
 
-		resource := blueprintcomposer.RenderForDisplay(blueprint, showBlueprintRaw, deferredPaths)
+		resource := sensitiveRedactor(proj).Redact(blueprintcomposer.RenderForDisplay(blueprint, showBlueprintRaw, deferredPaths))
 		if !showBlueprintJSON && !showBlueprintFull {
 			resource = blueprintcomposer.CollapseLongStrings(resource)
 		}
@@ -182,7 +182,7 @@ var showKustomizationCmd = &cobra.Command{
 	Use:     "kustomization [component-name]",
 	Aliases: []string{"kustomizations"},
 	Short:   "Display the Flux Kustomization resource for a component.",
-	Long:    `Print the Flux Kustomization resource for the named component, including blueprint-level ConfigMaps in postBuild.substituteFrom. The output matches what 'windsor apply' would write to the cluster. Omit the name to list every compiled component. Defaults to YAML; use --json for JSON.`,
+	Long:    `Print the Flux Kustomization resource for the named component, including blueprint-level ConfigMaps in postBuild.substituteFrom. Except for hidden sensitive values, the output matches what 'windsor apply' would write to the cluster. Omit the name to list every compiled component. Defaults to YAML; use --json for JSON. A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.`,
 	Example: `# List every compiled component
 windsor show kustomization
 
@@ -226,7 +226,7 @@ windsor show kustomization dns --json`,
 		namespace := proj.Runtime.ConfigHandler.GetString("gitops.namespace", constants.DefaultGitopsNamespace)
 		mode := constants.ParseGitopsMode(proj.Runtime.ConfigHandler.GetString("gitops.mode", ""))
 		fluxKustomization := buildFluxKustomization(blueprint, &kustomization, proj.Runtime.BaseRel(), namespace, mode)
-		resource := blueprintcomposer.RenderForDisplay(fluxKustomization, true, deferredPaths)
+		resource := sensitiveRedactor(proj).Redact(blueprintcomposer.RenderForDisplay(fluxKustomization, true, deferredPaths))
 
 		if err := outputResource(resource, showKustomizationJSON, "kustomization"); err != nil {
 			return err
@@ -298,7 +298,7 @@ func init() {
 // It loads blueprint sources and composes them; it does not write blueprint files, process terraform
 // modules, or generate tfvars. Returns the configured project, composed blueprint, deferred composed
 // paths, and any composition errors. Composition errors are non-fatal and allow the blueprint to be
-// returned for inspection when possible.
+// returned for inspection when possible, and their text hides the sensitive values of the context.
 func getBlueprint(cmd *cobra.Command) (*project.Project, *blueprintv1alpha1.Blueprint, map[string]bool, error) {
 	proj, err := configureProject(cmd)
 	if err != nil {
@@ -307,7 +307,7 @@ func getBlueprint(cmd *cobra.Command) (*project.Project, *blueprintv1alpha1.Blue
 
 	var validationErr error
 	if err := proj.ComposeBlueprint(); err != nil {
-		validationErr = err
+		validationErr = sensitiveRedactor(proj).RedactError(err)
 	}
 
 	blueprint := proj.Composer.BlueprintHandler.Generate()
@@ -319,6 +319,12 @@ func getBlueprint(cmd *cobra.Command) (*project.Project, *blueprintv1alpha1.Blue
 	}
 	deferredPaths := proj.Composer.BlueprintHandler.GetDeferredPaths()
 	return proj, blueprint, deferredPaths, validationErr
+}
+
+// sensitiveRedactor returns a redactor for the sensitive values of the context and of the composed
+// config scope. Call it after composition, because a facet can set a sensitive value.
+func sensitiveRedactor(proj *project.Project) *config.SensitiveRedactor {
+	return config.NewContextRedactor(proj.Runtime.ConfigHandler, proj.Composer.BlueprintHandler.GetConfigScope())
 }
 
 // outputResource serializes the provided resource to YAML or JSON and writes it to stdout.

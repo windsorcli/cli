@@ -1,0 +1,27 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Sensitive value fixture schema
+type: object
+properties:
+  registry:
+    type: object
+    properties:
+      user:
+        type: string
+        default: invented-user
+      password:
+        type: string
+        sensitive: true
+        default: invented-registry-password
+      pin:
+        type: integer
+        sensitive: true
+        default: 7391
+  accounts:
+    type: object
+    additionalProperties:
+      type: object
+      properties:
+        token:
+          type: string
+          sensitive: true
+additionalProperties: true

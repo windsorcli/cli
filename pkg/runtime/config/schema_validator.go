@@ -113,6 +113,7 @@ func (sv *SchemaValidator) LoadSchemaFromBytes(schemaContent []byte) error {
 // deduplicated, prioritized "<instance-path>: <keyword>: <message>" line per leaf — see
 // collectErrors — pass them to FormatValidationErrors for display, or ErrorsAlreadyReported to
 // check whether a caller earlier in this invocation already surfaced the identical set.
+// The error lines hide the sensitive values, because the library quotes a value that it rejects.
 func (sv *SchemaValidator) Validate(values map[string]any) (*SchemaValidationResult, error) {
 	schema, err := sv.ensureCompiled()
 	if err != nil {
@@ -122,7 +123,7 @@ func (sv *SchemaValidator) Validate(values map[string]any) (*SchemaValidationRes
 	evaluation := schema.ValidateMap(values)
 	result := &SchemaValidationResult{
 		Valid:    evaluation.IsValid(),
-		Errors:   collectErrors(evaluation),
+		Errors:   collectErrors(evaluation, NewSensitiveRedactor(sv.GetSensitivePaths(), values)),
 		Defaults: extractDefaults(sv.Schema),
 	}
 	return result, nil

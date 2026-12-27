@@ -35,7 +35,9 @@ Status markers in the output:
     (deferred)  value depends on a terraform output not yet available
     (empty)     resolved to an empty string
     (not set)   the referenced facet config was never provided
-    (cycle)     the expression chain forms a cycle`,
+    (cycle)     the expression chain forms a cycle
+
+A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.`,
 	Example: `# Where does the cluster endpoint come from?
 windsor explain terraform.cluster.inputs.cluster_endpoint
 
@@ -60,6 +62,7 @@ func init() {
 
 // runExplain composes the blueprint with a trace collector and prints the trace for the path in args.
 // It still prints the trace when the blueprint fails validation, and then it prints the validation error as a warning.
+// The trace and the errors hide the sensitive values of the context.
 func runExplain(cmd *cobra.Command, args []string) error {
 	pathStr := args[0]
 	if _, err := blueprint.ParseExplainPath(pathStr); err != nil {
@@ -76,18 +79,19 @@ func runExplain(cmd *cobra.Command, args []string) error {
 		return werror.New("not in a trusted directory", trustDirectoryHint, err)
 	}
 	if err := proj.Configure(nil); err != nil {
-		return err
+		return sensitiveRedactor(proj).RedactError(err)
 	}
 	if bh, ok := proj.Composer.BlueprintHandler.(*blueprint.BaseBlueprintHandler); ok {
 		bh.SetTraceCollector(blueprint.NewTraceCollector())
 	}
 	var validationErr error
 	if err := proj.ComposeBlueprint(); err != nil {
-		validationErr = err
+		validationErr = sensitiveRedactor(proj).RedactError(err)
 	}
 
 	trace, err := proj.Composer.BlueprintHandler.Explain(pathStr)
 	if err != nil {
+		err = sensitiveRedactor(proj).RedactError(err)
 		if validationErr != nil {
 			return fmt.Errorf("%w: %v", validationErr, err)
 		}

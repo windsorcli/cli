@@ -53,11 +53,23 @@ type validationError struct {
 // identical (path, keyword, message) triple from each branch — e.g. a cluster-driver coherence
 // check and an identity-driver coherence check both restating "/: properties: Property
 // 'cluster' does not match the schema" — so exact-duplicate lines are dropped.
-func collectErrors(result *jsonschema.EvaluationResult) []string {
+func collectErrors(result *jsonschema.EvaluationResult, redactor *SensitiveRedactor) []string {
 	if result.IsValid() {
 		return nil
 	}
-	return flattenErrorList(result.ToList(true))
+	list := result.ToList(true)
+	redactList(list, redactor)
+	return flattenErrorList(list)
+}
+
+// redactList hides the sensitive values in each message of the list and its nested lists.
+func redactList(list *jsonschema.List, redactor *SensitiveRedactor) {
+	for keyword, message := range list.Errors {
+		list.Errors[keyword] = redactor.RedactString(message)
+	}
+	for i := range list.Details {
+		redactList(&list.Details[i], redactor)
+	}
 }
 
 // flattenErrorList walks list via walkList, then dedups and prioritizes the result — split out

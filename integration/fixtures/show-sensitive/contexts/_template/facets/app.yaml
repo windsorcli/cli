@@ -1,0 +1,50 @@
+kind: Facet
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: app
+  description: Copies sensitive values into terraform inputs, substitutions and config maps.
+
+config:
+- name: registry_auth
+  value:
+    password: ${registry.password}
+    pair: "${registry.user + ':' + registry.password}"
+
+terraform:
+
+- name: cluster
+  path: cluster
+  inputs:
+    password: ${registry.password}
+    pin: ${registry.pin}
+    url: https://${registry.user}:${registry.password}@registry.test
+    basic_auth: "${toBase64(registry_auth.pair)}"
+    settings:
+      nested:
+      - ${accounts.build.token}
+    public: visible-value
+
+kustomize:
+
+- name: app
+  path: app
+  components:
+  - base
+  substitutions:
+    password: ${registry_auth.password}
+    url: https://${registry_auth.pair}@registry.test
+    basic_auth: "${toBase64(registry_auth.pair)}"
+    public: visible-value
+
+flux:
+
+- name: agent
+  path: agent
+  install:
+    components:
+    - base
+    secrets:
+      agent-auth:
+        data:
+          password: ${registry.password}
+          pair: ${registry_auth.pair}

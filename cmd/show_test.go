@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1493,4 +1495,97 @@ func TestShowArtifactsCmd(t *testing.T) {
 			t.Fatalf("expected an output format error, got %v", err)
 		}
 	})
+}
+
+func TestSensitiveValuesInShowOutput(t *testing.T) {
+	const secret = "SUPERSECRET"
+
+	setup := func(t *testing.T) *ShowMocks {
+		t.Helper()
+		mocks := setupShowTest(t)
+		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
+		handler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{"registry": map[string]any{"password": secret}}, nil
+		}
+		handler.GetSensitivePathsFunc = func() []string { return []string{"registry.password"} }
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{
+				Kind:     "Blueprint",
+				Metadata: blueprintv1alpha1.Metadata{Name: "test"},
+				Kustomizations: []blueprintv1alpha1.Kustomization{{
+					Name:    "app",
+					Path:    "app",
+					Patches: []blueprintv1alpha1.BlueprintPatch{{Patch: "url: https://user:" + secret + "@registry.test"}},
+				}},
+			}
+		}
+		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error {
+			return werror.Wrap(errors.New("cannot parse "+secret), "composing blueprint")
+		}
+		return mocks
+	}
+
+	for name, args := range map[string][]string{
+		"HidesValuesInBlueprint":     {"show", "blueprint", "--json"},
+		"HidesValuesInKustomization": {"show", "kustomization", "app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a patch and a composition error that contain a sensitive value
+			mocks := setup(t)
+			comp := composer.NewComposer(mocks.Runtime)
+			comp.BlueprintHandler = mocks.BlueprintHandler
+			proj := project.NewProject("", &project.Project{Runtime: mocks.Runtime, Composer: comp})
+
+			// When the command runs
+			stdout, stderr, err := runWithStreams(t, proj, args)
+
+			// Then both streams show the marker in place of the value
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if strings.Contains(stdout+stderr, secret) {
+				t.Errorf("sensitive value leaked:\n%s\n%s", stdout, stderr)
+			}
+			if !strings.Contains(stdout, "https://user:") || !strings.Contains(stderr, "cannot parse "+config.SensitiveRedactionMarker) {
+				t.Errorf("expected the rest of the text to stay, got:\n%s\n%s", stdout, stderr)
+			}
+		})
+	}
+}
+
+// =============================================================================
+// Test Helpers
+// =============================================================================
+
+// runWithStreams runs the root command against proj and returns the process stdout, the process stderr, and the error.
+func runWithStreams(t *testing.T, proj *project.Project, args []string) (string, string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	stdout, err := os.Create(filepath.Join(dir, "stdout"))
+	if err != nil {
+		t.Fatalf("Failed to create the stdout file: %v", err)
+	}
+	stderr, err := os.Create(filepath.Join(dir, "stderr"))
+	if err != nil {
+		t.Fatalf("Failed to create the stderr file: %v", err)
+	}
+	origStdout, origStderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = stdout, stderr
+
+	root := cliCmd.RootCmd()
+	root.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
+	root.SetArgs(args)
+	t.Cleanup(func() {
+		root.SetContext(context.Background())
+		root.SetArgs([]string{})
+		*cliCmd.ShowBlueprintJSON = false
+	})
+	execErr := cliCmd.Execute()
+
+	os.Stdout, os.Stderr = origStdout, origStderr
+	stdout.Close()
+	stderr.Close()
+	outText, _ := os.ReadFile(stdout.Name())
+	errText, _ := os.ReadFile(stderr.Name())
+	return string(outText), string(errText), execErr
 }
