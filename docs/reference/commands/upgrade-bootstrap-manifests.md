@@ -7,7 +7,7 @@ description: "Sync the Talos bootstrap manifests to the cluster."
 windsor upgrade bootstrap-manifests [flags]
 ```
 
-Apply the bootstrap manifests that a Talos control-plane node renders, such as kube-proxy and CoreDNS. Talos does not update these objects after a Kubernetes version change. The command does not prune objects or edit the machine config. It reverts manual edits to the fields that the manifests set. It reads TALOSCONFIG and KUBECONFIG and does not need talosctl.
+Apply the bootstrap manifests that a Talos control-plane node renders, such as kube-proxy and CoreDNS. Talos does not update these objects after a Kubernetes version change. The command does not prune objects or edit the machine config. The set includes the extra and inline manifests from the machine config. The command reverts changes that you, Flux, or Helm made to the fields that the manifests set. It reads TALOSCONFIG and KUBECONFIG and does not need talosctl.
 
 ## Flags
 

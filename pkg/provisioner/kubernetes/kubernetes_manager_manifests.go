@@ -41,6 +41,7 @@ type syncedObject struct {
 	kind      string
 	namespace string
 	name      string
+	created   bool
 }
 
 // =============================================================================
@@ -49,9 +50,9 @@ type syncedObject struct {
 
 // SyncManifests server-side applies the manifests as fieldManager, namespaces and CRDs first, and takes
 // ownership of conflicting fields. It reports each created or changed object to outputFunc, then waits
-// for changed DaemonSets and Deployments to roll out. It reports an unchanged workload that is not ready,
-// and does not wait for it. It does not prune. Transient request errors are retried until ctx is done.
-// Returns the last error if an apply or a rollout does not succeed.
+// for changed DaemonSets and Deployments to roll out, except changed OnDelete DaemonSets. It reports an unchanged
+// workload that is not ready, and does not wait for it. It does not prune. It retries transient request
+// errors until ctx is done, and returns the last error if an apply or a rollout does not succeed.
 func (k *BaseKubernetesManager) SyncManifests(ctx context.Context, manifests []*unstructured.Unstructured, fieldManager string, outputFunc func(string)) error {
 	ordered := slices.Clone(manifests)
 	slices.SortStableFunc(ordered, func(a, b *unstructured.Unstructured) int {
@@ -141,9 +142,12 @@ func (k *BaseKubernetesManager) syncManifest(ctx context.Context, manifest *unst
 		}
 		switch {
 		case before == nil:
-			action = "created"
+			action, object.created = "created", true
 		case !equality.Semantic.DeepEqual(comparableContent(before), comparableContent(applied)):
 			action = "configured"
+			if isOnDelete(applied) && !equality.Semantic.DeepEqual(podTemplate(before), podTemplate(applied)) {
+				action = "configured, delete its pods to apply the change"
+			}
 		}
 		ready = !isWorkload(applied.GetKind()) || rolledOut(applied)
 		return nil
@@ -152,7 +156,8 @@ func (k *BaseKubernetesManager) syncManifest(ctx context.Context, manifest *unst
 }
 
 // waitForRollout waits until a DaemonSet or Deployment runs its current generation on all of its
-// replicas. Other kinds need no wait.
+// replicas. Other kinds need no wait, and neither does a changed OnDelete DaemonSet, whose pods the
+// operator replaces. A new one starts its pods itself, so the method waits for it.
 func (k *BaseKubernetesManager) waitForRollout(ctx context.Context, object syncedObject) error {
 	if !isWorkload(object.kind) {
 		return nil
@@ -167,7 +172,7 @@ func (k *BaseKubernetesManager) waitForRollout(ctx context.Context, object synce
 		if err != nil {
 			return err
 		}
-		if rolledOut(live) {
+		if (isOnDelete(live) && !object.created) || rolledOut(live) {
 			return nil
 		}
 		select {
@@ -227,7 +232,20 @@ func isWorkload(kind string) bool {
 	return kind == "DaemonSet" || kind == "Deployment"
 }
 
-// rolledOut reports whether a DaemonSet or Deployment has finished the rollout of its generation.
+// isOnDelete reports whether the object is a DaemonSet that replaces a pod only after its deletion.
+func isOnDelete(obj *unstructured.Unstructured) bool {
+	strategy, _, _ := unstructured.NestedString(obj.Object, "spec", "updateStrategy", "type")
+	return obj.GetKind() == "DaemonSet" && strategy == "OnDelete"
+}
+
+// podTemplate returns the pod template of a workload.
+func podTemplate(obj *unstructured.Unstructured) any {
+	template, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "template")
+	return template
+}
+
+// rolledOut reports whether a DaemonSet or Deployment has finished the rollout of its generation. An
+// OnDelete DaemonSet needs only its pods to be available.
 func rolledOut(obj *unstructured.Unstructured) bool {
 	status := func(field string) int64 {
 		value, _, _ := unstructured.NestedInt64(obj.Object, "status", field)
@@ -238,7 +256,7 @@ func rolledOut(obj *unstructured.Unstructured) bool {
 	}
 	if obj.GetKind() == "DaemonSet" {
 		desired := status("desiredNumberScheduled")
-		return status("updatedNumberScheduled") >= desired && status("numberAvailable") >= desired
+		return (isOnDelete(obj) || status("updatedNumberScheduled") >= desired) && status("numberAvailable") >= desired
 	}
 	desired, found, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
 	if !found {

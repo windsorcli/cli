@@ -288,6 +288,54 @@ func TestBaseKubernetesManager_SyncManifests(t *testing.T) {
 		}
 	})
 
+	t.Run("DoesNotWaitForAChangedOnDeleteDaemonSet", func(t *testing.T) {
+		// Given a changed OnDelete DaemonSet whose pods still run the old version
+		onDelete := func(image string) *unstructured.Unstructured {
+			obj := workload("DaemonSet", 0)
+			obj.Object["spec"] = map[string]any{"updateStrategy": map[string]any{"type": "OnDelete"}, "template": image}
+			return obj
+		}
+		c := appliedClient()
+		c.GetResourceFunc = func(_ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			return onDelete("old"), nil
+		}
+
+		// When the newer DaemonSet is synced
+		output, err := sync(quickManager(c), 20*time.Millisecond, onDelete("new"))
+
+		// Then the sync returns at once and tells the operator to delete the pods
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{"DaemonSet kube-system/proxy configured, delete its pods to apply the change"}
+		if !slices.Equal(output, want) {
+			t.Errorf("Expected output %v, got %v", want, output)
+		}
+	})
+
+	t.Run("WaitsForANewOnDeleteDaemonSet", func(t *testing.T) {
+		// Given a missing OnDelete DaemonSet whose pods never become available
+		created := workload("DaemonSet", 0)
+		created.Object["spec"] = map[string]any{"updateStrategy": map[string]any{"type": "OnDelete"}}
+		c := appliedClient()
+		reads := 0
+		c.GetResourceFunc = func(_ schema.GroupVersionResource, _, name string) (*unstructured.Unstructured, error) {
+			reads++
+			if reads == 1 {
+				return nil, apierrors.NewNotFound(configMapsGVR.GroupResource(), name)
+			}
+			return created.DeepCopy(), nil
+		}
+
+		// When the sync reaches its time limit
+		_, err := sync(quickManager(c), 20*time.Millisecond, created)
+
+		// Then the deadline error is returned
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Expected deadline error, got %v", err)
+		}
+	})
+
 	t.Run("ReturnsErrorWhenTheTypeIsNotServed", func(t *testing.T) {
 		// Given a discovery client that does not know the kind
 		c := appliedClient()
