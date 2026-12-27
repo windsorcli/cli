@@ -191,7 +191,11 @@ func parseResults(output []byte, listed []listedPackage, results []Coverage) {
 }
 
 // parsePercent returns the coverage in a go test result line. A package with no statements has 100.
+// The go command prints "[no test files]" without a percent only for such a package.
 func parsePercent(line string) (float64, bool) {
+	if strings.HasSuffix(strings.TrimSpace(line), "[no test files]") {
+		return 100, true
+	}
 	_, rest, found := strings.Cut(line, "coverage: ")
 	if !found {
 		return 0, false

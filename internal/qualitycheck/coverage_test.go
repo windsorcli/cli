@@ -85,6 +85,21 @@ func TestCoverageChecker_Check(t *testing.T) {
 		}
 	})
 
+	t.Run("PassesAPackageWithNoStatementsAndNoTests", func(t *testing.T) {
+		// Given a package that declares only a type and has no test file
+		files := blackBoxModule("0")
+		files["pkg/types/types.go"] = "package types\n\ntype Value struct{}\n"
+		root := setupModule(t, files)
+
+		// When coverage is checked
+		out, err := runCoverageCommand(t, root)
+
+		// Then the default floor is met
+		if err != nil || !strings.Contains(out, "pkg/types: 100.0%, floor 80%") {
+			t.Errorf("expected full coverage, got error %v and output %q", err, out)
+		}
+	})
+
 	t.Run("AppliesTheDefaultFloorToAPackageWithNoEntry", func(t *testing.T) {
 		// Given a floor file with no entry
 		files := blackBoxModule("0")
