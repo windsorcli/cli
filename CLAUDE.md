@@ -16,7 +16,7 @@ Skills are defined in `.claude/skills/` and are discovered automatically by Clau
 
 3. **Go testing** — use standard `go test` only. No `testify`. Follow `test-engineer` for test design and structure.
 
-4. **Style and organization** — follow STYLE.md and `go-style` for section headers, file layout, and naming.
+4. **Style and organization** — follow STYLE.md and `go-style` for section headers, file layout, and naming. `task lint` must pass.
 
 5. **Architecture boundaries** — follow `architecture` for cmd/runtime/evaluator/secrets/provisioner/composer ownership. Do not cross layer boundaries.
 
@@ -33,6 +33,7 @@ Skills are defined in `.claude/skills/` and are discovered automatically by Clau
 ```
 task test:all          # full unit + integration suite
 task test:integration  # integration tests only
+task lint              # lint rules, source rules, and coverage floors
 task scan              # gosec security scan
 task build             # build for current platform
 ```

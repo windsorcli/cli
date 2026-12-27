@@ -46,7 +46,7 @@ Only report issues you can trace directly to changed lines or to callers of chan
 
 Go errors must not be silently dropped. For every changed function:
 - Is every `error` return value checked? Flag any `_, err` where `err` is then unused.
-- Are errors wrapped with context before being returned? (`fmt.Errorf("...: %w", err)`)
+- Are errors wrapped with context before being returned? (`werror.Errorf("...: %w", err)` or `werror.Wrap`)
 - Are there `if err != nil { return }` paths that skip cleanup (defer, unlock, close)?
 - Does a fallback or default value hide a real error that should propagate?
 - Are goroutines started without a way to observe their errors?

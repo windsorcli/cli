@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/windsorcli/cli/internal/werror"
@@ -53,17 +54,17 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 
 	t.Run("IdempotentWhenAlreadyUnlocked", func(t *testing.T) {
 		p := setupSopsMocks(t)
-		decryptCalls := 0
+		var decryptCalls atomic.Int32
 		p.shims.DecryptFile = func(_ string, _ string) ([]byte, error) {
-			decryptCalls++
+			decryptCalls.Add(1)
 			return []byte("k: v\n"), nil
 		}
 
 		_ = p.LoadSecrets()
-		decryptCalls = 0
+		decryptCalls.Store(0)
 		_ = p.LoadSecrets()
 
-		if decryptCalls != 0 {
+		if decryptCalls.Load() != 0 {
 			t.Error("expected no DecryptFile calls on second LoadSecrets")
 		}
 	})

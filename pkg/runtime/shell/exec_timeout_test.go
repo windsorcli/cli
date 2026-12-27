@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,12 +171,12 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 
 	t.Run("TimeoutNoDoubleWait", func(t *testing.T) {
 		subject, mocks := setup(t)
-		waitCallCount := 0
+		var waitCallCount atomic.Int32
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return nil
 		}
 		mocks.Shims.CmdWait = func(cmd *exec.Cmd) error {
-			waitCallCount++
+			waitCallCount.Add(1)
 			time.Sleep(200 * time.Millisecond)
 			return nil
 		}
@@ -191,8 +192,8 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 		if out != "" {
 			t.Errorf("Expected empty output on timeout, got '%s'", out)
 		}
-		if waitCallCount != 1 {
-			t.Errorf("Expected Wait to be called exactly once, got %d calls", waitCallCount)
+		if calls := waitCallCount.Load(); calls != 1 {
+			t.Errorf("Expected Wait to be called exactly once, got %d calls", calls)
 		}
 	})
 }
