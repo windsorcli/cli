@@ -29,6 +29,9 @@ const minEmbeddedLength = 4
 // maxBase64Depth is the number of nested base64 layers that the redactor decodes.
 const maxBase64Depth = 3
 
+// lineBreak matches the space between two lines of a value, raw or as JSON escapes, with any indentation.
+const lineBreak = `(?:\s|\\[nrt])+`
+
 // base64Tokens match the runs of characters that can be standard or URL-safe base64.
 var base64Tokens = []*regexp.Regexp{
 	regexp.MustCompile(`[A-Za-z0-9+/]{4,}={0,2}`),
@@ -41,14 +44,24 @@ var base64Tokens = []*regexp.Regexp{
 
 // SensitiveRedactor replaces each known sensitive value with SensitiveRedactionMarker.
 type SensitiveRedactor struct {
-	exact    map[string]bool
-	embedded []string
+	exact     map[string]bool
+	embedded  []string
+	multiline []*regexp.Regexp
 }
 
 // textSpan is a half-open byte range of a string.
 type textSpan struct {
 	start int
 	end   int
+}
+
+// =============================================================================
+// Interfaces
+// =============================================================================
+
+// ExpressionResolver evaluates the ${...} expressions in a text against a scope.
+type ExpressionResolver interface {
+	Evaluate(text string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error)
 }
 
 // =============================================================================
@@ -68,17 +81,29 @@ func NewSensitiveRedactor(sensitivePaths []string, valueMaps ...map[string]any) 
 }
 
 // NewContextRedactor creates a redactor for the sensitive values of the current context.
-// It reads the context values from the handler, and the same paths in each composed config scope.
-// Without a handler it returns nil.
-func NewContextRedactor(handler ConfigHandler, scopes ...map[string]any) *SensitiveRedactor {
+// It reads the context values from the handler, and the same paths in the composed config scope.
+// The resolver gives the result of each sensitive value that is an expression.
+// The redactor ignores an expression that fails or that is deferred.
+// Without a handler it returns nil. Without a resolver it ignores all expressions.
+func NewContextRedactor(handler ConfigHandler, resolver ExpressionResolver, scope map[string]any) *SensitiveRedactor {
 	if handler == nil {
 		return nil
 	}
-	valueMaps := scopes
-	if values, err := handler.GetContextValues(); err == nil {
-		valueMaps = append([]map[string]any{values}, scopes...)
+	contextValues, err := handler.GetContextValues()
+	if err != nil {
+		contextValues = nil
 	}
-	return NewSensitiveRedactor(handler.GetSensitivePaths(), valueMaps...)
+	paths := handler.GetSensitivePaths()
+	r := NewSensitiveRedactor(paths, contextValues, scope)
+	if resolver == nil {
+		return r
+	}
+	for _, values := range []map[string]any{contextValues, scope} {
+		for _, value := range SensitiveValues(values, paths) {
+			r.addResolved(value, resolver, scope)
+		}
+	}
+	return r
 }
 
 // =============================================================================
@@ -87,6 +112,7 @@ func NewContextRedactor(handler ConfigHandler, scopes ...map[string]any) *Sensit
 
 // RedactString returns the marker when the text equals a sensitive value or its base64 form.
 // In longer text, it replaces each sensitive value and each base64 token that contains one.
+// It finds a value of more than one line with any indentation.
 // It does not search longer text for a value under 4 bytes.
 func (r *SensitiveRedactor) RedactString(text string) string {
 	if r == nil || len(r.exact) == 0 {
@@ -142,6 +168,25 @@ func (r *SensitiveRedactor) add(value string) {
 	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
 		r.exact[encoding.EncodeToString([]byte(value))] = true
 	}
+	if strings.Contains(value, "\n") && len(value) >= minEmbeddedLength {
+		r.multiline = append(r.multiline, linePattern(value))
+	}
+}
+
+// addResolved records each scalar in the result of a value that contains an expression.
+func (r *SensitiveRedactor) addResolved(value string, resolver ExpressionResolver, scope map[string]any) {
+	if !containsExpression(value) {
+		return
+	}
+	resolved, err := resolver.Evaluate(value, "", scope, false)
+	if err != nil {
+		return
+	}
+	var scalars []string
+	collectScalars(resolved, &scalars)
+	for _, scalar := range scalars {
+		r.add(scalar)
+	}
 }
 
 // valueSpans returns the range of each occurrence of each value in the text, overlaps included.
@@ -156,6 +201,11 @@ func (r *SensitiveRedactor) valueSpans(text string) []textSpan {
 			start := from + i
 			spans = append(spans, textSpan{start, start + len(value)})
 			from = start + 1
+		}
+	}
+	for _, pattern := range r.multiline {
+		for _, match := range pattern.FindAllStringIndex(text, -1) {
+			spans = append(spans, textSpan{match[0], match[1]})
 		}
 	}
 	return spans
@@ -182,6 +232,11 @@ func (r *SensitiveRedactor) tokenHoldsValue(token string, depth int) bool {
 func (r *SensitiveRedactor) holdsValue(text string, depth int) bool {
 	for _, value := range r.embedded {
 		if strings.Contains(text, value) {
+			return true
+		}
+	}
+	for _, pattern := range r.multiline {
+		if pattern.MatchString(text) {
 			return true
 		}
 	}
@@ -276,6 +331,24 @@ func escapedForms(text string) []string {
 		forms = append(forms, quoted[1:len(quoted)-1])
 	}
 	return forms
+}
+
+// linePattern returns a pattern for the lines of a value, each one raw or JSON-escaped.
+// It ignores blank lines and the space around each line.
+func linePattern(value string) *regexp.Regexp {
+	var lines []string
+	for line := range strings.Lines(value) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		forms := []string{regexp.QuoteMeta(line)}
+		for _, form := range escapedForms(line) {
+			forms = append(forms, regexp.QuoteMeta(form))
+		}
+		lines = append(lines, "(?:"+strings.Join(forms, "|")+")")
+	}
+	return regexp.MustCompile(strings.Join(lines, lineBreak))
 }
 
 // tokenSpans returns the range of each run of characters that can be base64.

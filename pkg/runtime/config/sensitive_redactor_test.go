@@ -15,6 +15,13 @@ import (
 // Test Setup
 // =============================================================================
 
+// resolverFunc is an expression resolver that calls a function with the text and the scope.
+type resolverFunc func(text string, scope map[string]any) (any, error)
+
+func (f resolverFunc) Evaluate(text string, _ string, scope map[string]any, _ bool) (any, error) {
+	return f(text, scope)
+}
+
 // setupRedactor returns a redactor for a map in which every key is sensitive.
 func setupRedactor(t *testing.T, values map[string]any) *config.SensitiveRedactor {
 	t.Helper()
@@ -39,7 +46,7 @@ func TestNewContextRedactor(t *testing.T) {
 		handler.GetSensitivePathsFunc = func() []string { return []string{"token"} }
 
 		// When a text contains both values
-		redactor := config.NewContextRedactor(handler, map[string]any{"token": "scope-secret"})
+		redactor := config.NewContextRedactor(handler, nil, map[string]any{"token": "scope-secret"})
 		got := redactor.RedactString("a context-secret b scope-secret c")
 
 		// Then the redactor hides both
@@ -55,7 +62,7 @@ func TestNewContextRedactor(t *testing.T) {
 		handler.GetSensitivePathsFunc = func() []string { return []string{"token"} }
 
 		// When a text contains the scope value
-		got := config.NewContextRedactor(handler, map[string]any{"token": "scope-secret"}).RedactString("a scope-secret")
+		got := config.NewContextRedactor(handler, nil, map[string]any{"token": "scope-secret"}).RedactString("a scope-secret")
 
 		// Then the redactor hides it
 		if want := "a <sensitive>"; got != want {
@@ -63,9 +70,52 @@ func TestNewContextRedactor(t *testing.T) {
 		}
 	})
 
+	t.Run("HidesTheResultOfAnExpression", func(t *testing.T) {
+		// Given a context value whose expression gives a map, and a scope value whose expression gives a string
+		handler := config.NewMockConfigHandler()
+		handler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{"token": "${credentials}"}, nil
+		}
+		handler.GetSensitivePathsFunc = func() []string { return []string{"token"} }
+		scope := map[string]any{"token": "${env('TOKEN')}", "region": "scope-region"}
+		resolver := resolverFunc(func(text string, got map[string]any) (any, error) {
+			if got["region"] != "scope-region" {
+				t.Errorf("expected the composed scope, got %v", got)
+			}
+			if text == "${credentials}" {
+				return map[string]any{"key": "map-secret"}, nil
+			}
+			return "env-secret", nil
+		})
+
+		// When a text contains both results
+		got := config.NewContextRedactor(handler, resolver, scope).RedactString("a map-secret b env-secret c")
+
+		// Then the redactor hides both
+		if want := "a <sensitive> b <sensitive> c"; got != want {
+			t.Errorf("expected %q, got %q", want, got)
+		}
+	})
+
+	t.Run("KeepsTheOtherValuesWhenAnExpressionFails", func(t *testing.T) {
+		// Given one expression that fails and one plain value
+		handler := config.NewMockConfigHandler()
+		handler.GetSensitivePathsFunc = func() []string { return []string{"broken", "token"} }
+		scope := map[string]any{"broken": "${missing()}", "token": "plain-secret"}
+		resolver := resolverFunc(func(string, map[string]any) (any, error) { return nil, errors.New("no function") })
+
+		// When a text contains the plain value and the expression
+		got := config.NewContextRedactor(handler, resolver, scope).RedactString("a plain-secret b ${missing()}")
+
+		// Then the redactor hides only the plain value
+		if want := "a <sensitive> b ${missing()}"; got != want {
+			t.Errorf("expected %q, got %q", want, got)
+		}
+	})
+
 	t.Run("ReturnsANilRedactorThatChangesNothingWithoutAHandler", func(t *testing.T) {
 		// Given no config handler
-		redactor := config.NewContextRedactor(nil)
+		redactor := config.NewContextRedactor(nil, nil, nil)
 
 		// When the redactor receives a text and a resource
 		text, resource := redactor.RedactString("text"), redactor.Redact(7)
@@ -83,6 +133,7 @@ func TestNewContextRedactor(t *testing.T) {
 
 func TestSensitiveRedactor_RedactString(t *testing.T) {
 	const secret = "s3cret>pass~word?"
+	const lines = "first-line\n  second\"line\n\nthird<line\n"
 	encode := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 
 	tests := []struct {
@@ -107,6 +158,11 @@ func TestSensitiveRedactor_RedactString(t *testing.T) {
 		{"Base64InBase64", secret, encode(`{"auth":"` + encode("user:"+secret) + `"}`), "<sensitive>"},
 		{"JSONEscapes", `quote"back\slash`, `{"a":"quote\"back\\slash"}`, `{"a":"<sensitive>"}`},
 		{"JSONWithHTMLEscapes", "less<more", `{"a":"less\u003cmore"}`, `{"a":"<sensitive>"}`},
+		{"Lines", lines, "a: |\n" + lines + "b: 1", "a: |\n<sensitive>\nb: 1"},
+		{"IndentedLines", lines, "a:\n    first-line\n      second\"line\n\n    third<line\nb: 1", "a:\n    <sensitive>\nb: 1"},
+		{"IndentedLinesInJSON", lines, `"a:\n    first-line\n      second\"line\n\n    third\u003cline\nb"`, `"a:\n    <sensitive>\nb"`},
+		{"IndentedLinesInBase64", lines, encode("a:\n    first-line\n      second\"line\n\n    third<line\n"), "<sensitive>"},
+		{"OneOfTheLines", lines, "first-line", "first-line"},
 		{"Integer", 12345678, "pin 12345678", "pin <sensitive>"},
 		{"LargeFloat", float64(12345678), "pin 12345678", "pin <sensitive>"},
 		{"Boolean", true, "true", "true"},

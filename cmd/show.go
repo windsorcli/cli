@@ -324,7 +324,7 @@ func getBlueprint(cmd *cobra.Command) (*project.Project, *blueprintv1alpha1.Blue
 // sensitiveRedactor returns a redactor for the sensitive values of the context and of the composed
 // config scope. Call it after composition, because a facet can set a sensitive value.
 func sensitiveRedactor(proj *project.Project) *config.SensitiveRedactor {
-	return config.NewContextRedactor(proj.Runtime.ConfigHandler, proj.Composer.BlueprintHandler.GetConfigScope())
+	return config.NewContextRedactor(proj.Runtime.ConfigHandler, proj.Runtime.Evaluator, proj.Composer.BlueprintHandler.GetConfigScope())
 }
 
 // outputResource serializes the provided resource to YAML or JSON and writes it to stdout.

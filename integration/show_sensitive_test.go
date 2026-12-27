@@ -53,6 +53,50 @@ func TestSensitiveValues_HiddenInOutput(t *testing.T) {
 	}
 }
 
+func TestSensitiveValues_HiddenAfterEvaluation(t *testing.T) {
+	t.Parallel()
+	commands := [][]string{
+		{"show", "blueprint"},
+		{"show", "blueprint", "--json"},
+		{"explain", "terraform.cluster.inputs.password"},
+		{"explain", "terraform.cluster.inputs.url"},
+		{"explain", "kustomize.app.substitutions.basic_auth"},
+	}
+	setup := func(t *testing.T, values string) (string, []string) {
+		t.Helper()
+		dir, env := helpers.PrepareFixture(t, "show-sensitive")
+		appendToFile(t, filepath.Join(dir, "contexts", "default", "values.yaml"), values)
+		return dir, append(env, "WINDSOR_CONTEXT=default", "INVENTED_PASSWORD=invented-env-password")
+	}
+
+	t.Run("Expression", func(t *testing.T) {
+		t.Parallel()
+		dir, env := setup(t, "registry:\n  password: ${env(\"INVENTED_PASSWORD\")}\n")
+		for _, args := range commands {
+			assertHidden(t, dir, args, env, "invented-env-password",
+				base64.StdEncoding.EncodeToString([]byte("invented-user:invented-env-password")))
+		}
+	})
+
+	t.Run("ValueWithLines", func(t *testing.T) {
+		t.Parallel()
+		dir, env := setup(t, "registry:\n  password: |\n    invented-first-line\n    invented-second-line\n")
+		for _, args := range commands {
+			assertHidden(t, dir, args, env, "invented-first-line", "invented-second-line")
+		}
+	})
+
+	t.Run("ExpressionInAnError", func(t *testing.T) {
+		t.Parallel()
+		dir, env := setup(t, "registry:\n  password: ${env(\"INVENTED_PASSWORD\")}\n")
+		replaceInFile(t, filepath.Join(dir, "contexts", "_template", "facets", "app.yaml"), "${registry.pin}", "${int(registry_auth.password)}")
+		_, stderr, _ := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+		if !strings.Contains(string(stderr), "<sensitive>") || strings.Contains(string(stderr), "invented-env-password") {
+			t.Errorf("expected a redacted error, got:\n%s", stderr)
+		}
+	})
+}
+
 func TestSensitiveValues_HiddenInErrors(t *testing.T) {
 	t.Parallel()
 
@@ -92,6 +136,23 @@ func TestSensitiveValues_HiddenInErrors(t *testing.T) {
 // =============================================================================
 // Test Helpers
 // =============================================================================
+
+// assertHidden runs a command that succeeds, and fails the test when its output has no marker or contains a secret.
+func assertHidden(t *testing.T, dir string, args, env []string, secrets ...string) {
+	t.Helper()
+	stdout, stderr, err := helpers.RunCLI(dir, args, env)
+	if err != nil {
+		t.Fatalf("windsor %s: %v\nstderr: %s", strings.Join(args, " "), err, stderr)
+	}
+	if !strings.Contains(string(stdout), "sensitive") {
+		t.Errorf("windsor %s: expected the marker, got:\n%s", strings.Join(args, " "), stdout)
+	}
+	for _, secret := range secrets {
+		if strings.Contains(string(stdout)+string(stderr), secret) {
+			t.Errorf("windsor %s: %q leaked:\n%s%s", strings.Join(args, " "), secret, stdout, stderr)
+		}
+	}
+}
 
 // assertNoSensitiveValue fails the test when output contains a secret of the show-sensitive fixture, also in base64.
 func assertNoSensitiveValue(t *testing.T, output string) {
