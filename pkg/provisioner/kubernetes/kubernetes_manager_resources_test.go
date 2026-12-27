@@ -442,7 +442,7 @@ func TestBaseKubernetesManager_ApplySecret(t *testing.T) {
 			return obj, nil
 		}
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
-			return nil, fmt.Errorf("not found")
+			return nil, notFound(gvr, name)
 		}
 		return kubernetesClient, &applied
 	}
@@ -887,6 +887,16 @@ func TestBaseKubernetesManager_PruneSecrets(t *testing.T) {
 func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	const secretName = "alertmanager-slack"
 	const annotationKey = "checksum.windsorcli.dev/" + secretName
+	const wantChecksum = "34eb4557b9c2764d7817417000a6f43e1cc91798c3ab91c530f5380ecb72f65a"
+
+	// keyedSecret returns a placed Secret that has the checksum key "test-key".
+	keyedSecret := func(gvr schema.GroupVersionResource, ns, name string) (*unstructured.Unstructured, error) {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Secret",
+			"metadata":   map[string]any{"name": name, "namespace": ns, "annotations": map[string]any{"windsorcli.dev/checksum-key": "test-key"}},
+		}}, nil
+	}
 
 	// workload builds an apps/v1 workload with the given pod spec and pod-template annotations.
 	workload := func(kind, name string, podSpec map[string]any, annotations map[string]any) unstructured.Unstructured {
@@ -919,6 +929,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		t.Helper()
 		mocks := setupKubernetesMocks(t)
 		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.GetResourceFunc = keyedSecret
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
 			return &unstructured.UnstructuredList{Items: lists[gvr.Resource]}, nil
 		}
@@ -965,7 +976,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		// When workloads are rolled for the secret
 		err := manager.RollWorkloadsForSecret(context.Background(), "system-telemetry", secretName, "digest-1")
 
-		// Then each referencing workload gets the digest annotation and the bystander is not patched
+		// Then each referencing workload gets the checksum annotation and the bystander is not patched
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
@@ -975,8 +986,8 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 				t.Errorf("Expected %s to be rolled", key)
 				continue
 			}
-			if !strings.Contains(p, annotationKey) || !strings.Contains(p, "digest-1") {
-				t.Errorf("Expected patch of %s to carry the digest annotation, got %s", key, p)
+			if !strings.Contains(p, annotationKey) || !strings.Contains(p, wantChecksum) {
+				t.Errorf("Expected patch of %s to carry the checksum annotation, got %s", key, p)
 			}
 		}
 		if _, ok := (*patched)["deployments/bystander"]; ok {
@@ -985,9 +996,9 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 	})
 
 	t.Run("IdempotentWhenDigestUnchanged", func(t *testing.T) {
-		// Given a referencing workload that already has the current digest
+		// Given a referencing workload that already has the checksum of the digest
 		manager, patched := setup(t, map[string][]unstructured.Unstructured{
-			"deployments": {workload("Deployment", "env-consumer", envRef, map[string]any{annotationKey: "digest-1"})},
+			"deployments": {workload("Deployment", "env-consumer", envRef, map[string]any{annotationKey: wantChecksum})},
 		})
 
 		// When workloads are rolled with the same digest
@@ -1058,6 +1069,7 @@ func TestBaseKubernetesManager_RollWorkloadsForSecret(t *testing.T) {
 		// Given a client whose workload list fails
 		mocks := setupKubernetesMocks(t)
 		kubernetesClient := client.NewMockKubernetesClient()
+		kubernetesClient.GetResourceFunc = keyedSecret
 		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, ns string) (*unstructured.UnstructuredList, error) {
 			return nil, fmt.Errorf("api down")
 		}
