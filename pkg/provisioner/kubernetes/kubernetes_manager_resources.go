@@ -7,6 +7,8 @@ package kubernetes
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -28,8 +30,11 @@ import (
 // Constants
 // =============================================================================
 
-// secretChecksumAnnotationPrefix starts the pod-template annotation that holds the digest of one consumed Secret.
+// secretChecksumAnnotationPrefix starts the pod-template annotation that holds the keyed checksum of one consumed Secret.
 const secretChecksumAnnotationPrefix = "checksum.windsorcli.dev/"
+
+// secretChecksumKeyAnnotation holds the random checksum key of a Secret that the CLI placed. Only ApplySecret sets it.
+const secretChecksumKeyAnnotation = "windsorcli.dev/checksum-key" // #nosec G101 -- annotation key, not a credential
 
 // secretOwnerLabel names the Kustomization of a Secret that the CLI placed. Only ApplySecret sets it.
 const secretOwnerLabel = "windsorcli.dev/secret-owner" // #nosec G101 -- label key, not a credential
@@ -96,8 +101,8 @@ func (k *BaseKubernetesManager) ApplyConfigMap(name, namespace string, data map[
 // A non-empty secretType sets the Secret type and keeps stringData unchanged. An empty secretType gets the
 // type from the data: docker-username and docker-password, or a .dockerconfigjson key, give a
 // dockerconfigjson Secret; other data gives an Opaque one. Kubernetes rejects a change of Secret.type, so
-// it deletes a Secret of another type first. It sets the context labels and a secret-owner label that
-// names owner, for PruneSecrets.
+// it deletes a Secret of another type first. It sets the ownership labels for PruneSecrets, and keeps or
+// creates the checksum key for RollWorkloadsForSecret. It writes nothing when it cannot read the Secret.
 func (k *BaseKubernetesManager) ApplySecret(name, namespace, secretType string, stringData map[string]string, owner string) error {
 	resolvedData := stringData
 	if secretType == "" {
@@ -135,6 +140,15 @@ func (k *BaseKubernetesManager) ApplySecret(name, namespace, secretType string, 
 	}
 
 	existing, err := k.client.GetResource(gvr, namespace, name)
+	if err != nil && !isNotFoundError(err) {
+		return werror.Wrap(err, "failed to read secret %q", name)
+	}
+	checksumKey := secretChecksumKey(existing)
+	if checksumKey == "" {
+		checksumKey = rand.Text()
+	}
+	obj.SetAnnotations(map[string]string{secretChecksumKeyAnnotation: checksumKey})
+
 	if err == nil && secretTypeChanged(existing, secretType) {
 		if err := k.client.DeleteResource(gvr, namespace, name, metav1.DeleteOptions{}); err != nil {
 			return werror.Wrap(err, "failed to delete secret with changed type")
@@ -191,11 +205,23 @@ func (k *BaseKubernetesManager) PruneSecrets(desired map[string]map[string]bool)
 	return nil
 }
 
-// RollWorkloadsForSecret sets digest as a pod-template annotation on each Deployment, StatefulSet, and
-// DaemonSet in namespace that consumes secretName, so Kubernetes rolls it. A workload consumes the Secret
-// through envFrom, a secretKeyRef, or a secret volume, in any container or init container. It skips a
-// workload that already has digest. It returns an error only on an API failure, and ctx bounds the patches.
+// RollWorkloadsForSecret rolls each Deployment, StatefulSet, and DaemonSet in namespace that consumes
+// secretName through envFrom, a secretKeyRef, or a secret volume. It sets an HMAC of digest, made with the
+// checksum key on the Secret, as a pod-template annotation. It never writes digest itself. It skips a
+// workload that already has that value. It returns an error on an API failure, or when the Secret has no
+// checksum key. Call ApplySecret first. ctx bounds the patches.
 func (k *BaseKubernetesManager) RollWorkloadsForSecret(ctx context.Context, namespace, secretName, digest string) error {
+	secretsGVR := schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+	secret, err := k.client.GetResource(secretsGVR, namespace, secretName)
+	if err != nil {
+		return werror.Wrap(err, "reading the checksum key of secret %q", secretName)
+	}
+	key := secretChecksumKey(secret)
+	if key == "" {
+		return werror.New(fmt.Sprintf("Secret %s/%s has no %s annotation.", namespace, secretName, secretChecksumKeyAnnotation),
+			"Run the command again to place the secret.", nil)
+	}
+	checksum := keyedChecksum(key, digest)
 	annotationKey := secretChecksumAnnotationKey(secretName)
 	for _, resource := range []string{"deployments", "statefulsets", "daemonsets"} {
 		gvr := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: resource}
@@ -213,14 +239,14 @@ func (k *BaseKubernetesManager) RollWorkloadsForSecret(ctx context.Context, name
 				continue
 			}
 			current, _, _ := unstructured.NestedString(obj.Object, "spec", "template", "metadata", "annotations", annotationKey)
-			if current == digest {
+			if current == checksum {
 				continue
 			}
 			patch, err := json.Marshal(map[string]any{
 				"spec": map[string]any{
 					"template": map[string]any{
 						"metadata": map[string]any{
-							"annotations": map[string]any{annotationKey: digest},
+							"annotations": map[string]any{annotationKey: checksum},
 						},
 					},
 				},
@@ -291,6 +317,21 @@ func secretChecksumAnnotationKey(secretName string) string {
 		segment = secretName[:maxNameSegment-9] + "-" + hex.EncodeToString(sum[:])[:8]
 	}
 	return secretChecksumAnnotationPrefix + segment
+}
+
+// secretChecksumKey returns the checksum key of secret, or an empty string when secret is nil or has none.
+func secretChecksumKey(secret *unstructured.Unstructured) string {
+	if secret == nil {
+		return ""
+	}
+	return secret.GetAnnotations()[secretChecksumKeyAnnotation]
+}
+
+// keyedChecksum returns the hex HMAC-SHA-256 of digest with key.
+func keyedChecksum(key, digest string) string {
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(digest))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // podSpecReferencesSecret reports whether an unstructured pod spec consumes the named Secret through any
