@@ -11,6 +11,7 @@ import (
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes/client"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -386,29 +387,28 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	})
 
 	t.Run("NoOpWhenInventoryEmpty", func(t *testing.T) {
-		// Given eligible kustomizations with no inventory
+		// Given eligible kustomizations with no inventory and a LoadBalancer Service of a Gateway
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
 			return nil, fmt.Errorf("%s %q not found", gvr.Resource, name)
 		}
-		listed := false
-		kubernetesClient.ListResourcesFunc = func(gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
-			if gvr.Resource == "services" {
-				listed = true
-			}
-			return &unstructured.UnstructuredList{}, nil
+		kubernetesClient.ListResourcesFunc = listing(lbService("system-gateway", "cilium-gateway-external", &gatewayOwner))
+		var deleted []string
+		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
+			deleted = append(deleted, gvr.Resource+"/"+name)
+			return nil
 		}
 		manager := setup(t, kubernetesClient)
 
 		// When the blueprint is deleted
 		err := destroy(manager, eligible)
 
-		// Then remediation does not list Services
+		// Then remediation deletes nothing
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		if listed {
-			t.Error("Expected no service scan when the eligible inventory is empty")
+		if len(deleted) > 0 {
+			t.Errorf("Expected no delete when the eligible inventory is empty, got %v", deleted)
 		}
 	})
 
@@ -654,13 +654,19 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 		}
 	})
 
+	// contextID is the context id of each manager that newManager returns.
+	contextID := "test-context-id"
+
 	// recreatedLoadBalancer simulates a Gateway Service that appears when Flux resumes gateway-resources.
 	// The Service stays for livePolls service lists after the Kustomization is deleted. events records each step.
 	recreatedLoadBalancer := func(livePolls int, events *[]string) *client.MockKubernetesClient {
 		kubernetesClient := client.NewMockKubernetesClient()
 		gone := map[string]bool{}
-		resumed, released := false, false
+		resumed, released, marked := false, false, false
 		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			if gvr == servicesGVR {
+				marked = strings.Contains(string(data), "windsorcli.dev/pending-release")
+			}
 			if name == "gateway-resources" && strings.Contains(string(data), `"suspend":false`) {
 				resumed = true
 			}
@@ -684,7 +690,10 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 			if gvr != servicesGVR || !resumed || released {
 				return &unstructured.UnstructuredList{}, nil
 			}
+			svc := lbService("system-gateway", "cilium-gateway-external", &gatewayOwner)
 			if gone["gateway-resources"] {
+				now := metav1.Now()
+				svc.SetDeletionTimestamp(&now)
 				if livePolls == 0 {
 					released = true
 					*events = append(*events, "service released")
@@ -692,7 +701,10 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 				}
 				livePolls--
 			}
-			return &unstructured.UnstructuredList{Items: []unstructured.Unstructured{lbService("system-gateway", "cilium-gateway-external", &gatewayOwner)}}, nil
+			if marked {
+				svc.SetAnnotations(map[string]string{"windsorcli.dev/pending-release": contextID})
+			}
+			return &unstructured.UnstructuredList{Items: []unstructured.Unstructured{svc}}, nil
 		}
 		kubernetesClient.ResourceForFunc = func(gvk schema.GroupVersionKind) (schema.GroupVersionResource, error) {
 			if gvk.Kind == "Namespace" {
@@ -707,7 +719,14 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 	}
 	newManager := func(t *testing.T, kubernetesClient *client.MockKubernetesClient) *kubernetes.BaseKubernetesManager {
 		t.Helper()
-		manager := kubernetes.NewKubernetesManager(kubernetesClient, setupKubernetesMocks(t).ConfigHandler)
+		configHandler := config.NewMockConfigHandler()
+		configHandler.GetStringFunc = func(key string, defaultValue ...string) string {
+			if key == "id" {
+				return contextID
+			}
+			return ""
+		}
+		manager := kubernetes.NewKubernetesManager(kubernetesClient, configHandler)
 		manager.Timing.KustomizationWaitPollInterval = 5 * time.Millisecond
 		manager.Timing.KustomizationReconcileTimeout = 100 * time.Millisecond
 		manager.Timing.KustomizationReconcileSleep = 5 * time.Millisecond
@@ -808,6 +827,146 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 		}
 		if !slices.Equal(events, []string{"delete gateway-resources", "delete lb-install"}) {
 			t.Errorf("Expected both kustomizations deleted, got %v", events)
+		}
+	})
+
+	t.Run("RetryKeepsControllerUntilPendingLoadBalancerReleases", func(t *testing.T) {
+		// Given a first destroy that timed out on a recreated Service
+		var events []string
+		manager := newManager(t, recreatedLoadBalancer(60, &events))
+		if err := destroy(manager, gatewayAfterController); err == nil {
+			t.Fatal("Expected the first destroy to time out")
+		}
+		manager.Timing.LoadBalancerTeardownTimeout = 5 * time.Second
+
+		// When the blueprint is deleted again
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the load balancer controller is deleted only after the Service is gone
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		released, controller := slices.Index(events, "service released"), slices.Index(events, "delete lb-install")
+		if released < 0 || controller < released {
+			t.Errorf("Expected lb-install deleted after the Service release, got %v", events)
+		}
+	})
+
+	t.Run("RetryAbortsWhilePendingLoadBalancerRemains", func(t *testing.T) {
+		// Given a first destroy that timed out on a Service that never releases
+		var events []string
+		manager := newManager(t, recreatedLoadBalancer(1_000_000, &events))
+		if err := destroy(manager, gatewayAfterController); err == nil {
+			t.Fatal("Expected the first destroy to time out")
+		}
+
+		// When the blueprint is deleted again
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the destroy aborts and the load balancer controller stays
+		if err == nil || !strings.Contains(err.Error(), "destroy aborted") {
+			t.Errorf("Expected the destroy to abort, got %v", err)
+		}
+		if slices.Contains(events, "delete lb-install") {
+			t.Errorf("Expected lb-install to stay, got %v", events)
+		}
+	})
+
+	t.Run("IgnoresMarkedLoadBalancerThatIsNotTerminating", func(t *testing.T) {
+		// Given a marked Service that a new Gateway adopted
+		kubernetesClient := client.NewMockKubernetesClient()
+		svc := lbService("system-gateway", "cilium-gateway-external", &gatewayOwner)
+		svc.SetAnnotations(map[string]string{"windsorcli.dev/pending-release": contextID})
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("%s %q not found", gvr.Resource, name)
+		}
+		kubernetesClient.ListResourcesFunc = listing(svc)
+		manager := newManager(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, eligible)
+
+		// Then the destroy does not wait for the Service
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+	})
+
+	t.Run("MarksLoadBalancerWhenKustomizationDeleteFails", func(t *testing.T) {
+		// Given a Kustomization that stays after its delete while its Service releases
+		var events []string
+		kubernetesClient := recreatedLoadBalancer(1_000_000, &events)
+		get, patch := kubernetesClient.GetResourceFunc, kubernetesClient.PatchResourceFunc
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			if name == "gateway-resources" {
+				return kustomizationWithInventory(gatewayInventoryID), nil
+			}
+			return get(gvr, namespace, name)
+		}
+		marked := false
+		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			if gvr == servicesGVR && strings.Contains(string(data), contextID) {
+				marked = true
+			}
+			return patch(ctx, gvr, namespace, name, pt, data, opts)
+		}
+		manager := newManager(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the delete fails and the Service has the mark
+		if err == nil {
+			t.Fatal("Expected the Kustomization delete to fail")
+		}
+		if !marked {
+			t.Error("Expected the Service to be marked for the retry")
+		}
+	})
+
+	t.Run("KeepsWaitingWhenServiceCannotBeMarked", func(t *testing.T) {
+		// Given a Service that rejects each annotation patch
+		var events []string
+		kubernetesClient := recreatedLoadBalancer(10, &events)
+		patch := kubernetesClient.PatchResourceFunc
+		kubernetesClient.PatchResourceFunc = func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions) (*unstructured.Unstructured, error) {
+			if gvr == servicesGVR {
+				return nil, fmt.Errorf("services is forbidden")
+			}
+			return patch(ctx, gvr, namespace, name, pt, data, opts)
+		}
+		manager := newManager(t, kubernetesClient)
+		manager.Timing.LoadBalancerTeardownTimeout = 5 * time.Second
+
+		// When the blueprint is deleted
+		err := destroy(manager, gatewayAfterController)
+
+		// Then the destroy still waits for the Service before it deletes the controller
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !slices.Equal(events, []string{"delete gateway-resources", "service released", "delete lb-install"}) {
+			t.Errorf("Expected an ordered destroy, got %v", events)
+		}
+	})
+
+	t.Run("IgnoresPendingLoadBalancerOfAnotherContext", func(t *testing.T) {
+		// Given a Service that a destroy of another context marked
+		kubernetesClient := client.NewMockKubernetesClient()
+		svc := lbService("other", "other-lb", nil)
+		svc.SetAnnotations(map[string]string{"windsorcli.dev/pending-release": "other-context-id"})
+		now := metav1.Now()
+		svc.SetDeletionTimestamp(&now)
+		kubernetesClient.GetResourceFunc = inventoryOnly()
+		kubernetesClient.ListResourcesFunc = listing(svc)
+		manager := setup(t, kubernetesClient)
+
+		// When the blueprint is deleted
+		err := destroy(manager, eligible)
+
+		// Then the destroy does not wait for the Service
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
 		}
 	})
 }

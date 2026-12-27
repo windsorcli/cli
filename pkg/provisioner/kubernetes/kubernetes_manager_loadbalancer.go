@@ -18,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // =============================================================================
@@ -35,6 +36,10 @@ const (
 	gatewayAPIGroup      = "gateway.networking.k8s.io"
 	gatewayClassResource = "gatewayclasses"
 )
+
+// pendingReleaseAnnotation marks a LoadBalancer Service that a destroy waits for. The value is the context id.
+// The mark lets a later destroy wait for the Service after its Kustomization is gone.
+const pendingReleaseAnnotation = "windsorcli.dev/pending-release"
 
 // =============================================================================
 // Types
@@ -66,20 +71,13 @@ func (k *BaseKubernetesManager) remediateLoadBalancerOwners(eligible []blueprint
 		return nil
 	}
 
-	services, err := k.client.ListResources(servicesGVR, "")
+	services, err := k.loadBalancerServices()
 	if err != nil {
-		return werror.Wrap(err, "error listing services for load balancer remediation")
-	}
-	if services == nil {
-		return nil
+		return err
 	}
 
 	handled := make(map[string]bool)
-	for i := range services.Items {
-		svc := &services.Items[i]
-		if !isLoadBalancerService(svc) {
-			continue
-		}
+	for _, svc := range services {
 		target, found, err := k.ownedRootForService(svc, owned)
 		if err != nil {
 			return err
@@ -106,30 +104,62 @@ func (k *BaseKubernetesManager) remediateLoadBalancerOwners(eligible []blueprint
 // The resume before the delete lets Flux create a Gateway again after remediateLoadBalancerOwners removed it.
 // The controller of that Gateway then creates a new LoadBalancer Service, and Flux does not wait for it.
 // Thus, this method waits for each LoadBalancer Service that the inventory owns before it returns.
+// When the delete fails, it marks those Services, because Flux can finish the delete before a retry.
 func (k *BaseKubernetesManager) deleteKustomizationAndLoadBalancers(ctx context.Context, kustomization blueprintv1alpha1.Kustomization, namespace string, expectWaitForTermination *bool) error {
 	owned, _, err := k.ownedInventorySet([]blueprintv1alpha1.Kustomization{kustomization}, namespace)
 	if err != nil {
 		return werror.Wrap(err, "error reading the inventory of kustomization %s/%s", namespace, kustomization.Name)
 	}
 	if err := k.deleteKustomization(ctx, kustomization.Name, namespace, expectWaitForTermination, kustomizationDeleteTimeout(kustomization), true); err != nil {
+		if releasing, listErr := k.releasingLoadBalancers(owned); listErr == nil {
+			k.markPendingReleases(ctx, releasing)
+		}
 		return err
 	}
 	return k.waitForOwnedLoadBalancers(ctx, owned)
 }
 
 // waitForOwnedLoadBalancers waits until no LoadBalancer Service has a deleted owner in owned.
-// It ignores a Service that is itself in owned, because Flux waits for that Service.
-// It tolerates KustomizationWaitMaxReadFailures consecutive read errors.
-// After LoadBalancerTeardownTimeout, it returns an error that names the Service.
+// It marks each such Service, so a retry of the destroy waits for it too. A failed mark does not stop the wait.
 func (k *BaseKubernetesManager) waitForOwnedLoadBalancers(ctx context.Context, owned map[string]bool) error {
 	if len(owned) == 0 {
 		return nil
 	}
+	warned := false
+	return k.waitForLoadBalancerRelease(ctx, func() ([]*unstructured.Unstructured, error) {
+		releasing, err := k.releasingLoadBalancers(owned)
+		if err != nil {
+			return nil, err
+		}
+		if !warned {
+			warned = !k.markPendingReleases(ctx, releasing)
+		}
+		return releasing, nil
+	})
+}
+
+// waitForPendingLoadBalancers waits for each Service that an earlier destroy of this context marked.
+// The Kustomization of such a Service is gone, so no inventory leads to the Service.
+// The caller MUST call it before it deletes a load balancer controller.
+func (k *BaseKubernetesManager) waitForPendingLoadBalancers(ctx context.Context) (err error) {
+	pending, err := k.pendingLoadBalancers()
+	if err == nil && len(pending) == 0 {
+		return nil
+	}
+	ctx, end := presenter.Begin(ctx, "kustomize:pending-load-balancers", "Waiting for load balancers from an earlier destroy")
+	defer func() { end(err) }()
+	return k.waitForLoadBalancerRelease(ctx, k.pendingLoadBalancers)
+}
+
+// waitForLoadBalancerRelease polls find until it returns no Service.
+// It tolerates KustomizationWaitMaxReadFailures consecutive errors from find.
+// After LoadBalancerTeardownTimeout, it returns an error that names the first Service.
+func (k *BaseKubernetesManager) waitForLoadBalancerRelease(ctx context.Context, find func() ([]*unstructured.Unstructured, error)) error {
 	deadline := k.Shims.TimeNow().Add(k.Timing.LoadBalancerTeardownTimeout)
 	readFailures := 0
 	for {
-		svc, err := k.firstReleasingLoadBalancer(owned)
-		if err == nil && svc == nil {
+		services, err := find()
+		if err == nil && len(services) == 0 {
 			return nil
 		}
 		if err != nil {
@@ -139,9 +169,10 @@ func (k *BaseKubernetesManager) waitForOwnedLoadBalancers(ctx context.Context, o
 			}
 		} else {
 			readFailures = 0
+			svc := services[0]
 			if !k.Shims.TimeNow().Before(deadline) {
 				return werror.New(fmt.Sprintf("load balancer service %s/%s is still present after its owner was deleted", svc.GetNamespace(), svc.GetName()),
-					fmt.Sprintf("Inspect it with `kubectl get svc %s -n %s -o yaml`. Make sure that it is gone before you retry, because a retry does not wait for it.", svc.GetName(), svc.GetNamespace()), nil)
+					fmt.Sprintf("Inspect it with `kubectl get svc %s -n %s -o yaml`, then retry.", svc.GetName(), svc.GetNamespace()), nil)
 			}
 			presenter.Progress(ctx, fmt.Sprintf("waiting for load balancer service %s/%s to delete", svc.GetNamespace(), svc.GetName()))
 		}
@@ -149,22 +180,56 @@ func (k *BaseKubernetesManager) waitForOwnedLoadBalancers(ctx context.Context, o
 	}
 }
 
-// firstReleasingLoadBalancer returns the first LoadBalancer Service whose owner in owned is gone or terminating.
-// It returns nil when there is none, and it does not return a Service that is itself in owned.
-// It ignores a Service with a live owner, because Flux can keep that owner on purpose.
-func (k *BaseKubernetesManager) firstReleasingLoadBalancer(owned map[string]bool) (*unstructured.Unstructured, error) {
-	services, err := k.client.ListResources(servicesGVR, "")
-	if err != nil {
-		return nil, werror.Wrap(err, "error listing services")
-	}
-	if services == nil {
-		return nil, nil
-	}
-	for i := range services.Items {
-		svc := &services.Items[i]
-		if !isLoadBalancerService(svc) {
+// markPendingReleases sets pendingReleaseAnnotation on each Service that does not have it.
+// It warns about each Service that it cannot mark, and returns false when there is one.
+func (k *BaseKubernetesManager) markPendingReleases(ctx context.Context, services []*unstructured.Unstructured) bool {
+	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%q}}}`, pendingReleaseAnnotation, k.configHandler.GetString("id"))
+	opts := metav1.PatchOptions{FieldManager: "windsor-cli"}
+	marked := true
+	for _, svc := range services {
+		if k.hasPendingReleaseMark(svc) {
 			continue
 		}
+		if _, err := k.client.PatchResource(context.Background(), servicesGVR, svc.GetNamespace(), svc.GetName(), types.MergePatchType, patch, opts); err != nil && !isNotFoundError(err) {
+			presenter.Warn(ctx, fmt.Sprintf("could not mark load balancer service %s/%s: %v. Make sure that it is gone before you retry a failed destroy", svc.GetNamespace(), svc.GetName(), err))
+			marked = false
+		}
+	}
+	return marked
+}
+
+// hasPendingReleaseMark reports whether a destroy of this context marked svc.
+func (k *BaseKubernetesManager) hasPendingReleaseMark(svc *unstructured.Unstructured) bool {
+	value, ok := svc.GetAnnotations()[pendingReleaseAnnotation]
+	return ok && value == k.configHandler.GetString("id")
+}
+
+// pendingLoadBalancers returns each terminating LoadBalancer Service that a destroy of this context marked.
+// It ignores a marked Service that is not terminating, because a new Gateway can adopt that Service.
+func (k *BaseKubernetesManager) pendingLoadBalancers() ([]*unstructured.Unstructured, error) {
+	services, err := k.loadBalancerServices()
+	if err != nil {
+		return nil, err
+	}
+	var pending []*unstructured.Unstructured
+	for _, svc := range services {
+		if svc.GetDeletionTimestamp() != nil && k.hasPendingReleaseMark(svc) {
+			pending = append(pending, svc)
+		}
+	}
+	return pending, nil
+}
+
+// releasingLoadBalancers returns each LoadBalancer Service whose owner in owned is gone or terminating.
+// It does not return a Service that is itself in owned, because Flux waits for that Service.
+// It ignores a Service with a live owner, because Flux can keep that owner on purpose.
+func (k *BaseKubernetesManager) releasingLoadBalancers(owned map[string]bool) ([]*unstructured.Unstructured, error) {
+	services, err := k.loadBalancerServices()
+	if err != nil {
+		return nil, err
+	}
+	var releasing []*unstructured.Unstructured
+	for _, svc := range services {
 		target, found, err := k.ownedRootForService(svc, owned)
 		if err != nil {
 			return nil, err
@@ -179,9 +244,27 @@ func (k *BaseKubernetesManager) firstReleasingLoadBalancer(owned map[string]bool
 		if err == nil && owner != nil && owner.GetDeletionTimestamp() == nil {
 			continue
 		}
-		return svc, nil
+		releasing = append(releasing, svc)
 	}
-	return nil, nil
+	return releasing, nil
+}
+
+// loadBalancerServices returns each Service of type LoadBalancer in the cluster.
+func (k *BaseKubernetesManager) loadBalancerServices() ([]*unstructured.Unstructured, error) {
+	services, err := k.client.ListResources(servicesGVR, "")
+	if err != nil {
+		return nil, werror.Wrap(err, "error listing services")
+	}
+	if services == nil {
+		return nil, nil
+	}
+	var loadBalancers []*unstructured.Unstructured
+	for i := range services.Items {
+		if svc := &services.Items[i]; isLoadBalancerService(svc) {
+			loadBalancers = append(loadBalancers, svc)
+		}
+	}
+	return loadBalancers, nil
 }
 
 // ownedInventorySet returns the set of resources managed by the eligible kustomizations, keyed by
