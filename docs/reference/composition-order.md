@@ -26,8 +26,14 @@ give itself a low ordinal to compose ahead of the source it extends.
              contributes is stamped with its source name ("" for the
              blueprint you are composing).
 
-3. Merge     The per-source blueprints merge in the order the sources:
-             list declares, and your own blueprint merges last.
+3. Merge     With a context blueprint.yaml, the per-source blueprints
+             merge in the order of its sources: list. A source that
+             only another source names merges just before that one.
+             The local template merges after the listed sources.
+             Without a context blueprint.yaml, initializer blueprints
+             merge first, then the other sources, each group in
+             dependency order, then by source name. Your own blueprint
+             merges last.
              Same-named components merge rather than duplicate.
 
 4. Order     Components sort topologically on dependsOn, then cluster by
