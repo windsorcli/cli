@@ -63,6 +63,7 @@ type KubernetesManager interface {
 	DeleteBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	PruneBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	ListPrunableKustomizations(blueprint *blueprintv1alpha1.Blueprint, namespace string) ([]string, error)
+	SyncManifests(ctx context.Context, manifests []*unstructured.Unstructured, fieldManager string, outputFunc func(string)) error
 	ApplyVersionMarker(namespace string, marker VersionMarker) error
 	GetVersionMarker(namespace string) (VersionMarker, bool, error)
 }

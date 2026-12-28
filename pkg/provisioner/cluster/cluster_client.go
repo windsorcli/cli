@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"github.com/windsorcli/cli/pkg/constants"
 )
 
@@ -53,6 +55,10 @@ type ClusterClient interface {
 	// GetNodeVersion returns the Talos version a node is running, without the leading "v".
 	// It returns an error when the node cannot be reached or reports no version.
 	GetNodeVersion(ctx context.Context, nodeAddress string) (string, error)
+
+	// BootstrapManifests returns the Kubernetes objects that a control-plane node renders for
+	// the cluster to create at bootstrap. A worker node renders none.
+	BootstrapManifests(ctx context.Context, nodeAddress string) ([]*unstructured.Unstructured, error)
 
 	// Close closes any open connections.
 	Close()
@@ -113,6 +119,11 @@ func (c *BaseClusterClient) IsControlPlaneNode(ctx context.Context, nodeAddress 
 // Provider-specific implementations should override this.
 func (c *BaseClusterClient) GetNodeVersion(ctx context.Context, nodeAddress string) (string, error) {
 	return "", fmt.Errorf("GetNodeVersion not implemented")
+}
+
+// BootstrapManifests is a stub that returns a not-implemented error.
+func (c *BaseClusterClient) BootstrapManifests(ctx context.Context, nodeAddress string) ([]*unstructured.Unstructured, error) {
+	return nil, fmt.Errorf("BootstrapManifests not implemented")
 }
 
 // UpgradeNodes is a stub that returns an error indicating the method is not implemented.

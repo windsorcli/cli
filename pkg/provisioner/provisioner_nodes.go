@@ -1,5 +1,5 @@
 // The node methods of the Provisioner upgrade cluster nodes and check their health.
-// It provides UpgradeNode, UpgradeNodes, and CheckNodeHealth, and the NodeHealthCheckOptions type.
+// It provides UpgradeNode, UpgradeNodes, SyncBootstrapManifests, CheckNodeHealth, and the NodeHealthCheckOptions type.
 // UpgradeNode also deletes the stale Kubernetes Node object of a node that restarted under a new name.
 
 package provisioner
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"github.com/windsorcli/cli/internal/werror"
 )
 
@@ -61,6 +62,27 @@ func (i *Provisioner) UpgradeNode(ctx context.Context, node string, image string
 	}
 
 	return i.rollNode(ctx, node, image, offlineTimeout, powercycle, outputFunc)
+}
+
+// SyncBootstrapManifests applies the bootstrap manifests that the control-plane node renders to the
+// cluster, because Talos creates these objects but does not update them. It applies as the Talos field
+// manager. outputFunc receives status messages. Returns an error if the node renders no manifests,
+// as a worker does, or if the apply or rollout does not finish before the context deadline.
+func (i *Provisioner) SyncBootstrapManifests(ctx context.Context, node string, outputFunc func(string)) error {
+	if err := i.ensureClusterClient(); err != nil {
+		return err
+	}
+	defer i.ClusterClient.Close()
+
+	manifests, err := i.ClusterClient.BootstrapManifests(ctx, node)
+	if err != nil {
+		return werror.Wrap(err, "failed to read the bootstrap manifests of node %s", node)
+	}
+	if len(manifests) == 0 {
+		return werror.New(fmt.Sprintf("node %s has no bootstrap manifests", node), "Set --node to the address of a control-plane node.", nil)
+	}
+
+	return i.KubernetesManager.SyncManifests(ctx, manifests, constants.KubernetesFieldManagerName, outputFunc)
 }
 
 // UpgradeNodes upgrades the named cluster nodes to image, one at a time. It reads the role of each

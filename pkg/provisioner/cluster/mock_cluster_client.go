@@ -8,6 +8,8 @@ package cluster
 import (
 	"context"
 	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // =============================================================================
@@ -26,6 +28,7 @@ type MockClusterClient struct {
 	CheckEtcdHealthFunc             func(ctx context.Context, nodeAddress string, expectedMembers int) (int, error)
 	WaitForEtcdHealthyFunc          func(ctx context.Context, nodeAddress string, expectedMembers int, outputFunc func(string)) error
 	GetNodeVersionFunc              func(ctx context.Context, nodeAddress string) (string, error)
+	BootstrapManifestsFunc          func(ctx context.Context, nodeAddress string) ([]*unstructured.Unstructured, error)
 	CloseFunc                       func()
 }
 
@@ -112,6 +115,14 @@ func (m *MockClusterClient) GetNodeVersion(ctx context.Context, nodeAddress stri
 		return m.GetNodeVersionFunc(ctx, nodeAddress)
 	}
 	return "", nil
+}
+
+// BootstrapManifests calls BootstrapManifestsFunc when set. Otherwise it returns nil and nil.
+func (m *MockClusterClient) BootstrapManifests(ctx context.Context, nodeAddress string) ([]*unstructured.Unstructured, error) {
+	if m.BootstrapManifestsFunc != nil {
+		return m.BootstrapManifestsFunc(ctx, nodeAddress)
+	}
+	return nil, nil
 }
 
 // Close calls the mock CloseFunc if set

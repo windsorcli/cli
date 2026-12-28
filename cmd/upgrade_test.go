@@ -1941,3 +1941,86 @@ func TestUpgradeClusterCmd_RejectsInvalidRebootModeBeforeConfig(t *testing.T) {
 		t.Error("Expected guard to fail before LoadConfig is reachable, matching upgrade node's ordering")
 	}
 }
+
+func TestUpgradeBootstrapManifestsCmd(t *testing.T) {
+	t.Cleanup(func() { cliCmd.RootCmd().SetContext(stdcontext.Background()) })
+
+	execute := func(t *testing.T, mocks *Mocks, args ...string) error {
+		t.Helper()
+		stdout, stderr := captureOutput(t)
+		cliCmd.RootCmd().SetOut(stdout)
+		cliCmd.RootCmd().SetErr(stderr)
+		ctx := stdcontext.Background()
+		if mocks != nil {
+			ctx = stdcontext.WithValue(ctx, cliCmd.RuntimeOverridesKey, mocks.Runtime)
+		}
+		cliCmd.RootCmd().SetContext(ctx)
+		cliCmd.RootCmd().SetArgs(append([]string{"upgrade", "bootstrap-manifests"}, args...))
+		return cliCmd.Execute()
+	}
+
+	loadedConfig := func(loaded bool) *config.MockConfigHandler {
+		handler := config.NewMockConfigHandler()
+		handler.LoadConfigFunc = func() error { return nil }
+		handler.IsLoadedFunc = func() bool { return loaded }
+		handler.GetStringFunc = func(key string, defaultValue ...string) string {
+			if key == "cluster.driver" {
+				return "talos"
+			}
+			return ""
+		}
+		return handler
+	}
+
+	t.Run("RequiresTheNodeFlag", func(t *testing.T) {
+		// Given no --node flag
+		// When the command runs
+		err := execute(t, nil)
+
+		// Then it fails
+		if err == nil {
+			t.Error("Expected an error for the missing --node flag")
+		}
+	})
+
+	t.Run("RejectsAnUntrustedDirectory", func(t *testing.T) {
+		// Given a directory that is not trusted
+		mocks := setupMocks(t)
+		mocks.Shell.CheckTrustedDirectoryFunc = func() error { return stdcontext.DeadlineExceeded }
+
+		// When the command runs
+		err := execute(t, mocks, "--node", "10.0.0.1")
+
+		// Then the error names the fix
+		if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "windsor init") {
+			t.Errorf("Expected a remediation that names windsor init, got %v", err)
+		}
+	})
+
+	t.Run("RejectsAContextThatIsNotLoaded", func(t *testing.T) {
+		// Given no loaded configuration
+		mocks := setupMocks(t, &SetupOptions{ConfigHandler: loadedConfig(false)})
+
+		// When the command runs
+		err := execute(t, mocks, "--node", "10.0.0.1")
+
+		// Then the error names the fix
+		if we := werror.Find(err); we == nil || !strings.Contains(we.Remediation, "windsor init") {
+			t.Errorf("Expected a remediation that names windsor init, got %v", err)
+		}
+	})
+
+	t.Run("ReportsASyncFailure", func(t *testing.T) {
+		// Given a Talos context without a talosconfig
+		t.Setenv("TALOSCONFIG", "")
+		mocks := setupMocks(t, &SetupOptions{ConfigHandler: loadedConfig(true)})
+
+		// When the command runs
+		err := execute(t, mocks, "--node", "10.0.0.1")
+
+		// Then the sync failure is returned
+		if err == nil || !strings.Contains(err.Error(), "bootstrap manifest sync failed") {
+			t.Errorf("Expected a sync failure, got %v", err)
+		}
+	})
+}

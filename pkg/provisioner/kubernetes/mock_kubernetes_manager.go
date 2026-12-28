@@ -10,6 +10,7 @@ import (
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // =============================================================================
@@ -27,6 +28,7 @@ type MockKubernetesManager struct {
 	ApplyOwnedConfigMapFunc             func(name, namespace string, data map[string]string, owner string) error
 	PruneConfigMapsFunc                 func(desired map[string]map[string]bool) error
 	RollWorkloadsForConfigMapFunc       func(ctx context.Context, namespace, configMapName, digest string) error
+	SyncManifestsFunc                   func(ctx context.Context, manifests []*unstructured.Unstructured, fieldManager string, outputFunc func(string)) error
 	ApplyVersionMarkerFunc              func(namespace string, marker VersionMarker) error
 	GetVersionMarkerFunc                func(namespace string) (VersionMarker, bool, error)
 	GetHelmReleasesForKustomizationFunc func(name, namespace string) ([]helmv2.HelmRelease, error)
@@ -133,6 +135,14 @@ func (m *MockKubernetesManager) PruneConfigMaps(desired map[string]map[string]bo
 func (m *MockKubernetesManager) RollWorkloadsForConfigMap(ctx context.Context, namespace, configMapName, digest string) error {
 	if m.RollWorkloadsForConfigMapFunc != nil {
 		return m.RollWorkloadsForConfigMapFunc(ctx, namespace, configMapName, digest)
+	}
+	return nil
+}
+
+// SyncManifests implements KubernetesManager interface
+func (m *MockKubernetesManager) SyncManifests(ctx context.Context, manifests []*unstructured.Unstructured, fieldManager string, outputFunc func(string)) error {
+	if m.SyncManifestsFunc != nil {
+		return m.SyncManifestsFunc(ctx, manifests, fieldManager, outputFunc)
 	}
 	return nil
 }
