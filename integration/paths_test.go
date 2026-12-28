@@ -255,6 +255,48 @@ func TestPaths_FacetFileHelperRefusesAFileOutsideTheProject(t *testing.T) {
 	}
 }
 
+func TestPaths_FacetFileHelperRefusesACredentialDirectory(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "paths-base")
+	facets := filepath.Join(dir, "infra", "contexts", "_template", "facets")
+	kube := filepath.Join(dir, "infra", "contexts", "other", ".kube")
+	for _, folder := range []string{facets, kube} {
+		if err := os.MkdirAll(folder, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kubeconfig := filepath.Join(kube, "config")
+	if err := os.WriteFile(kubeconfig, []byte("invented-credential\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env = append(env, "WINDSOR_CONTEXT=local")
+
+	assertRefused := func(t *testing.T, path string) {
+		t.Helper()
+		facet := "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: files\nterraform:\n  - path: \"null\"\n    inputs:\n      content: ${file(\"" + path + "\")}\n"
+		if err := os.WriteFile(filepath.Join(facets, "files.yaml"), []byte(facet), 0644); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+		if err == nil {
+			t.Fatalf("expected show blueprint to fail, got:\n%s", stdout)
+		}
+		if !strings.Contains(string(stderr), "in the credential directory .kube") {
+			t.Errorf("expected the credential directory error, got:\n%s", stderr)
+		}
+		if strings.Contains(string(stdout)+string(stderr), "invented-credential") {
+			t.Errorf("expected no credential in the output, got:\n%s\n%s", stdout, stderr)
+		}
+	}
+
+	assertRefused(t, "../../other/.kube/config")
+
+	if err := os.Symlink(kubeconfig, filepath.Join(facets, "link.txt")); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+	assertRefused(t, "link.txt")
+}
+
 func TestPaths_WindsorTestRunsTheTemplateTestsUnderBase(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "facet-requires")
