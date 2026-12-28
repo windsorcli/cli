@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/provisioner"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -61,6 +62,31 @@ func TestProvisioner_ComponentStatuses(t *testing.T) {
 		}
 		if len(got[1].Message) > 512 || !utf8.ValidString(got[1].Message) {
 			t.Errorf("message has %d bytes, valid %t", len(got[1].Message), utf8.ValidString(got[1].Message))
+		}
+	})
+
+	t.Run("HidesShortAndEncodedFacetValues", func(t *testing.T) {
+		// Given messages that hold a short facet value and the base64 form of a multi-line one
+		encoded := base64.StdEncoding.EncodeToString([]byte("line one\nline two"))
+		prov, mocks := newProvisioner(t, []kubernetes.ComponentStatus{
+			{Name: "a", Message: "pin=q7xz key " + encoded + " text line one\nline two"},
+		}, nil, nil)
+		configHandler := mocks.ConfigHandler.(*config.MockConfigHandler)
+		configHandler.GetSensitivePathsFunc = func() []string { return []string{"pin", "key"} }
+		configHandler.GetContextValuesFunc = func() (map[string]any, error) { return map[string]any{}, nil }
+		mocks.BlueprintHandler.(*blueprint.MockBlueprintHandler).GetConfigScopeFunc = func() map[string]any {
+			return map[string]any{"pin": "q7xz", "key": "line one\nline two"}
+		}
+
+		// When the statuses are read
+		got, err := prov.ComponentStatuses(context.Background(), &blueprintv1alpha1.Blueprint{})
+
+		// Then each form is hidden
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if want := "pin=<sensitive> key <sensitive> text <sensitive>"; got[0].Message != want {
+			t.Errorf("message = %q, want %q", got[0].Message, want)
 		}
 	})
 

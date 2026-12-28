@@ -5,6 +5,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -37,8 +38,8 @@ const componentSensitiveValueMinLength = 4
 // ComponentStatuses returns the status of each flux component of the blueprint, CRD layers
 // included. It only reads the cluster. It returns an error when the cluster does not answer before
 // ctx ends. Each reason and message is one line without control characters, a message is at most
-// 512 bytes. A marker replaces the sensitive values of the context and the secrets that the shell
-// holds, which include the sensitive values that facets derive.
+// 512 bytes. A marker replaces the sensitive values of the context and of the facets, and the secrets
+// that the shell holds.
 func (i *Provisioner) ComponentStatuses(ctx context.Context, bp *blueprintv1alpha1.Blueprint) ([]kubernetes.ComponentStatus, error) {
 	if bp == nil {
 		return nil, fmt.Errorf("blueprint not provided")
@@ -83,8 +84,9 @@ func (i *Provisioner) ComponentStatuses(ctx context.Context, bp *blueprintv1alph
 // Private Methods
 // =============================================================================
 
-// sensitiveForms returns each sensitive value of the context and its base64 form, longest first.
-// It returns an error when it cannot read the values, so that no message prints unfiltered.
+// sensitiveForms returns each sensitive value of the context and of the composed facet scope, with its
+// base64 form, longest first. It returns an error when it cannot read the values, so that no message
+// prints unfiltered.
 func (i *Provisioner) sensitiveForms() ([]string, error) {
 	paths := i.configHandler.GetSensitivePaths()
 	if len(paths) == 0 {
@@ -95,14 +97,15 @@ func (i *Provisioner) sensitiveForms() ([]string, error) {
 		return nil, werror.Wrap(err, "failed to get context values")
 	}
 	var forms []string
-	for _, value := range config.SensitiveValues(values, paths) {
+	sensitive := append(config.SensitiveValues(values, paths), config.SensitiveValues(i.blueprintHandler.GetConfigScope(), paths)...)
+	for _, value := range sensitive {
 		if len(value) < componentSensitiveValueMinLength {
 			continue
 		}
 		forms = append(forms, strings.Join(strings.Fields(value), " "), base64.StdEncoding.EncodeToString([]byte(value)))
 	}
-	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
-	return forms, nil
+	slices.SortFunc(forms, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
+	return slices.Compact(forms), nil
 }
 
 // cleanStatusText puts text on one line, removes control and format characters, replaces each
