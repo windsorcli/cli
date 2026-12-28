@@ -103,7 +103,9 @@ config under `~/`.
 
 The `file()`, `yaml()`, and `yamlString()` expression helpers refuse to read
 a file in one of these directories, in any context. They also refuse the
-`.terraform/` and `.tfstate/` directories under `.windsor/contexts/`.
+`.terraform/` and `.tfstate/` directories under `.windsor/contexts/`. A
+ConfigMap `files` pattern in a facet refuses a symlink that resolves into
+one of these directories.
 
 ## `.env` files
 

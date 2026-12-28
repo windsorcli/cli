@@ -34,6 +34,34 @@ var credentialDirectories = []string{
 }
 
 // =============================================================================
+// Public Methods
+// =============================================================================
+
+// CredentialDirectory returns the name of the credential directory that holds path, or "" when none does.
+// It compares each part of path below a root in any letter case, and also by file identity from stat.
+// A file system can accept more than one spelling of a name, and the identity finds each of them.
+// It does not evaluate symlinks. The caller must pass the resolved path and roots to check a symlink target.
+func CredentialDirectory(path string, roots []string, stat func(string) (os.FileInfo, error)) string {
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !isInsideAny(path, []string{root}) {
+			continue
+		}
+		parent := root
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			current := filepath.Join(parent, part)
+			for _, name := range credentialDirectories {
+				if strings.EqualFold(part, name) || isSameFile(current, filepath.Join(parent, name), stat) {
+					return name
+				}
+			}
+			parent = current
+		}
+	}
+	return ""
+}
+
+// =============================================================================
 // Private Methods
 // =============================================================================
 
@@ -233,7 +261,7 @@ func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facet
 	if !isInsideAny(path, roots) {
 		return refuse("it is outside the allowed roots", nil)
 	}
-	if name := e.credentialDirectory(path, roots); name != "" {
+	if name := CredentialDirectory(path, roots, e.Shims.Stat); name != "" {
 		return refuse(fmt.Sprintf("it is in the credential directory %s", name), nil)
 	}
 	target, err := e.Shims.EvalSymlinks(path)
@@ -252,43 +280,10 @@ func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facet
 	if !isInsideAny(target, targetRoots) {
 		return refuse(fmt.Sprintf("it is a symlink to %s, outside the allowed roots", target), nil)
 	}
-	if name := e.credentialDirectory(target, targetRoots); name != "" {
+	if name := CredentialDirectory(target, targetRoots, e.Shims.Stat); name != "" {
 		return refuse(fmt.Sprintf("it is a symlink to %s, in the credential directory %s", target, name), nil)
 	}
 	return nil
-}
-
-// credentialDirectory returns the name of the credential directory that holds path, or "" when none does.
-// It compares each part of path below a root in any letter case, and also by file identity.
-// A file system can accept more than one spelling of a name, and the identity finds each of them.
-func (e *DefaultExpressionEvaluator) credentialDirectory(path string, roots []string) string {
-	for _, root := range roots {
-		rel, err := filepath.Rel(root, path)
-		if err != nil || !isInsideAny(path, []string{root}) {
-			continue
-		}
-		parent := root
-		for _, part := range strings.Split(rel, string(filepath.Separator)) {
-			current := filepath.Join(parent, part)
-			for _, name := range credentialDirectories {
-				if strings.EqualFold(part, name) || e.isSameFile(current, filepath.Join(parent, name)) {
-					return name
-				}
-			}
-			parent = current
-		}
-	}
-	return ""
-}
-
-// isSameFile reports whether both paths exist and name the same file or directory.
-func (e *DefaultExpressionEvaluator) isSameFile(first, second string) bool {
-	firstInfo, err := e.Shims.Stat(first)
-	if err != nil {
-		return false
-	}
-	secondInfo, err := e.Shims.Stat(second)
-	return err == nil && os.SameFile(firstInfo, secondInfo)
 }
 
 // isFile reports whether path names an existing file that is not a directory.
@@ -391,6 +386,16 @@ func (e *DefaultExpressionEvaluator) resolvePath(path string, sourceFilePath str
 // The caller must not ask the file system about such a path, because Windows then contacts the host.
 func isNetworkPath(pathArg string) bool {
 	return strings.HasPrefix(filepath.ToSlash(strings.TrimSpace(pathArg)), "//")
+}
+
+// isSameFile reports whether both paths exist and stat finds that they are the same file or directory.
+func isSameFile(first, second string, stat func(string) (os.FileInfo, error)) bool {
+	firstInfo, err := stat(first)
+	if err != nil {
+		return false
+	}
+	secondInfo, err := stat(second)
+	return err == nil && os.SameFile(firstInfo, secondInfo)
 }
 
 // isInsideAny reports whether path is one of roots or is below one of them.
