@@ -1,7 +1,7 @@
 // The file functions are the expression helpers that load content from files and template data.
 // It provides file(), yaml(), and the file form of yamlString().
 // Each function looks in the in-memory template data first, then reads the file system.
-// A path must be relative, inside the template or project root, and outside each credential directory.
+// A path must be relative, inside the template or project root, and allowed by RestrictedPath.
 
 package evaluator
 
@@ -26,36 +26,40 @@ import (
 const filePathRemediation = "Make sure that the file exists. A relative path resolves from the directory of the file that has the expression."
 
 // fileScopeRemediation is the hint for a file helper that gets a path that it must not read.
-const fileScopeRemediation = "Use a relative path to a file inside the template root or the project root. Do not use a file in a credential directory."
+const fileScopeRemediation = "Use a relative path to a file inside the template root or the project root. Do not use a file in a credential directory or a context secret file."
 
 // credentialDirectories names the directories where Windsor and its tools keep the credentials of a context.
 var credentialDirectories = []string{
 	".aws", ".azure", ".gcp", ".kube", ".omni", ".talos", ".terraform", ".tfstate", ".vsphere",
 }
 
+// contextSecretFiles names the plaintext secret files of a context, relative to contexts/<name>/.
+var contextSecretFiles = []string{".env", "terraform/.env", "secrets.yaml", "secrets.yml"}
+
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// CredentialDirectory returns the name of the credential directory that holds path, or "" when none does.
-// It compares each part of path below a root in any letter case, and also by file identity from stat.
-// A file system can accept more than one spelling of a name, and the identity finds each of them.
-// It does not evaluate symlinks. The caller must pass the resolved path and roots to check a symlink target.
-func CredentialDirectory(path string, roots []string, stat func(string) (os.FileInfo, error)) string {
+// RestrictedPath describes the credential directory that holds path, or the context secret file that
+// path names. It returns "" when path is neither. It compares each part of path below a root in any
+// letter case, and also by file identity from stat. It does not evaluate symlinks. To check a symlink
+// target, the caller must pass the resolved path and roots.
+func RestrictedPath(path string, roots []string, stat func(string) (os.FileInfo, error)) string {
 	for _, root := range roots {
 		rel, err := filepath.Rel(root, path)
 		if err != nil || !isInsideAny(path, []string{root}) {
 			continue
 		}
 		parent := root
-		for _, part := range strings.Split(rel, string(filepath.Separator)) {
-			current := filepath.Join(parent, part)
-			for _, name := range credentialDirectories {
-				if strings.EqualFold(part, name) || isSameFile(current, filepath.Join(parent, name), stat) {
-					return name
-				}
+		parts := strings.Split(rel, string(filepath.Separator))
+		for i, part := range parts {
+			if name := matchName(parent, part, credentialDirectories, stat); name != "" {
+				return "in the credential directory " + name
 			}
-			parent = current
+			if name := contextSecretFile(parent, parts[i:], stat); name != "" {
+				return "the context secret file " + name
+			}
+			parent = filepath.Join(parent, part)
 		}
 	}
 	return ""
@@ -74,9 +78,11 @@ func (e *DefaultExpressionEvaluator) evaluateFileFunction(pathArg string, facetP
 		return nil, err
 	}
 
-	content := e.lookupInTemplateData(pathArg, facetPath)
+	content, err := e.scopedTemplateData("file", pathArg, facetPath, e.templateDataKey(pathArg, facetPath))
+	if err != nil {
+		return nil, err
+	}
 	if content == nil {
-		var err error
 		content, err = e.Shims.ReadFile(path)
 		if err != nil {
 			return nil, werror.New(fmt.Sprintf("The file() helper cannot read the file %s.", path), filePathRemediation, err)
@@ -90,16 +96,19 @@ func (e *DefaultExpressionEvaluator) evaluateFileFunction(pathArg string, facetP
 // (scope = config + {"input": input}), and returns the result as a string without parsing YAML.
 // Used by yamlString(path, input) for Terraform variables that expect a YAML string.
 // Template expressions must use the input prefix, e.g. ${input.certSANs}, ${input.registryMirrors}.
-// A pathArg that names no file is the content. An existing file that is out of scope is an error.
+// A pathArg that names no file is the content. A file or template data out of scope is an error.
 // A network path is also an error.
 func (e *DefaultExpressionEvaluator) evaluateYamlStringFromFile(pathArg string, facetPath string, input any) (string, error) {
 	var raw []byte
 	path := e.resolvePath(pathArg, facetPath)
+	key := e.templateDataKey(pathArg, facetPath)
 	if err := e.checkFileScope("yamlString", pathArg, path, facetPath); err != nil {
-		if isNetworkPath(pathArg) || e.isFile(path) {
+		if e.namesFile(pathArg, path, key) {
 			return "", err
 		}
-	} else if raw = e.lookupInTemplateData(pathArg, facetPath); raw == nil {
+	} else if raw, err = e.scopedTemplateData("yamlString", pathArg, facetPath, key); err != nil {
+		return "", err
+	} else if raw == nil {
 		if content, err := e.Shims.ReadFile(path); err == nil {
 			raw = content
 		}
@@ -197,35 +206,27 @@ func (e *DefaultExpressionEvaluator) evaluateYamlFunction(arg string, facetPath 
 
 // loadYamlSource returns the content of the file that arg names for yaml().
 // With no facetPath, a "../" or "./" arg can also name a template data key under the template root.
-// It returns nil content when arg names no file, and an error when arg names an out of scope file.
-// It returns an error for a network path.
+// It returns nil content when arg names no file. It returns an error for a network path, and when
+// arg names a file or template data that is out of scope.
 func (e *DefaultExpressionEvaluator) loadYamlSource(arg string, facetPath string) ([]byte, error) {
 	path := e.resolvePath(arg, facetPath)
-	var keyed []byte
-	if facetPath == "" && (strings.HasPrefix(arg, "../") || strings.HasPrefix(arg, "./")) {
-		key := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(arg, "../"), "./"))
-		if keyed = e.templateDataLookup(key); keyed != nil {
-			arg, path = key, filepath.Join(e.templateRoot, key)
+	key := e.templateDataKey(arg, facetPath)
+	if facetPath == "" {
+		trimmed := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(arg, "../"), "./"))
+		if trimmed != arg && e.templateDataLookup(trimmed) != nil {
+			arg, path, key = trimmed, filepath.Join(e.templateRoot, trimmed), trimmed
+		} else if relPath, err := filepath.Rel(e.templateRoot, path); err == nil && e.templateRoot != "" {
+			key = filepath.ToSlash(relPath)
 		}
 	}
 	if err := e.checkFileScope("yaml", arg, path, facetPath); err != nil {
-		if isNetworkPath(arg) || e.isFile(path) {
+		if e.namesFile(arg, path, key) {
 			return nil, err
 		}
 		return nil, nil
 	}
-	if keyed != nil {
-		return keyed, nil
-	}
-	if raw := e.lookupInTemplateData(arg, facetPath); raw != nil {
-		return raw, nil
-	}
-	if facetPath == "" && e.templateRoot != "" && strings.HasPrefix(path, e.templateRoot) {
-		if relPath, err := filepath.Rel(e.templateRoot, path); err == nil {
-			if raw := e.templateDataLookup(filepath.ToSlash(relPath)); raw != nil {
-				return raw, nil
-			}
-		}
+	if raw, err := e.scopedTemplateData("yaml", arg, facetPath, key); raw != nil || err != nil {
+		return raw, err
 	}
 	content, err := e.Shims.ReadFile(path)
 	if err != nil {
@@ -235,7 +236,7 @@ func (e *DefaultExpressionEvaluator) loadYamlSource(arg string, facetPath string
 }
 
 // checkFileScope returns an error when pathArg is absolute, when path is not inside the template
-// root or the project root, or when path is in a credential directory of any context.
+// root or the project root, or when RestrictedPath refuses path.
 // It checks path as written and again after symlink evaluation.
 // A path that does not exist passes the second check, because there is no content to read.
 func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facetPath string) error {
@@ -261,8 +262,8 @@ func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facet
 	if !isInsideAny(path, roots) {
 		return refuse("it is outside the allowed roots", nil)
 	}
-	if name := CredentialDirectory(path, roots, e.Shims.Stat); name != "" {
-		return refuse(fmt.Sprintf("it is in the credential directory %s", name), nil)
+	if restriction := RestrictedPath(path, roots, e.Shims.Stat); restriction != "" {
+		return refuse("it is "+restriction, nil)
 	}
 	target, err := e.Shims.EvalSymlinks(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -280,71 +281,77 @@ func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facet
 	if !isInsideAny(target, targetRoots) {
 		return refuse(fmt.Sprintf("it is a symlink to %s, outside the allowed roots", target), nil)
 	}
-	if name := CredentialDirectory(target, targetRoots, e.Shims.Stat); name != "" {
-		return refuse(fmt.Sprintf("it is a symlink to %s, in the credential directory %s", target, name), nil)
+	if restriction := RestrictedPath(target, targetRoots, e.Shims.Stat); restriction != "" {
+		return refuse(fmt.Sprintf("it is a symlink to %s, %s", target, restriction), nil)
 	}
 	return nil
 }
 
-// isFile reports whether path names an existing file that is not a directory.
-func (e *DefaultExpressionEvaluator) isFile(path string) bool {
+// namesFile reports whether a helper argument names a file, so that a refusal is an error.
+// It is true for a network path, for a key with template data, and for an existing file at path.
+// It does not ask the file system about a network path.
+func (e *DefaultExpressionEvaluator) namesFile(pathArg, path, key string) bool {
+	if isNetworkPath(pathArg) || e.templateDataLookup(key) != nil {
+		return true
+	}
 	info, err := e.Shims.Stat(path)
 	return err == nil && !info.IsDir()
 }
 
-// templateDataLookup returns file content for the given key from templateData, trying both
-// the key as-is and with a "_template/" prefix. The loader uses unprefixed keys (relative to
-// template root); artifact bundles and tests may use "_template/"-prefixed keys.
-func (e *DefaultExpressionEvaluator) templateDataLookup(key string) []byte {
-	if e.templateData == nil || key == "" {
-		return nil
+// scopedTemplateData returns the template data for key, or nil when there is none.
+// The loader follows symlinks, and the key that matches can differ from the path that the caller
+// checked. It thus returns an error when checkFileScope refuses the path of the key that matches.
+func (e *DefaultExpressionEvaluator) scopedTemplateData(helper, pathArg, facetPath, key string) ([]byte, error) {
+	match := e.matchTemplateDataKey(key)
+	if match == "" {
+		return nil, nil
 	}
-	if data := e.templateData[key]; data != nil {
-		return data
+	if err := e.checkFileScope(helper, pathArg, filepath.Join(e.templateRoot, match), facetPath); err != nil {
+		return nil, err
 	}
-	return e.templateData["_template/"+key]
+	return e.templateData[match], nil
 }
 
-// lookupInTemplateData attempts to find file content in the template data map.
-// It resolves the path argument relative to the facet file's directory, converting
-// the facet path to a relative path from the template root if available. For paths
-// that go up directories (../), it ensures the resolved path stays within the template
-// root. Returns the file content if found, or nil if not present.
-func (e *DefaultExpressionEvaluator) lookupInTemplateData(pathArg string, facetPath string) []byte {
-	if e.templateData == nil {
-		return nil
+// templateDataLookup returns the template data for key, or nil when there is none.
+func (e *DefaultExpressionEvaluator) templateDataLookup(key string) []byte {
+	if match := e.matchTemplateDataKey(key); match != "" {
+		return e.templateData[match]
 	}
+	return nil
+}
 
+// matchTemplateDataKey returns key, or key with a "_template/" prefix, when the template data has it.
+// The loader uses keys relative to the template root, and an artifact bundle can use the prefix.
+// It returns "" when neither key has content.
+func (e *DefaultExpressionEvaluator) matchTemplateDataKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	for _, candidate := range []string{key, "_template/" + key} {
+		if e.templateData[candidate] != nil {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// templateDataKey returns the template data key that pathArg names from the directory of facetPath.
+// A relative facetPath resolves against the template root. It returns "" when pathArg is absolute,
+// when facetPath or the template root is empty, or when the result is outside the template root.
+func (e *DefaultExpressionEvaluator) templateDataKey(pathArg string, facetPath string) string {
 	pathArg = strings.TrimSpace(pathArg)
-	if filepath.IsAbs(pathArg) {
-		return nil
+	if filepath.IsAbs(pathArg) || facetPath == "" || e.templateRoot == "" {
+		return ""
 	}
-
-	if facetPath == "" {
-		return nil
-	}
-
-	if e.templateRoot == "" {
-		return nil
-	}
-
 	facetAbsPath := facetPath
 	if !filepath.IsAbs(facetPath) {
 		facetAbsPath = filepath.Join(e.templateRoot, facetPath)
 	}
-
-	facetDir := filepath.Dir(facetAbsPath)
-	resolvedAbsPath := filepath.Clean(filepath.Join(facetDir, pathArg))
-
-	if relPath, err := filepath.Rel(e.templateRoot, resolvedAbsPath); err == nil && !strings.HasPrefix(relPath, "..") {
-		resolvedRelPath := strings.ReplaceAll(relPath, "\\", "/")
-		if resolvedRelPath == "." {
-			resolvedRelPath = ""
-		}
-		return e.templateDataLookup(resolvedRelPath)
+	relPath, err := filepath.Rel(e.templateRoot, filepath.Join(filepath.Dir(facetAbsPath), pathArg))
+	if err != nil || relPath == "." || strings.HasPrefix(relPath, "..") {
+		return ""
 	}
-
-	return nil
+	return strings.ReplaceAll(relPath, "\\", "/")
 }
 
 // resolvePath returns path cleaned, and absolute when projectRoot or templateRoot is set.
@@ -386,6 +393,35 @@ func (e *DefaultExpressionEvaluator) resolvePath(path string, sourceFilePath str
 // The caller must not ask the file system about such a path, because Windows then contacts the host.
 func isNetworkPath(pathArg string) bool {
 	return strings.HasPrefix(filepath.ToSlash(strings.TrimSpace(pathArg)), "//")
+}
+
+// contextSecretFile returns the context secret file that parts name, or "" when they name none.
+// The first of parts is a name in parent, and it must be the contexts directory.
+// A context name can contain a slash, so the rule applies at any depth below that directory.
+// The _template directory holds a blueprint and is not a context.
+func contextSecretFile(parent string, parts []string, stat func(string) (os.FileInfo, error)) string {
+	if len(parts) < 3 || parts[1] == "_template" || matchName(parent, parts[0], []string{"contexts"}, stat) == "" {
+		return ""
+	}
+	for i := 2; i < len(parts); i++ {
+		contextRoot := filepath.Join(parent, filepath.Join(parts[:i]...))
+		if name := matchName(contextRoot, filepath.Join(parts[i:]...), contextSecretFiles, stat); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+// matchName returns the entry of names that rel, a path below parent, refers to, or "" for no match.
+// It compares in any letter case, and also by file identity from stat.
+func matchName(parent, rel string, names []string, stat func(string) (os.FileInfo, error)) string {
+	for _, name := range names {
+		local := filepath.FromSlash(name)
+		if strings.EqualFold(rel, local) || isSameFile(filepath.Join(parent, rel), filepath.Join(parent, local), stat) {
+			return name
+		}
+	}
+	return ""
 }
 
 // isSameFile reports whether both paths exist and stat finds that they are the same file or directory.

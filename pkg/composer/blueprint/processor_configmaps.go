@@ -185,7 +185,7 @@ func (p *BaseBlueprintProcessor) localProjectFiles(facet blueprintv1alpha1.Facet
 // with ./ or ../ resolves from the folder of the facet file in the template root. Any other pattern
 // resolves in the project root. It skips directories, dot files, and matches under a dot folder or
 // contexts/, in any case. A match that is a broken symlink, is not a regular file, or is larger than
-// configMapMaxBytes is an error. A match that checkConfigMapSymlink refuses is also an error.
+// configMapMaxBytes is an error. A match that checkConfigMapMatch refuses is also an error.
 func (p *BaseBlueprintProcessor) expandConfigMapPattern(facet blueprintv1alpha1.Facet, pattern string) ([]configMapFile, error) {
 	projectRoot := ""
 	if p.runtime != nil {
@@ -224,7 +224,7 @@ func (p *BaseBlueprintProcessor) expandConfigMapPattern(facet blueprintv1alpha1.
 			return nil, werror.New(fmt.Sprintf("file %s is %d bytes, which is larger than the ConfigMap limit of %d bytes", path, info.Size(), configMapMaxBytes),
 				"Remove the file from the folder, or change the pattern so that it does not match the file.", nil)
 		}
-		if err := p.checkConfigMapSymlink(path, root); err != nil {
+		if err := p.checkConfigMapMatch(path, root); err != nil {
 			return nil, err
 		}
 		key := filepath.Base(path)
@@ -236,9 +236,14 @@ func (p *BaseBlueprintProcessor) expandConfigMapPattern(facet blueprintv1alpha1.
 	return files, nil
 }
 
-// checkConfigMapSymlink returns an error when path resolves through a symlink to a place outside
-// root, or to a credential directory of any context. It compares the resolved path with the resolved root.
-func (p *BaseBlueprintProcessor) checkConfigMapSymlink(path, root string) error {
+// checkConfigMapMatch returns an error when path is a credential or a secret file of any context, or
+// when it is a symlink to one. It also returns an error when path resolves to a place outside root.
+// It compares the resolved path with the resolved root.
+func (p *BaseBlueprintProcessor) checkConfigMapMatch(path, root string) error {
+	if restriction := evaluator.RestrictedPath(path, []string{root}, p.shims.Stat); restriction != "" {
+		return werror.New(fmt.Sprintf("file %s is %s", path, restriction),
+			"Change the pattern so that it does not match the file.", nil)
+	}
 	target, err := p.shims.EvalSymlinks(path)
 	if err != nil {
 		return werror.Wrap(err, "failed to resolve file %s", path)
@@ -251,8 +256,8 @@ func (p *BaseBlueprintProcessor) checkConfigMapSymlink(path, root string) error 
 		return werror.New(fmt.Sprintf("file %s is a symlink to %s, which is outside %s", path, target, root),
 			"Copy the file into the folder, or point the symlink at a file inside the folder.", nil)
 	}
-	if name := evaluator.CredentialDirectory(target, []string{resolvedRoot}, p.shims.Stat); name != "" {
-		return werror.New(fmt.Sprintf("file %s is a symlink to %s, which is in the credential directory %s", path, target, name),
+	if restriction := evaluator.RestrictedPath(target, []string{resolvedRoot}, p.shims.Stat); restriction != "" {
+		return werror.New(fmt.Sprintf("file %s is a symlink to %s, which is %s", path, target, restriction),
 			"Remove the symlink, or change the pattern so that it does not match the symlink.", nil)
 	}
 	return nil

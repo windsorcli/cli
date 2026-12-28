@@ -107,6 +107,20 @@ a file in one of these directories, in any context. They also refuse the
 ConfigMap `files` pattern in a facet refuses a symlink that resolves into
 one of these directories.
 
+The helpers and the `files` patterns also refuse the secret files of every
+context, in any letter case:
+
+- `.env`
+- `terraform/.env`
+- `secrets.yaml`
+- `secrets.yml`
+
+The rule applies at any depth below a folder named `contexts/`, because a
+context name can contain a slash. The `contexts/_template/` folder is exempt.
+The helpers and the patterns also refuse a symlink that resolves to one of
+these files. A facet can read `secrets.enc.yaml` and `secrets.enc.yml`,
+because their content is encrypted.
+
 ## `.env` files
 
 `contexts/<context-name>/.env` is a per-context, git-ignored dotenv file for

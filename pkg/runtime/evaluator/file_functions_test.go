@@ -197,18 +197,28 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 		}
 	})
 
-	assertCredentialRefused := func(t *testing.T, scope *fileScope, path, facet, directory string) {
+	assertReasonRefused := func(t *testing.T, scope *fileScope, path, facet, reason string) {
 		t.Helper()
 		for _, helper := range helperNames {
 			assertRefused(t, scope, helper, path, facet)
 			_, err := scope.subject.Evaluate(`${`+call(helper, path)+`}`, facet, nil, false)
-			if err == nil || !strings.Contains(err.Error(), "in the credential directory "+directory) {
-				t.Errorf("Expected the error to name %s, got: %v", directory, err)
+			if err == nil || !strings.Contains(err.Error(), reason) {
+				t.Errorf("Expected the error to contain %q, got: %v", reason, err)
 			}
 			if err != nil && strings.Contains(err.Error(), "invented") {
 				t.Errorf("Expected no file content in the error, got: %v", err)
 			}
 		}
+	}
+
+	assertCredentialRefused := func(t *testing.T, scope *fileScope, path, facet, directory string) {
+		t.Helper()
+		assertReasonRefused(t, scope, path, facet, "in the credential directory "+directory)
+	}
+
+	assertSecretFileRefused := func(t *testing.T, scope *fileScope, path, facet, name string) {
+		t.Helper()
+		assertReasonRefused(t, scope, path, facet, "the context secret file "+name)
 	}
 
 	t.Run("RefusesEachCredentialDirectoryOfEachContext", func(t *testing.T) {
@@ -334,6 +344,143 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 					t.Errorf("Expected no file content in the error, got: %v", err)
 				}
 			}
+		}
+	})
+
+	t.Run("RefusesEachSecretFileOfEachContext", func(t *testing.T) {
+		// Given each secret file with invented content in two contexts
+		scope := setupFileScope(t)
+
+		// When each helper reads the file from a facet and from no facet
+		// Then each helper returns an error that names the file
+		for _, name := range []string{".env", "terraform/.env", "secrets.yaml", "secrets.yml"} {
+			for _, contextName := range []string{"local", "production"} {
+				path := "contexts/" + contextName + "/" + name
+				writeScopeFile(t, filepath.Join(scope.projectRoot, filepath.FromSlash(path)), "from: invented")
+				assertSecretFileRefused(t, scope, "../../../"+path, scope.facet, name)
+				assertSecretFileRefused(t, scope, path, "", name)
+			}
+		}
+	})
+
+	t.Run("RefusesSecretFileUnderAContextsBaseDirectory", func(t *testing.T) {
+		// Given a context directory that is not directly below the project root
+		scope := setupFileScope(t)
+		writeScopeFile(t, filepath.Join(scope.projectRoot, "infra", "contexts", "local", "secrets.yaml"), "from: invented")
+
+		// When each helper reads the secret file
+		// Then each helper returns an error
+		assertSecretFileRefused(t, scope, "infra/contexts/local/secrets.yaml", "", "secrets.yaml")
+	})
+
+	t.Run("RefusesSecretFileOfAContextWithASlashInItsName", func(t *testing.T) {
+		// Given a context named team/production with each secret file
+		scope := setupFileScope(t)
+
+		// When each helper reads the file
+		// Then each helper returns an error that names the file
+		for _, name := range []string{".env", "terraform/.env", "secrets.yaml", "secrets.yml"} {
+			path := "contexts/team/production/" + name
+			writeScopeFile(t, filepath.Join(scope.projectRoot, filepath.FromSlash(path)), "from: invented")
+			assertReasonRefused(t, scope, path, "", "the context secret file")
+		}
+	})
+
+	t.Run("RefusesTemplateDataFromASymlinkToASecretFile", func(t *testing.T) {
+		// Given template data that the loader read through symlinks to a secret file
+		scope := setupFileScope(t)
+		secret := filepath.Join(scope.projectRoot, "contexts", "local", "secrets.yaml")
+		writeScopeFile(t, secret, "from: invented")
+		symlinkOrSkip(t, secret, filepath.Join(scope.templateRoot, "_template", "prefixed.yaml"))
+		symlinkOrSkip(t, secret, filepath.Join(scope.templateRoot, "facets", "sub", "link.yaml"))
+		scope.subject.SetTemplateData(map[string][]byte{
+			"_template/prefixed.yaml": []byte("from: invented"),
+			"facets/sub/link.yaml":    []byte("from: invented"),
+		})
+
+		// When each helper reads a path that differs from the path of the template data
+		// Then each helper returns an error
+		assertSecretFileRefused(t, scope, "../prefixed.yaml", scope.facet, "secrets.yaml")
+		assertRefused(t, scope, "yaml", "contexts/_template/prefixed.yaml", "")
+		for _, helper := range helperNames {
+			result, err := scope.subject.Evaluate(`${`+call(helper, `sub\\link.yaml`)+`}`, scope.facet, nil, false)
+			if err == nil || !strings.Contains(err.Error(), "the context secret file secrets.yaml") {
+				t.Errorf("Expected %s() to refuse the file, got %v and error %v", helper, result, err)
+			}
+		}
+	})
+
+	t.Run("RefusesSecretFileThatExistsOnlyInTemplateData", func(t *testing.T) {
+		// Given template data with the key of a secret file that is not on disk
+		scope := setupFileScope(t)
+		scope.subject.SetTemplateData(map[string][]byte{"contexts/local/secrets.yaml": []byte("from: invented")})
+
+		// When each helper reads the key
+		// Then each helper returns an error
+		assertSecretFileRefused(t, scope, "../contexts/local/secrets.yaml", scope.facet, "secrets.yaml")
+	})
+
+	t.Run("RefusesSecretFileInAnotherLetterCase", func(t *testing.T) {
+		// Given secret files with paths in another letter case
+		scope := setupFileScope(t)
+		paths := map[string]string{
+			".env":           "contexts/local/.ENV",
+			"terraform/.env": "contexts/staging/Terraform/.Env",
+			"secrets.yaml":   "infra/Contexts/local/Secrets.YAML",
+		}
+
+		// When each helper reads them
+		// Then each helper returns an error
+		for name, path := range paths {
+			writeScopeFile(t, filepath.Join(scope.projectRoot, filepath.FromSlash(path)), "from: invented")
+			assertSecretFileRefused(t, scope, path, "", name)
+		}
+	})
+
+	t.Run("RefusesSymlinkToASecretFile", func(t *testing.T) {
+		// Given symlinks in the template root to a secret file and to a context directory
+		scope := setupFileScope(t)
+		directory := filepath.Join(scope.projectRoot, "contexts", "local")
+		writeScopeFile(t, filepath.Join(directory, ".env"), "from: invented")
+		symlinkOrSkip(t, filepath.Join(directory, ".env"), filepath.Join(scope.templateRoot, "facets", "link.yaml"))
+		symlinkOrSkip(t, directory, filepath.Join(scope.templateRoot, "facets", "linked"))
+
+		// When each helper reads the secret file through each symlink
+		// Then each helper returns an error
+		assertSecretFileRefused(t, scope, "link.yaml", scope.facet, ".env")
+		assertSecretFileRefused(t, scope, "linked/.env", scope.facet, ".env")
+	})
+
+	t.Run("RefusesSecretFileThatIsASymlink", func(t *testing.T) {
+		// Given a secret file that is a symlink to an ordinary project file
+		scope := setupFileScope(t)
+		target := filepath.Join(scope.projectRoot, "shared", "values.txt")
+		writeScopeFile(t, target, "from: invented")
+		link := filepath.Join(scope.projectRoot, "contexts", "local", "secrets.yaml")
+		symlinkOrSkip(t, target, link)
+
+		// When each helper reads the secret file
+		// Then each helper returns an error
+		assertSecretFileRefused(t, scope, "../../local/secrets.yaml", scope.facet, "secrets.yaml")
+	})
+
+	t.Run("ReadsFilesThatAreNotContextSecretFiles", func(t *testing.T) {
+		// Given encrypted, template, and ordinary files with names that resemble a secret file
+		scope := setupFileScope(t)
+		paths := []string{
+			"contexts/local/secrets.enc.yaml",
+			"contexts/local/secrets.enc.yml",
+			"contexts/local/values.yaml",
+			"contexts/_template/secrets.yaml",
+			"contexts/secrets.yaml",
+			"kustomize/app/secrets.yaml",
+		}
+
+		// When the helpers read them
+		// Then they return the content
+		for _, path := range paths {
+			writeScopeFile(t, filepath.Join(scope.projectRoot, filepath.FromSlash(path)), "from: ordinary")
+			assertReads(t, scope, path, "", "ordinary")
 		}
 	})
 
