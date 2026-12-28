@@ -86,21 +86,24 @@
         "hashicorp/terraform",
         "hashicorp/null"
       ],
-      "automerge": false
+      "automerge": false,
+      "rebaseWhen": "conflicted"
     },
     {
       "description": "A person reviews each Terraform provider and lock file update",
       "matchManagers": [
         "terraform"
       ],
-      "automerge": false
+      "automerge": false,
+      "rebaseWhen": "conflicted"
     },
     {
       "description": "A person reviews each major update",
       "matchUpdateTypes": [
         "major"
       ],
-      "automerge": false
+      "automerge": false,
+      "rebaseWhen": "conflicted"
     },
     {
       "description": "Move Talos and Kubernetes one minor at a time, on main only",
@@ -138,6 +141,7 @@
   ],
   "lockFileMaintenance": {
     "automerge": false,
+    "rebaseWhen": "conflicted",
     "minimumReleaseAge": "7 days"
   },
   "internalChecksFilter": "strict",

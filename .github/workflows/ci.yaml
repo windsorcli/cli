@@ -38,9 +38,14 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         arch: [amd64, arm64]
         terraform: [min]
+        # The arch sets GOARCH for the test build only. cross-build has the legs for the other arch.
         exclude:
+          - os: ubuntu-latest
+            arch: arm64
           - os: windows-latest
             arch: arm64
+          - os: macos-latest
+            arch: amd64
         # The newest-Terraform leg is absent on push, so it cannot block a tag release or nightly build.
         include: ${{ fromJSON(github.event_name == 'push' && '[]' || '[{"os":"ubuntu-latest","arch":"amd64","terraform":"newest"}]') }}
     runs-on: ${{ matrix.os }}
@@ -141,6 +146,12 @@ jobs:
       - name: Run tests
         run: task test:all
 
+      - name: Run the zsh env tests and fail if zsh is absent (macOS)
+        if: matrix.os == 'macos-latest'
+        env:
+          WINDSOR_TEST_SHELL: zsh
+        run: go test -tags integration ./integration/ -run TestShellEnv -count=1 -v
+
       - name: Test Build Windsor CLI on macOS/Linux
         if: ${{ matrix.os != 'windows-latest' && matrix.terraform == 'min' }}
         run: |
@@ -164,6 +175,37 @@ jobs:
           go build -ldflags "-s -w -X 'github.com/${{ github.repository }}/cmd.version=$env:VERSION' -X 'github.com/${{ github.repository }}/cmd.commitSHA=$env:COMMIT_SHA'" -o NUL cmd\windsor\main.go
         shell: pwsh
 
+  # The rulesets for main and release/* require these job names. The os in the name is the target, not the runner.
+  cross-build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: build-and-test (${{ matrix.os }}, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: arm64, goos: linux }
+          - { os: macos-latest, arch: amd64, goos: darwin }
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7 renovate: depName=actions/setup-go
+        with:
+          go-version-file: go.mod
+
+      - name: Test Build Windsor CLI for ${{ matrix.goos }}/${{ matrix.arch }}
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          VERSION="${GITHUB_REF#refs/heads/}"
+          VERSION="${VERSION#refs/tags/}"
+          go build -ldflags "-s -w -X 'github.com/${GITHUB_REPOSITORY}/cmd.version=$VERSION' -X 'github.com/${GITHUB_REPOSITORY}/cmd.commitSHA=$GITHUB_SHA'" -o /dev/null cmd/windsor/main.go
+
   shell-env:
     if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: shell-env (${{ matrix.shell }}, ${{ matrix.os }})
@@ -175,7 +217,6 @@ jobs:
           - { shell: zsh, os: ubuntu-latest }
           - { shell: fish, os: ubuntu-latest }
           - { shell: tcsh, os: ubuntu-latest }
-          - { shell: zsh, os: macos-latest }
           - { shell: powershell, os: windows-latest }
     runs-on: ${{ matrix.os }}
     env:
@@ -379,7 +420,7 @@ jobs:
 
   build-nightly:
     runs-on: windows-latest
-    needs: [build-and-test, sast-scan]
+    needs: [build-and-test, cross-build, sast-scan]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:
       contents: write
@@ -467,7 +508,7 @@ jobs:
 
   release:
     runs-on: windows-latest
-    needs: [build-and-test, sast-scan]
+    needs: [build-and-test, cross-build, sast-scan]
     if: startsWith(github.ref, 'refs/tags/')
     # id-token + attestations are required for actions/attest-build-provenance
     # to sign the release artifacts via Sigstore and write the attestation back
