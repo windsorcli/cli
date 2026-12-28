@@ -730,6 +730,34 @@ func TestSchemaValidator_Validate(t *testing.T) {
 			t.Errorf("Expected error '%s', got: %v", expectedError, err)
 		}
 	})
+
+	t.Run("HidesSensitiveValuesInErrors", func(t *testing.T) {
+		// Given a schema that rejects a sensitive value and a public value
+		validator := config.NewSchemaValidator(shell.NewMockShell())
+		validator.Schema = map[string]any{
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type":    "object",
+			"properties": map[string]any{
+				"pin":  map[string]any{"type": "integer", "maximum": float64(100), "sensitive": true},
+				"port": map[string]any{"type": "integer", "maximum": float64(100)},
+			},
+		}
+
+		// When the validator validates the values
+		result, err := validator.Validate(map[string]any{"pin": 7391, "port": 8080})
+
+		// Then the errors hide only the sensitive value
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		text := strings.Join(result.Errors, "\n")
+		if strings.Contains(text, "7391") {
+			t.Errorf("sensitive value leaked: %s", text)
+		}
+		if !strings.Contains(text, config.SensitiveRedactionMarker) || !strings.Contains(text, "8080") {
+			t.Errorf("expected the marker and the public value, got: %s", text)
+		}
+	})
 }
 
 func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {

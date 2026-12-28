@@ -561,6 +561,7 @@ func (h *BaseBlueprintHandler) processAndCompose() error {
 	h.composedScope = mergedScope
 
 	if h.traceCollector != nil {
+		h.traceCollector.SetRedactor(config.NewContextRedactor(h.runtime.ConfigHandler, h.runtime.Evaluator, mergedScope))
 		h.traceCollector.Finalize(h.composedBlueprint, mergedScope, h.runtime.TemplateRoot)
 	}
 

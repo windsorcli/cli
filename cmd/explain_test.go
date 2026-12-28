@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/windsorcli/cli/pkg/composer"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/project"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -161,6 +163,28 @@ func TestExplainCmd(t *testing.T) {
 		}
 		if strings.Contains(out, "dropped") {
 			t.Errorf("Expected overridden components to be hidden, got:\n%s", out)
+		}
+	})
+
+	t.Run("HidesSensitiveValuesInErrors", func(t *testing.T) {
+		// Given composition and trace errors that contain a sensitive value
+		mocks := setupShowTest(t)
+		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
+		handler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{"token": "my-secret"}, nil
+		}
+		handler.GetSensitivePathsFunc = func() []string { return []string{"token"} }
+		mocks.BlueprintHandler.LoadBlueprintFunc = func(...string) error { return errors.New("cannot parse my-secret") }
+		mocks.BlueprintHandler.ExplainFunc = func(string) (*blueprint.ExplainTrace, error) {
+			return nil, errors.New("no value for my-secret")
+		}
+
+		// When explain runs
+		_, err := runExplain(t, mocks, nil, "substitutions.domain")
+
+		// Then the error shows the marker in place of the value
+		if err == nil || err.Error() != "cannot parse <sensitive>: no value for <sensitive>" {
+			t.Errorf("Expected redacted errors, got %v", err)
 		}
 	})
 }

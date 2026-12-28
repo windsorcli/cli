@@ -27,6 +27,8 @@ Status markers in the output:
     (not set)   the referenced facet config was never provided
     (cycle)     the expression chain forms a cycle
 
+A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.
+
 ## Examples
 
 ```sh

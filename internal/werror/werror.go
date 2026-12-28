@@ -28,6 +28,12 @@ type frame struct {
 	err error
 }
 
+// mappedError replaces the text of an error from outside this package.
+type mappedError struct {
+	text  string
+	cause error
+}
+
 // =============================================================================
 // Constructor
 // =============================================================================
@@ -114,9 +120,54 @@ func Find(err error) *WindsorError {
 	return nil
 }
 
+// MapText returns err with mapping applied to each message and remediation in its single-cause chain.
+// The result keeps its Wrap frames and WindsorErrors, so Breadcrumbs and Find still read it.
+// An error whose text does not change keeps its type, unless one of its causes changes.
+func MapText(err error, mapping func(string) string) error {
+	mapped, _ := mapText(err, mapping)
+	return mapped
+}
+
+// Error returns the mapped text.
+func (m *mappedError) Error() string {
+	return m.text
+}
+
+// Unwrap returns the mapped cause.
+func (m *mappedError) Unwrap() error {
+	return m.cause
+}
+
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// mapText applies mapping to err and its causes, and reports whether a text changed.
+func mapText(err error, mapping func(string) string) (error, bool) {
+	if err == nil {
+		return nil, false
+	}
+	cause, changed := mapText(errors.Unwrap(err), mapping)
+	var mapped error
+	switch e := err.(type) {
+	case *frame:
+		msg := mapping(e.msg)
+		changed = changed || msg != e.msg
+		mapped = &frame{msg: msg, err: cause}
+	case *WindsorError:
+		message, remediation := mapping(e.Message), mapping(e.Remediation)
+		changed = changed || message != e.Message || remediation != e.Remediation
+		mapped = &WindsorError{Message: message, Remediation: remediation, Cause: cause}
+	default:
+		text := mapping(err.Error())
+		changed = changed || text != err.Error()
+		mapped = &mappedError{text: text, cause: cause}
+	}
+	if !changed {
+		return err, false
+	}
+	return mapped, true
+}
 
 // appendCrumb adds msg to crumbs without surrounding whitespace, unless the last entry ends with it.
 func appendCrumb(crumbs []string, msg string) []string {
