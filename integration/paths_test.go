@@ -297,6 +297,53 @@ func TestPaths_FacetFileHelperRefusesACredentialDirectory(t *testing.T) {
 	assertRefused(t, "link.txt")
 }
 
+func TestPaths_FacetFileHelperRefusesAContextSecretFile(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "paths-base")
+	contexts := filepath.Join(dir, "infra", "contexts")
+	facets := filepath.Join(contexts, "_template", "facets")
+	for _, folder := range []string{facets, filepath.Join(contexts, "other", "terraform")} {
+		if err := os.MkdirAll(folder, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env = append(env, "WINDSOR_CONTEXT=local")
+
+	show := func(t *testing.T, name string) (string, string, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(contexts, "other", filepath.FromSlash(name)), []byte("KEY: invented-credential\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		facet := "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: files\nterraform:\n  - path: \"null\"\n    inputs:\n      content: ${file(\"../../other/" + name + "\")}\n"
+		if err := os.WriteFile(filepath.Join(facets, "files.yaml"), []byte(facet), 0644); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+		return string(stdout), string(stderr), err
+	}
+
+	for _, name := range []string{".env", "terraform/.env", "secrets.yaml", "secrets.yml"} {
+		stdout, stderr, err := show(t, name)
+		if err == nil {
+			t.Fatalf("expected show blueprint to fail for %s, got:\n%s", name, stdout)
+		}
+		if !strings.Contains(stderr, "the context secret file "+name) {
+			t.Errorf("expected the context secret file error for %s, got:\n%s", name, stderr)
+		}
+		if strings.Contains(stdout+stderr, "invented-credential") {
+			t.Errorf("expected no credential in the output, got:\n%s\n%s", stdout, stderr)
+		}
+	}
+
+	stdout, stderr, err := show(t, "secrets.enc.yaml")
+	if err != nil {
+		t.Fatalf("expected show blueprint to read secrets.enc.yaml, got: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "invented-credential") {
+		t.Errorf("expected the content of secrets.enc.yaml in the output, got:\n%s", stdout)
+	}
+}
+
 func TestPaths_WindsorTestRunsTheTemplateTestsUnderBase(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "facet-requires")

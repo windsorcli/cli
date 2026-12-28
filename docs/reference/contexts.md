@@ -24,7 +24,7 @@ contexts/
     ├── values.yaml                         user-set values that feed the schema
     ├── .env                                git-ignored operator env vars (e.g. provider credentials)
     ├── secrets.enc.yaml                    SOPS-encrypted secrets, safe to commit
-    ├── secrets.yaml                        git-ignored SOPS-encrypted secrets (plaintext is refused)
+    ├── secrets.yaml                        tracked by git, encrypt with SOPS before a commit
     ├── terraform/<component-id>.tfvars     user-edited Terraform variable overrides
     ├── terraform/<component-id>.tfvars.json  JSON variant of the above
     ├── terraform/backend.tfvars            optional Terraform backend overrides
@@ -85,7 +85,7 @@ this is for custom facet/context schemas that need it.
 | `terraform/backend.tfvars` | HCL | Optional overrides applied to the Terraform backend init. |
 | `terraform/.env` | dotenv | Terraform-only operator env vars, auto-git-ignored. See [Terraform-scoped `.env`](#terraform-scoped-env) below. |
 | `.env` | dotenv | Operator-supplied environment variables, auto-git-ignored. See [`.env` files](#env-files) below. |
-| `secrets.yaml`, `secrets.yml` | YAML | Secrets file, auto-git-ignored. See [Secrets files](#secrets-files) below. |
+| `secrets.yaml`, `secrets.yml` | YAML | Secrets file, tracked by git. Encrypt it with SOPS before a commit. See [Secrets files](#secrets-files) below. |
 | `secrets.enc.yaml`, `secrets.enc.yml` | YAML | SOPS-encrypted secrets file, safe to commit. See [Secrets files](#secrets-files) below. |
 | `.aws/config`, `.aws/credentials` | INI | AWS CLI files; the env hook sets `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` so `aws` commands inside the windsor shell write here instead of `~/.aws/`. |
 | `.azure/` | Directory | Azure CLI config; `AZURE_CONFIG_DIR` points `az` here. |
@@ -104,6 +104,18 @@ config under `~/`.
 The `file()`, `yaml()`, and `yamlString()` expression helpers refuse to read
 a file in one of these directories, in any context. They also refuse the
 `.terraform/` and `.tfstate/` directories under `.windsor/contexts/`.
+
+The helpers also refuse the secret files of every context, in any letter case:
+
+- `.env`
+- `terraform/.env`
+- `secrets.yaml`
+- `secrets.yml`
+
+The rule applies at any depth below a folder named `contexts/`, because a
+context name can contain a slash. The `contexts/_template/` folder is exempt.
+The helpers also refuse a symlink that resolves to one of these files. A facet can read `secrets.enc.yaml` and `secrets.enc.yml`,
+because their content is encrypted.
 
 ## `.env` files
 
@@ -159,11 +171,16 @@ Windsor registers the SOPS provider only when `secrets.sops.enabled` is `true`. 
 When a `secrets.yaml` or `secrets.yml` file fails to decrypt, Windsor refuses it with
 `Windsor does not load the unencrypted secrets file <path>.` instead of the raw SOPS failure.
 The likely cause is a plaintext file that was never encrypted. Encrypt it with `sops -e`. You can
-also rename it `secrets.enc.yaml` (or `secrets.enc.yml`) so git tracks it.
+keep the file name, or rename the file `secrets.enc.yaml` (or `secrets.enc.yml`).
+
+Git tracks all four file names. You MUST encrypt `secrets.yaml` and `secrets.yml` with SOPS before
+you commit them. Windsor refuses to load a plaintext file, but it does not stop a commit of one.
+A context `.gitignore` from an older CLI can still list `secrets.yaml` and `secrets.yml`. Windsor
+does not remove those lines, so git ignores the files in that context until you delete the lines.
 
 - `secrets.yaml`/`secrets.yml` — must be SOPS-encrypted to load. Windsor refuses a plaintext file.
-  Auto-git-ignored, same as `.env`.
-- `secrets.enc.yaml`/`secrets.enc.yml` — SOPS-encrypted; safe to commit and stays tracked.
+  Git tracks these files.
+- `secrets.enc.yaml`/`secrets.enc.yml` — SOPS-encrypted; safe to commit.
 
 ## Terraform-scoped `.env`
 

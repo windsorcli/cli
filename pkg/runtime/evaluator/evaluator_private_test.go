@@ -196,7 +196,7 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 }
 
-func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
+func TestExpressionEvaluator_templateDataKey(t *testing.T) {
 	t.Run("LooksUpFileInTemplateData", func(t *testing.T) {
 		// Given an evaluator with template data
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -266,7 +266,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
 		// When looking up template data
-		result := concreteEvaluator.lookupInTemplateData("test.txt", "/test/feature.yaml")
+		result := concreteEvaluator.templateDataLookup(concreteEvaluator.templateDataKey("test.txt", "/test/feature.yaml"))
 
 		// Then it should return nil
 		if result != nil {
@@ -284,7 +284,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
 		// When looking up with absolute path
-		result := concreteEvaluator.lookupInTemplateData("/absolute/path.txt", "/test/feature.yaml")
+		result := concreteEvaluator.templateDataLookup(concreteEvaluator.templateDataKey("/absolute/path.txt", "/test/feature.yaml"))
 
 		// Then it should return nil
 		if result != nil {
@@ -302,7 +302,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
 		// When looking up with empty feature path
-		result := concreteEvaluator.lookupInTemplateData("test.txt", "")
+		result := concreteEvaluator.templateDataLookup(concreteEvaluator.templateDataKey("test.txt", ""))
 
 		// Then it should return nil
 		if result != nil {
@@ -321,7 +321,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
 		// When looking up with outside path
-		result := concreteEvaluator.lookupInTemplateData("test.txt", "/outside/path.yaml")
+		result := concreteEvaluator.templateDataLookup(concreteEvaluator.templateDataKey("test.txt", "/outside/path.yaml"))
 
 		// Then lookup may or may not succeed (acceptable behavior)
 		if result != nil {
@@ -343,7 +343,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
 		// When looking up template data
-		result := concreteEvaluator.lookupInTemplateData("test.txt", facetPath)
+		result := concreteEvaluator.templateDataLookup(concreteEvaluator.templateDataKey("test.txt", facetPath))
 
 		// Then it should find the file
 		if result == nil {
@@ -366,7 +366,7 @@ func TestExpressionEvaluator_lookupInTemplateData(t *testing.T) {
 		concreteEvaluator := evaluator.(*DefaultExpressionEvaluator)
 
 		// When looking up template data
-		result := concreteEvaluator.lookupInTemplateData("test.txt", facetPath)
+		result := concreteEvaluator.templateDataLookup(concreteEvaluator.templateDataKey("test.txt", facetPath))
 
 		// Then it should find the file without prefix
 		if result == nil {
