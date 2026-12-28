@@ -1,0 +1,1594 @@
+# The keys of the core blueprint schema, without descriptions below the top level.
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Windsor Core Blueprint Configuration Schema
+type: object
+$defs:
+  dnsLabel: {type: string, pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'}
+  dnsHostname: {type: string, pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'}
+  ipv4: {type: string, pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'}
+  posixPath: {type: string, pattern: '^/[A-Za-z0-9._/\-]+$'}
+  bindMountPath: {type: string, pattern: '^/[A-Za-z0-9._/\-]+(:/[A-Za-z0-9._/\-]+)?$'}
+  httpUrl: {type: string, pattern: '^https?://\S+$'}
+  uuid: {type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'}
+  k8sLabelKey: {type: string, pattern: '^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*)/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$'}
+  k8sLabelValue: {type: string, pattern: '^([A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?)?$'}
+  k8sTaint: &id002
+    type: object
+    required: [key, effect]
+    properties:
+      key: {$ref: '#/$defs/k8sLabelKey'}
+      value: {$ref: '#/$defs/k8sLabelValue'}
+      effect:
+        type: string
+        enum: [NoSchedule, PreferNoSchedule, NoExecute]
+    additionalProperties: false
+  talosBoard:
+    type: string
+    enum: [bananapi_m64, libretech_all_h3_cc_h5, pine64, jetson_nano, revpi_generic, rpi_generic, rpi_5, helios64, nanopi-r4s,
+      nanopi-r5s, odroid-m1, orangepi-5, orangepi-5-max, orangepi-5-plus, orangepi-r1-plus-lts, radxa-zero-3e, rock3b, rock4cplus,
+      rock4se, rock5a, rock5b, rock5b-plus, rock5t, rock64, rockpi4, rockpi4c, rockpro64, turingrk1, friendlyelec-cm3588-nas]
+  diskItem: &id001
+    type: object
+    properties:
+      name: {$ref: '#/$defs/dnsLabel'}
+      size: {type: integer, minimum: 1}
+      selector: {type: string}
+      type: {type: string}
+      path: {$ref: '#/$defs/posixPath'}
+      source: {type: string}
+      device:
+        type: string
+        anyOf:
+        - {pattern: '^/dev/[A-Za-z0-9._/\-]+$'}
+        - {pattern: '^[a-z][a-z0-9+\-.]*://\S+$'}
+      read_only: {type: boolean, default: false}
+    required: [name]
+  nodeDevices: &id003
+    type: object
+    properties:
+      enabled: {type: boolean}
+      gpu:
+        type: object
+        properties:
+          drivers:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum: [intel, nvidia]
+        additionalProperties: false
+      vfio:
+        type: array
+        uniqueItems: true
+        items: {type: string, pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'}
+    additionalProperties: false
+  nodesSchema: &id005
+    type: object
+    propertyNames: &id023 {$ref: '#/$defs/dnsLabel'}
+    additionalProperties: &id024
+      type: object
+      properties:
+        endpoint: {type: string, pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'}
+        hostname: {$ref: '#/$defs/dnsHostname'}
+        node:
+          type: string
+          anyOf:
+          - {$ref: '#/$defs/ipv4'}
+          - {$ref: '#/$defs/dnsHostname'}
+        mac_address: {type: string, pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'}
+        placement: {type: string, minLength: 1}
+        image: {type: string}
+        board: {$ref: '#/$defs/talosBoard'}
+        install_image: {type: string, minLength: 1}
+        disk_selector: &id004
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          properties:
+            busPath: {type: string}
+            modalias: {type: string}
+            model: {type: string}
+            name: {type: string}
+            serial: {type: string}
+            size: {type: string}
+            type: {type: string}
+            uuid: {type: string}
+            wwid: {type: string}
+        wipe_disk: {type: boolean, default: true}
+        extra_kernel_args:
+          type: array
+          items: {type: string}
+        disks:
+          type: array
+          items: *id001
+        config_patches:
+          type: array
+          items: {type: object, minProperties: 1}
+        platform:
+          type: string
+          enum: [metal]
+        labels:
+          type: object
+          propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+          additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
+        taints:
+          type: array
+          items: *id002
+        storage: {type: boolean, default: true}
+        local_storage: {type: boolean, default: true}
+        storage_devices:
+          type: array
+          items: {type: string, pattern: ^/dev/\S+$}
+        volumes:
+          type: array
+          items: {$ref: '#/$defs/bindMountPath'}
+        passthrough:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum: [usb, pci]
+              id: {type: string, pattern: '^([0-9a-fA-F]{4}:[0-9a-fA-F]{4}|[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])$'}
+              mapping: {type: string, minLength: 1}
+            required: [type]
+            additionalProperties: false
+        devices: *id003
+        hugepages:
+          type: object
+          properties:
+            1Gi: {type: integer, minimum: 1}
+          additionalProperties: false
+        cpu_manager:
+          type: object
+          properties:
+            policy:
+              type: string
+              enum: [none, static]
+              default: none
+            reserved: {type: string, pattern: '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$'}
+          additionalProperties: false
+      required: [node]
+  nodePool:
+    devices: *id003
+    count: {type: integer, minimum: 0}
+    image: &id006 {type: string}
+    board: &id007 {$ref: '#/$defs/talosBoard'}
+    config_patches: &id008
+      type: array
+      items: {type: object, minProperties: 1}
+    platform: &id009
+      type: string
+      enum: [metal]
+    labels: &id010
+      type: object
+      propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+      additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
+    taints: &id011
+      type: array
+      items: *id002
+    storage: &id012 {type: boolean, default: true}
+    local_storage: &id013 {type: boolean, default: true}
+    storage_devices: &id014
+      type: array
+      items: {type: string, pattern: ^/dev/\S+$}
+    disk_selector: *id004
+    wipe_disk: &id015 {type: boolean, default: true}
+    extra_kernel_args: &id016
+      type: array
+      items: {type: string}
+    instance_type: &id017 {type: string}
+    cpu: &id018 {type: integer, minimum: 1}
+    memory: &id019 {type: integer, minimum: 1}
+    root_disk_size: &id020 {type: integer, minimum: 1}
+    disks: &id021
+      type: array
+      items: *id001
+    hostports: &id022
+      type: array
+      items: {type: string, pattern: '^[0-9]+:[0-9]+/(tcp|udp)$'}
+    nodes: *id005
+    volumes: &id025
+      type: array
+      items: {$ref: '#/$defs/bindMountPath'}
+properties:
+  id: {$ref: '#/$defs/dnsLabel', description: 'Context id (short identifier for this deployment). Flows into cluster names,
+      terraform workspace names, and other downstream identifiers that require a DNS-1123 label.'}
+  platform:
+    type: string
+    enum: [none, aws, azure, gcp, hetzner, incus, metal, docker, hyperv, vsphere, proxmox, nutanix]
+    default: none
+    description: Infrastructure platform. Selects the platform facet (cluster driver defaults, policy, PKI, telemetry, ingress,
+      storage).
+  dev: {type: boolean, default: false, description: Enable development mode with additional observability and debugging tools}
+  ephemeral: {type: boolean, default: false, description: 'Whether infrastructure is short-lived. True relaxes destroy-time
+      guards and ownership choices for stacks that recreate routinely (CI, integration testing).'}
+  secrets:
+    type: object
+    properties:
+      onepassword:
+        type: object
+        properties:
+          vaults:
+            type: object
+            additionalProperties:
+              type: object
+              properties:
+                id: {type: string}
+                url: {type: string}
+                name: {type: string}
+              additionalProperties: false
+        additionalProperties: false
+    additionalProperties: false
+    description: Secret providers backing secret("vault", "item", "field") references in values.
+  aws:
+    type: object
+    additionalProperties: false
+    properties:
+      enabled: {type: boolean}
+      profile: {type: string, pattern: '^[A-Za-z0-9_+=,.@\-]+$'}
+      region: {type: string, pattern: '^[a-z]{2,3}(-[a-z]+)+-\d+$'}
+      endpoint_url: {$ref: '#/$defs/httpUrl'}
+      s3_hostname: {$ref: '#/$defs/dnsHostname'}
+      mwaa_endpoint: {$ref: '#/$defs/httpUrl'}
+    description: AWS provider authentication and endpoint configuration
+  azure:
+    type: object
+    additionalProperties: false
+    properties:
+      subscription_id: {$ref: '#/$defs/uuid'}
+      tenant_id: {$ref: '#/$defs/uuid'}
+      region: {type: string, pattern: '^[a-z][a-z0-9]*$'}
+      environment:
+        type: string
+        enum: [public, usgovernment, china, german]
+      kubelogin_mode:
+        type: string
+        enum: ['', devicecode, interactive, spn, ropc, msi, azurecli, azd, workloadidentity, azurepipelines]
+    description: Azure provider authentication configuration
+  gcp:
+    type: object
+    additionalProperties: false
+    properties:
+      project_id: {type: string, pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'}
+      region: {type: string, pattern: '^[a-z]+-[a-z]+\d+$'}
+    description: GCP provider authentication and project configuration
+  hetzner:
+    type: object
+    additionalProperties: false
+    properties:
+      location:
+        type: string
+        enum: [fsn1, nbg1, hel1, ash, hil, sin]
+        default: fsn1
+      network_zone:
+        type: string
+        enum: [eu-central, us-east, us-west, ap-southeast]
+      token: {type: string, sensitive: true}
+      dns_parent_zone: {$ref: '#/$defs/dnsHostname'}
+    description: Hetzner Cloud provider location and credentials
+  hyperv:
+    type: object
+    additionalProperties: false
+    properties:
+      switch_name: {type: string}
+      net_adapter:
+        type: array
+        items: {type: string}
+      force_management_os_migration: {type: boolean, default: false}
+      base_dir: {type: string, pattern: '^[A-Za-z]:[\\/].*$', default: 'C:/hyperv'}
+    description: Hyper-V infrastructure configuration
+  vsphere:
+    type: object
+    additionalProperties: false
+    properties:
+      datacenter: {type: string}
+      cluster: {type: string}
+      datastore: {type: string}
+      network: {type: string}
+      folder: {type: string}
+      resource_pool: {type: string}
+      host_system: {type: string}
+    description: VMware vSphere infrastructure configuration
+  nutanix:
+    type: object
+    additionalProperties: false
+    properties:
+      cluster: {type: string, minLength: 1}
+      subnet: {type: string, minLength: 1}
+      nic_model: {type: string, default: VIRTIO}
+      image_url: {type: string, pattern: '^https?://'}
+    description: Nutanix AHV infrastructure configuration
+  proxmox:
+    type: object
+    additionalProperties: false
+    properties:
+      nodes:
+        type: array
+        items: {type: string, minLength: 1}
+        minItems: 1
+      datastore: {type: string, default: local-lvm}
+      image_datastore: {type: string, default: local}
+      bridge: {type: string, default: vmbr0}
+      vlan_id: {type: integer, minimum: 1, maximum: 4094}
+      arch:
+        type: string
+        enum: [amd64, arm64]
+        default: amd64
+      cpu_type: {type: string}
+      bios:
+        type: string
+        enum: [seabios, ovmf]
+        default: seabios
+      manage_image_datastore: {type: boolean, default: false}
+      image_datastore_path: {type: string, pattern: ^/}
+      pool: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+      create_pool: {type: boolean, default: false}
+      vm_id_start: {type: integer, minimum: 100, maximum: 999999000}
+    description: Proxmox VE infrastructure configuration
+  incus:
+    type: object
+    additionalProperties: false
+    properties:
+      remote: {type: string, minLength: 1}
+      targets:
+        type: array
+        items: {type: string, minLength: 1}
+        minItems: 1
+      network: {type: string, minLength: 1, default: lan}
+      bridges:
+        type: object
+        additionalProperties: {type: string, minLength: 1}
+      storage_pool: {type: string, minLength: 1, default: local}
+      host: {type: boolean, default: false}
+    description: Incus infrastructure configuration
+  environment:
+    type: object
+    propertyNames: {pattern: '^[A-Za-z_][A-Za-z0-9_]*$'}
+    additionalProperties: {type: string}
+    description: Environment variables exported by `windsor exec` and seen by terraform providers. Keys must be valid POSIX-style
+      env-var names (letter or underscore, followed by letters, digits, or underscores) — catches shell-incompatible names
+      like `MY-VAR` or `2VAR` at config-load.
+  terraform:
+    type: object
+    properties:
+      enabled: {type: boolean, default: true}
+      backend:
+        type: object
+        additionalProperties: false
+        properties:
+          type:
+            type: string
+            enum: [local, s3, azurerm, gcs, kubernetes, none]
+          prefix: {type: string}
+          local: {type: object, additionalProperties: true}
+          s3: {type: object, additionalProperties: true}
+          kubernetes:
+            type: object
+            properties:
+              namespace: {type: string, default: system-terraform}
+            additionalProperties: true
+          azurerm: {type: object, additionalProperties: true}
+          gcs: {type: object, additionalProperties: true}
+    additionalProperties: true
+    description: Terraform execution and backend overrides
+  demo:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      resources:
+        type: object
+        properties:
+          database: {type: boolean, default: true}
+          static: {type: boolean, default: false}
+          bookinfo: {type: boolean, default: false}
+        additionalProperties: false
+      database:
+        type: object
+        properties:
+          instance_type: {type: string}
+        additionalProperties: false
+    additionalProperties: false
+  timezone:
+    type: string
+    anyOf:
+    - enum: [utc, browser]
+    - {pattern: '^[A-Z][A-Za-z_]*(/[A-Za-z_+\-0-9]+)*$'}
+    default: utc
+    description: Default timezone for Grafana dashboards. `utc` or `browser` (Grafana magic values), or an IANA zone (e.g.
+      `America/New_York`, `Etc/GMT+5`).
+  time_format:
+    type: string
+    enum: [12h, 24h]
+    default: 24h
+    description: Time format for Grafana dashboards (12h or 24h)
+  log_level:
+    type: string
+    enum: [trace, debug, info, warn, error]
+    default: info
+    description: Minimum log level to retain (logs below this level are dropped)
+  telemetry:
+    type: object
+    properties:
+      metrics:
+        type: object
+        properties:
+          enabled: {type: boolean, default: true}
+        additionalProperties: false
+      logs:
+        type: object
+        properties:
+          enabled: {type: boolean, default: true}
+          driver:
+            type: string
+            enum: [fluentd, none]
+            default: fluentd
+        additionalProperties: false
+      alerts:
+        type: object
+        properties:
+          enabled: {type: boolean, default: true}
+          grafana_url: {type: string}
+          slack:
+            type: object
+            properties:
+              webhook_url: {type: string, sensitive: true}
+              channel: {type: string, default: '#alerts'}
+              severity:
+                type: array
+                default: [warning, critical]
+                minItems: 1
+                items:
+                  type: string
+                  enum: [warning, critical]
+              routes:
+                type: array
+                minItems: 1
+                items:
+                  type: object
+                  properties:
+                    severity:
+                      type: array
+                      default: [warning, critical]
+                      minItems: 1
+                      items:
+                        type: string
+                        enum: [warning, critical]
+                    channel: {type: string}
+                    repeat_interval: {type: string, default: 4h}
+                  additionalProperties: false
+            additionalProperties: false
+          heartbeat:
+            type: object
+            properties:
+              url: {type: string, sensitive: true}
+            additionalProperties: false
+        additionalProperties: false
+    additionalProperties: false
+  observability:
+    type: object
+    properties:
+      enabled: {type: boolean}
+      metrics_backend:
+        type: string
+        enum: [prometheus]
+        default: prometheus
+      dashboards:
+        type: string
+        enum: [grafana]
+        default: grafana
+      logs_driver:
+        type: string
+        enum: [stdout, quickwit, elasticsearch]
+        default: quickwit
+      logs_retention: {type: string, pattern: '^[1-9][0-9]* (hours?|days?|weeks?)$', default: 7 days}
+      logs_volume_size: {type: string, pattern: '^[1-9][0-9]*(Gi|Ti)$', default: 10Gi}
+      admin_password: {type: string}
+      grafana:
+        type: object
+        properties:
+          sso: {type: boolean}
+          client_secret: {type: string}
+          role_attribute_path: {type: string}
+        additionalProperties: false
+    additionalProperties: false
+  policies:
+    type: object
+    description: Policy configuration
+    properties:
+      enabled: {type: boolean, default: true}
+      reporting:
+        type: string
+        enum: [enabled, disabled]
+        default: disabled
+      cleanup:
+        type: string
+        enum: [enabled, disabled]
+        default: disabled
+      require_image_digest:
+        type: string
+        enum: [enabled, disabled]
+        default: enabled
+      resource_limits_requests:
+        type: string
+        enum: [enabled, disabled]
+        default: enabled
+      external_dns_ttl:
+        type: string
+        enum: [enabled, disabled]
+        default: enabled
+    additionalProperties: false
+  docker:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      registries:
+        type: object
+        propertyNames:
+          anyOf:
+          - {$ref: '#/$defs/dnsHostname'}
+          - {const: '*'}
+        additionalProperties:
+          type: object
+          properties:
+            remote: {$ref: '#/$defs/httpUrl'}
+            local: {$ref: '#/$defs/dnsHostname'}
+            hostname: {$ref: '#/$defs/dnsHostname'}
+            endpoint: {type: string, pattern: '^(https?://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*$'}
+            username: {type: string}
+            password: {type: string, sensitive: true}
+          additionalProperties: false
+    additionalProperties: false
+  registries:
+    type: object
+    propertyNames:
+      anyOf:
+      - {$ref: '#/$defs/dnsHostname'}
+      - {const: '*'}
+    additionalProperties:
+      type: object
+      properties:
+        remote: {$ref: '#/$defs/httpUrl'}
+        local: {$ref: '#/$defs/dnsHostname'}
+        hostname: {$ref: '#/$defs/dnsHostname'}
+        endpoint: {type: string, pattern: '^(https?://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*$'}
+        username: {type: string}
+        password: {type: string, sensitive: true}
+      additionalProperties: false
+    description: Registry config keyed by registry host (e.g. gcr.io, ghcr.io), or * for every registry without its own entry.
+      An entry with endpoint is a cluster mirror, and nodes pull its images only from that mirror. An entry with only hostname
+      is a workstation pull-through cache.
+  topology:
+    type: string
+    enum: [single-node, multi-node, ha]
+    description: Cluster topology preset (single-node, multi-node, or ha).
+  network:
+    type: object
+    properties:
+      cidr_block: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$', default: 10.5.0.0/16}
+      gateway: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}$'}
+      nameservers:
+        type: array
+        items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}$'}
+        default: [1.1.1.1, 8.8.8.8]
+      dhcp: {type: boolean, default: false}
+      ntp_servers:
+        type: array
+        items:
+          type: string
+          anyOf:
+          - {pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'}
+          - {pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'}
+      loadbalancer_ips:
+        type: object
+        properties:
+          start: {$ref: '#/$defs/ipv4'}
+          end: {$ref: '#/$defs/ipv4'}
+        additionalProperties: false
+      loadbalancer_driver:
+        type: string
+        enum: [cilium, metallb, kube-vip, none]
+      loadbalancer_mode:
+        type: string
+        enum: [arp]
+    additionalProperties: false
+  cluster:
+    type: object
+    properties:
+      enabled: {type: boolean, default: true}
+      driver:
+        type: string
+        enum: [talos, aks, eks, gke]
+      endpoint: {type: string, pattern: '^https://[A-Za-z0-9.\-]+(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/.*)?$'}
+      vip: {type: boolean, default: false}
+      api_allowed_cidrs:
+        type: array
+        items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'}
+        minItems: 1
+        default: [0.0.0.0/0]
+      controlplanes:
+        type: object
+        properties:
+          devices: *id003
+          count: {type: integer, minimum: 1, default: 1}
+          image: *id006
+          board: *id007
+          config_patches: *id008
+          platform: *id009
+          labels: *id010
+          taints: *id011
+          storage: *id012
+          local_storage: *id013
+          storage_devices: *id014
+          disk_selector: *id004
+          wipe_disk: *id015
+          extra_kernel_args: *id016
+          instance_type: *id017
+          cpu: *id018
+          memory: *id019
+          root_disk_size: *id020
+          disks: *id021
+          hostports: *id022
+          nodes:
+            type: object
+            propertyNames: *id023
+            additionalProperties: *id024
+          volumes: *id025
+          schedulable: {type: boolean}
+        additionalProperties: false
+      workers:
+        type: object
+        properties:
+          devices: *id003
+          count: {type: integer, minimum: 0}
+          image: *id006
+          board: *id007
+          config_patches: *id008
+          platform: *id009
+          labels: *id010
+          taints: *id011
+          storage: *id012
+          local_storage: *id013
+          storage_devices: *id014
+          disk_selector: *id004
+          wipe_disk: *id015
+          extra_kernel_args: *id016
+          instance_type: *id017
+          cpu: *id018
+          memory: *id019
+          root_disk_size: *id020
+          disks: *id021
+          hostports: *id022
+          nodes:
+            type: object
+            propertyNames: *id023
+            additionalProperties: *id024
+          volumes:
+            type: array
+            items: {$ref: '#/$defs/bindMountPath'}
+            default: [/var/mnt/local]
+        additionalProperties: false
+      pools:
+        type: object
+        propertyNames: {$ref: '#/$defs/dnsLabel'}
+        additionalProperties:
+          type: object
+          required: [class, count]
+          properties:
+            class:
+              type: string
+              enum: [system, general, compute, memory, storage, gpu, arm64]
+            count: {type: integer, minimum: 0}
+            autoscaling:
+              type: object
+              properties:
+                enabled: {type: boolean}
+                min: {type: integer, minimum: 0}
+                max: {type: integer, minimum: 1}
+              additionalProperties: false
+            lifecycle:
+              type: string
+              enum: [on-demand, spot]
+              default: on-demand
+            instance_types:
+              type: array
+              items: {type: string}
+            root_disk_size: {type: integer, minimum: 1}
+            labels:
+              type: object
+              propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+              additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
+            taints:
+              type: array
+              items:
+                type: object
+                required: [key, effect]
+                properties:
+                  key: {$ref: '#/$defs/k8sLabelKey'}
+                  value: {$ref: '#/$defs/k8sLabelValue'}
+                  effect:
+                    type: string
+                    enum: [NoSchedule, PreferNoSchedule, NoExecute]
+                additionalProperties: false
+          additionalProperties: false
+      storage:
+        type: object
+        properties:
+          single_storage_type: {type: string, deprecated: true}
+          local_base_path: {$ref: '#/$defs/posixPath', deprecated: true}
+          quota: {type: boolean, deprecated: true}
+          driver:
+            type: string
+            enum: [openebs, longhorn, mayastor]
+            deprecated: true
+        additionalProperties: false
+      cni:
+        type: object
+        properties:
+          driver:
+            type: string
+            enum: [flannel, cilium]
+          encryption: {type: boolean}
+        additionalProperties: false
+      oidc:
+        type: object
+        properties:
+          enabled: {type: boolean, default: false}
+          issuer_url: {type: string, pattern: '^https://.+'}
+          client_id: {type: string}
+          username_claim: {type: string, default: sub}
+          groups_claim: {type: string, default: groups}
+          admin_group: {type: string}
+          public_ca: {type: boolean}
+        additionalProperties: false
+    additionalProperties: false
+  email: {type: string, format: email, description: 'Primary operator email for the deployment. Used as the contact address
+      for things like ACME (Let''s Encrypt) account registration and may be reused by other contact-aware integrations (alerting,
+      certificate expiry notices, etc.). Required when public TLS is active (e.g. AWS + dns.public_domain).
+
+      '}
+  dns:
+    type: object
+    properties:
+      domain: {$ref: '#/$defs/dnsHostname', deprecated: true}
+      public_domain: {$ref: '#/$defs/dnsHostname'}
+      public_zone: {type: boolean, default: true}
+      public:
+        type: object
+        properties:
+          driver:
+            type: string
+            enum: [cloud, cloudflare]
+          cloudflare:
+            type: object
+            properties:
+              zone_name: {$ref: '#/$defs/dnsHostname'}
+              create_zone: {type: boolean, default: false}
+              account_id: {type: string}
+              api_token: {type: string, sensitive: true}
+              proxied: {type: boolean, default: false}
+            additionalProperties: false
+        additionalProperties: false
+      private_domain: {$ref: '#/$defs/dnsHostname'}
+      private:
+        type: object
+        properties:
+          driver:
+            type: string
+            enum: [cloud, coredns, pdns, pdns-remote, none]
+          enabled: {type: boolean, deprecated: true}
+          pdns:
+            type: object
+            properties:
+              url: {$ref: '#/$defs/httpUrl'}
+              server_id: {type: string, default: localhost}
+              api_key: {type: string}
+              zones:
+                type: array
+                items: {$ref: '#/$defs/dnsHostname'}
+              api:
+                type: object
+                properties:
+                  expose: {type: boolean, default: false}
+                  allowed_cidrs:
+                    type: array
+                    items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'}
+                additionalProperties: false
+            additionalProperties: false
+          recursor:
+            type: object
+            properties:
+              enabled: {type: boolean, default: false}
+              upstreams:
+                type: array
+                items: {type: string}
+              allow_from:
+                type: array
+                items: {type: string}
+            additionalProperties: false
+        additionalProperties: false
+    additionalProperties: false
+  pki:
+    type: object
+    properties:
+      enabled: {type: boolean, deprecated: true}
+      public_issuer:
+        type: string
+        deprecated: true
+        enum: [acme, selfsigned]
+      acme:
+        type: object
+        properties:
+          server: {$ref: '#/$defs/httpUrl'}
+          ca_bundle: {type: string}
+          eab:
+            type: object
+            properties:
+              key_id: {type: string}
+              hmac_key: {type: string, sensitive: true}
+            additionalProperties: false
+        required: [server]
+        additionalProperties: false
+      ca:
+        type: object
+        properties:
+          cert: {type: string, sensitive: true}
+          key: {type: string, sensitive: true}
+        additionalProperties: false
+      dns01_resolvers:
+        type: array
+        items: {type: string}
+      trusted_cas:
+        type: array
+        items: {type: string}
+      private_ca:
+        type: object
+        deprecated: true
+        properties:
+          cert: {type: string, sensitive: true}
+          key: {type: string, sensitive: true}
+        additionalProperties: false
+    additionalProperties: false
+  gitops:
+    type: object
+    properties:
+      mode:
+        type: string
+        enum: [pull, push]
+        default: push
+      repository:
+        type: object
+        properties:
+          name: {$ref: '#/$defs/dnsLabel', default: local}
+        additionalProperties: false
+      git:
+        type: object
+        properties:
+          ssh_private_key: {type: string, sensitive: true}
+          ssh_public_key: {type: string, sensitive: true}
+          username: {type: string}
+          password: {type: string, sensitive: true}
+        additionalProperties: false
+      webhook:
+        type: object
+        properties:
+          token: {type: string, sensitive: true}
+        additionalProperties: false
+      web_ui: {type: boolean, default: false}
+      concurrency: {type: integer, minimum: 1}
+    additionalProperties: false
+  charts:
+    type: object
+    properties:
+      registry: {type: string, pattern: '^$|^((oci|http)://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*/?$'}
+    additionalProperties: false
+  gateway:
+    type: object
+    properties:
+      enabled: {type: boolean, default: true}
+      driver:
+        type: string
+        enum: [envoy, cilium]
+      service_type:
+        type: string
+        deprecated: true
+        enum: [LoadBalancer, NodePort]
+      external:
+        type: object
+        properties:
+          enabled: {type: boolean}
+          service_type:
+            type: string
+            enum: [LoadBalancer, NodePort, ClusterIP]
+          ip: {$ref: '#/$defs/ipv4'}
+          node_port: {type: integer, minimum: 30000, maximum: 32767}
+          node_ports:
+            type: object
+            propertyNames: {pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'}
+            additionalProperties: {type: integer, minimum: 30000, maximum: 32767}
+          https: {type: boolean, default: true}
+          tls:
+            type: object
+            properties:
+              issuer:
+                type: string
+                enum: [ca, acme, selfsigned]
+              cert: {type: string, sensitive: true}
+              key: {type: string, sensitive: true}
+            additionalProperties: false
+        additionalProperties: false
+      internal:
+        type: object
+        properties:
+          enabled: {type: boolean}
+          service_type:
+            type: string
+            enum: [LoadBalancer, NodePort]
+          ip: {$ref: '#/$defs/ipv4'}
+          node_port: {type: integer, minimum: 30000, maximum: 32767}
+          node_ports:
+            type: object
+            propertyNames: {pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'}
+            additionalProperties: {type: integer, minimum: 30000, maximum: 32767}
+          https: {type: boolean, default: true}
+          tls:
+            type: object
+            properties:
+              issuer:
+                type: string
+                enum: [ca, acme, selfsigned]
+              cert: {type: string, sensitive: true}
+              key: {type: string, sensitive: true}
+            additionalProperties: false
+        additionalProperties: false
+      publish_ports:
+        type: object
+        propertyNames: {pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'}
+        additionalProperties: {type: integer, minimum: 1, maximum: 65535}
+      forward_auth:
+        type: object
+        properties:
+          enabled: {type: boolean, default: false}
+          client_secret: {type: string, sensitive: true}
+        additionalProperties: false
+    additionalProperties: false
+  security:
+    type: object
+    description: Runtime security settings.
+    properties:
+      runtime:
+        type: object
+        properties:
+          enabled: {type: boolean, default: false}
+        additionalProperties: false
+    additionalProperties: false
+  tunnel:
+    type: object
+    description: Connects the external gateway to the internet through an outbound tunnel, for clusters with no public address.
+    properties:
+      driver:
+        type: string
+        enum: [cloudflare]
+      cloudflare:
+        type: object
+        properties:
+          account_id: {type: string}
+          zone_name: {type: string}
+        additionalProperties: false
+    additionalProperties: false
+  vpn:
+    type: object
+    description: Remote access VPN. Lets devices outside the site reach the private services of the cluster.
+    properties:
+      driver:
+        type: string
+        enum: [tailscale]
+      routes:
+        type: array
+        items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'}
+      tailscale:
+        type: object
+        properties:
+          client_id: {type: string}
+          client_secret: {type: string, sensitive: true}
+          tailnet:
+            type: object
+            properties:
+              manage: {type: boolean, default: false}
+              client_id: {type: string}
+              client_secret: {type: string, sensitive: true}
+              magic_dns: {type: boolean, default: true}
+              split_nameservers:
+                type: object
+                additionalProperties:
+                  type: array
+                  items: {type: string}
+            additionalProperties: false
+        additionalProperties: false
+    additionalProperties: false
+  ingress:
+    type: object
+    deprecated: true
+    description: Deprecated. Prefer gateway.enabled and gateway.driver.
+    properties:
+      enabled: {type: boolean, default: true}
+      driver:
+        type: string
+        enum: [nginx, envoy, envoy-gateway]
+    additionalProperties: false
+  vm:
+    type: object
+    deprecated: true
+    description: Deprecated. Prefer workstation.runtime (and workstation.enabled). vm.driver remains as fallback for effective
+      runtime when option-workstation is not applied.
+    properties:
+      driver:
+        type: string
+        enum: ['', docker-desktop, colima]
+        default: ''
+      runtime:
+        type: string
+        enum: [docker, incus]
+      address: {type: string}
+    additionalProperties: false
+  workstation:
+    type: object
+    properties:
+      enabled: {type: boolean, deprecated: true, default: false}
+      arch:
+        type: string
+        enum: [amd64, arm64]
+      address:
+        type: string
+        anyOf:
+        - {$ref: '#/$defs/ipv4'}
+        - {$ref: '#/$defs/dnsHostname'}
+      runtime:
+        type: string
+        enum: [colima, docker-desktop, docker]
+      dns:
+        type: object
+        properties:
+          address:
+            type: string
+            anyOf:
+            - {$ref: '#/$defs/ipv4'}
+            - {$ref: '#/$defs/dnsHostname'}
+          forward:
+            type: array
+            items:
+              type: string
+              anyOf:
+              - {$ref: '#/$defs/ipv4'}
+              - {$ref: '#/$defs/dnsHostname'}
+        additionalProperties: false
+      services:
+        type: object
+        properties:
+          dns: {type: boolean, default: true}
+          git: {type: boolean, default: true}
+          registries: {type: boolean, default: true}
+        additionalProperties: false
+      git:
+        type: object
+        properties:
+          username: {type: string, default: local}
+          password: {type: string, default: local}
+          livereload: {type: boolean, default: false}
+        additionalProperties: false
+    additionalProperties: false
+  identity:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      driver:
+        type: string
+        enum: [keycloak, oidc]
+        default: keycloak
+      display_name: {type: string, default: SSO}
+      admin_group: {type: string, default: platform-admins}
+      clients:
+        type: object
+        default: {}
+        propertyNames:
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+          not:
+            enum: [grafana, kubernetes, account, account-console, admin-cli, broker, realm-management, security-admin-console]
+        additionalProperties:
+          type: object
+          required: [namespace, redirect_uris]
+          properties:
+            namespace: {type: string, pattern: '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'}
+            redirect_uris:
+              type: array
+              minItems: 1
+              items: {type: string, pattern: '^[^\s"''$\\]+$'}
+            web_origins:
+              type: array
+              default: []
+              items: {type: string, pattern: '^[^\s"''$\\]+$'}
+            public: {type: boolean, default: false}
+          additionalProperties: false
+      oidc:
+        type: object
+        properties:
+          issuer: {type: string}
+          auth_url: {type: string}
+          token_url: {type: string}
+          userinfo_url: {type: string}
+        additionalProperties: false
+      keycloak:
+        type: object
+        properties:
+          realm: {type: string, default: platform}
+          hostname: {type: string}
+          image: {type: string}
+          admin:
+            type: object
+            properties:
+              username: {type: string, default: admin}
+              password: {type: string}
+            additionalProperties: false
+        additionalProperties: false
+    additionalProperties: false
+  database:
+    type: object
+    properties:
+      postgres:
+        type: object
+        properties:
+          enabled: {type: boolean}
+          cloud:
+            type: object
+            properties:
+              enabled: {type: boolean, default: false}
+              driver:
+                type: string
+                enum: [rds, azuredb, cloudsql]
+              encryption:
+                type: object
+                properties:
+                  managed: {type: boolean, default: false}
+                  key_id: {type: string}
+                additionalProperties: false
+            additionalProperties: false
+        additionalProperties: false
+    additionalProperties: false
+  virtualization:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      driver:
+        type: string
+        enum: [kubevirt]
+        default: kubevirt
+      windows:
+        type: object
+        properties:
+          password: {type: string, sensitive: true}
+        additionalProperties: false
+      kubevirt:
+        type: object
+        properties:
+          cdi: {type: boolean, default: true}
+          emulation: {type: boolean, default: false}
+          device_handoff:
+            type: object
+            properties:
+              enabled: {type: boolean, default: false}
+              drain_timeout: {type: string, default: 5m, pattern: '^([0-9]+[hms])+$'}
+            additionalProperties: false
+          host_devices:
+            type: array
+            default: []
+            items:
+              type: object
+              required: [resource, selector]
+              properties:
+                resource: {type: string, pattern: '^[a-z0-9.-]+/[A-Za-z0-9_.-]+$'}
+                selector: {type: string, pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'}
+              additionalProperties: false
+        additionalProperties: false
+      vms:
+        type: object
+        default: {}
+        propertyNames: {pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
+        additionalProperties:
+          type: object
+          required: [node, cpu, memory, disk]
+          properties:
+            namespace: {$ref: '#/$defs/dnsLabel', default: vms}
+            os:
+              type: string
+              enum: [windows]
+            node: {type: string}
+            cpu:
+              type: object
+              required: [cores]
+              properties:
+                cores: {type: integer, minimum: 1}
+                dedicated: {type: boolean, default: false}
+              additionalProperties: false
+            memory:
+              type: object
+              required: [size]
+              properties:
+                size: {type: string, pattern: '^[0-9]+(Mi|Gi|Ti)$'}
+                hugepages:
+                  type: string
+                  enum: [1Gi]
+              additionalProperties: false
+            run_strategy:
+              type: string
+              enum: [Always, RerunOnFailure, Manual, Halted]
+              default: Always
+            preference: {type: string}
+            disk:
+              type: object
+              required: [size]
+              properties:
+                size: {type: string, pattern: '^[0-9]+(Mi|Gi|Ti)$'}
+                storage_class: {type: string}
+                source:
+                  type: object
+                  minProperties: 1
+                  maxProperties: 1
+                  properties:
+                    pvc: {type: string, pattern: '^([a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9.-]*$'}
+                    image: {type: string}
+                    url: {type: string, pattern: '^https?://'}
+                  additionalProperties: false
+              additionalProperties: false
+            cdroms:
+              type: array
+              default: []
+              items:
+                type: object
+                oneOf:
+                - required: [image]
+                - required: [pvc]
+                - required: [url]
+                - required: [upload]
+                properties:
+                  image: {type: string}
+                  pvc: {type: string}
+                  url: {type: string, pattern: '^https?://'}
+                  upload:
+                    type: boolean
+                    enum: [true]
+                  size: {type: string, pattern: '^[0-9]+(Mi|Gi|Ti)$'}
+                additionalProperties: false
+            host_devices:
+              type: array
+              uniqueItems: true
+              default: []
+              items: {type: string}
+            sysprep:
+              type: object
+              required: [secret]
+              properties:
+                secret: {type: string, minLength: 1}
+              additionalProperties: false
+            expose:
+              type: object
+              required: [ports]
+              properties:
+                ip: {$ref: '#/$defs/ipv4'}
+                ports:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [port]
+                    properties:
+                      port: {type: integer, minimum: 1, maximum: 65535}
+                      protocol:
+                        type: string
+                        enum: [TCP, UDP]
+                        default: TCP
+                    additionalProperties: false
+              additionalProperties: false
+          additionalProperties: false
+    additionalProperties: false
+  devices:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      gpu:
+        type: object
+        properties:
+          drivers:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum: [intel, nvidia]
+            default: []
+        additionalProperties: false
+      vfio:
+        type: array
+        uniqueItems: true
+        items: {type: string, pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'}
+      serial:
+        type: object
+        propertyNames: {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$', maxLength: 63}
+        additionalProperties:
+          type: array
+          minItems: 1
+          items: {type: string, pattern: ^\S+$}
+        default: {}
+      optical:
+        type: object
+        propertyNames: {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$', maxLength: 63}
+        additionalProperties:
+          type: object
+          properties:
+            block:
+              type: array
+              minItems: 1
+              items: {type: string, pattern: ^\S+$}
+            generic: {type: string, pattern: ^/dev/sg\S*$}
+          required: [block]
+          additionalProperties: false
+        default: {}
+    additionalProperties: false
+  storage:
+    type: object
+    properties:
+      single_storage_type: {type: string}
+      local_base_path: {$ref: '#/$defs/posixPath'}
+      quota: {type: boolean}
+      driver:
+        type: string
+        enum: [openebs, longhorn, mayastor]
+      disk_pool_labels:
+        type: object
+        propertyNames: {$ref: '#/$defs/dnsLabel'}
+        additionalProperties:
+          type: object
+          propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+          additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
+    additionalProperties: false
+  object_store:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      driver:
+        type: string
+        enum: [seaweedfs]
+      region: {type: string}
+      prefix: {type: string, pattern: '^[a-z0-9][a-z0-9-]*$', maxLength: 40}
+      seaweedfs:
+        type: object
+        properties:
+          filer_store:
+            type: string
+            enum: [leveldb, postgres]
+            default: leveldb
+          replication: {type: string, pattern: '^[0-9]{3}$'}
+          storage_size: {type: string, pattern: '^([1-9][0-9]+Gi|[1-9][0-9]*Ti)$', default: 20Gi}
+          storage_class: {type: string}
+        additionalProperties: false
+    additionalProperties: false
+  mqtt:
+    type: object
+    properties:
+      enabled: {type: boolean, default: false}
+      driver:
+        type: string
+        enum: [mosquitto]
+        default: mosquitto
+      storage_class: {type: string}
+      shared_roots:
+        type: array
+        items: {type: string, pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$'}
+    additionalProperties: false
+required: []
+additionalProperties: false
+allOf:
+- if:
+    properties:
+      pki:
+        type: object
+        properties:
+          public_issuer: {const: acme}
+        required: [public_issuer]
+    required: [pki]
+  then:
+    properties:
+      dns:
+        type: object
+        properties:
+          public_zone: {const: true}
+- if:
+    properties:
+      identity:
+        type: object
+        properties:
+          driver: {const: oidc}
+        required: [driver]
+    required: [identity]
+  then:
+    properties:
+      identity:
+        required: [oidc]
+        properties:
+          oidc:
+            required: [issuer]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          oidc:
+            type: object
+            properties:
+              enabled: {const: true}
+            required: [enabled]
+        required: [oidc]
+      identity:
+        type: object
+        properties:
+          enabled:
+            not: {const: true}
+    required: [cluster]
+  then:
+    properties:
+      cluster:
+        properties:
+          oidc:
+            required: [issuer_url]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          oidc:
+            type: object
+            properties:
+              enabled: {const: true}
+            required: [enabled]
+        required: [oidc]
+    required: [cluster]
+    anyOf:
+    - properties:
+        identity:
+          type: object
+          properties:
+            enabled:
+              not: {const: true}
+    - properties:
+        identity:
+          type: object
+          properties:
+            enabled: {const: true}
+            driver: {const: oidc}
+          required: [enabled, driver]
+      required: [identity]
+  then:
+    properties:
+      cluster:
+        properties:
+          oidc:
+            required: [client_id]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          driver: {const: eks}
+        required: [driver]
+    required: [cluster]
+  then:
+    properties:
+      platform: {const: aws}
+    required: [platform]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          driver: {const: aks}
+        required: [driver]
+    required: [cluster]
+  then:
+    properties:
+      platform: {const: azure}
+    required: [platform]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          storage:
+            type: object
+            required: [driver]
+          driver: {type: string}
+        required: [storage, driver]
+    required: [cluster]
+  then:
+    properties:
+      cluster:
+        properties:
+          driver: {const: talos}
+- if:
+    properties:
+      storage:
+        type: object
+        required: [driver]
+      cluster:
+        type: object
+        required: [driver]
+    required: [storage, cluster]
+  then:
+    properties:
+      cluster:
+        properties:
+          driver: {const: talos}
+- if:
+    properties:
+      platform: {const: aws}
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  driver: {const: rds}
+- if:
+    properties:
+      platform: {const: azure}
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  driver: {const: azuredb}
+- if:
+    properties:
+      platform: {const: gcp}
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  driver: {const: cloudsql}
+- if:
+    properties:
+      platform:
+        not:
+          enum: [aws, azure, gcp]
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  enabled: {const: false}

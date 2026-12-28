@@ -82,6 +82,7 @@ var (
 	ShowCmd                   = showCmd
 	ShowKustomizationCmd      = showKustomizationCmd
 	ShowKustomizationJSON     = &showKustomizationJSON
+	ShowSchemaCmd             = showSchemaCmd
 	ShowValuesCmd             = showValuesCmd
 	ShowValuesJSON            = &showValuesJSON
 	TestCmd                   = testCmd
