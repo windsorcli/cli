@@ -1,0 +1,28 @@
+{
+  "components": [
+    {
+      "name": "pki",
+      "layer": "flux",
+      "ready": false,
+      "reason": "HealthCheckFailed",
+      "message": "Deployment/system-pki/cert-manager is not ready.",
+      "namespace": "system-pki"
+    },
+    {
+      "name": "dns",
+      "layer": "flux",
+      "ready": false,
+      "reason": "DependencyNotReady",
+      "message": "Waits for pki.",
+      "namespace": "system-dns"
+    },
+    {
+      "name": "policy",
+      "layer": "flux",
+      "ready": true,
+      "reason": "",
+      "message": "",
+      "namespace": "system-policy"
+    }
+  ]
+}

@@ -66,6 +66,7 @@ type KubernetesManager interface {
 	SyncManifests(ctx context.Context, manifests []*unstructured.Unstructured, fieldManager string, outputFunc func(string)) error
 	ApplyVersionMarker(namespace string, marker VersionMarker) error
 	GetVersionMarker(namespace string) (VersionMarker, bool, error)
+	GetComponentStatuses(kustomizations []blueprintv1alpha1.Kustomization) ([]ComponentStatus, error)
 }
 
 // =============================================================================

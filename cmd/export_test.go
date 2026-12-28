@@ -75,6 +75,8 @@ var (
 	ShowArtifactsOutput       = &showArtifactsOutput
 	ShowBlueprintCmd          = showBlueprintCmd
 	ShowBlueprintJSON         = &showBlueprintJSON
+	ShowStatusCmd             = showStatusCmd
+	ShowStatusJSON            = &showStatusJSON
 	ShowBlueprintRaw          = &showBlueprintRaw
 	ShowBlueprintFull         = &showBlueprintFull
 	ShowCmd                   = showCmd

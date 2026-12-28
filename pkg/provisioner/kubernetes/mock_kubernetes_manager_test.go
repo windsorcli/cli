@@ -325,3 +325,34 @@ func TestMockKubernetesManager_DeleteBlueprint(t *testing.T) {
 		}
 	})
 }
+
+func TestMockKubernetesManager_GetComponentStatuses(t *testing.T) {
+	t.Run("FuncSet", func(t *testing.T) {
+		// Given a mock with GetComponentStatusesFunc set
+		manager := kubernetes.NewMockKubernetesManager()
+		manager.GetComponentStatusesFunc = func([]blueprintv1alpha1.Kustomization) ([]kubernetes.ComponentStatus, error) {
+			return nil, fmt.Errorf("err")
+		}
+
+		// When GetComponentStatuses is called
+		_, err := manager.GetComponentStatuses(nil)
+
+		// Then it returns the result of GetComponentStatusesFunc
+		if err == nil || err.Error() != "err" {
+			t.Errorf("Expected error 'err', got %v", err)
+		}
+	})
+
+	t.Run("FuncNotSet", func(t *testing.T) {
+		// Given a mock with no GetComponentStatusesFunc set
+		manager := kubernetes.NewMockKubernetesManager()
+
+		// When GetComponentStatuses is called
+		statuses, err := manager.GetComponentStatuses(nil)
+
+		// Then it returns the default result
+		if statuses != nil || err != nil {
+			t.Errorf("Expected nil, got %v %v", statuses, err)
+		}
+	})
+}
