@@ -743,28 +743,37 @@ func TestShowBlueprint_FailsOnAnAbsoluteConfigMapPattern(t *testing.T) {
 	}
 }
 
-func TestShowBlueprint_FailsOnAConfigMapSymlinkToACredentialDirectory(t *testing.T) {
+func TestShowBlueprint_FailsOnAConfigMapSymlinkToARestrictedPath(t *testing.T) {
 	t.Parallel()
-	dir, env := helpers.PrepareFixture(t, "facet-configmaps")
-	kubeconfig := filepath.Join(dir, "contexts", "other", ".kube", "config")
-	if err := os.MkdirAll(filepath.Dir(kubeconfig), 0755); err != nil {
-		t.Fatal(err)
+	restrictions := map[string]string{
+		".kube/config":   "in the credential directory .kube",
+		".env":           "the context secret file .env",
+		"terraform/.env": "the context secret file terraform/.env",
+		"secrets.yaml":   "the context secret file secrets.yaml",
+		"secrets.yml":    "the context secret file secrets.yml",
 	}
-	if err := os.WriteFile(kubeconfig, []byte("invented-credential\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(kubeconfig, filepath.Join(dir, "automations", "link.py")); err != nil {
-		t.Skipf("symlinks are not available: %v", err)
-	}
+	for name, want := range restrictions {
+		dir, env := helpers.PrepareFixture(t, "facet-configmaps")
+		secretFile := filepath.Join(dir, "contexts", "other", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(secretFile), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(secretFile, []byte("KEY: invented-credential\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(secretFile, filepath.Join(dir, "automations", "link.py")); err != nil {
+			t.Skipf("symlinks are not available: %v", err)
+		}
 
-	stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
-	if err == nil {
-		t.Fatalf("expected show blueprint to fail, got:\n%s", stdout)
-	}
-	if !strings.Contains(string(stderr), "in the credential directory .kube") {
-		t.Errorf("expected the credential directory error, got:\n%s", stderr)
-	}
-	if strings.Contains(string(stdout)+string(stderr), "invented-credential") {
-		t.Errorf("expected no credential in the output, got:\n%s\n%s", stdout, stderr)
+		stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+		if err == nil {
+			t.Fatalf("expected show blueprint to fail for %s, got:\n%s", name, stdout)
+		}
+		if !strings.Contains(string(stderr), want) {
+			t.Errorf("expected the error to contain %q, got:\n%s", want, stderr)
+		}
+		if strings.Contains(string(stdout)+string(stderr), "invented-credential") {
+			t.Errorf("expected no credential in the output, got:\n%s\n%s", stdout, stderr)
+		}
 	}
 }

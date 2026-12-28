@@ -319,15 +319,20 @@ func TestProcessor_ConfigMaps(t *testing.T) {
 		}
 	})
 
-	assertCredentialRefused := func(t *testing.T, f *configMapFixture, pattern, directory string) {
+	assertReasonRefused := func(t *testing.T, f *configMapFixture, pattern, reason string) {
 		t.Helper()
 		configMaps, err := f.collect(t, map[string]blueprintv1alpha1.ConfigMapEntry{"app": {Files: []string{pattern}}})
-		if err == nil || !strings.Contains(err.Error(), "which is in the credential directory "+directory) {
-			t.Errorf("Expected the error to name %s, got %v with FileData %v", directory, err, configMaps["app"].FileData)
+		if err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("Expected the error to contain %q, got %v with FileData %v", reason, err, configMaps["app"].FileData)
 		}
 		if err != nil && strings.Contains(err.Error(), "invented") {
 			t.Errorf("Expected no file content in the error, got %v", err)
 		}
+	}
+
+	assertCredentialRefused := func(t *testing.T, f *configMapFixture, pattern, directory string) {
+		t.Helper()
+		assertReasonRefused(t, f, pattern, "which is in the credential directory "+directory)
 	}
 
 	t.Run("RefusesSymlinkToEachCredentialDirectoryOfEachContext", func(t *testing.T) {
@@ -381,6 +386,72 @@ func TestProcessor_ConfigMaps(t *testing.T) {
 		// When a blueprint pattern matches the symlink
 		// Then the match is refused
 		assertCredentialRefused(t, f, "./files/*.yaml", ".kube")
+	})
+
+	t.Run("RefusesSymlinkToEachSecretFileOfEachContext", func(t *testing.T) {
+		// Given a symlink to each secret file with invented content in two contexts
+		for _, name := range []string{".env", "terraform/.env", "secrets.yaml", "secrets.yml"} {
+			for _, contextName := range []string{"local", "team/production"} {
+				f := setupConfigMapFixture(t)
+				secretFile := filepath.Join(f.projectRoot, "contexts", contextName, filepath.FromSlash(name))
+				writeTestFile(t, secretFile, "invented")
+				symlinkOrSkip(t, secretFile, filepath.Join(f.projectRoot, "conf", "link.yaml"))
+
+				// When a pattern matches the symlink
+				// Then the match is refused and the error names the file
+				assertReasonRefused(t, f, "conf/*.yaml", "which is the context secret file "+name)
+			}
+		}
+	})
+
+	t.Run("RefusesSecretFileBelowASymlinkToAContext", func(t *testing.T) {
+		// Given a symlink to a context directory with a secret file
+		f := setupConfigMapFixture(t)
+		directory := filepath.Join(f.projectRoot, "contexts", "local")
+		writeTestFile(t, filepath.Join(directory, "secrets.yaml"), "invented")
+		symlinkOrSkip(t, directory, filepath.Join(f.projectRoot, "linked"))
+
+		// When a pattern matches the secret file through the symlink
+		// Then the match is refused
+		assertReasonRefused(t, f, "linked/*.yaml", "which is the context secret file secrets.yaml")
+	})
+
+	t.Run("RefusesSymlinkToSecretFileInAnotherLetterCase", func(t *testing.T) {
+		// Given a symlink to a secret file with a name in another letter case
+		f := setupConfigMapFixture(t)
+		secretFile := filepath.Join(f.projectRoot, "contexts", "local", "Secrets.YAML")
+		writeTestFile(t, secretFile, "invented")
+		symlinkOrSkip(t, secretFile, filepath.Join(f.projectRoot, "conf", "link.yaml"))
+
+		// When a pattern matches the symlink
+		// Then the match is refused
+		assertReasonRefused(t, f, "conf/*.yaml", "which is the context secret file secrets.yaml")
+	})
+
+	t.Run("RefusesSecretFileUnderAContextsBaseDirectory", func(t *testing.T) {
+		// Given a secret file in a context directory that is not directly below the project root
+		f := setupConfigMapFixture(t)
+		writeTestFile(t, filepath.Join(f.projectRoot, "infra", "contexts", "local", "secrets.yaml"), "invented")
+
+		// When a pattern matches the secret file with no symlink
+		// Then the match is refused
+		assertReasonRefused(t, f, "infra/contexts/local/*.yaml", "secrets.yaml is the context secret file secrets.yaml")
+	})
+
+	t.Run("ReadsSymlinkToEncryptedSecretsFile", func(t *testing.T) {
+		// Given a symlink to an encrypted secrets file
+		f := setupConfigMapFixture(t)
+		target := filepath.Join(f.projectRoot, "contexts", "local", "secrets.enc.yaml")
+		writeTestFile(t, target, "encrypted")
+		symlinkOrSkip(t, target, filepath.Join(f.projectRoot, "conf", "link.yaml"))
+
+		// When collecting
+		configMaps, err := f.collect(t, map[string]blueprintv1alpha1.ConfigMapEntry{"app": {Files: []string{"conf/*.yaml"}}})
+
+		// Then the ConfigMap holds the content of the target
+		if err != nil || configMaps["app"].FileData["link.yaml"] != "encrypted" {
+			t.Errorf("Expected the target content, got %v and error %v", configMaps["app"].FileData, err)
+		}
 	})
 
 	t.Run("ReadsSymlinkToOrdinaryFile", func(t *testing.T) {
