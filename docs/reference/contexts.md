@@ -101,6 +101,10 @@ Hidden subdirectories (`.aws/`, `.azure/`, `.gcp/`, `.kube/`,
 Tools invoked through the windsor shell never touch the operator's global
 config under `~/`.
 
+The `file()`, `yaml()`, and `yamlString()` expression helpers refuse to read
+a file in one of these directories, in any context. They also refuse the
+`.terraform/` and `.tfstate/` directories under `.windsor/contexts/`.
+
 ## `.env` files
 
 `contexts/<context-name>/.env` is a per-context, git-ignored dotenv file for

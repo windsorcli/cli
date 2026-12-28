@@ -1,7 +1,7 @@
 // The file functions are the expression helpers that load content from files and template data.
 // It provides file(), yaml(), and the file form of yamlString().
 // Each function looks in the in-memory template data first, then reads the file system.
-// A path must be relative and must stay inside the template root or the project root.
+// A path must be relative, inside the template or project root, and outside each credential directory.
 
 package evaluator
 
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -25,7 +26,12 @@ import (
 const filePathRemediation = "Make sure that the file exists. A relative path resolves from the directory of the file that has the expression."
 
 // fileScopeRemediation is the hint for a file helper that gets a path that it must not read.
-const fileScopeRemediation = "Use a relative path to a file inside the template root or the project root."
+const fileScopeRemediation = "Use a relative path to a file inside the template root or the project root. Do not use a file in a credential directory."
+
+// credentialDirectories names the directories where Windsor and its tools keep the credentials of a context.
+var credentialDirectories = []string{
+	".aws", ".azure", ".gcp", ".kube", ".omni", ".talos", ".terraform", ".tfstate", ".vsphere",
+}
 
 // =============================================================================
 // Private Methods
@@ -200,8 +206,9 @@ func (e *DefaultExpressionEvaluator) loadYamlSource(arg string, facetPath string
 	return content, nil
 }
 
-// checkFileScope returns an error when pathArg is absolute, or when path is not inside the
-// template root or the project root. It checks path as written and again after symlink evaluation.
+// checkFileScope returns an error when pathArg is absolute, when path is not inside the template
+// root or the project root, or when path is in a credential directory of any context.
+// It checks path as written and again after symlink evaluation.
 // A path that does not exist passes the second check, because there is no content to read.
 func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facetPath string) error {
 	pathArg = strings.TrimSpace(pathArg)
@@ -226,6 +233,9 @@ func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facet
 	if !isInsideAny(path, roots) {
 		return refuse("it is outside the allowed roots", nil)
 	}
+	if name := e.credentialDirectory(path, roots); name != "" {
+		return refuse(fmt.Sprintf("it is in the credential directory %s", name), nil)
+	}
 	target, err := e.Shims.EvalSymlinks(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -242,7 +252,43 @@ func (e *DefaultExpressionEvaluator) checkFileScope(helper, pathArg, path, facet
 	if !isInsideAny(target, targetRoots) {
 		return refuse(fmt.Sprintf("it is a symlink to %s, outside the allowed roots", target), nil)
 	}
+	if name := e.credentialDirectory(target, targetRoots); name != "" {
+		return refuse(fmt.Sprintf("it is a symlink to %s, in the credential directory %s", target, name), nil)
+	}
 	return nil
+}
+
+// credentialDirectory returns the name of the credential directory that holds path, or "" when none does.
+// It compares each part of path below a root in any letter case, and also by file identity.
+// A file system can accept more than one spelling of a name, and the identity finds each of them.
+func (e *DefaultExpressionEvaluator) credentialDirectory(path string, roots []string) string {
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !isInsideAny(path, []string{root}) {
+			continue
+		}
+		parent := root
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			current := filepath.Join(parent, part)
+			for _, name := range credentialDirectories {
+				if strings.EqualFold(part, name) || e.isSameFile(current, filepath.Join(parent, name)) {
+					return name
+				}
+			}
+			parent = current
+		}
+	}
+	return ""
+}
+
+// isSameFile reports whether both paths exist and name the same file or directory.
+func (e *DefaultExpressionEvaluator) isSameFile(first, second string) bool {
+	firstInfo, err := e.Shims.Stat(first)
+	if err != nil {
+		return false
+	}
+	secondInfo, err := e.Shims.Stat(second)
+	return err == nil && os.SameFile(firstInfo, secondInfo)
 }
 
 // isFile reports whether path names an existing file that is not a directory.
