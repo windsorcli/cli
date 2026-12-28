@@ -114,6 +114,28 @@ func TestProvisioner_ComponentStatuses(t *testing.T) {
 		}
 	})
 
+	t.Run("HidesMultiLineShellSecrets", func(t *testing.T) {
+		// Given a message that echoes a multi-line secret that only the shell holds
+		secret := "-----BEGIN KEY-----\nabc  def\n-----END KEY-----"
+		prov, mocks := newProvisioner(t, []kubernetes.ComponentStatus{
+			{Name: "a", Message: "bad key " + secret},
+		}, nil, nil)
+		mocks.Shell.ScrubSecretsFunc = func(value string) string {
+			return strings.ReplaceAll(value, secret, "********")
+		}
+
+		// When the statuses are read
+		got, err := prov.ComponentStatuses(context.Background(), &blueprintv1alpha1.Blueprint{})
+
+		// Then the secret is hidden
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if want := "bad key <sensitive>"; got[0].Message != want {
+			t.Errorf("message = %q, want %q", got[0].Message, want)
+		}
+	})
+
 	t.Run("IncludesTheCrdLayer", func(t *testing.T) {
 		// Given a blueprint whose kustomization has CRDs
 		var asked []string

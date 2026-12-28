@@ -84,9 +84,9 @@ func (i *Provisioner) ComponentStatuses(ctx context.Context, bp *blueprintv1alph
 // Private Methods
 // =============================================================================
 
-// sensitiveForms returns each sensitive value of the context and of the composed facet scope, with its
-// base64 form, longest first. It returns an error when it cannot read the values, so that no message
-// prints unfiltered.
+// sensitiveForms returns each sensitive value of the context and of the composed facet scope, as it is,
+// on one line and as base64, longest first. It returns an error when it cannot read the values, so that
+// no message prints unfiltered.
 func (i *Provisioner) sensitiveForms() ([]string, error) {
 	paths := i.configHandler.GetSensitivePaths()
 	if len(paths) == 0 {
@@ -102,7 +102,7 @@ func (i *Provisioner) sensitiveForms() ([]string, error) {
 		if len(value) < componentSensitiveValueMinLength {
 			continue
 		}
-		forms = append(forms, strings.Join(strings.Fields(value), " "), base64.StdEncoding.EncodeToString([]byte(value)))
+		forms = append(forms, value, strings.Join(strings.Fields(value), " "), base64.StdEncoding.EncodeToString([]byte(value)))
 	}
 	slices.SortFunc(forms, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
 	return slices.Compact(forms), nil
@@ -110,8 +110,10 @@ func (i *Provisioner) sensitiveForms() ([]string, error) {
 
 // cleanStatusText puts text on one line, removes control and format characters, replaces each
 // hidden value and each shell secret with the redaction marker and cuts the result to
-// componentMessageLimit bytes.
+// componentMessageLimit bytes. It redacts before and after it changes the whitespace, because a
+// multi-line secret matches only the first text and a split secret matches only the second.
 func (i *Provisioner) cleanStatusText(text string, hidden []string) string {
+	text = i.redactStatusText(text, hidden)
 	text = strings.Join(strings.Fields(text), " ")
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
@@ -119,12 +121,7 @@ func (i *Provisioner) cleanStatusText(text string, hidden []string) string {
 		}
 		return r
 	}, text)
-	for _, value := range hidden {
-		text = strings.ReplaceAll(text, value, config.SensitiveRedactionMarker)
-	}
-	if scrubbed := i.shell.ScrubSecrets(text); scrubbed != text {
-		text = strings.ReplaceAll(scrubbed, "********", config.SensitiveRedactionMarker)
-	}
+	text = i.redactStatusText(text, hidden)
 	if len(text) <= componentMessageLimit {
 		return text
 	}
@@ -133,4 +130,15 @@ func (i *Provisioner) cleanStatusText(text string, hidden []string) string {
 		cut--
 	}
 	return text[:cut] + "..."
+}
+
+// redactStatusText replaces each hidden value, then each shell secret, with the redaction marker.
+func (i *Provisioner) redactStatusText(text string, hidden []string) string {
+	for _, value := range hidden {
+		text = strings.ReplaceAll(text, value, config.SensitiveRedactionMarker)
+	}
+	if scrubbed := i.shell.ScrubSecrets(text); scrubbed != text {
+		text = strings.ReplaceAll(scrubbed, "********", config.SensitiveRedactionMarker)
+	}
+	return text
 }
