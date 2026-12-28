@@ -151,7 +151,7 @@ func configureProject(cmd *cobra.Command) (*project.Project, error) {
 		return nil, werror.New("not in a trusted directory", trustDirectoryHint, err)
 	}
 	if err := proj.Configure(nil); err != nil {
-		return nil, err
+		return nil, sensitiveRedactor(proj).RedactError(err)
 	}
 	return proj, nil
 }

@@ -55,10 +55,18 @@ live under `contexts/<context-name>/`.
 
 ### Marking values sensitive
 
-Add `sensitive: true` alongside any property in `schema.yaml` to
-have that value's path redacted as `<sensitive>` wherever config is displayed — currently
-[`windsor show values`](commands/show-values.md). It doesn't change how the value is stored or
-resolved, only how it's rendered back to the operator.
+Add `sensitive: true` to a property in `schema.yaml` to hide its value in command output. These
+commands print `<sensitive>` in its place:
+
+- [`windsor show values`](commands/show-values.md)
+- [`windsor show blueprint`](commands/show-blueprint.md)
+- [`windsor show kustomization`](commands/show-kustomization.md)
+- [`windsor explain`](commands/explain.md)
+
+`show blueprint`, `show kustomization`, and `explain` also find the value in a longer string and in
+base64, because an expression can copy it to another field. They do not hide a boolean, a value
+derived another way (such as a hash), or a value shorter than 4 bytes inside a longer string. The
+marker does not change how Windsor stores or resolves the value.
 
 ```yaml
 properties:

@@ -1,0 +1,10 @@
+kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: show-sensitive
+  description: Sensitive value integration fixture
+configMaps:
+  app-settings:
+    data:
+      password: ${registry_auth.password}
+      public: visible-value

@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -68,6 +69,7 @@ type DefaultTraceCollector struct {
 	blueprint    *blueprintv1alpha1.Blueprint
 	scope        map[string]any
 	templateRoot string
+	redactor     *config.SensitiveRedactor
 
 	usageOnce sync.Once
 	usage     *facetValueUsage
@@ -87,6 +89,7 @@ type TraceCollector interface {
 	RecordFacet(facetPath string)
 	RecordBlueprintValue(value any)
 	SettleEntry(entry string, keepExisting, keepNew bool)
+	SetRedactor(redactor *config.SensitiveRedactor)
 	Finalize(bp *blueprintv1alpha1.Blueprint, scope map[string]any, templateRoot string)
 	GetTrace(pathStr string) (*ExplainTrace, error)
 }
@@ -203,6 +206,11 @@ func (c *DefaultTraceCollector) RecordBlueprintValue(value any) {
 	c.mu.Unlock()
 }
 
+// SetRedactor sets the redactor that GetTrace applies to each value and expression.
+func (c *DefaultTraceCollector) SetRedactor(redactor *config.SensitiveRedactor) {
+	c.redactor = redactor
+}
+
 // Finalize stores the composed blueprint, scope, and template root for lazy trace resolution.
 // Called once after all facet processing and scope merging completes.
 func (c *DefaultTraceCollector) Finalize(bp *blueprintv1alpha1.Blueprint, scope map[string]any, templateRoot string) {
@@ -213,6 +221,7 @@ func (c *DefaultTraceCollector) Finalize(bp *blueprintv1alpha1.Blueprint, scope 
 
 // GetTrace resolves a dotted blueprint path and returns a trace with the composed value,
 // contributions sorted by ordinal, effective marking, and scope reference resolution.
+// It hides the sensitive values that the redactor knows.
 func (c *DefaultTraceCollector) GetTrace(pathStr string) (*ExplainTrace, error) {
 	p, err := ParseExplainPath(pathStr)
 	if err != nil {
@@ -238,7 +247,7 @@ func (c *DefaultTraceCollector) GetTrace(pathStr string) (*ExplainTrace, error) 
 		if !ok {
 			return nil, fmt.Errorf("terraform component %q has no input %q", p.Segment, p.Key)
 		}
-		trace.Value = formatValue(v)
+		trace.Value = formatValue(c.redactor.Redact(v))
 		composedPath := fmt.Sprintf("terraform.%s.inputs.%s", p.Segment, p.Key)
 		trace.Contributions = c.buildContributions(composedPath, true)
 
@@ -254,7 +263,7 @@ func (c *DefaultTraceCollector) GetTrace(pathStr string) (*ExplainTrace, error) 
 			trace.Contributions = c.buildContributions(composedPath, false)
 			return trace, nil
 		}
-		trace.Value = val
+		trace.Value = c.redactor.RedactString(val)
 		trace.Contributions = c.buildContributions(composedPath, true)
 
 	case ExplainPathKindKustomizeComponents:
@@ -278,16 +287,22 @@ func (c *DefaultTraceCollector) GetTrace(pathStr string) (*ExplainTrace, error) 
 		if !ok {
 			return nil, fmt.Errorf("configMap %q has no key %q", p.Segment, p.Key)
 		}
-		trace.Value = val
+		trace.Value = c.redactor.RedactString(val)
 		trace.Contributions = []ExplainContribution{{SourceName: "composition (runtime config)", Effective: true}}
 
 	case ExplainPathKindSubstitution:
 		val, ok := bp.Substitutions[p.Key]
-		trace.Value = val
+		trace.Value = c.redactor.RedactString(val)
 		trace.Contributions = c.buildContributions("substitutions."+p.Key, ok)
 
 	default:
 		return nil, errors.New("unknown path kind")
+	}
+
+	if p.Kind == ExplainPathKindKustomizeComponents {
+		for i := range trace.Contributions {
+			trace.Contributions[i].Expression = c.redactor.RedactString(trace.Contributions[i].Expression)
+		}
 	}
 
 	c.resolveScopeRefs(trace)
@@ -353,7 +368,7 @@ func (c *DefaultTraceCollector) traceToContribution(tc TraceContribution) Explai
 	}
 
 	if tc.RawValue != nil {
-		ec.Expression = formatValue(tc.RawValue)
+		ec.Expression = formatValue(c.redactor.Redact(tc.RawValue))
 		ec.HasValue = true
 	}
 

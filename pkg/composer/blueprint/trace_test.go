@@ -1,11 +1,13 @@
 package blueprint_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -158,6 +160,54 @@ func TestDefaultTraceCollector_Finalize(t *testing.T) {
 			t.Errorf("expected a lookup error from the stored blueprint, got %v", err)
 		}
 	})
+}
+
+func TestDefaultTraceCollector_SetRedactor(t *testing.T) {
+	setup := func(t *testing.T) *blueprint.DefaultTraceCollector {
+		t.Helper()
+		c := blueprint.NewTraceCollector()
+		c.SetRedactor(config.NewSensitiveRedactor([]string{"token"}, map[string]any{"token": "my-secret"}))
+		c.RecordContribution("substitutions.url", blueprint.TraceContribution{FacetPath: "/a.yaml", Strategy: "merge", RawValue: "https://my-secret@host"})
+		c.RecordContribution("terraform.cluster.inputs.auth", blueprint.TraceContribution{FacetPath: "/a.yaml", Strategy: "merge", RawValue: map[string]any{"key": "my-secret"}})
+		c.Finalize(&blueprintv1alpha1.Blueprint{
+			Substitutions: map[string]string{"url": "https://my-secret@host"},
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{{
+				Path:   "cluster",
+				Inputs: map[string]any{"auth": map[string]any{"key": "my-secret"}},
+			}},
+			Kustomizations: []blueprintv1alpha1.Kustomization{{
+				Name:       "app",
+				Path:       "app",
+				Components: []string{"base", "my-secret"},
+			}},
+		}, nil, "")
+		return c
+	}
+
+	for path, want := range map[string]string{
+		"substitutions.url":             "https://<sensitive>@host",
+		"terraform.cluster.inputs.auth": `{"key":"<sensitive>"}`,
+		"kustomize.app.components":      "",
+	} {
+		t.Run("HidesValuesAt_"+path, func(t *testing.T) {
+			// Given a collector with a redactor and a blueprint that contains a sensitive value
+			c := setup(t)
+
+			// When a trace is read
+			trace, err := c.GetTrace(path)
+
+			// Then neither the value nor a contribution shows it
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if text := fmt.Sprintf("%+v", trace); strings.Contains(text, "my-secret") {
+				t.Errorf("sensitive value leaked: %s", text)
+			}
+			if want != "" && trace.Value != want {
+				t.Errorf("expected value %q, got %q", want, trace.Value)
+			}
+		})
+	}
 }
 
 func TestDefaultTraceCollector_SettleEntry(t *testing.T) {

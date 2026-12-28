@@ -7,7 +7,7 @@ description: "Display the Flux Kustomization resource for a component."
 windsor show kustomization [component-name] [flags]
 ```
 
-Print the Flux Kustomization resource for the named component, including blueprint-level ConfigMaps in postBuild.substituteFrom. The output matches what 'windsor apply' would write to the cluster. Omit the name to list every compiled component. Defaults to YAML; use --json for JSON.
+Print the Flux Kustomization resource for the named component, including blueprint-level ConfigMaps in postBuild.substituteFrom. Except for hidden sensitive values, the output matches what 'windsor apply' would write to the cluster. Omit the name to list every compiled component. Defaults to YAML; use --json for JSON. A value that the schema marks 'sensitive: true' renders as '<sensitive>', also inside a longer string and in base64.
 
 ## Flags
 

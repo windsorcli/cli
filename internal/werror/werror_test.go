@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/windsorcli/cli/internal/werror"
@@ -324,6 +325,56 @@ func TestFind(t *testing.T) {
 		// Then none is returned
 		if found != nil || foundNil != nil {
 			t.Errorf("expected nil, got %v and %v", found, foundNil)
+		}
+	})
+}
+
+func TestMapText(t *testing.T) {
+	hide := func(text string) string { return strings.ReplaceAll(text, "secret", "***") }
+
+	t.Run("MapsEachTextAndKeepsTheChain", func(t *testing.T) {
+		// Given a chain with the same word in each error
+		inner := werror.New("Message secret.", "Remove secret.", errors.New("leaf secret"))
+		err := fmt.Errorf("outer secret: %w", werror.Wrap(inner, "frame secret"))
+
+		// When the text is mapped
+		got := werror.MapText(err, hide)
+
+		// Then each text changes, and Find and Breadcrumbs still read the chain
+		if got.Error() != "outer ***: frame ***: Message ***." {
+			t.Errorf("unexpected text %q", got)
+		}
+		if found := werror.Find(got); found == nil || found.Remediation != "Remove ***." {
+			t.Errorf("expected the mapped WindsorError, got %v", found)
+		}
+		if crumbs := strings.Join(werror.Breadcrumbs(got), "|"); crumbs != "frame ***|Message ***.|leaf ***" {
+			t.Errorf("unexpected breadcrumbs %q", crumbs)
+		}
+	})
+
+	t.Run("KeepsAnUnchangedCause", func(t *testing.T) {
+		// Given a frame that changes around a cause that does not
+		err := werror.Wrap(errLeaf, "frame secret")
+
+		// When the text is mapped
+		got := werror.MapText(err, hide)
+
+		// Then the cause is still the same error
+		if !errors.Is(got, errLeaf) {
+			t.Errorf("expected the chain to hold the cause, got %#v", got)
+		}
+	})
+
+	t.Run("ReturnsTheSameErrorWhenNoTextChanges", func(t *testing.T) {
+		// Given an error without the word, and no error
+		err := werror.Wrap(errLeaf, "applying cluster")
+
+		// When the text of each is mapped
+		got, gotNil := werror.MapText(err, hide), werror.MapText(nil, hide)
+
+		// Then the results are the originals
+		if got != err || gotNil != nil {
+			t.Errorf("expected the originals, got %v and %v", got, gotNil)
 		}
 	})
 }

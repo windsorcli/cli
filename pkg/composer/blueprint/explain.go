@@ -356,11 +356,13 @@ func formatValue(v any) string {
 	case string:
 		return val
 	case map[string]any, []any:
-		b, err := json.Marshal(val)
-		if err != nil {
+		var b strings.Builder
+		encoder := json.NewEncoder(&b)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(val); err != nil {
 			return fmt.Sprintf("%v", val)
 		}
-		return truncate(string(b), 80)
+		return truncate(strings.TrimSuffix(b.String(), "\n"), 80)
 	default:
 		return truncate(fmt.Sprintf("%v", val), 80)
 	}
