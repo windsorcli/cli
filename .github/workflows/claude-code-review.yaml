@@ -82,16 +82,21 @@ jobs:
           ref: ${{ steps.head.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # For an upper PR of a stack, github.base_ref is the base of the stack.
+      # The event payload has the branch of the PR below. Do not add --depth:
+      # it cuts the full history, and the three-dot diff can lose its merge base.
       - name: Fetch base ref
         if: steps.head.outputs.sha != ''
-        run: git fetch --depth=1 origin ${{ github.base_ref }}
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: git fetch origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
       - if: steps.head.outputs.sha != ''
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         continue-on-error: true
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ steps.head.outputs.sha }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           GH_REPO: ${{ github.repository }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -246,7 +251,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch base ref
-        run: git fetch --depth=1 origin ${{ inputs.base_ref }}
+        env:
+          BASE_REF: ${{ inputs.base_ref }}
+        run: git fetch origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         continue-on-error: true
         env:
