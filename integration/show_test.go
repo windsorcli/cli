@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -459,5 +460,58 @@ func TestShowBlueprint_FullAcceptsRawAndJSON(t *testing.T) {
 		if _, stderr, err := helpers.RunCLI(dir, args, env); err != nil {
 			t.Fatalf("%v: %v\nstderr: %s", args, err, stderr)
 		}
+	}
+}
+
+func TestShowSchema_PrintsOneLevelWithoutPath(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "default")
+	env = append(env, "WINDSOR_CONTEXT=default")
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "schema"}, env)
+	if err != nil {
+		t.Fatalf("show schema: %v\nstderr: %s", err, stderr)
+	}
+	out := string(stdout)
+	if !strings.Contains(out, "vm:") || !strings.Contains(out, "provider:") {
+		t.Errorf("expected the top level keys, got:\n%s", out)
+	}
+	if strings.Contains(out, "driver:") {
+		t.Errorf("expected no keys below the first level, got:\n%s", out)
+	}
+}
+
+func TestShowSchema_PrintsPathAsJSON(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "default")
+	env = append(env, "WINDSOR_CONTEXT=default")
+
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "schema", "vm", "--json"}, env)
+	if err != nil {
+		t.Fatalf("show schema vm --json: %v\nstderr: %s", err, stderr)
+	}
+	var out struct {
+		Path       string         `json:"path"`
+		Properties map[string]any `json:"properties"`
+	}
+	if err := json.Unmarshal(stdout, &out); err != nil {
+		t.Fatalf("expected JSON, got %v:\n%s", err, stdout)
+	}
+	if out.Path != "vm" || out.Properties["driver"] == nil {
+		t.Errorf("expected the keys of vm, got:\n%s", stdout)
+	}
+}
+
+func TestShowSchema_FailsOnUnknownPath(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "default")
+	env = append(env, "WINDSOR_CONTEXT=default")
+
+	_, stderr, err := helpers.RunCLI(dir, []string{"show", "schema", "vm.nope"}, env)
+	if err == nil {
+		t.Fatal("expected a nonzero exit code")
+	}
+	if !strings.Contains(string(stderr), "vm.nope") {
+		t.Errorf("expected the path in the error, got:\n%s", stderr)
 	}
 }

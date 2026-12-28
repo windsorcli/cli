@@ -285,6 +285,7 @@ func init() {
 	showCmd.AddCommand(showArtifactsCmd)
 	showCmd.AddCommand(showBlueprintCmd)
 	showCmd.AddCommand(showKustomizationCmd)
+	showCmd.AddCommand(showSchemaCmd)
 	showCmd.AddCommand(showValuesCmd)
 	rootCmd.AddCommand(showCmd)
 }
