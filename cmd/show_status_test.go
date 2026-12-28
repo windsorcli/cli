@@ -100,7 +100,8 @@ func TestShowStatusCmd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read golden file: %v", err)
 		}
-		if strings.TrimSpace(out) != strings.TrimSpace(string(golden)) {
+		want := strings.ReplaceAll(string(golden), "\r\n", "\n")
+		if strings.TrimSpace(out) != strings.TrimSpace(want) {
 			t.Errorf("output does not match the golden file:\n%s", out)
 		}
 	})
