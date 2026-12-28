@@ -175,6 +175,121 @@ func TestComposer_Compose(t *testing.T) {
 		}
 	})
 
+	t.Run("KeepsDeclaredComponentOrderWhenContextOverridesKustomization", func(t *testing.T) {
+		// Given a facet-composed kustomization and a context override of it
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+
+		trueVal := true
+		templateBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "jellyfin-install", Components: []string{"jellyfin", "gpu/intel"}},
+			},
+		}
+		userBp := &blueprintv1alpha1.Blueprint{
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "template", Install: &blueprintv1alpha1.BoolExpression{Value: &trueVal, IsExpr: false}},
+			},
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "jellyfin-install", Components: []string{"gpu/intel", "extra", ""}},
+			},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("template", templateBp),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the declared order stays and the new component comes last
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(result.Kustomizations) != 1 {
+			t.Fatalf("Expected 1 kustomization, got %d", len(result.Kustomizations))
+		}
+		want := []string{"jellyfin", "gpu/intel", "extra"}
+		if !slices.Equal(result.Kustomizations[0].Components, want) {
+			t.Errorf("Expected components %v, got %v", want, result.Kustomizations[0].Components)
+		}
+	})
+
+	t.Run("KeepsDeclaredComponentOrderWhenContextOverridesFluxTiers", func(t *testing.T) {
+		// Given a flux system with an install tier and a resources variant, and a context override of both
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		templateBp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:    "jellyfin",
+				Install: &blueprintv1alpha1.Kustomization{Components: []string{"jellyfin", "gpu/intel"}},
+				Resources: []blueprintv1alpha1.FluxVariant{
+					{Kustomization: blueprintv1alpha1.Kustomization{Name: "routes", Components: []string{"gateway", "auth"}}},
+				},
+			}},
+		}
+		userBp := &blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:    "jellyfin",
+				Install: &blueprintv1alpha1.Kustomization{Components: []string{"gpu/intel", "extra", ""}},
+				Resources: []blueprintv1alpha1.FluxVariant{
+					{Kustomization: blueprintv1alpha1.Kustomization{Name: "routes", Components: []string{"auth"}}},
+				},
+			}},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("template", templateBp),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then each tier keeps the composed order, and the new component comes last
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(result.FluxSystems) != 1 || result.FluxSystems[0].Install == nil || len(result.FluxSystems[0].Resources) != 1 {
+			t.Fatalf("Expected 1 flux system with both tiers, got %+v", result.FluxSystems)
+		}
+		wantInstall := []string{"jellyfin", "gpu/intel", "extra"}
+		if !slices.Equal(result.FluxSystems[0].Install.Components, wantInstall) {
+			t.Errorf("Expected install components %v, got %v", wantInstall, result.FluxSystems[0].Install.Components)
+		}
+		wantRoutes := []string{"gateway", "auth"}
+		if !slices.Equal(result.FluxSystems[0].Resources[0].Components, wantRoutes) {
+			t.Errorf("Expected resources components %v, got %v", wantRoutes, result.FluxSystems[0].Resources[0].Components)
+		}
+	})
+
+	t.Run("SortsComponentsWhenSourcesMergeOneKustomization", func(t *testing.T) {
+		// Given two sources that build one kustomization, with the patch component declared first
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		patchBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"openebs/single-node"}}},
+		}
+		baseBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "csi", Components: []string{"openebs"}}},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("first", patchBp),
+			createMockBlueprintLoader("second", baseBp),
+		}
+
+		// When composing with no context override
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the merge sorts the components, so the target comes before its patch
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{"openebs", "openebs/single-node"}
+		if len(result.Kustomizations) != 1 || !slices.Equal(result.Kustomizations[0].Components, want) {
+			t.Errorf("Expected components %v, got %+v", want, result.Kustomizations)
+		}
+	})
+
 	t.Run("MergesSourcesInOrderFromUserBlueprint", func(t *testing.T) {
 		// Given multiple sources and user blueprint specifying order
 		mocks := setupComposerMocks(t)
@@ -1067,6 +1182,195 @@ func TestComposer_Compose(t *testing.T) {
 		// Then no reserved-name error is returned
 		if err != nil && strings.Contains(err.Error(), "reserved") {
 			t.Errorf("Expected no reserved-name error, got %v", err)
+		}
+	})
+}
+
+func TestComposer_Compose_PinnedSources(t *testing.T) {
+	const homeURL = "oci://ghcr.io/windsorcli/home:latest"
+	const pinURL = "oci://ghcr.io/windsorcli/core@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	const userPinURL = "oci://ghcr.io/windsorcli/core@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+	newHome := func() *blueprintv1alpha1.Blueprint {
+		return &blueprintv1alpha1.Blueprint{
+			Sources:        []blueprintv1alpha1.Source{{Name: "core", Url: pinURL}},
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "home-app", Path: "apps/home", Source: "home"}},
+		}
+	}
+	newCore := func() *blueprintv1alpha1.Blueprint {
+		return &blueprintv1alpha1.Blueprint{
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Path: "cluster/talos", Source: "core"}},
+			Kustomizations:      []blueprintv1alpha1.Kustomization{{Name: "flux-base", Path: "flux/base", Source: "core"}},
+		}
+	}
+	sourceByName := func(bp *blueprintv1alpha1.Blueprint, name string) *blueprintv1alpha1.Source {
+		for i := range bp.Sources {
+			if bp.Sources[i].Name == name {
+				return &bp.Sources[i]
+			}
+		}
+		return nil
+	}
+	hasKustomization := func(bp *blueprintv1alpha1.Blueprint, name string) bool {
+		for _, k := range bp.AllKustomizations() {
+			if k.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	kustomizationIndex := func(bp *blueprintv1alpha1.Blueprint, name string) int {
+		for i, k := range bp.AllKustomizations() {
+			if k.Name == name {
+				return i
+			}
+		}
+		return -1
+	}
+
+	t.Run("ResolvesCoreFromTheHomePinWhenTheContextOmitsIt", func(t *testing.T) {
+		// Given a context that lists only home, and a home blueprint that pins core by digest
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		userBp := &blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{{Name: "home", Url: homeURL}}}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("home", newHome()),
+			createMockBlueprintLoader("core", newCore()),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then core resolves from the pin, with its terraform components and kustomizations
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		core := sourceByName(result, "core")
+		if core == nil || core.Url != pinURL {
+			t.Fatalf("Expected core source at the home pin %q, got %+v", pinURL, core)
+		}
+		if !hasKustomization(result, "flux-base") {
+			t.Error("Expected the core kustomization flux-base in the composed blueprint")
+		}
+		if len(result.TerraformComponents) != 1 || result.TerraformComponents[0].Path != "cluster/talos" {
+			t.Errorf("Expected the core terraform component cluster/talos, got %+v", result.TerraformComponents)
+		}
+		if !hasKustomization(result, "home-app") {
+			t.Error("Expected the home kustomization home-app in the composed blueprint")
+		}
+	})
+
+	t.Run("MergesCoreBeforeHomeSoHomeOverridesIt", func(t *testing.T) {
+		// Given home and core that both define the kustomization "shared"
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		home := newHome()
+		home.Kustomizations = append(home.Kustomizations, blueprintv1alpha1.Kustomization{Name: "shared", Path: "home/shared", Source: "home"})
+		core := newCore()
+		core.Kustomizations = append(core.Kustomizations, blueprintv1alpha1.Kustomization{Name: "shared", Path: "core/shared", Source: "core"})
+		userBp := &blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{{Name: "home", Url: homeURL}}}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("home", home),
+			createMockBlueprintLoader("core", core),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the home definition wins
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if i := kustomizationIndex(result, "shared"); i < 0 || result.AllKustomizations()[i].Path != "home/shared" {
+			t.Errorf("Expected the home definition of shared to win, got index %d in %+v", i, result.AllKustomizations())
+		}
+	})
+
+	t.Run("KeepsTheUserEntryForCoreWhenTheContextListsIt", func(t *testing.T) {
+		// Given a context that lists home and core, with its own core digest
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		userBp := &blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{
+			{Name: "core", Url: userPinURL},
+			{Name: "home", Url: homeURL},
+		}}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("home", newHome()),
+			createMockBlueprintLoader("core", newCore()),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the user digest wins over the home pin, and core still merges
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		core := sourceByName(result, "core")
+		if core == nil || core.Url != userPinURL {
+			t.Fatalf("Expected core source at the user pin %q, got %+v", userPinURL, core)
+		}
+		if !hasKustomization(result, "flux-base") || !hasKustomization(result, "home-app") {
+			t.Error("Expected the core and home kustomizations in the composed blueprint")
+		}
+	})
+
+	t.Run("DoesNotMergeCoreWhenTheUserListsItWithInstallFalse", func(t *testing.T) {
+		// Given a context that lists core with install: false
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		falseVal := false
+		userBp := &blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{
+			{Name: "core", Url: userPinURL, Install: &blueprintv1alpha1.BoolExpression{Value: &falseVal}},
+			{Name: "home", Url: homeURL},
+		}}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("home", newHome()),
+			createMockBlueprintLoader("core", newCore()),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then the home pin does not bring core back
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if hasKustomization(result, "flux-base") {
+			t.Error("Expected no core kustomization when the user sets install: false")
+		}
+		if !hasKustomization(result, "home-app") {
+			t.Error("Expected the home kustomization home-app in the composed blueprint")
+		}
+	})
+
+	t.Run("DoesNotMergeAPinnedSourceThatSetsInstallFalse", func(t *testing.T) {
+		// Given a home pin of core with install: false
+		mocks := setupComposerMocks(t)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		falseVal := false
+		home := newHome()
+		home.Sources[0].Install = &blueprintv1alpha1.BoolExpression{Value: &falseVal}
+		userBp := &blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{{Name: "home", Url: homeURL}}}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("home", home),
+			createMockBlueprintLoader("core", newCore()),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", nil)
+
+		// Then core does not merge
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if hasKustomization(result, "flux-base") {
+			t.Error("Expected no core kustomization when the pin sets install: false")
 		}
 	})
 }

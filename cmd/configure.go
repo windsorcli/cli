@@ -41,13 +41,14 @@ var configureCmd = &cobra.Command{
 // It refuses to run before the workstation terraform component is applied.
 // IsProvisioned checks the state file that the apply hook writes, so the DNS address and the runtime are known.
 // It runs the elevation check after --dry-run, so a user without admin rights on Windows can still preview the changes.
+// With --revert, --dry-run lists the installed changes that the revert would remove.
 // On Unix, sudo runs each privileged step.
 var configureNetworkCmd = &cobra.Command{
 	Use:   "network",
 	Short: "Configure workstation host/guest networking and DNS.",
 	Long: `Run after 'windsor up' has provisioned the workstation. Installs the host route and in-VM forwarding required for cluster reachability on VM-backed runtimes, and writes the per-domain DNS resolver entry so '*.<dns.domain>' resolves to the cluster's DNS service.
 
-Prompts for sudo on macOS/Linux; must be run from an Administrator PowerShell on Windows. Use --dry-run to preview without modifying host state, or --revert to remove the host configuration this command previously installed.
+Prompts for sudo on macOS/Linux; must be run from an Administrator PowerShell on Windows. Use --dry-run to preview without modifying host state, or --revert to remove the host configuration this command previously installed. Use --revert with --dry-run to preview what the revert would remove.
 
 If the current context has no workstation enabled, the command is a no-op and prints 'workstation disabled'.`,
 	Example: `# Wire network using the DNS address from Terraform workstation output
@@ -60,7 +61,10 @@ windsor configure network --dry-run
 windsor configure network --dns-address=10.5.0.2
 
 # Remove the host configuration installed by this command
-windsor configure network --revert`,
+windsor configure network --revert
+
+# Preview what --revert would remove
+windsor configure network --revert --dry-run`,
 	Annotations: map[string]string{
 		"docs.seealso": "[`up`](up.md)",
 		"docs.source":  "cmd/configure.go",
@@ -113,6 +117,9 @@ windsor configure network --revert`,
 
 		if configureNetworkDryRun {
 			changes := proj.Workstation.PendingNetworkChanges()
+			if configureNetworkRevert {
+				changes = proj.Workstation.PendingNetworkReverts()
+			}
 			if len(changes) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "nothing pending")
 				return nil
@@ -143,7 +150,7 @@ windsor configure network --revert`,
 // init registers the configure command, its subcommands and its flags with the root command.
 func init() {
 	configureNetworkCmd.Flags().StringVar(&configureNetworkDnsAddress, "dns-address", "", "DNS service address (e.g. from Terraform workstation output)")
-	configureNetworkCmd.Flags().BoolVar(&configureNetworkDryRun, "dry-run", false, "Describe what 'configure network' would do without invoking sudo or modifying host state")
+	configureNetworkCmd.Flags().BoolVar(&configureNetworkDryRun, "dry-run", false, "Describe what 'configure network' or 'configure network --revert' would do without invoking sudo or modifying host state")
 	configureNetworkCmd.Flags().BoolVar(&configureNetworkRevert, "revert", false, "Remove the host route, in-VM forwarding, and DNS resolver entry previously installed by 'configure network'")
 	configureCmd.AddCommand(configureNetworkCmd)
 	rootCmd.AddCommand(configureCmd)

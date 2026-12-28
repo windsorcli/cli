@@ -227,7 +227,10 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 // a backend tier component, it points the component at the configured kubernetes backend location,
 // as reconfigureBackendTier describes. A backend tier component on the kubernetes backend applies with
 // local state while the context has no kubeconfig, because the cluster that holds the state does not
-// exist yet. The next up migrates that state through the backend pivot.
+// exist yet. The next up migrates that state through the backend pivot. When the context has a
+// kubeconfig, the component applies through the backend pivot, as applyWithBackendPivot describes.
+// An apply that replaces the cluster cannot save state to that cluster. When a hook stops the pivot,
+// Apply returns an error, because the state stays local.
 func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if blueprint == nil {
 		return fmt.Errorf("blueprint not provided")
@@ -261,10 +264,25 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 		if err := i.reconfigureBackendTier(ctx, blueprint, []string{componentID}); err != nil {
 			return err
 		}
-		if to == "kubernetes" && !i.kubeconfigPresent() {
-			return i.withBackendOverride(ctx, "backend-tier-apply", func() error {
-				return i.applyComponent(ctx, blueprint, componentID)
-			})
+		if to == "kubernetes" {
+			if !i.kubeconfigPresent() {
+				return i.withBackendOverride(ctx, "backend-tier-apply", func() error {
+					return i.applyComponent(ctx, blueprint, componentID)
+				})
+			}
+			for _, c := range blueprint.BackendComponents() {
+				if c.GetID() == componentID {
+					components := []*blueprintv1alpha1.TerraformComponent{c}
+					halted, err := i.applyWithBackendPivot(ctx, blueprintWithComponents(blueprint, components), components)
+					if err != nil {
+						return err
+					}
+					if halted {
+						return werror.New(fmt.Sprintf("a hook stopped the apply of %s before its terraform state moved to the kubernetes backend", componentID), "Run windsor apply to move the state of every component.", nil)
+					}
+					return nil
+				}
+			}
 		}
 	}
 	return i.applyComponent(ctx, blueprint, componentID)
@@ -401,15 +419,21 @@ func (i *Provisioner) Close() {
 	}
 }
 
+// TerraformApplyStarted reports whether this Provisioner started a terraform apply command.
+func (i *Provisioner) TerraformApplyStarted() bool {
+	return i.TerraformStack != nil && i.TerraformStack.ApplyStarted()
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
 
 // up applies the blueprint directly, or through the backend pivot when the blueprint declares a
-// backend on a remote backend type and the remote backend does not yet hold the state of every backend
-// component. When it does, as backendHoldsState describes, up applies directly against the remote
-// backend. A kubernetes backend type with no declared backend and no
-// kubeconfig returns an error with a remediation hint.
+// backend on a remote backend type. On a backend type other than kubernetes, up applies directly when
+// the remote backend holds the state of every backend component, as backendHoldsState describes. On
+// the kubernetes backend, up always pivots. The backend tier builds the cluster that holds the state,
+// and an apply that replaces the cluster cannot save state to it. A kubernetes backend type with no
+// declared backend and no kubeconfig returns an error with a remediation hint.
 func (i *Provisioner) up(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, onApply ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
 
 	backendType := i.configHandler.GetTerraformBackendType()
@@ -430,7 +454,7 @@ func (i *Provisioner) up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 	if len(backendComponents) == 0 {
 		return applyFlat()
 	}
-	if i.backendHoldsState(blueprint, backendComponents) {
+	if backendType != "kubernetes" && i.backendHoldsState(blueprint, backendComponents) {
 		return i.applyDirect(ctx, blueprint, onApply...)
 	}
 	return i.applyWithBackendPivot(ctx, blueprint, backendComponents, onApply...)

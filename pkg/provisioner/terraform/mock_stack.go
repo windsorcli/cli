@@ -17,6 +17,7 @@ import (
 
 // MockStack is a mock implementation of the Stack interface for testing.
 type MockStack struct {
+	ApplyStartedFunc                func() bool
 	UpFunc                          func(blueprint *blueprintv1alpha1.Blueprint, onApply ...func(ctx context.Context, id string) (bool, error)) (bool, error)
 	MigrateStateFunc                func(blueprint *blueprintv1alpha1.Blueprint) ([]string, error)
 	MigrateComponentStateFunc       func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
@@ -61,6 +62,14 @@ func NewMockStack() *MockStack {
 // =============================================================================
 // Public Methods
 // =============================================================================
+
+// ApplyStarted is a mock implementation of the ApplyStarted method.
+func (m *MockStack) ApplyStarted() bool {
+	if m.ApplyStartedFunc != nil {
+		return m.ApplyStartedFunc()
+	}
+	return false
+}
 
 // Up is a mock implementation of the Up method.
 func (m *MockStack) Up(_ context.Context, blueprint *blueprintv1alpha1.Blueprint, onApply ...func(ctx context.Context, id string) (bool, error)) (bool, error) {

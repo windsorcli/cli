@@ -471,6 +471,35 @@ func TestEnv_IgnoresBackendOverrideInProjectTerraformModule(t *testing.T) {
 	}
 }
 
+// TestEnv_NamesSkippedVariables verifies that `windsor env --export` and `windsor env --hook` name on stderr
+// each variable with an invalid name, and that neither one prints a command for it.
+func TestEnv_NamesSkippedVariables(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "default")
+	contextDir := filepath.Join(dir, "contexts", "default")
+	if err := os.MkdirAll(contextDir, 0750); err != nil {
+		t.Fatalf("mkdir context dir: %v", err)
+	}
+	values := "environment:\n  MY-VAR: hidden\n  GOOD_VAR: shown\n"
+	if err := os.WriteFile(filepath.Join(contextDir, "values.yaml"), []byte(values), 0600); err != nil {
+		t.Fatalf("write values.yaml: %v", err)
+	}
+	env = append(env, "WINDSOR_CONTEXT=default")
+
+	for _, flag := range []string{"--export", "--hook"} {
+		stdout, stderr, err := helpers.RunCLI(dir, []string{"env", flag}, env)
+		if err != nil {
+			t.Fatalf("env %s: %v\nstderr: %s", flag, err, stderr)
+		}
+		if !strings.Contains(string(stderr), `skipped env vars with invalid names: "MY-VAR".`) {
+			t.Errorf("env %s: expected the skipped name on stderr, got:\n%s", flag, stderr)
+		}
+		if !strings.Contains(string(stdout), "GOOD_VAR") || strings.Contains(string(stdout), "hidden") {
+			t.Errorf("env %s: expected only GOOD_VAR on stdout, got:\n%s", flag, stdout)
+		}
+	}
+}
+
 // TestEnv_SurfacesErrorWithoutHookAndPrintsOneLineWithHook verifies that a failing environment load
 // returns an error from `windsor env` and from `windsor env --verbose`, and that `windsor env --hook`
 // prints one line to stderr once, exits 0, and prints only the export of the error hash.

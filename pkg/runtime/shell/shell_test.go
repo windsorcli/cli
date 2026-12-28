@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -564,6 +565,35 @@ func TestShell_GetProjectRoot(t *testing.T) {
 		}
 		if homeDirCalls != 1 {
 			t.Errorf("Expected UserHomeDir to be called exactly once, got %d", homeDirCalls)
+		}
+	})
+}
+
+// TestSkippedEnvNames tests that SkippedEnvNames returns the names that the shells cannot assign
+func TestSkippedEnvNames(t *testing.T) {
+	t.Run("ReturnsInvalidNamesInOrder", func(t *testing.T) {
+		// Given valid and invalid names
+		envVars := map[string]string{"B-2": "x", "GOOD": "x", "A.1": "x"}
+
+		// When getting the skipped names
+		got := shell.SkippedEnvNames(envVars)
+
+		// Then only the invalid names return, sorted
+		if !slices.Equal(got, []string{"A.1", "B-2"}) {
+			t.Errorf("Expected [A.1 B-2], got %v", got)
+		}
+	})
+
+	t.Run("ReturnsNoneForValidNames", func(t *testing.T) {
+		// Given a valid name
+		envVars := map[string]string{"GOOD": "x"}
+
+		// When getting the skipped names
+		got := shell.SkippedEnvNames(envVars)
+
+		// Then the result is empty
+		if len(got) != 0 {
+			t.Errorf("Expected no names, got %v", got)
 		}
 	})
 }

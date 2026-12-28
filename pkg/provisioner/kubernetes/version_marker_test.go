@@ -77,13 +77,57 @@ func TestBuildVersionMarker(t *testing.T) {
 		}
 	})
 
-	t.Run("ErrorsOnDuplicateSourceName", func(t *testing.T) {
-		// Given a blueprint whose repository name collides with a declared source name
+	t.Run("RecordsASourceNamedLikeTheRepository", func(t *testing.T) {
+		// Given a repository and a source that share the blueprint name
 		blueprint := &blueprintv1alpha1.Blueprint{
-			Metadata:   blueprintv1alpha1.Metadata{Name: "core"},
-			Repository: blueprintv1alpha1.Repository{Url: "http://git.test/git/core", Ref: blueprintv1alpha1.Reference{Branch: "main"}},
+			Metadata:   blueprintv1alpha1.Metadata{Name: "home"},
+			Repository: blueprintv1alpha1.Repository{Url: "http://git.test/git/home", Ref: blueprintv1alpha1.Reference{Branch: "main"}},
 			Sources: []blueprintv1alpha1.Source{
-				{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.6.0", Ref: blueprintv1alpha1.Reference{SemVer: "v0.6.0"}},
+				{Name: "home", Url: "oci://ghcr.io/windsorcli/home:v0.6.0"},
+			},
+		}
+
+		// When the marker is built
+		marker, err := kubernetes.BuildVersionMarker(blueprint)
+
+		// Then the source keeps its name as the key, and the repository has a key of its own
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := marker.AppliedSources["home"].URL; got != "oci://ghcr.io/windsorcli/home:v0.6.0" {
+			t.Errorf("Expected the source under its name, got %q", got)
+		}
+		if got := marker.AppliedSources["repository:home"].URL; got != "http://git.test/git/home" {
+			t.Errorf("Expected the repository under repository:home, got %v", marker.AppliedSources)
+		}
+	})
+
+	t.Run("KeysTheRepositoryByTheBlueprintNameWithoutACollision", func(t *testing.T) {
+		// Given a repository whose name no source uses
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Metadata:   blueprintv1alpha1.Metadata{Name: "home"},
+			Repository: blueprintv1alpha1.Repository{Url: "http://git.test/git/home"},
+			Sources:    []blueprintv1alpha1.Source{{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.6.0"}},
+		}
+
+		// When the marker is built
+		marker, err := kubernetes.BuildVersionMarker(blueprint)
+
+		// Then the repository key is the blueprint name, as stored markers expect
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if _, ok := marker.AppliedSources["home"]; !ok || len(marker.AppliedSources) != 2 {
+			t.Errorf("Expected the keys home and core, got %v", marker.AppliedSources)
+		}
+	})
+
+	t.Run("ErrorsOnTwoSourcesWithOneName", func(t *testing.T) {
+		// Given two sources that share a name
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.6.0"},
+				{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.7.0"},
 			},
 		}
 
@@ -203,11 +247,12 @@ func TestBuildTransitionMarker(t *testing.T) {
 	})
 
 	t.Run("PropagatesBlueprintReductionError", func(t *testing.T) {
-		// Given a blueprint whose repository name collides with a declared source
+		// Given a blueprint with two sources of one name
 		blueprint := &blueprintv1alpha1.Blueprint{
-			Metadata:   blueprintv1alpha1.Metadata{Name: "core"},
-			Repository: blueprintv1alpha1.Repository{Url: "http://git.test/core", Ref: blueprintv1alpha1.Reference{Branch: "main"}},
-			Sources:    []blueprintv1alpha1.Source{{Name: "core", Url: "oci://example/core", Ref: blueprintv1alpha1.Reference{SemVer: "v2.0.0"}}},
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "core", Url: "oci://example/core:v1.0.0"},
+				{Name: "core", Url: "oci://example/core:v2.0.0"},
+			},
 		}
 
 		// When the transition marker is built

@@ -59,12 +59,6 @@ func setupTerraformMocks(t *testing.T, opts ...func(*TerraformTestMocks)) *Terra
 	mockShell.GetProjectRootFunc = func() (string, error) {
 		return tmpDir, nil
 	}
-	mockShell.ExecProgressFunc = func(msg, cmd string, args ...string) (string, error) {
-		if cmd == "terraform" && len(args) > 0 && args[0] == "init" {
-			return `{"@level":"info","@message":"Initializing modules...","@module":"terraform.ui","@timestamp":"2025-01-09T16:25:03Z","type":"log","message":"- main in /path/to/module"}`, nil
-		}
-		return "", nil
-	}
 
 	configHandler := config.NewConfigHandler(mockShell)
 	configHandler.SetContext("mock-context")
@@ -145,6 +139,10 @@ func setupDefaultShims() *terraform.Shims {
 				default = "test"
 				sensitive = true
 			}`), nil
+		}
+		if strings.HasSuffix(path, "modules.json") {
+			dir := filepath.Join(filepath.Dir(path), "main")
+			return []byte(`{"Modules":[{"Key":"","Dir":"."},{"Key":"main","Dir":"` + filepath.ToSlash(dir) + `"}]}`), nil
 		}
 		if strings.HasSuffix(path, "outputs.tf") {
 			return []byte(`output "foo" { 

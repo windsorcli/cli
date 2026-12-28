@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -221,6 +222,7 @@ func CrdLayers(bp *blueprintv1alpha1.Blueprint) []CrdInstallLayer {
 // The user backend applies only when the sources and facets declare no backend. A context
 // blueprint.yaml can hold a saved copy of an earlier facet backend, and that copy must not override
 // the facet backend. When the two backends differ, a warning tells the operator to remove the user backend.
+// The override keeps the composed component order, as keepComposedComponentOrder describes.
 func (c *BaseBlueprintComposer) applyUserBlueprint(result *blueprintv1alpha1.Blueprint, user *blueprintv1alpha1.Blueprint, sourceFilePath string, configScope map[string]any) error {
 	if user == nil {
 		return nil
@@ -254,12 +256,19 @@ func (c *BaseBlueprintComposer) applyUserBlueprint(result *blueprintv1alpha1.Blu
 		}
 	}
 
-	return result.StrategicMerge(userCopy)
+	composed := result.DeepCopy()
+	if err := result.StrategicMerge(userCopy); err != nil {
+		return err
+	}
+	keepComposedComponentOrder(result, composed, userCopy)
+	return nil
 }
 
 // dropEmptyCompositionFragments removes template/expr parsing placeholders and empty entries
-// left after facet processing: empty Components, empty-key and empty-value Substitutions/Inputs,
-// and recursively in nested maps and slices. These should not appear in the final composed blueprint.
+// left after facet processing: empty Components, empty-key Substitutions and ConfigMaps entries,
+// and empty-key and empty-value Terraform Inputs, recursively in nested maps and slices. A
+// substitution or ConfigMap value that is an empty string stays, because a Kustomization in strict
+// mode fails on a variable that has no key.
 func (c *BaseBlueprintComposer) dropEmptyCompositionFragments(blueprint *blueprintv1alpha1.Blueprint) {
 	if blueprint == nil {
 		return
@@ -276,7 +285,7 @@ func (c *BaseBlueprintComposer) dropEmptyCompositionFragments(blueprint *bluepri
 		blueprint.Kustomizations[i].Components = components[:n]
 
 		if blueprint.Kustomizations[i].Substitutions != nil {
-			pruneEmptyValue(blueprint.Kustomizations[i].Substitutions)
+			delete(blueprint.Kustomizations[i].Substitutions, "")
 		}
 	}
 	for i := range blueprint.TerraformComponents {
@@ -285,13 +294,11 @@ func (c *BaseBlueprintComposer) dropEmptyCompositionFragments(blueprint *bluepri
 		}
 	}
 	if blueprint.Substitutions != nil {
-		pruneEmptyValue(blueprint.Substitutions)
+		delete(blueprint.Substitutions, "")
 	}
 	if blueprint.ConfigMaps != nil {
 		for _, m := range blueprint.ConfigMaps {
-			if m != nil {
-				pruneEmptyValue(m)
-			}
+			delete(m, "")
 		}
 	}
 }
@@ -353,6 +360,9 @@ func (c *BaseBlueprintComposer) setContextMetadata(blueprint *blueprintv1alpha1.
 
 // orderSources orders source blueprints according to the user blueprint's Sources array, then
 // appends init-loaded blueprints (names in initLoaderNames) that are not listed in the user blueprint.
+// A source that a merged blueprint names in its own Sources, and that the user blueprint does not list,
+// merges just before that blueprint, so a context that lists only "home" takes "core" from the home pin.
+// A source the user lists keeps the user entry and position.
 // OCI sources with install omitted (nil) are merged for backward compatibility; otherwise only
 // sources with install:true are included. If userBlueprint is nil (first-time init), all loaders are included.
 func (c *BaseBlueprintComposer) orderSources(userBlueprint *blueprintv1alpha1.Blueprint, sourceLoaders []BlueprintLoader, initLoaderNames []string) []*blueprintv1alpha1.Blueprint {
@@ -388,8 +398,9 @@ func (c *BaseBlueprintComposer) orderSources(userBlueprint *blueprintv1alpha1.Bl
 			}
 			if loader, exists := loaderMap[source.Name]; exists && !added[source.Name] {
 				if bp := loader.GetBlueprint(); bp != nil {
-					orderedBps = append(orderedBps, bp)
 					added[source.Name] = true
+					orderedBps = c.appendPinnedSources(orderedBps, bp, loaderMap, userSourceNames, added)
+					orderedBps = append(orderedBps, bp)
 				}
 			}
 		}
@@ -425,6 +436,32 @@ func (c *BaseBlueprintComposer) orderSources(userBlueprint *blueprintv1alpha1.Bl
 	}
 
 	return orderedBps
+}
+
+// appendPinnedSources appends the blueprints of the sources that bp names in its Sources, depth first,
+// so each one precedes the blueprint that names it. It skips a source the user blueprint lists, a source
+// that is already added, a source that does not install, and a source with no loader.
+func (c *BaseBlueprintComposer) appendPinnedSources(ordered []*blueprintv1alpha1.Blueprint, bp *blueprintv1alpha1.Blueprint, loaderMap map[string]BlueprintLoader, userSourceNames map[string]bool, added map[string]bool) []*blueprintv1alpha1.Blueprint {
+	for _, source := range bp.Sources {
+		if source.Name == "" || source.Name == "template" || userSourceNames[source.Name] || added[source.Name] {
+			continue
+		}
+		if !c.sourceShouldBeMerged(source) {
+			continue
+		}
+		loader, exists := loaderMap[source.Name]
+		if !exists {
+			continue
+		}
+		pinned := loader.GetBlueprint()
+		if pinned == nil {
+			continue
+		}
+		added[source.Name] = true
+		ordered = c.appendPinnedSources(ordered, pinned, loaderMap, userSourceNames, added)
+		ordered = append(ordered, pinned)
+	}
+	return ordered
 }
 
 // sourceShouldBeMerged returns true if the source's components should be merged into the composed blueprint.
@@ -557,6 +594,64 @@ func (c *BaseBlueprintComposer) validateReservedNames(bp *blueprintv1alpha1.Blue
 		}
 	}
 	return nil
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// keepComposedComponentOrder reorders the components that a context override merged into result.
+// Each kustomization and flux tier that the override names gets the order that composed holds,
+// followed by the new override components in override order. Kustomize applies components in list
+// order, so a sorted list can put a patch before its target. The merges between sources and between
+// facets sort the list, and this function does not change them.
+func keepComposedComponentOrder(result, composed, override *blueprintv1alpha1.Blueprint) {
+	for _, over := range override.Kustomizations {
+		sameName := func(k blueprintv1alpha1.Kustomization) bool { return k.Name == over.Name }
+		i := slices.IndexFunc(result.Kustomizations, sameName)
+		j := slices.IndexFunc(composed.Kustomizations, sameName)
+		if i < 0 || j < 0 {
+			continue
+		}
+		composed.Kustomizations[j].Components = appendComponents(composed.Kustomizations[j].Components, over.Components)
+		result.Kustomizations[i].Components = composed.Kustomizations[j].Components
+	}
+
+	for _, over := range override.FluxSystems {
+		sameName := func(sys blueprintv1alpha1.FluxSystem) bool { return sys.Name == over.Name }
+		i := slices.IndexFunc(result.FluxSystems, sameName)
+		j := slices.IndexFunc(composed.FluxSystems, sameName)
+		if i < 0 || j < 0 {
+			continue
+		}
+		before, after := composed.FluxSystems[j], result.FluxSystems[i]
+		if over.Install != nil && before.Install != nil {
+			before.Install.Components = appendComponents(before.Install.Components, over.Install.Components)
+			after.Install.Components = before.Install.Components
+		}
+		for _, variant := range over.Resources {
+			sameVariant := func(v blueprintv1alpha1.FluxVariant) bool { return v.Name == variant.Name }
+			a := slices.IndexFunc(after.Resources, sameVariant)
+			b := slices.IndexFunc(before.Resources, sameVariant)
+			if a < 0 || b < 0 {
+				continue
+			}
+			before.Resources[b].Components = appendComponents(before.Resources[b].Components, variant.Components)
+			after.Resources[a].Components = before.Resources[b].Components
+		}
+	}
+}
+
+// appendComponents returns composed followed by the components of added that composed does not hold.
+// It removes empty strings and duplicates.
+func appendComponents(composed, added []string) []string {
+	var components []string
+	for _, component := range slices.Concat(composed, added) {
+		if component != "" && !slices.Contains(components, component) {
+			components = append(components, component)
+		}
+	}
+	return components
 }
 
 // =============================================================================

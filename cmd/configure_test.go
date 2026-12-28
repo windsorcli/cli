@@ -86,6 +86,18 @@ func setupConfigureTest(t *testing.T) *configureTestEnv {
 	}
 }
 
+// runConfigureCmd runs the root command like runCmd and returns what the command writes to cmd.OutOrStdout.
+// The dry-run plan goes to that writer, and runCmd does not return it.
+func runConfigureCmd(t *testing.T, ctx context.Context, args []string) (string, error) {
+	t.Helper()
+	resetCommandFlagValues(cliCmd.RootCmd())
+	cmdOut, _ := captureOutputAndRestore(t)
+	cliCmd.RootCmd().SetContext(ctx)
+	cliCmd.RootCmd().SetArgs(args)
+	err := cliCmd.Execute()
+	return cmdOut.String(), err
+}
+
 // =============================================================================
 // Integration Tests
 // =============================================================================
@@ -230,6 +242,68 @@ func TestIntegration_ConfigureNetwork(t *testing.T) {
 		}
 		if len(env.Capture.SudoCalls) != 0 {
 			t.Errorf("expected no ExecSudo calls when gate fails, got: %v", env.Capture.SudoCalls)
+		}
+	})
+
+	t.Run("ConfigureNetworkRevertDryRunListsInstalledChanges", func(t *testing.T) {
+		// Given an installed host route and resolver entry, and no pending forward changes
+		env := setupConfigureTest(t)
+		if err := env.Proj.Runtime.ConfigHandler.Set("dns.domain", "local.test"); err != nil {
+			t.Fatalf("set dns.domain: %v", err)
+		}
+		if err := env.Proj.Runtime.ConfigHandler.Set("workstation.dns.address", "10.5.0.2"); err != nil {
+			t.Fatalf("set workstation.dns.address: %v", err)
+		}
+		nm := env.Proj.Workstation.NetworkManager.(*network.MockNetworkManager)
+		nm.NeedsPrivilegeForClusterFunc = func() bool { return false }
+		nm.NeedsPrivilegeForDNSFunc = func() bool { return false }
+		nm.IsHostRouteInstalledFunc = func() bool { return true }
+		nm.IsResolverInstalledFunc = func() bool { return true }
+		reverted := false
+		nm.RevertDNSFunc = func() error { reverted = true; return nil }
+		nm.RevertHostRouteFunc = func() error { reverted = true; return nil }
+
+		// When the revert dry run runs
+		stdout, err := runConfigureCmd(t, env.Ctx, []string{"configure", "network", "--revert", "--dry-run"})
+
+		// Then it lists each installed change and reverts nothing
+		if err != nil {
+			t.Fatalf("expected success, got: %v", err)
+		}
+		for _, kind := range []string{"host-route", "vm-forward", "dns-resolver"} {
+			if !strings.Contains(stdout, kind) {
+				t.Errorf("expected stdout to list %s, got %q", kind, stdout)
+			}
+		}
+		if strings.Contains(stdout, "nothing pending") {
+			t.Errorf("expected installed changes, got %q", stdout)
+		}
+		if reverted {
+			t.Error("expected no revert call during dry run")
+		}
+		if len(env.Capture.SudoCalls) != 0 {
+			t.Errorf("expected no ExecSudo calls during dry run, got: %v", env.Capture.SudoCalls)
+		}
+	})
+
+	t.Run("ConfigureNetworkRevertDryRunReportsNothingWhenNotInstalled", func(t *testing.T) {
+		// Given pending forward changes and no installed host state
+		env := setupConfigureTest(t)
+		nm := env.Proj.Workstation.NetworkManager.(*network.MockNetworkManager)
+		nm.NeedsPrivilegeForClusterFunc = func() bool { return true }
+		nm.NeedsPrivilegeForDNSFunc = func() bool { return true }
+		nm.IsHostRouteInstalledFunc = func() bool { return false }
+		nm.IsResolverInstalledFunc = func() bool { return false }
+
+		// When the revert dry run runs
+		stdout, err := runConfigureCmd(t, env.Ctx, []string{"configure", "network", "--revert", "--dry-run"})
+
+		// Then it reports nothing to remove, not the forward changes
+		if err != nil {
+			t.Fatalf("expected success, got: %v", err)
+		}
+		if !strings.Contains(stdout, "nothing pending") {
+			t.Errorf("expected 'nothing pending', got %q", stdout)
 		}
 	})
 

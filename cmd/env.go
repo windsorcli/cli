@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -161,6 +162,9 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 			if hook {
 				aliases = rt.GetAliases()
 			}
+			if !hook {
+				printSkippedNames(cmd.ErrOrStderr(), rt.GetEnvVars())
+			}
 			outputFunc(shell.RenderCsh(shell.WithRemoved(rt.GetEnvVars(), staleEnvs), shell.WithRemoved(aliases, staleAliases)))
 		} else if hook {
 			if rt.Shell != nil && len(rt.GetEnvVars()) > 0 {
@@ -173,6 +177,9 @@ eval "` + "`" + `windsor env --shell tcsh` + "`" + `"`,
 			envVars := rt.GetEnvVars()
 			if maskValues {
 				envVars = maskEnvVars(rt, envVars)
+			}
+			if export {
+				printSkippedNames(cmd.ErrOrStderr(), envVars)
 			}
 			if rt.Shell != nil && len(envVars) > 0 {
 				outputFunc(rt.Shell.RenderEnvVars(envVars, export))
@@ -226,9 +233,30 @@ func printHookFailure(cmd *cobra.Command, hookErr io.Writer, rt *runtime.Runtime
 	printHookNotice(cmd, hookErr, rt, notice, tcsh)
 }
 
-// printHookMarkers writes a one-line notice to stderr that names each env var with an error marker as its value.
+// skippedNamesNotice returns a sentence that names each env var that the shell commands skip, or "" for none.
+// It escapes each name, so the sentence stays on one line.
+func skippedNamesNotice(envVars map[string]string) string {
+	skipped := shell.SkippedEnvNames(envVars)
+	if len(skipped) == 0 {
+		return ""
+	}
+	for i, name := range skipped {
+		skipped[i] = strconv.QuoteToASCII(name)
+	}
+	return fmt.Sprintf("skipped env vars with invalid names: %s. Use only ASCII letters, digits, and underscores, and do not start with a digit.", strings.Join(skipped, ", "))
+}
+
+// printSkippedNames writes a warning to w when the shell commands skip an env var.
+func printSkippedNames(w io.Writer, envVars map[string]string) {
+	if notice := skippedNamesNotice(envVars); notice != "" {
+		fmt.Fprintf(w, "Warning: %s\n", notice)
+	}
+}
+
+// printHookMarkers writes a line to stderr that names each env var with an error marker as its value.
+// It writes a second line that names each env var that the shell commands skip.
 // It never prints a value. It prints the notice only when it differs from the last notice of this shell.
-// When no value holds a marker, it clears the record of the last notice, so a later error prints again.
+// When there is nothing to name, it clears the record of the last notice, so a later error prints again.
 func printHookMarkers(cmd *cobra.Command, hookErr io.Writer, rt *runtime.Runtime, envVars map[string]string, tcsh bool) {
 	var names []string
 	for name, value := range envVars {
@@ -236,12 +264,15 @@ func printHookMarkers(cmd *cobra.Command, hookErr io.Writer, rt *runtime.Runtime
 			names = append(names, name)
 		}
 	}
-	if len(names) == 0 {
-		printHookNotice(cmd, hookErr, rt, "", tcsh)
-		return
+	var notice string
+	if len(names) > 0 {
+		sort.Strings(names)
+		notice = fmt.Sprintf("windsor: environment loaded with errors in %s. %s\n", strings.Join(names, ", "), hookDetailsHint)
 	}
-	sort.Strings(names)
-	printHookNotice(cmd, hookErr, rt, fmt.Sprintf("windsor: environment loaded with errors in %s. %s\n", strings.Join(names, ", "), hookDetailsHint), tcsh)
+	if skipped := skippedNamesNotice(envVars); skipped != "" {
+		notice += "windsor: " + skipped + "\n"
+	}
+	printHookNotice(cmd, hookErr, rt, notice, tcsh)
 }
 
 // printHookNotice writes notice to hookErr when it differs from the last notice that the hook printed in this shell.

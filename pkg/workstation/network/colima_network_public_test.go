@@ -176,6 +176,50 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 }
 
+func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
+	t.Run("IsFalseWhenTheVMHasNoDockerBridge", func(t *testing.T) {
+		// Given a VM with no br- interface, as on a first run
+		_, manager := setupColimaNetwork(t, "lo\neth0\ncol0\ndocker0\n")
+
+		// When checking the guest network
+		ready := manager.GuestNetworkReady()
+
+		// Then it is not ready
+		if ready {
+			t.Error("Expected not ready")
+		}
+	})
+
+	t.Run("IsTrueWhenTheVMHasADockerBridge", func(t *testing.T) {
+		// Given a VM with the Docker bridge br-abc
+		_, manager := setupColimaNetwork(t, "lo\nbr-abc\n")
+
+		// When checking the guest network
+		ready := manager.GuestNetworkReady()
+
+		// Then it is ready
+		if !ready {
+			t.Error("Expected ready")
+		}
+	})
+
+	t.Run("IsTrueWhenTheProbeFails", func(t *testing.T) {
+		// Given a VM that does not answer
+		f, manager := setupColimaNetwork(t, "")
+		f.shell.ExecSilentWithTimeoutFunc = func(string, []string, time.Duration) (string, error) {
+			return "", errors.New("profile not found")
+		}
+
+		// When checking the guest network
+		ready := manager.GuestNetworkReady()
+
+		// Then it is ready, so ConfigureGuest reports its own error
+		if !ready {
+			t.Error("Expected ready")
+		}
+	})
+}
+
 func TestColimaNetworkManager_RevertGuest(t *testing.T) {
 	t.Run("ReturnsNilWhenTheVMIsGone", func(t *testing.T) {
 		// Given a VM that does not answer

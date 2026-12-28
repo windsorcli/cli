@@ -513,7 +513,7 @@ func TestComposer_dropEmptyCompositionFragments(t *testing.T) {
 		}
 	})
 
-	t.Run("RemovesEmptyValueFromKustomizationSubstitutions", func(t *testing.T) {
+	t.Run("KeepsEmptyValueInKustomizationSubstitutions", func(t *testing.T) {
 		mocks := setupComposerMocks(t)
 		composer := NewBlueprintComposer(mocks.Runtime)
 		blueprint := &blueprintv1alpha1.Blueprint{
@@ -525,8 +525,8 @@ func TestComposer_dropEmptyCompositionFragments(t *testing.T) {
 		composer.dropEmptyCompositionFragments(blueprint)
 
 		subs := blueprint.Kustomizations[0].Substitutions
-		if _, hasDrop := subs["drop"]; hasDrop {
-			t.Error("Expected key with empty value to be removed from Substitutions")
+		if v, hasDrop := subs["drop"]; !hasDrop || v != "" {
+			t.Errorf("Expected key with empty value to stay in Substitutions, got %q present=%v", v, hasDrop)
 		}
 		if subs["keep"] != "v" {
 			t.Errorf("Expected keep='v', got %q", subs["keep"])
@@ -562,7 +562,7 @@ func TestComposer_dropEmptyCompositionFragments(t *testing.T) {
 		}
 	})
 
-	t.Run("PrunesConfigMapsEmptyKeysAndValues", func(t *testing.T) {
+	t.Run("KeepsEmptyValuesAndDropsEmptyKeysInConfigMaps", func(t *testing.T) {
 		mocks := setupComposerMocks(t)
 		composer := NewBlueprintComposer(mocks.Runtime)
 		blueprint := &blueprintv1alpha1.Blueprint{
@@ -577,15 +577,15 @@ func TestComposer_dropEmptyCompositionFragments(t *testing.T) {
 		if _, hasEmpty := common[""]; hasEmpty {
 			t.Error("Expected empty key to be removed from ConfigMap")
 		}
-		if _, hasDrop := common["DROP_EMPTY"]; hasDrop {
-			t.Error("Expected key with empty value to be removed from ConfigMap")
+		if v, hasDrop := common["DROP_EMPTY"]; !hasDrop || v != "" {
+			t.Errorf("Expected key with empty value to stay in ConfigMap, got %q present=%v", v, hasDrop)
 		}
 		if common["KEEP"] != "v" {
 			t.Errorf("Expected KEEP='v', got %q", common["KEEP"])
 		}
 	})
 
-	t.Run("PrunesTopLevelSubstitutionsEmptyKeysAndValues", func(t *testing.T) {
+	t.Run("KeepsEmptyValuesAndDropsEmptyKeysInTopLevelSubstitutions", func(t *testing.T) {
 		mocks := setupComposerMocks(t)
 		composer := NewBlueprintComposer(mocks.Runtime)
 		blueprint := &blueprintv1alpha1.Blueprint{
@@ -601,8 +601,8 @@ func TestComposer_dropEmptyCompositionFragments(t *testing.T) {
 		if _, hasEmpty := blueprint.Substitutions[""]; hasEmpty {
 			t.Error("Expected empty key to be removed from Substitutions")
 		}
-		if _, hasDrop := blueprint.Substitutions["drop_empty"]; hasDrop {
-			t.Error("Expected key with empty value to be removed from Substitutions")
+		if v, hasDrop := blueprint.Substitutions["drop_empty"]; !hasDrop || v != "" {
+			t.Errorf("Expected key with empty value to stay in Substitutions, got %q present=%v", v, hasDrop)
 		}
 		if blueprint.Substitutions["keep"] != "10.0.0.1" {
 			t.Errorf("Expected keep='10.0.0.1', got %q", blueprint.Substitutions["keep"])

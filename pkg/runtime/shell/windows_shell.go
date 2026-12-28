@@ -28,29 +28,38 @@ import (
 // UnsetEnvs generates commands to unset multiple environment variables.
 // For Windows PowerShell, this produces a Remove-Item command for each environment variable.
 // Each command ignores an absent variable, so the hook prints no error on a prompt.
+// It skips a name that isEnvName rejects.
 func (s *DefaultShell) UnsetEnvs(envVars []string) {
 	if len(envVars) == 0 {
 		return
 	}
 
 	for _, env := range envVars {
+		if !isEnvName(env) {
+			continue
+		}
 		fmt.Printf("Remove-Item Env:%s -ErrorAction SilentlyContinue\n", env)
 	}
 }
 
 // UnsetAlias generates commands to unset multiple aliases.
 // For Windows PowerShell, this produces a Remove-Item command for each alias.
+// It skips a name that isAliasName rejects.
 func (s *DefaultShell) UnsetAlias(aliases []string) {
 	if len(aliases) == 0 {
 		return
 	}
 
 	for _, alias := range aliases {
+		if !isAliasName(alias) {
+			continue
+		}
 		fmt.Printf("Remove-Item Alias:%s -ErrorAction SilentlyContinue\n", alias)
 	}
 }
 
-// RenderAliases returns the rendered aliases as a string using PowerShell syntax
+// RenderAliases returns the rendered aliases as a string using PowerShell syntax.
+// It skips a name that isAliasName rejects.
 func (s *DefaultShell) RenderAliases(aliases map[string]string) string {
 	keys := make([]string, 0, len(aliases))
 	for k := range aliases {
@@ -60,10 +69,13 @@ func (s *DefaultShell) RenderAliases(aliases map[string]string) string {
 
 	var result strings.Builder
 	for _, k := range keys {
+		if !isAliasName(k) {
+			continue
+		}
 		if aliases[k] == "" {
 			result.WriteString(fmt.Sprintf("Remove-Item Alias:%s -ErrorAction SilentlyContinue\n", k))
 		} else {
-			result.WriteString(fmt.Sprintf("Set-Alias %s '%s'\n", k, aliases[k]))
+			result.WriteString(fmt.Sprintf("Set-Alias %s %s\n", k, quotePowerShell(aliases[k])))
 		}
 	}
 	return result.String()
@@ -99,7 +111,7 @@ func (s *DefaultShell) ExecSudo(message string, command string, args ...string) 
 // =============================================================================
 
 // renderEnvVarsWithExport returns environment variables with PowerShell commands as a string. Empty values trigger a removal command.
-// Values containing special characters are properly quoted for PowerShell.
+// It quotes each value with quotePowerShell and skips a name that isEnvName rejects.
 func (s *DefaultShell) renderEnvVarsWithExport(envVars map[string]string) string {
 	keys := make([]string, 0, len(envVars))
 	for k := range envVars {
@@ -109,23 +121,16 @@ func (s *DefaultShell) renderEnvVarsWithExport(envVars map[string]string) string
 
 	var result strings.Builder
 	for _, k := range keys {
+		if !isEnvName(k) {
+			continue
+		}
 		if envVars[k] == "" {
 			result.WriteString(fmt.Sprintf("Remove-Item Env:%s -ErrorAction SilentlyContinue\n", k))
 		} else {
-			value := s.quoteValueForPowerShell(envVars[k])
-			result.WriteString(fmt.Sprintf("$env:%s=%s\n", k, value))
+			result.WriteString(fmt.Sprintf("$env:%s=%s\n", k, quotePowerShell(envVars[k])))
 		}
 	}
 	return result.String()
-}
-
-// quoteValueForPowerShell quotes a value appropriately for PowerShell evaluation.
-// PowerShell uses single quotes for literal strings, escaping single quotes by doubling them.
-func (s *DefaultShell) quoteValueForPowerShell(value string) string {
-	if !strings.ContainsAny(value, "[]{}()\"'$`\\ \t\n&|;<>*?~#") {
-		return "'" + value + "'"
-	}
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
 
 // =============================================================================

@@ -1350,16 +1350,75 @@ func TestProvisioner_Apply_BackendTierBeforeCluster(t *testing.T) {
 		}
 	})
 
-	t.Run("AppliesTheComponentOnKubernetesWhenAKubeconfigExists", func(t *testing.T) {
-		// Given a kubernetes backend, a tier component, and a kubeconfig
+	t.Run("AppliesTheComponentThroughTheBackendPivotWhenAKubeconfigExists", func(t *testing.T) {
+		// Given a kubernetes backend, a kubeconfig, and a tier component with state in the cluster
 		f := setupMoveFixture(t, "kubernetes")
+		f.pointers["workstation"], f.remote["workstation"] = "kubernetes", snapshot("workstation")
+		f.stack.UpFunc = func(bp *blueprintv1alpha1.Blueprint, _ ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
+			var ids []string
+			for _, c := range bp.TerraformComponents {
+				ids = append(ids, c.GetID())
+			}
+			f.ops = append(f.ops, fmt.Sprintf("up:%s@%s", strings.Join(ids, ","), f.backend))
+			f.local["workstation"] = snapshot("applied")
+			return false, nil
+		}
 
 		// When Apply is called for the component
 		seen := applyWithBackend(t, f, "workstation")
 
-		// Then the apply ran on the kubernetes backend
-		if seen != "kubernetes" {
-			t.Errorf("Expected the apply on the kubernetes backend, got %q", seen)
+		// Then the component applies with local state, and its state moves back to the cluster
+		if seen != "" {
+			t.Errorf("Expected no direct apply, got one on %q", seen)
+		}
+		want := []string{"migrate:workstation@local", "up:workstation@local", "migrate:workstation@kubernetes", "remove:workstation"}
+		if !slices.Equal(f.ops, want) {
+			t.Errorf("Expected %v, got %v", want, f.ops)
+		}
+		if f.remote["workstation"] == nil || f.remote["workstation"].Lineage != "applied" {
+			t.Errorf("Expected the applied state in the cluster, got %+v", f.remote["workstation"])
+		}
+		if f.backend != "kubernetes" {
+			t.Errorf("Expected the backend restored to kubernetes, got %q", f.backend)
+		}
+	})
+
+	t.Run("ReturnsAnErrorWhenAHookStopsThePivot", func(t *testing.T) {
+		// Given a kubernetes backend, a kubeconfig, and a hook that stops the apply
+		f := setupMoveFixture(t, "kubernetes")
+		f.pointers["workstation"], f.remote["workstation"] = "kubernetes", snapshot("workstation")
+		f.stack.UpFunc = func(*blueprintv1alpha1.Blueprint, ...func(ctx context.Context, id string) (bool, error)) (bool, error) {
+			return true, nil
+		}
+		bp := componentsBlueprint("workstation", "cluster", "backend", "gitops")
+		bp.Backend = "backend"
+
+		// When Apply is called for the component
+		err := f.prov.Apply(context.Background(), bp, "workstation")
+
+		// Then Apply returns an error and does not move the state back to the cluster
+		if err == nil || !strings.Contains(err.Error(), "a hook stopped the apply of workstation") {
+			t.Fatalf("Expected a stopped apply error, got %v", err)
+		}
+		if slices.Contains(f.ops, "migrate:workstation@kubernetes") {
+			t.Errorf("Expected no move back to the cluster, got %v", f.ops)
+		}
+	})
+
+	t.Run("AppliesTheComponentDirectlyOnAnotherBackendType", func(t *testing.T) {
+		// Given an s3 backend, a kubeconfig, and a tier component with remote state
+		f := setupMoveFixture(t, "s3")
+		f.pointers["workstation"], f.remote["workstation"] = "s3", snapshot("workstation")
+
+		// When Apply is called for the component
+		seen := applyWithBackend(t, f, "workstation")
+
+		// Then the apply runs on the s3 backend and moves no state
+		if seen != "s3" {
+			t.Errorf("Expected the apply on the s3 backend, got %q", seen)
+		}
+		if len(f.ops) != 0 {
+			t.Errorf("Expected no state moves, got %v", f.ops)
 		}
 	})
 
@@ -1395,9 +1454,10 @@ func TestProvisioner_Apply_BackendTierLocationChange(t *testing.T) {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 
-		// Then Apply reconfigures and then applies
-		if !slices.Equal(f.ops, []string{"read-configured:backend", "reconfigure:backend", "apply:backend"}) {
-			t.Errorf("Expected a reconfigure before the apply, got %v", f.ops)
+		// Then Apply reconfigures and then applies through the backend pivot
+		want := []string{"read-configured:backend", "reconfigure:backend", "migrate:backend@local", "up:backend@local", "migrate:backend@kubernetes", "remove:backend"}
+		if !slices.Equal(f.ops, want) {
+			t.Errorf("Expected %v, got %v", want, f.ops)
 		}
 	})
 

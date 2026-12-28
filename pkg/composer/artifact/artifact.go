@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/windsorcli/cli/internal/werror"
@@ -79,6 +80,21 @@ type PathProcessor struct {
 	Handler func(relPath string, data []byte, mode os.FileMode) error
 }
 
+// ociPull holds the download state of one OCI reference in this run.
+type ociPull struct {
+	mu         sync.Mutex
+	downloaded bool
+}
+
+// loadStep is the one presenter step that every Pull in flight shares. The first Pull that downloads
+// opens it, and the last Pull to finish closes it.
+type loadStep struct {
+	mu     sync.Mutex
+	active int
+	err    error
+	end    func(error)
+}
+
 // ArtifactBuilder implements the Artifact interface
 type ArtifactBuilder struct {
 	files       map[string]FileInfo
@@ -88,6 +104,8 @@ type ArtifactBuilder struct {
 	tarballPath string
 	metadata    BlueprintMetadataInput
 	bomWriter   BOMWriter
+	pulls       sync.Map // *ociPull by cache key
+	loadStep    loadStep
 }
 
 // =============================================================================

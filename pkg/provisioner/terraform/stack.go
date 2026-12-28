@@ -46,7 +46,10 @@ import (
 // destroy clears state) would read EOF from a closed stdin and abort with an opaque "Error
 // asking for confirmation: EOF". -input=false makes that surface as a clear, fail-fast error
 // instead of a stdin read against nothing.
-var defaultInitFlags = []string{"-upgrade", "-input=false"}
+//
+// -upgrade is absent, so init installs the providers in the lock file. Before each init,
+// syncProviderLock copies the lock file of a wrapped module into its wrapper.
+var defaultInitFlags = []string{"-input=false"}
 
 // componentNotFoundHint is the remediation for a component ID that names no enabled terraform component.
 const componentNotFoundHint = "Use the ID of an enabled terraform component. Run windsor show blueprint to see the components."
@@ -63,9 +66,11 @@ type TerraformStack struct {
 	shims                  *Shims
 	terraformEnv           *envvars.TerraformEnvPrinter
 	postApply              []func(ctx context.Context, id string) error
+	applyStarted           bool
 	initCache              map[initCacheKey]struct{}
 	initCacheMu            sync.Mutex
 	sharedBackendWarning   sync.Once
+	openTofuLockWarning    sync.Once
 	destroyRetryAttempts   int
 	destroyRetryBackoff    time.Duration
 	destroyIdleTimeout     time.Duration
@@ -76,13 +81,15 @@ type TerraformStack struct {
 // initCacheKey identifies a previously-completed `terraform init`. Four
 // dimensions distinguish whether re-init is a no-op: component, configured
 // backend, kubernetes backend namespace, migrate-state flag. A read-only init
-// that reads state at the legacy key sets legacyKey.
+// that reads state at the legacy key sets legacyKey. An init that repoints a
+// drifted backend pointer sets reconfigure, so a cached plain init does not hide the drift.
 type initCacheKey struct {
 	componentID  string
 	backendType  string
 	namespace    string
 	migrateState bool
 	legacyKey    bool
+	reconfigure  bool
 }
 
 // ComponentFailure is a per-component error captured during continue-on-error
@@ -123,6 +130,7 @@ type Stack interface {
 	KubernetesStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error)
 	ReconfigureBackend(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PostApply(fns ...func(ctx context.Context, id string) error)
+	ApplyStarted() bool
 	DestroyAll(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	Plan(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PlanAll(blueprint *blueprintv1alpha1.Blueprint) error
@@ -182,6 +190,12 @@ func NewStack(rt *runtime.Runtime, opts ...*TerraformStack) Stack {
 // printed). Hooks are consumed and cleared at the start of the next Up call so they are not retained.
 func (s *TerraformStack) PostApply(fns ...func(ctx context.Context, id string) error) {
 	s.postApply = append(s.postApply, fns...)
+}
+
+// ApplyStarted reports whether Up or Apply started a terraform apply command. A command that
+// failed can leave resources behind, so it counts.
+func (s *TerraformStack) ApplyStarted() bool {
+	return s.applyStarted
 }
 
 // Up runs terraform init, plan, and apply for each component in order. It removes the backend
@@ -259,6 +273,7 @@ func (s *TerraformStack) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 			applyArgs = append(applyArgs, terraformArgs.ApplyArgs...)
 			applyEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
 			debug.Log("terraform apply for %s: TF_VAR_kubelogin_mode=%q (effective)", component.Path, s.effectiveTerraformEnvValue(applyEnv, "TF_VAR_kubelogin_mode"))
+			s.applyStarted = true
 			if _, err = s.runtime.Shell.ExecProgressWithEnv(fmt.Sprintf("Applying Terraform changes in %s", component.Path), terraformCommand, applyEnv, applyArgs...); err != nil {
 				return werror.Wrap(err, "error running terraform apply for %s", component.Path)
 			}
@@ -341,6 +356,7 @@ func (s *TerraformStack) Apply(ctx context.Context, blueprint *blueprintv1alpha1
 		applyArgs = append(applyArgs, noColorArgs()...)
 		applyArgs = append(applyArgs, terraformArgs.ApplyArgs...)
 		applyEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
+		s.applyStarted = true
 		if _, err := s.runtime.Shell.ExecProgressWithEnv(fmt.Sprintf("Applying Terraform changes in %s", component.Path), terraformCommand, applyEnv, applyArgs...); err != nil {
 			return werror.Wrap(err, "error running terraform apply for %s", component.Path)
 		}
@@ -387,22 +403,6 @@ func (s *TerraformStack) HasRemoteState(blueprint *blueprintv1alpha1.Blueprint, 
 // streaming its terraform output. Shared by every per-component loop over all components.
 func (s *TerraformStack) printComponentHeader(componentPath string) {
 	fmt.Fprintf(os.Stderr, "\n%s\n", tui.SectionHeader("Terraform: "+componentPath))
-}
-
-// refreshProviderLock runs `terraform init -upgrade -backend=false` for component. This
-// brings a stale .terraform.lock.hcl current with the module's present provider
-// constraints. -backend=false skips backend configuration. The call never touches
-// state and never contends for a state lock. It builds its own init args rather than
-// reusing runTerraformInit, since terraformArgs.InitArgs always carries -backend=true.
-func (s *TerraformStack) refreshProviderLock(component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string) error {
-	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-	initArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "init", "-upgrade", "-backend=false", "-input=false"}
-	initArgs = append(initArgs, noColorArgs()...)
-	initEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
-	if _, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, initEnv, initArgs...); err != nil {
-		return werror.Wrap(err, "error refreshing provider lock for %s", component.Path)
-	}
-	return nil
 }
 
 // backendPointerPath returns the per-component backend pointer file path — the
@@ -645,7 +645,9 @@ func (s *TerraformStack) runTerraformInitReadOnly(component *blueprintv1alpha1.T
 // initComponent runs terraform init for a component, with extraFlags after "init".
 // It caches a successful init per component, backend, namespace, and migrate-state value for the process.
 // It does not cache a failed init. The cache expects callers to run one at a time. Before an init
-// without -migrate-state, it removes a stale backend pointer. A stale provider lock error returns
+// without -migrate-state, it removes a stale backend pointer. When the pointer differs from the
+// backend args only in a field that is not part of the state location, such as config_path, it adds
+// -reconfigure, which moves no state. A stale provider lock error returns
 // an error with the remediation from staleProviderLockHint.
 func (s *TerraformStack) initComponent(ctx context.Context, component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, terraformArgs *envvars.TerraformArgs, readOnly bool, extraFlags ...string) error {
 	backendArgs := terraformArgs.InitArgs
@@ -677,12 +679,19 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 		movingState = true
 	}
 
+	reconfigure := false
+	if !migrateState && !slices.Contains(extraFlags, "-reconfigure") && s.backendConfigDrift(terraformVars, terraformArgs, component.FullPath) {
+		extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
+		reconfigure = true
+	}
+
 	key := initCacheKey{
 		componentID:  component.GetID(),
 		backendType:  s.runtime.ConfigHandler.GetTerraformBackendType(),
 		namespace:    namespace,
 		migrateState: migrateState,
 		legacyKey:    keyChanged && readOnly,
+		reconfigure:  reconfigure,
 	}
 	s.initCacheMu.Lock()
 	_, hit := s.initCache[key]
@@ -694,7 +703,7 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 	if !migrateState {
 		s.clearStaleBackendPointer(terraformVars)
 	}
-	if err := s.execTerraformInit(component, terraformVars, scopedKeys, extraFlags, backendArgs); err != nil {
+	if err := s.execTerraformInit(ctx, component, terraformVars, scopedKeys, extraFlags, backendArgs); err != nil {
 		return err
 	}
 	if movingState {
@@ -714,16 +723,21 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 }
 
 // execTerraformInit runs terraform init for a component with flags, then the no-color args, then
-// backendArgs. A stale provider lock error carries a remediation hint.
-func (s *TerraformStack) execTerraformInit(component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, flags []string, backendArgs []string) error {
+// backendArgs. Before the init, syncProviderLock copies the lock file of a wrapped module into the
+// wrapper. A failed init on the provider lock file returns the error from initLockError.
+func (s *TerraformStack) execTerraformInit(ctx context.Context, component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, flags []string, backendArgs []string) error {
+	lockDir, err := s.syncProviderLock(ctx, component, terraformVars)
+	if err != nil {
+		return err
+	}
 	initArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "init"}
 	initArgs = append(initArgs, flags...)
 	initArgs = append(initArgs, noColorArgs()...)
 	initArgs = append(initArgs, backendArgs...)
 	initEnv := selectTerraformCommandEnv(terraformVars, false, scopedKeys)
 	if _, err := s.runtime.Shell.ExecSilentWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), initEnv, initArgs...); err != nil {
-		if isStaleProviderLockError(err) {
-			return werror.New(fmt.Sprintf("error running terraform init for %s: %v", component.Path, err), staleProviderLockHint(component), err)
+		if lockErr := initLockError(component, lockDir, err); lockErr != nil {
+			return lockErr
 		}
 		return werror.Wrap(err, "error running terraform init for %s", component.Path)
 	}
@@ -907,15 +921,19 @@ func isStaleProviderLockError(err error) bool {
 	return true
 }
 
-// staleProviderLockHint returns the remediation for a stale provider lock error. Windsor does not
-// retry with -upgrade, because MigrateState must not change providers during a state move.
-// For a scratch component, the hint names the cache directory to remove. For a local component,
-// the hint asks to run terraform init -upgrade, because the lock file can be under version control.
-func staleProviderLockHint(component *blueprintv1alpha1.TerraformComponent) string {
-	if isScratchComponent(component) {
+// staleProviderLockHint returns the remediation for a stale provider lock error of a user module.
+// Windsor never runs init with -upgrade, because the lock file selects the providers.
+// lockDir is the module directory whose lock file syncProviderLock copied, or "" when it copied none.
+// The hint asks to run terraform init -upgrade in the directory that owns the lock file. For a
+// scratch component with no copied lock file, the hint names the cache directory to remove.
+func staleProviderLockHint(component *blueprintv1alpha1.TerraformComponent, lockDir string) string {
+	if lockDir == "" && isScratchComponent(component) {
 		return fmt.Sprintf("The local terraform cache for this component is stale because its module source changed. Remove %s and run the command again.", component.FullPath)
 	}
-	return fmt.Sprintf("The .terraform.lock.hcl in %s pins a provider version outside the current constraint. Run terraform init -upgrade in that directory, then run the command again.", component.FullPath)
+	if lockDir == "" {
+		lockDir = component.FullPath
+	}
+	return fmt.Sprintf("The .terraform.lock.hcl in %s pins a provider version outside the current constraint. Run terraform init -upgrade in that directory, then run the command again.", lockDir)
 }
 
 // noColorArgs returns []string{"-no-color"} unconditionally. Windsor's own TUI

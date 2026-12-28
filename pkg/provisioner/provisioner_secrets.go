@@ -329,10 +329,10 @@ func (i *Provisioner) missingClusterNamespaces(want []string) ([]string, error) 
 // Helpers
 // =============================================================================
 
-// secretDigest returns a stable content digest for a secret's resolved data. Consumers use it to
-// roll workloads only when the content changes. Keys are sorted, and each key and value is
-// NUL-delimited so distinct maps cannot collide, then hashed with SHA-256. The digest is one-way:
-// it detects change without revealing the plaintext.
+// secretDigest returns a stable content digest for the resolved data of a secret. Consumers
+// use it to roll workloads only when the content changes. Keys are sorted, and each key and value is
+// NUL-delimited so distinct maps cannot collide, then hashed with SHA-256. The digest stays
+// in memory, and RollWorkloadsForSecret writes only a keyed checksum of it.
 func secretDigest(stringData map[string]string) string {
 	keys := make([]string, 0, len(stringData))
 	for k := range stringData {
