@@ -95,6 +95,9 @@ Windsor checks each match:
   `contexts/` or a dot folder.
 - A symlink that resolves outside its root is an error. A symlink to a
   file that does not exist is also an error.
+- A symlink that resolves into a credential directory, such as `.kube/`,
+  is an error in any context. See the
+  [list of credential directories](contexts.md#context-name).
 - Each match MUST be a regular file of 1 MiB or less.
 - Each file MUST be valid UTF-8 text.
 - Each key MUST match `[-._a-zA-Z0-9]+`. Windsor does not rename a

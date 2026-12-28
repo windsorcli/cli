@@ -77,6 +77,17 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 }
 
+// symlinkOrSkip creates a symlink at link that points to target. It skips the test when the system refuses.
+func symlinkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatalf("Failed to create folder: %v", err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("Symlinks are not available: %v", err)
+	}
+}
+
 // =============================================================================
 // Test Public Methods
 // =============================================================================
@@ -305,6 +316,86 @@ func TestProcessor_ConfigMaps(t *testing.T) {
 		// Then the symlink is refused
 		if err == nil || !strings.Contains(err.Error(), "is a symlink to") {
 			t.Errorf("Expected symlink error, got %v", err)
+		}
+	})
+
+	assertCredentialRefused := func(t *testing.T, f *configMapFixture, pattern, directory string) {
+		t.Helper()
+		configMaps, err := f.collect(t, map[string]blueprintv1alpha1.ConfigMapEntry{"app": {Files: []string{pattern}}})
+		if err == nil || !strings.Contains(err.Error(), "which is in the credential directory "+directory) {
+			t.Errorf("Expected the error to name %s, got %v with FileData %v", directory, err, configMaps["app"].FileData)
+		}
+		if err != nil && strings.Contains(err.Error(), "invented") {
+			t.Errorf("Expected no file content in the error, got %v", err)
+		}
+	}
+
+	t.Run("RefusesSymlinkToEachCredentialDirectoryOfEachContext", func(t *testing.T) {
+		// Given an invented credential file in each credential directory of two contexts
+		directories := map[string]string{
+			".aws":       "contexts/%s/.aws/credentials",
+			".azure":     "contexts/%s/.azure/msal_token_cache.json",
+			".gcp":       "contexts/%s/.gcp/service-accounts/default.json",
+			".kube":      "contexts/%s/.kube/config",
+			".omni":      "contexts/%s/.omni/config",
+			".talos":     "contexts/%s/.talos/config",
+			".terraform": ".windsor/contexts/%s/.terraform/cluster/terraform.tfstate",
+			".tfstate":   ".windsor/contexts/%s/.tfstate/cluster/terraform.tfstate",
+			".vsphere":   "contexts/%s/.vsphere/sessions/session",
+		}
+
+		// When a pattern matches a symlink to the file, or a file below a symlink to its folder
+		// Then each match is refused and the error names the directory
+		for directory, pattern := range directories {
+			for _, contextName := range []string{"local", "production"} {
+				f := setupConfigMapFixture(t)
+				credential := filepath.Join(f.projectRoot, filepath.FromSlash(strings.ReplaceAll(pattern, "%s", contextName)))
+				writeTestFile(t, credential, "invented")
+				symlinkOrSkip(t, credential, filepath.Join(f.projectRoot, "conf", "link.yaml"))
+				symlinkOrSkip(t, filepath.Dir(credential), filepath.Join(f.projectRoot, "linked"))
+				assertCredentialRefused(t, f, "conf/*.yaml", directory)
+				assertCredentialRefused(t, f, "linked/*", directory)
+			}
+		}
+	})
+
+	t.Run("RefusesSymlinkToCredentialDirectoryInAnotherLetterCase", func(t *testing.T) {
+		// Given a symlink to a credential directory with a name in another letter case
+		f := setupConfigMapFixture(t)
+		credential := filepath.Join(f.projectRoot, "contexts", "local", ".KuBe", "config")
+		writeTestFile(t, credential, "invented")
+		symlinkOrSkip(t, credential, filepath.Join(f.projectRoot, "conf", "link.yaml"))
+
+		// When a pattern matches the symlink
+		// Then the match is refused
+		assertCredentialRefused(t, f, "conf/*.yaml", ".kube")
+	})
+
+	t.Run("RefusesTemplateSymlinkToCredentialDirectory", func(t *testing.T) {
+		// Given a blueprint symlink to a credential directory in the template root
+		f := setupConfigMapFixture(t)
+		credential := filepath.Join(f.templateRoot, ".kube", "config")
+		writeTestFile(t, credential, "invented")
+		symlinkOrSkip(t, credential, filepath.Join(f.templateRoot, "facets", "files", "link.yaml"))
+
+		// When a blueprint pattern matches the symlink
+		// Then the match is refused
+		assertCredentialRefused(t, f, "./files/*.yaml", ".kube")
+	})
+
+	t.Run("ReadsSymlinkToOrdinaryFile", func(t *testing.T) {
+		// Given a symlink to a file in a folder whose name only resembles a credential directory
+		f := setupConfigMapFixture(t)
+		target := filepath.Join(f.projectRoot, "shared", ".kubernetes", "app.yaml")
+		writeTestFile(t, target, "ordinary")
+		symlinkOrSkip(t, target, filepath.Join(f.projectRoot, "conf", "link.yaml"))
+
+		// When collecting
+		configMaps, err := f.collect(t, map[string]blueprintv1alpha1.ConfigMapEntry{"app": {Files: []string{"conf/*.yaml"}}})
+
+		// Then the ConfigMap holds the content of the target
+		if err != nil || configMaps["app"].FileData["link.yaml"] != "ordinary" {
+			t.Errorf("Expected the target content, got %v and error %v", configMaps["app"].FileData, err)
 		}
 	})
 

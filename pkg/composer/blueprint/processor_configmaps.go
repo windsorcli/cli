@@ -19,6 +19,7 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/runtime/evaluator"
 )
 
 // =============================================================================
@@ -183,8 +184,8 @@ func (p *BaseBlueprintProcessor) localProjectFiles(facet blueprintv1alpha1.Facet
 // expandConfigMapPattern returns the files that pattern matches, in glob order. A pattern that starts
 // with ./ or ../ resolves from the folder of the facet file in the template root. Any other pattern
 // resolves in the project root. It skips directories, dot files, and matches under a dot folder or
-// contexts/, in any case. A match that is a broken symlink, is not a regular file, is larger than
-// configMapMaxBytes, or resolves through a symlink outside its root is an error, so no such file is read.
+// contexts/, in any case. A match that is a broken symlink, is not a regular file, or is larger than
+// configMapMaxBytes is an error. A match that checkConfigMapSymlink refuses is also an error.
 func (p *BaseBlueprintProcessor) expandConfigMapPattern(facet blueprintv1alpha1.Facet, pattern string) ([]configMapFile, error) {
 	projectRoot := ""
 	if p.runtime != nil {
@@ -236,7 +237,7 @@ func (p *BaseBlueprintProcessor) expandConfigMapPattern(facet blueprintv1alpha1.
 }
 
 // checkConfigMapSymlink returns an error when path resolves through a symlink to a place outside
-// root. It compares the resolved path with the resolved root.
+// root, or to a credential directory of any context. It compares the resolved path with the resolved root.
 func (p *BaseBlueprintProcessor) checkConfigMapSymlink(path, root string) error {
 	target, err := p.shims.EvalSymlinks(path)
 	if err != nil {
@@ -249,6 +250,10 @@ func (p *BaseBlueprintProcessor) checkConfigMapSymlink(path, root string) error 
 	if !isPathInside(target, resolvedRoot) {
 		return werror.New(fmt.Sprintf("file %s is a symlink to %s, which is outside %s", path, target, root),
 			"Copy the file into the folder, or point the symlink at a file inside the folder.", nil)
+	}
+	if name := evaluator.CredentialDirectory(target, []string{resolvedRoot}, p.shims.Stat); name != "" {
+		return werror.New(fmt.Sprintf("file %s is a symlink to %s, which is in the credential directory %s", path, target, name),
+			"Remove the symlink, or change the pattern so that it does not match the symlink.", nil)
 	}
 	return nil
 }
