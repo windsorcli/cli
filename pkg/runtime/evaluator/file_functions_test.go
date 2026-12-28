@@ -197,6 +197,171 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 		}
 	})
 
+	assertCredentialRefused := func(t *testing.T, scope *fileScope, path, facet, directory string) {
+		t.Helper()
+		for _, helper := range helperNames {
+			assertRefused(t, scope, helper, path, facet)
+			_, err := scope.subject.Evaluate(`${`+call(helper, path)+`}`, facet, nil, false)
+			if err == nil || !strings.Contains(err.Error(), "in the credential directory "+directory) {
+				t.Errorf("Expected the error to name %s, got: %v", directory, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "invented") {
+				t.Errorf("Expected no file content in the error, got: %v", err)
+			}
+		}
+	}
+
+	t.Run("RefusesEachCredentialDirectoryOfEachContext", func(t *testing.T) {
+		// Given an invented credential file in each credential directory of two contexts
+		scope := setupFileScope(t)
+		directories := map[string]string{
+			".aws":       "contexts/%s/.aws/credentials",
+			".azure":     "contexts/%s/.azure/msal_token_cache.json",
+			".gcp":       "contexts/%s/.gcp/service-accounts/default.json",
+			".kube":      "contexts/%s/.kube/config",
+			".omni":      "contexts/%s/.omni/config",
+			".talos":     "contexts/%s/.talos/config",
+			".terraform": ".windsor/contexts/%s/.terraform/cluster/terraform.tfstate",
+			".tfstate":   ".windsor/contexts/%s/.tfstate/cluster/terraform.tfstate",
+			".vsphere":   "contexts/%s/.vsphere/sessions/session",
+		}
+
+		// When each helper reads the file from a facet and from no facet
+		// Then each helper returns an error that names the directory
+		for directory, pattern := range directories {
+			for _, contextName := range []string{"local", "production"} {
+				path := strings.ReplaceAll(pattern, "%s", contextName)
+				writeScopeFile(t, filepath.Join(scope.projectRoot, filepath.FromSlash(path)), "from: invented")
+				assertCredentialRefused(t, scope, "../../../"+path, scope.facet, directory)
+				assertCredentialRefused(t, scope, path, "", directory)
+			}
+		}
+	})
+
+	t.Run("RefusesCredentialDirectoryUnderAContextsBaseDirectory", func(t *testing.T) {
+		// Given a context directory that is not directly below the project root
+		scope := setupFileScope(t)
+		writeScopeFile(t, filepath.Join(scope.projectRoot, "infra", "contexts", "local", ".kube", "config"), "from: invented")
+
+		// When each helper reads the invented kubeconfig
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, "infra/contexts/local/.kube/config", "", ".kube")
+	})
+
+	t.Run("RefusesCredentialPathWithParentSegments", func(t *testing.T) {
+		// Given an invented kubeconfig
+		scope := setupFileScope(t)
+		writeScopeFile(t, filepath.Join(scope.projectRoot, "contexts", "local", ".kube", "config"), "from: invented")
+
+		// When each helper reads it through a path that enters and leaves other directories
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, "../../local/terraform/../.kube/cache/../config", scope.facet, ".kube")
+	})
+
+	t.Run("RefusesCredentialDirectoryInAnotherLetterCase", func(t *testing.T) {
+		// Given a credential directory with a name in another letter case
+		scope := setupFileScope(t)
+		writeScopeFile(t, filepath.Join(scope.projectRoot, "contexts", "local", ".KuBe", "config"), "from: invented")
+
+		// When each helper reads the file in it
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, "../../local/.KuBe/config", scope.facet, ".kube")
+	})
+
+	t.Run("RefusesAnotherSpellingThatTheFileSystemAccepts", func(t *testing.T) {
+		// Given a file system that treats a ligature as the letters s and t
+		scope := setupFileScope(t)
+		state := filepath.Join(scope.projectRoot, ".windsor", "contexts", "local")
+		writeScopeFile(t, filepath.Join(state, ".tfstate", "terraform.tfstate"), "from: invented")
+		if _, err := os.Stat(filepath.Join(state, ".tf\ufb06ate")); err != nil {
+			t.Skip("the file system does not accept the other spelling")
+		}
+
+		// When each helper reads the file through the ligature
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, ".windsor/contexts/local/.tf\ufb06ate/terraform.tfstate", "", ".tfstate")
+	})
+
+	t.Run("RefusesSymlinkToACredentialFile", func(t *testing.T) {
+		// Given a symlink in the template root to an invented kubeconfig
+		scope := setupFileScope(t)
+		kubeconfig := filepath.Join(scope.projectRoot, "contexts", "local", ".kube", "config")
+		writeScopeFile(t, kubeconfig, "from: invented")
+		symlinkOrSkip(t, kubeconfig, filepath.Join(scope.templateRoot, "facets", "link.yaml"))
+
+		// When each helper reads the symlink
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, "link.yaml", scope.facet, ".kube")
+	})
+
+	t.Run("RefusesSymlinkToACredentialDirectory", func(t *testing.T) {
+		// Given a symlink in the template root to the directory of an invented kubeconfig
+		scope := setupFileScope(t)
+		directory := filepath.Join(scope.projectRoot, "contexts", "local", ".kube")
+		writeScopeFile(t, filepath.Join(directory, "config"), "from: invented")
+		symlinkOrSkip(t, directory, filepath.Join(scope.templateRoot, "facets", "linked"))
+
+		// When each helper reads the file through the symlink
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, "linked/config", scope.facet, ".kube")
+	})
+
+	t.Run("RefusesCredentialFileThatIsAlsoInTemplateData", func(t *testing.T) {
+		// Given template data that holds the content of an invented kubeconfig
+		scope := setupFileScope(t)
+		writeScopeFile(t, filepath.Join(scope.templateRoot, ".kube", "config"), "from: invented")
+		scope.subject.SetTemplateData(map[string][]byte{".kube/config": []byte("from: invented")})
+
+		// When each helper reads the file
+		// Then each helper returns an error
+		assertCredentialRefused(t, scope, "../.kube/config", scope.facet, ".kube")
+	})
+
+	t.Run("KeepsCredentialContentOutWhenOnlyTemplateDataHasIt", func(t *testing.T) {
+		// Given template data for a credential path that is not on disk
+		scope := setupFileScope(t)
+		scope.subject.SetTemplateData(map[string][]byte{".kube/config": []byte("from: invented")})
+
+		// When each helper reads the path from a facet and from no facet
+		// Then no helper returns the content
+		for _, helper := range helperNames {
+			for _, facet := range []string{scope.facet, ""} {
+				result, err := scope.subject.Evaluate(`${string(`+call(helper, "../.kube/config")+`)}`, facet, nil, false)
+				if text, _ := result.(string); strings.Contains(text, "invented") {
+					t.Errorf("Expected %s() to keep the content out, got %v", helper, result)
+				}
+				if err != nil && strings.Contains(err.Error(), "invented") {
+					t.Errorf("Expected no file content in the error, got: %v", err)
+				}
+			}
+		}
+	})
+
+	t.Run("ReadsNamesThatOnlyResembleACredentialDirectory", func(t *testing.T) {
+		// Given template files with names that contain the name of a credential directory
+		scope := setupFileScope(t)
+		paths := []string{"kube/config.yaml", ".kube-docs/config.yaml", "terraform/data.yaml", "settings.kube"}
+
+		// When the helpers read them
+		// Then they return the content
+		for _, path := range paths {
+			writeScopeFile(t, filepath.Join(scope.templateRoot, filepath.FromSlash(path)), "from: template")
+			assertReads(t, scope, "../"+path, scope.facet, "template")
+		}
+	})
+
+	t.Run("ReadsWhenAParentOfTheRootsHasACredentialName", func(t *testing.T) {
+		// Given a project below a directory with the name of a credential directory
+		projectRoot := filepath.Join(t.TempDir(), ".aws", "project")
+		templateRoot := filepath.Join(projectRoot, "contexts", "_template")
+		writeScopeFile(t, filepath.Join(templateRoot, "data.yaml"), "from: template")
+		scope := &fileScope{subject: evaluator.NewExpressionEvaluator(config.NewMockConfigHandler(), projectRoot, templateRoot)}
+
+		// When the helpers read a template file
+		// Then they return its content
+		assertReads(t, scope, "../data.yaml", filepath.Join(templateRoot, "facets", "test.yaml"), "template")
+	})
+
 	t.Run("ReadsTemplateRelativePath", func(t *testing.T) {
 		// Given a file in the template root
 		scope := setupFileScope(t)
