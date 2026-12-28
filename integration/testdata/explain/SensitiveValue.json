@@ -1,0 +1,24 @@
+{
+  "path": "terraform.cluster.inputs.password",
+  "value": "\u003csensitive\u003e",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/app.yaml",
+      "line": 18,
+      "expression": "${registry.password}",
+      "effective": true,
+      "strategy": "merge",
+      "reads": [
+        {
+          "name": "registry.password",
+          "status": "resolved",
+          "facet": "",
+          "line": 0,
+          "reads": []
+        }
+      ]
+    }
+  ]
+}

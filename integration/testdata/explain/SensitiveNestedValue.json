@@ -1,0 +1,16 @@
+{
+  "path": "terraform.cluster.inputs.settings",
+  "value": "{\"nested\":[\"\u003csensitive\u003e\"]}",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/app.yaml",
+      "line": 23,
+      "expression": "{\"nested\":[\"${accounts.build.token}\"]}",
+      "effective": true,
+      "strategy": "merge",
+      "reads": []
+    }
+  ]
+}

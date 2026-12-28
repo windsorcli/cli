@@ -1,0 +1,39 @@
+{
+  "path": "kustomize.app.substitutions.url",
+  "value": "https://invented-user:\u003csensitive\u003e@registry.test",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/app.yaml",
+      "line": 35,
+      "expression": "https://${registry_auth.pair}@registry.test",
+      "effective": true,
+      "strategy": "merge",
+      "reads": [
+        {
+          "name": "registry_auth.pair",
+          "status": "resolved",
+          "facet": "facets/app.yaml",
+          "line": 11,
+          "reads": [
+            {
+              "name": "registry.user",
+              "status": "resolved",
+              "facet": "",
+              "line": 0,
+              "reads": []
+            },
+            {
+              "name": "registry.password",
+              "status": "resolved",
+              "facet": "",
+              "line": 0,
+              "reads": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

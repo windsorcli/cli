@@ -1,0 +1,31 @@
+{
+  "path": "terraform.deferred-cluster.inputs.api_endpoint",
+  "value": "${len(terraform_output(\"compute\", \"controlplanes\") ?? []) \u003e 0\n  ? \"https://\" + terraform_output(\"compute\", \"controlplanes\")[0].endpoint + \":6443\"\n  : \"https://localhost:6443\"}",
+  "deferred": true,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/option-deferred-test.yaml",
+      "line": 22,
+      "expression": "${cluster.endpoint ?? deferred_endpoint.endpoint}",
+      "effective": true,
+      "strategy": "merge",
+      "reads": [
+        {
+          "name": "cluster.endpoint",
+          "status": "not set",
+          "facet": "",
+          "line": 0,
+          "reads": []
+        },
+        {
+          "name": "deferred_endpoint.endpoint",
+          "status": "deferred",
+          "facet": "facets/option-deferred-test.yaml",
+          "line": 12,
+          "reads": []
+        }
+      ]
+    }
+  ]
+}

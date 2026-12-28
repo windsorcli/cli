@@ -1,0 +1,16 @@
+{
+  "path": "configMaps.values-common.CONTEXT",
+  "value": "default",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "composition (runtime config)",
+      "facet": "",
+      "line": 0,
+      "expression": "",
+      "effective": true,
+      "strategy": "",
+      "reads": []
+    }
+  ]
+}

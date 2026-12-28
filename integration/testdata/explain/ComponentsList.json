@@ -1,0 +1,25 @@
+{
+  "path": "kustomize.monitoring.components",
+  "value": "",
+  "deferred": false,
+  "contributions": [
+    {
+      "source": "template",
+      "facet": "facets/option-explain-test.yaml",
+      "line": 29,
+      "expression": "prometheus",
+      "effective": true,
+      "strategy": "merge",
+      "reads": []
+    },
+    {
+      "source": "template",
+      "facet": "facets/option-ordinal-override.yaml",
+      "line": 33,
+      "expression": "grafana",
+      "effective": true,
+      "strategy": "merge",
+      "reads": []
+    }
+  ]
+}

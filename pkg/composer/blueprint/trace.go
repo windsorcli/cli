@@ -340,23 +340,9 @@ func (c *DefaultTraceCollector) toExplainContributions(composedPath string) []Ex
 // ExplainContribution. The facet path is shortened relative to the template root for display.
 // Line numbers and expression values are taken directly from the record (resolved at record time).
 func (c *DefaultTraceCollector) traceToContribution(tc TraceContribution) ExplainContribution {
-	displayPath := tc.FacetPath
-	if displayPath != "" {
-		shortened := false
-		if c.templateRoot != "" {
-			if rel, err := filepath.Rel(c.templateRoot, displayPath); err == nil && !strings.HasPrefix(rel, "..") {
-				displayPath = rel
-				shortened = true
-			}
-		}
-		if !shortened {
-			displayPath = filepath.Base(displayPath)
-		}
-	}
-
 	ec := ExplainContribution{
 		SourceName:      tc.SourceName,
-		FacetPath:       displayPath,
+		FacetPath:       c.displayFacetPath(tc.FacetPath),
 		AbsFacetPath:    tc.FacetPath,
 		Line:            tc.Line,
 		Ordinal:         tc.Ordinal,
@@ -373,6 +359,20 @@ func (c *DefaultTraceCollector) traceToContribution(tc TraceContribution) Explai
 	}
 
 	return ec
+}
+
+// displayFacetPath returns facetPath relative to the template root. A facet outside the template root
+// gives only its file name, and an empty path stays empty.
+func (c *DefaultTraceCollector) displayFacetPath(facetPath string) string {
+	if facetPath == "" {
+		return ""
+	}
+	if c.templateRoot != "" {
+		if rel, err := filepath.Rel(c.templateRoot, facetPath); err == nil && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+	}
+	return filepath.Base(facetPath)
 }
 
 // resolveScopeRefs populates the ScopeRefs field on each effective contribution using
@@ -417,7 +417,7 @@ func (c *DefaultTraceCollector) expandScopeRef(refPath string, visited map[strin
 		return ExplainScopeRef{Name: refPath, Status: "not set"}, true
 	}
 
-	sr := ExplainScopeRef{Name: refPath, Source: blockSource, Line: blockLine}
+	sr := ExplainScopeRef{Name: refPath, Source: blockSource, FacetPath: c.displayFacetPath(blockSource), Line: blockLine}
 	evalDeferred := containsExpressionInValue(evalVal)
 
 	if record != nil && len(remaining) > 0 && record.NestedRefs != nil {
@@ -618,7 +618,7 @@ func resolveNestedConfigLine(facetPath, matchedKey string, remaining []string) i
 	return yamlNodeLine(facetPath, segs...)
 }
 
-// collectNestedExprPaths returns dotted paths into the map for which the value contains "${".
+// collectNestedExprPaths returns the sorted dotted paths into the map for which the value contains "${".
 // Only descends into nested maps; slice elements are skipped (scope paths are map-key only).
 func collectNestedExprPaths(m map[string]any, prefix string) []string {
 	var out []string
@@ -639,6 +639,7 @@ func collectNestedExprPaths(m map[string]any, prefix string) []string {
 			}
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 

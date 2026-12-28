@@ -8,7 +8,9 @@ package blueprint
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -727,13 +729,14 @@ func (h *BaseBlueprintHandler) registerSensitiveValues(scope map[string]any) {
 	}
 }
 
-// loadersWithBlueprints returns the source loaders that hold a blueprint, then the user loader when it
-// holds one, along with each loader's source name.
+// loadersWithBlueprints returns the source loaders that hold a blueprint, sorted by name, then the user
+// loader when it holds one, along with each loader's source name.
 func (h *BaseBlueprintHandler) loadersWithBlueprints() ([]BlueprintLoader, map[BlueprintLoader]string) {
 	var loadersToProcess []BlueprintLoader
 	loaderNames := make(map[BlueprintLoader]string)
 
-	for name, loader := range h.sourceBlueprintLoaders {
+	for _, name := range slices.Sorted(maps.Keys(h.sourceBlueprintLoaders)) {
+		loader := h.sourceBlueprintLoaders[name]
 		if loader.GetBlueprint() != nil {
 			loadersToProcess = append(loadersToProcess, loader)
 			loaderNames[loader] = name
