@@ -212,9 +212,9 @@ func (e *DefaultExpressionEvaluator) loadYamlSource(arg string, facetPath string
 	path := e.resolvePath(arg, facetPath)
 	key := e.templateDataKey(arg, facetPath)
 	if facetPath == "" {
-		trimmed := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(arg, "../"), "./"))
-		if trimmed != arg && e.templateDataLookup(trimmed) != nil {
-			arg, path, key = trimmed, filepath.Join(e.templateRoot, trimmed), trimmed
+		trimmed := strings.TrimPrefix(strings.TrimPrefix(arg, "../"), "./")
+		if slashed := filepath.ToSlash(trimmed); trimmed != arg && e.templateDataLookup(slashed) != nil {
+			arg, path, key = slashed, filepath.Join(e.templateRoot, slashed), slashed
 		} else if relPath, err := filepath.Rel(e.templateRoot, path); err == nil && e.templateRoot != "" {
 			key = filepath.ToSlash(relPath)
 		}

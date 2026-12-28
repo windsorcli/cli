@@ -420,6 +420,24 @@ func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 		assertSecretFileRefused(t, scope, "../contexts/local/secrets.yaml", scope.facet, "secrets.yaml")
 	})
 
+	t.Run("ReadsProjectFileForABackslashPathWithNoFacet", func(t *testing.T) {
+		// Given a project file and template data with the same name after slash conversion
+		scope := setupFileScope(t)
+		writeScopeFile(t, filepath.Join(scope.projectRoot, `dir\a.yaml`), "from: project")
+		scope.subject.SetTemplateData(map[string][]byte{"dir/a.yaml": []byte("from: template")})
+
+		// When yaml() reads the backslash path with no facet
+		result, err := scope.subject.Evaluate(`${yaml("dir\\a.yaml").from}`, "", nil, false)
+
+		// Then it returns the project file
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if result != "project" {
+			t.Errorf("Expected project, got %v", result)
+		}
+	})
+
 	t.Run("RefusesSecretFileInAnotherLetterCase", func(t *testing.T) {
 		// Given secret files with paths in another letter case
 		scope := setupFileScope(t)
