@@ -37,7 +37,8 @@ const componentSensitiveValueMinLength = 4
 // ComponentStatuses returns the status of each flux component of the blueprint, CRD layers
 // included. It only reads the cluster. It returns an error when the cluster does not answer before
 // ctx ends. Each reason and message is one line without control characters, a message is at most
-// 512 bytes, and the sensitive values of the context are replaced with a marker.
+// 512 bytes. A marker replaces the sensitive values of the context and the secrets that the shell
+// holds, which include the sensitive values that facets derive.
 func (i *Provisioner) ComponentStatuses(ctx context.Context, bp *blueprintv1alpha1.Blueprint) ([]kubernetes.ComponentStatus, error) {
 	if bp == nil {
 		return nil, fmt.Errorf("blueprint not provided")
@@ -72,8 +73,8 @@ func (i *Provisioner) ComponentStatuses(ctx context.Context, bp *blueprintv1alph
 	}
 
 	for n := range read.statuses {
-		read.statuses[n].Reason = cleanStatusText(read.statuses[n].Reason, hidden)
-		read.statuses[n].Message = cleanStatusText(read.statuses[n].Message, hidden)
+		read.statuses[n].Reason = i.cleanStatusText(read.statuses[n].Reason, hidden)
+		read.statuses[n].Message = i.cleanStatusText(read.statuses[n].Message, hidden)
 	}
 	return read.statuses, nil
 }
@@ -104,13 +105,10 @@ func (i *Provisioner) sensitiveForms() ([]string, error) {
 	return forms, nil
 }
 
-// =============================================================================
-// Private Functions
-// =============================================================================
-
 // cleanStatusText puts text on one line, removes control and format characters, replaces each
-// hidden value with the redaction marker and cuts the result to componentMessageLimit bytes.
-func cleanStatusText(text string, hidden []string) string {
+// hidden value and each shell secret with the redaction marker and cuts the result to
+// componentMessageLimit bytes.
+func (i *Provisioner) cleanStatusText(text string, hidden []string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
@@ -120,6 +118,9 @@ func cleanStatusText(text string, hidden []string) string {
 	}, text)
 	for _, value := range hidden {
 		text = strings.ReplaceAll(text, value, config.SensitiveRedactionMarker)
+	}
+	if scrubbed := i.shell.ScrubSecrets(text); scrubbed != text {
+		text = strings.ReplaceAll(scrubbed, "********", config.SensitiveRedactionMarker)
 	}
 	if len(text) <= componentMessageLimit {
 		return text

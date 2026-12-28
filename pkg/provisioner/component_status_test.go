@@ -64,6 +64,30 @@ func TestProvisioner_ComponentStatuses(t *testing.T) {
 		}
 	})
 
+	t.Run("HidesTheSecretsOfTheShell", func(t *testing.T) {
+		// Given a message with a value that only the shell holds, past the message limit
+		prov, mocks := newProvisioner(t, []kubernetes.ComponentStatus{
+			{Name: "a", Reason: "derived-secret", Message: strings.Repeat("x", 500) + " derived-secret"},
+		}, nil, nil)
+		mocks.Shell.ScrubSecretsFunc = func(value string) string {
+			return strings.ReplaceAll(value, "derived-secret", "********")
+		}
+
+		// When the statuses are read
+		got, err := prov.ComponentStatuses(context.Background(), &blueprintv1alpha1.Blueprint{})
+
+		// Then the value is hidden before the message is cut
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got[0].Reason != config.SensitiveRedactionMarker {
+			t.Errorf("reason = %q", got[0].Reason)
+		}
+		if strings.Contains(got[0].Message, "derive") {
+			t.Errorf("message holds part of the value: %q", got[0].Message)
+		}
+	})
+
 	t.Run("IncludesTheCrdLayer", func(t *testing.T) {
 		// Given a blueprint whose kustomization has CRDs
 		var asked []string
