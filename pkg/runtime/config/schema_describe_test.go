@@ -359,6 +359,7 @@ func TestDescribeSchema(t *testing.T) {
 			"KeysBesideRef":        `{$defs: {cr: {properties: {tok: {sensitive: true}}}}, properties: {c: {$ref: '#/$defs/cr', default: {tok: LEAK}, properties: {user: {type: string}}}}}`,
 			"AlternativeDefault":   `{properties: {k: {anyOf: [{type: string, default: LEAK}, {type: string, sensitive: true}]}}}`,
 			"SecondPattern":        `{properties: {m: {default: {b1: LEAK}, patternProperties: {'^a': {type: string}, '^b': {type: string, sensitive: true}}}}}`,
+			"PatternOnDeclaredKey": `{properties: {o: {default: {tok: LEAK}, properties: {tok: {default: LEAK}}, patternProperties: {'^tok': {sensitive: true}}}}}`,
 			"RecursiveRef":         `{$defs: {n: {properties: {s: {sensitive: true}, next: {$ref: '#/$defs/n'}}}}, properties: {c: {$ref: '#/$defs/n', default: {next: {s: LEAK}}}}}`,
 		}
 
@@ -384,6 +385,38 @@ func TestDescribeSchema(t *testing.T) {
 			if strings.Contains(output.String(), "LEAK") {
 				t.Errorf("%s: %s", name, output.String())
 			}
+		}
+	})
+
+	t.Run("KeepsTheValuesOfEveryCase", func(t *testing.T) {
+		// Given cases that give one key different values
+		cases := []string{
+			`{oneOf: [{properties: {kind: {const: a}}}, {properties: {kind: {const: b}}}]}`,
+			`{then: {properties: {kind: {const: a}}}, else: {properties: {kind: {const: b}}}}`,
+			`{allOf: [{if: {}, then: {properties: {kind: {const: a}}}}, {if: {}, then: {properties: {kind: {const: b}}}}]}`,
+		}
+
+		for _, document := range cases {
+			// When the key is described
+			got := describeJSON(t, describeFixture(t, document), "kind")
+
+			// Then both values show
+			if got != `{"enum":["a","b"]}` {
+				t.Errorf("%s: %s", document, got)
+			}
+		}
+	})
+
+	t.Run("KeepsAnOpenMapOpenWhenABranchHasPatterns", func(t *testing.T) {
+		// Given an open map with a pattern in a branch
+		schema := describeFixture(t, `{properties: {o: {additionalProperties: {type: string}, allOf: [{patternProperties: {'^a': {type: string}}}]}}}`)
+
+		// When a key outside the pattern is described
+		_, err := config.DescribeSchema(schema, "o.zzz")
+
+		// Then the key exists
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
 		}
 	})
 

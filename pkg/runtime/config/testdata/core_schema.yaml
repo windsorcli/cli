@@ -1,139 +1,52 @@
+# The keys of the core blueprint schema, without descriptions below the top level.
 $schema: https://json-schema.org/draft/2020-12/schema
 title: Windsor Core Blueprint Configuration Schema
-description: Schema for configuring Windsor platform blueprints
 type: object
-
 $defs:
-  # DNS-1123 label: lowercase alphanumerics and hyphens, starts/ends alphanumeric, 1-63 chars.
-  dnsLabel:
-    type: string
-    pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
-  # Multi-label DNS hostname: one or more dnsLabels joined by dots.
-  dnsHostname:
-    type: string
-    pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
-  # Strict IPv4 dotted-quad, each octet 0-255.
-  ipv4:
-    type: string
-    pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'
-  # POSIX absolute path.
-  posixPath:
-    type: string
-    pattern: '^/[A-Za-z0-9._/\-]+$'
-  # POSIX absolute path with optional `:<dest-path>` suffix (Docker-style bind mount).
-  bindMountPath:
-    type: string
-    pattern: '^/[A-Za-z0-9._/\-]+(:/[A-Za-z0-9._/\-]+)?$'
-  # http or https URL.
-  httpUrl:
-    type: string
-    pattern: '^https?://\S+$'
-  # RFC 4122 UUID (8-4-4-4-12 hex).
-  uuid:
-    type: string
-    pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-  # Kubernetes label/taint key: optional `<dns-subdomain>/` prefix plus name.
-  k8sLabelKey:
-    type: string
-    pattern: '^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*)/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$'
-  # Kubernetes label/taint value: bounded alphanumeric or empty.
-  k8sLabelValue:
-    type: string
-    pattern: '^([A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?)?$'
-  # Kubernetes taint.
-  k8sTaint: &taintItem
+  dnsLabel: {type: string, pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'}
+  dnsHostname: {type: string, pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'}
+  ipv4: {type: string, pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'}
+  posixPath: {type: string, pattern: '^/[A-Za-z0-9._/\-]+$'}
+  bindMountPath: {type: string, pattern: '^/[A-Za-z0-9._/\-]+(:/[A-Za-z0-9._/\-]+)?$'}
+  httpUrl: {type: string, pattern: '^https?://\S+$'}
+  uuid: {type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'}
+  k8sLabelKey: {type: string, pattern: '^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*)/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$'}
+  k8sLabelValue: {type: string, pattern: '^([A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?)?$'}
+  k8sTaint: &id002
     type: object
-    required:
-      - key
-      - effect
+    required: [key, effect]
     properties:
-      key:
-        $ref: '#/$defs/k8sLabelKey'
-      value:
-        $ref: '#/$defs/k8sLabelValue'
+      key: {$ref: '#/$defs/k8sLabelKey'}
+      value: {$ref: '#/$defs/k8sLabelValue'}
       effect:
         type: string
-        enum:
-          - NoSchedule
-          - PreferNoSchedule
-          - NoExecute
+        enum: [NoSchedule, PreferNoSchedule, NoExecute]
     additionalProperties: false
-  # Talos Image Factory official overlay names. Keep in step with metal_overlays in facets/config-talos.yaml.
   talosBoard:
     type: string
-    enum:
-      - bananapi_m64
-      - libretech_all_h3_cc_h5
-      - pine64
-      - jetson_nano
-      - revpi_generic
-      - rpi_generic
-      - rpi_5
-      - helios64
-      - nanopi-r4s
-      - nanopi-r5s
-      - odroid-m1
-      - orangepi-5
-      - orangepi-5-max
-      - orangepi-5-plus
-      - orangepi-r1-plus-lts
-      - radxa-zero-3e
-      - rock3b
-      - rock4cplus
-      - rock4se
-      - rock5a
-      - rock5b
-      - rock5b-plus
-      - rock5t
-      - rock64
-      - rockpi4
-      - rockpi4c
-      - rockpro64
-      - turingrk1
-      - friendlyelec-cm3588-nas
-  diskItem: &diskItem
+    enum: [bananapi_m64, libretech_all_h3_cc_h5, pine64, jetson_nano, revpi_generic, rpi_generic, rpi_5, helios64, nanopi-r4s,
+      nanopi-r5s, odroid-m1, orangepi-5, orangepi-5-max, orangepi-5-plus, orangepi-r1-plus-lts, radxa-zero-3e, rock3b, rock4cplus,
+      rock4se, rock5a, rock5b, rock5b-plus, rock5t, rock64, rockpi4, rockpi4c, rockpro64, turingrk1, friendlyelec-cm3588-nas]
+  diskItem: &id001
     type: object
     properties:
-      name:
-        $ref: '#/$defs/dnsLabel'
-        description: Disk name; used as the UserVolumeConfig name and mount point (/var/mnt/<name>) on Talos.
-      size:
-        type: integer
-        minimum: 1
-        description: Disk size in GB. Required on provisioned platforms (Incus, cloud) to create the volume. Optional on metal when selector is set.
-      selector:
-        type: string
-        description: >
-          CEL expression passed directly to Talos diskSelector.match (e.g. "disk.serial == 'WD-ABC123'",
-          "disk.wwid == '...'", "disk.bus_path == '0*:0:0:0'"). Takes precedence over size-based
-          post-boot discovery. Set per-node when disks differ between machines.
-      type:
-        type: string
-        description: Disk type (platform-specific; e.g. cloud disk type or "default")
-      path:
-        $ref: '#/$defs/posixPath'
-        description: Mount point inside instance (e.g. /mnt/data, /var/mnt/local). Optional for block storage when device is set.
-      source:
-        type: string
-        description: Source path for bind mounts or volume name
+      name: {$ref: '#/$defs/dnsLabel'}
+      size: {type: integer, minimum: 1}
+      selector: {type: string}
+      type: {type: string}
+      path: {$ref: '#/$defs/posixPath'}
+      source: {type: string}
       device:
         type: string
         anyOf:
-          - pattern: '^/dev/[A-Za-z0-9._/\-]+$'
-          - pattern: '^[a-z][a-z0-9+\-.]*://\S+$'
-        description: Block device path or URI for block storage. `/dev/<name>` for local block devices (e.g. /dev/sdb or /dev/disk/by-id/<id>); URI for cloud/remote block storage. Used for node storage pools; platform may still attach by size/type.
-      read_only:
-        type: boolean
-        default: false
-        description: Mount as read-only
-    required:
-      - name
-  nodeDevices: &nodeDevices
+        - {pattern: '^/dev/[A-Za-z0-9._/\-]+$'}
+        - {pattern: '^[a-z][a-z0-9+\-.]*://\S+$'}
+      read_only: {type: boolean, default: false}
+    required: [name]
+  nodeDevices: &id003
     type: object
     properties:
-      enabled:
-        type: boolean
-        description: Whether device support applies to this node or role. Wins over devices.enabled.
+      enabled: {type: boolean}
       gpu:
         type: object
         properties:
@@ -142,138 +55,73 @@ $defs:
             uniqueItems: true
             items:
               type: string
-              enum:
-                - intel
-                - nvidia
-            description: GPU drivers installed on this node or role. Replaces devices.gpu.drivers.
+              enum: [intel, nvidia]
         additionalProperties: false
       vfio:
         type: array
         uniqueItems: true
-        items:
-          type: string
-          pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'
-        description: PCI vendor:device ids this node or role can give to a VM. Metal nodes only. Replaces devices.vfio.
+        items: {type: string, pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'}
     additionalProperties: false
-    description: Device settings for this node or role. A node wins over its role, and a role wins over the top-level devices key.
-  nodesSchema: &nodesSchema
+  nodesSchema: &id005
     type: object
-    propertyNames:
-      $ref: '#/$defs/dnsLabel'
-    additionalProperties:
+    propertyNames: &id023 {$ref: '#/$defs/dnsLabel'}
+    additionalProperties: &id024
       type: object
       properties:
-        endpoint:
-          type: string
-          pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
-          description: Node endpoint as IPv4 dotted-quad, with an optional `:port` suffix in the 1-65535 TCP range. Defaults to node. Typically Talos apid on 50000 or the NodePort-mode forward like 40000-40199. Facets split host:port on `:`, so IPv6 is not supported here.
-        hostname:
-          $ref: '#/$defs/dnsHostname'
-          description: Node hostname. Lowercase DNS-labels separated by dots (RFC 1123); single-label like `controlplane-1` or multi-label like `controlplane-1.cluster.local`.
+        endpoint: {type: string, pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'}
+        hostname: {$ref: '#/$defs/dnsHostname'}
         node:
           type: string
           anyOf:
-            - $ref: '#/$defs/ipv4'
-            - $ref: '#/$defs/dnsHostname'
-          description: Node identifier — IPv4 dotted-quad (typical for static-node providers) or a DNS-labelled hostname. Used by talosctl and downstream facets to address the machine.
-        mac_address:
-          type: string
-          pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
-          description: Fixed guest NIC MAC address on Hyper-V, Proxmox, and Incus, for a DHCP reservation on the router. Unset lets the hypervisor assign one.
-        placement:
-          type: string
-          minLength: 1
-          description: The Proxmox node or Incus cluster member that hosts this VM. On Proxmox it MUST be listed in proxmox.nodes. Unset follows the round-robin placement.
-        image:
-          type: string
-          description: Node image. Overrides pool-level image when set.
-        board:
-          $ref: '#/$defs/talosBoard'
-          description: Single-board computer this node runs on, on platform metal, as a Talos Image Factory overlay name such as rpi_5. Overrides the pool's board for this node.
-        install_image:
-          type: string
-          minLength: 1
-          description: Talos installer image for installs and upgrades on platform metal, such as factory.talos.dev/metal-installer/<schematic>:v1.14.7. It wins over the node's board and the pool's board. Its schematic MUST carry any system extensions the storage driver installs. Unset with no board uses the stock factory metal installer at talos.talos_version.
-        disk_selector: &diskSelector
+          - {$ref: '#/$defs/ipv4'}
+          - {$ref: '#/$defs/dnsHostname'}
+        mac_address: {type: string, pattern: '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'}
+        placement: {type: string, minLength: 1}
+        image: {type: string}
+        board: {$ref: '#/$defs/talosBoard'}
+        install_image: {type: string, minLength: 1}
+        disk_selector: &id004
           type: object
           minProperties: 1
           additionalProperties: false
           properties:
-            busPath:
-              type: string
-            modalias:
-              type: string
-            model:
-              type: string
-            name:
-              type: string
-            serial:
-              type: string
-            size:
-              type: string
-            type:
-              type: string
-            uuid:
-              type: string
-            wwid:
-              type: string
-          description: Talos install disk matcher for this metal worker, matching on fields such as model, serial or type. Unset installs to the first disk Talos finds.
-        wipe_disk:
-          type: boolean
-          default: true
-          description: Whether Talos wipes the install disk on install. Overrides the pool's wipe_disk for this node.
+            busPath: {type: string}
+            modalias: {type: string}
+            model: {type: string}
+            name: {type: string}
+            serial: {type: string}
+            size: {type: string}
+            type: {type: string}
+            uuid: {type: string}
+            wwid: {type: string}
+        wipe_disk: {type: boolean, default: true}
         extra_kernel_args:
           type: array
-          items:
-            type: string
-          description: Kernel arguments added to this metal worker's install. Replaces the pool's extra_kernel_args for this node.
+          items: {type: string}
         disks:
           type: array
-          items: *diskItem
-          description: Data disks for this node. Replaces the pool's disks for this node, with no merge.
+          items: *id001
         config_patches:
           type: array
-          items:
-            type: object
-            minProperties: 1
-          description: >-
-            Talos config patches for this node on platform metal, in the form talosctl --config-patch takes.
-            Applied last, after Windsor's patches and its pool's config_patches, so it wins where they set the same key.
+          items: {type: object, minProperties: 1}
         platform:
           type: string
-          enum:
-            - metal
-          description: On a virtualized platform (incus, proxmox, vsphere, hyperv), metal makes this worker a bare-metal machine that joins the cluster, in place of a VM. Overrides the pool's platform for this node.
+          enum: [metal]
         labels:
           type: object
-          propertyNames:
-            $ref: '#/$defs/k8sLabelKey'
-          additionalProperties:
-            $ref: '#/$defs/k8sLabelValue'
-          description: Kubernetes labels for this node, on a metal worker. Replaces the pool's labels for this node.
+          propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+          additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
         taints:
           type: array
-          items: *taintItem
-          description: Kubernetes taints for this node, on a metal worker. Replaces the pool's taints for this node.
-        storage:
-          type: boolean
-          default: true
-          description: Whether this metal worker contributes its storage_devices to the storage.driver. Overrides the pool's storage for this node.
-        local_storage:
-          type: boolean
-          default: true
-          description: Whether this node hosts local-class volumes. Overrides the pool's local_storage for this node.
+          items: *id002
+        storage: {type: boolean, default: true}
+        local_storage: {type: boolean, default: true}
         storage_devices:
           type: array
-          items:
-            type: string
-            pattern: '^/dev/\S+$'
-          description: Block devices on this metal worker, such as /dev/disk/by-id/nvme-..., that the storage.driver consumes. Replaces the pool's storage_devices for this node.
+          items: {type: string, pattern: ^/dev/\S+$}
         volumes:
           type: array
-          items:
-            $ref: '#/$defs/bindMountPath'
-          description: Reserved; only pool-level volumes (controlplanes.volumes / workers.volumes) are used today for extraMounts and compute bind mounts.
+          items: {$ref: '#/$defs/bindMountPath'}
         passthrough:
           type: array
           items:
@@ -281,190 +129,81 @@ $defs:
             properties:
               type:
                 type: string
-                enum:
-                  - usb
-                  - pci
-                description: Device bus.
-              id:
-                type: string
-                pattern: '^([0-9a-fA-F]{4}:[0-9a-fA-F]{4}|[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])$'
-                description: On incus, the USB vendor:product (e.g. 10c4:ea60) or the PCI address on the member (e.g. 0000:00:02.0).
-              mapping:
-                type: string
-                minLength: 1
-                description: On proxmox, the id of a USB or PCI cluster resource mapping with an entry for the node in placement.
-            required:
-              - type
+                enum: [usb, pci]
+              id: {type: string, pattern: '^([0-9a-fA-F]{4}:[0-9a-fA-F]{4}|[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])$'}
+              mapping: {type: string, minLength: 1}
+            required: [type]
             additionalProperties: false
-          description: >-
-            Host devices passed through to this VM, on platforms incus and proxmox. The host in placement MUST
-            have the device. Untested.
-        devices: *nodeDevices
+        devices: *id003
         hugepages:
           type: object
           properties:
-            1Gi:
-              type: integer
-              minimum: 1
-              description: Count of 1 GiB pages.
+            1Gi: {type: integer, minimum: 1}
           additionalProperties: false
-          description: Hugepages reserved on this node. Metal nodes only.
         cpu_manager:
           type: object
           properties:
             policy:
               type: string
-              enum:
-                - none
-                - static
+              enum: [none, static]
               default: none
-              description: Kubelet CPU manager policy.
-            reserved:
-              type: string
-              pattern: '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$'
-              description: CPUs kept for the system, such as 0-1,12-19. Required when policy is static.
+            reserved: {type: string, pattern: '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$'}
           additionalProperties: false
-          description: Kubelet CPU manager on this node. Metal nodes only.
-      required:
-        - node
-    description: Named node configurations. Keys must be DNS-1123 labels (lowercase alphanumerics and hyphens, starting and ending with alphanumeric, max 63 chars) since they flow downstream as kubelet hostnames.
-  nodePool: &nodePool
-    devices: *nodeDevices
-    count:
-      type: integer
-      minimum: 0
-      description: Number of nodes (workers may be 0 for single-node clusters; controlplanes need at least 1).
-    image:
-      type: string
-      description: Node image for this pool. Per-node image overrides when set.
-    board:
-      $ref: '#/$defs/talosBoard'
-      description: >-
-        Single-board computer the pool's nodes run on, on platform metal, as a Talos Image Factory
-        overlay name such as rpi_5 (Raspberry Pi 5) or rpi_generic (Raspberry Pi 4 and older). Nodes
-        install and upgrade from a factory.talos.dev metal installer that carries the board's firmware
-        and bootloader, at talos.talos_version. A node's board or install_image wins over it. Unset
-        uses the stock factory metal installer.
-    config_patches:
+      required: [node]
+  nodePool:
+    devices: *id003
+    count: {type: integer, minimum: 0}
+    image: &id006 {type: string}
+    board: &id007 {$ref: '#/$defs/talosBoard'}
+    config_patches: &id008
       type: array
-      items:
-        type: object
-        minProperties: 1
-      description: >-
-        Talos config patches for every node in the pool, in the form talosctl --config-patch takes: a
-        strategic merge patch of the v1alpha1 config, or a typed document such as a VolumeConfig. Applied
-        after Windsor's own patches, so it wins where both set the same key. A node's config_patches
-        apply after it.
-    platform:
+      items: {type: object, minProperties: 1}
+    platform: &id009
       type: string
-      enum:
-        - metal
-      description: On a virtualized platform (incus, proxmox, vsphere, hyperv), metal makes every worker in the pool a bare-metal machine that joins the cluster, in place of a VM. A node's platform wins over it.
-    labels:
+      enum: [metal]
+    labels: &id010
       type: object
-      propertyNames:
-        $ref: '#/$defs/k8sLabelKey'
-      additionalProperties:
-        $ref: '#/$defs/k8sLabelValue'
-      description: Kubernetes labels for the pool's metal workers. A node's labels replace this map for that node.
-    taints:
+      propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+      additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
+    taints: &id011
       type: array
-      items: *taintItem
-      description: Kubernetes taints for the pool's metal workers. A node's taints replace this list for that node.
-    storage:
-      type: boolean
-      default: true
-      description: Whether the pool's metal workers contribute their storage_devices to the storage.driver. A node's storage wins over it.
-    local_storage:
-      type: boolean
-      default: true
-      description: Whether the pool's nodes host local-class volumes. A node's local_storage wins over it.
-    storage_devices:
+      items: *id002
+    storage: &id012 {type: boolean, default: true}
+    local_storage: &id013 {type: boolean, default: true}
+    storage_devices: &id014
       type: array
-      items:
-        type: string
-        pattern: '^/dev/\S+$'
-      description: Block devices on each metal worker in the pool that the storage.driver consumes. A node's storage_devices replace this list for that node.
-    disk_selector: *diskSelector
-    wipe_disk:
-      type: boolean
-      default: true
-      description: Whether Talos wipes the install disk on each metal worker in the pool. A node's wipe_disk wins over it.
-    extra_kernel_args:
+      items: {type: string, pattern: ^/dev/\S+$}
+    disk_selector: *id004
+    wipe_disk: &id015 {type: boolean, default: true}
+    extra_kernel_args: &id016
       type: array
-      items:
-        type: string
-      description: Kernel arguments added to each metal worker's install in the pool. A node's extra_kernel_args replace this list for that node.
-    instance_type:
-      type: string
-      description: Cloud provider instance type
-    cpu:
-      type: integer
-      minimum: 1
-      description: CPU cores per node. Unset lets cluster_resources_effective default it.
-    memory:
-      type: integer
-      minimum: 1
-      description: Memory in GB per node. Unset lets cluster_resources_effective apply a topology-aware default.
-    root_disk_size:
-      type: integer
-      minimum: 1
-      description: Root/OS disk size in GB
-    disks:
+      items: {type: string}
+    instance_type: &id017 {type: string}
+    cpu: &id018 {type: integer, minimum: 1}
+    memory: &id019 {type: integer, minimum: 1}
+    root_disk_size: &id020 {type: integer, minimum: 1}
+    disks: &id021
       type: array
-      items: *diskItem
-      description: Data disks for every node in the pool except metal workers on a VM platform. A node's own disks replace this list for that node.
-    hostports:
+      items: *id001
+    hostports: &id022
       type: array
-      items:
-        type: string
-        pattern: "^[0-9]+:[0-9]+/(tcp|udp)$"
-      description: Host port mappings (format "host:container/protocol")
-    nodes: *nodesSchema
-    volumes:
+      items: {type: string, pattern: '^[0-9]+:[0-9]+/(tcp|udp)$'}
+    nodes: *id005
+    volumes: &id025
       type: array
-      items:
-        $ref: '#/$defs/bindMountPath'
-      description: Node directory paths for extra mounts. For directory-based storage include storage.local_base_path. Block/device storage uses disks instead.
-
+      items: {$ref: '#/$defs/bindMountPath'}
 properties:
-  # Context identity (from windsor.yaml or values)
-  id:
-    $ref: '#/$defs/dnsLabel'
-    description: Context id (short identifier for this deployment). Flows into cluster names, terraform workspace names, and other downstream identifiers that require a DNS-1123 label.
-
-  # Infrastructure platform — canonical key that selects the platform facet.
+  id: {$ref: '#/$defs/dnsLabel', description: 'Context id (short identifier for this deployment). Flows into cluster names,
+      terraform workspace names, and other downstream identifiers that require a DNS-1123 label.'}
   platform:
     type: string
-    enum:
-      - none
-      - aws
-      - azure
-      - gcp
-      - hetzner
-      - incus
-      - metal
-      - docker
-      - hyperv
-      - vsphere
-      - proxmox
-      - nutanix
+    enum: [none, aws, azure, gcp, hetzner, incus, metal, docker, hyperv, vsphere, proxmox, nutanix]
     default: none
-    description: Infrastructure platform. Selects the platform facet (cluster driver defaults, policy, PKI, telemetry, ingress, storage).
-
-  # Development mode
-  dev:
-    type: boolean
-    default: false
-    description: Enable development mode with additional observability and debugging tools
-
-  # Lifecycle posture
-  ephemeral:
-    type: boolean
-    default: false
-    description: Whether infrastructure is short-lived. True relaxes destroy-time guards and ownership choices for stacks that recreate routinely (CI, integration testing).
-
-  # Secret provider configuration for secret() references in this context's values.
+    description: Infrastructure platform. Selects the platform facet (cluster driver defaults, policy, PKI, telemetry, ingress,
+      storage).
+  dev: {type: boolean, default: false, description: Enable development mode with additional observability and debugging tools}
+  ephemeral: {type: boolean, default: false, description: 'Whether infrastructure is short-lived. True relaxes destroy-time
+      guards and ownership choices for stacks that recreate routinely (CI, integration testing).'}
   secrets:
     type: object
     properties:
@@ -473,567 +212,229 @@ properties:
         properties:
           vaults:
             type: object
-            description: Map of vault alias (the first argument to secret()) to its connection config.
             additionalProperties:
               type: object
               properties:
-                id:
-                  type: string
-                url:
-                  type: string
-                name:
-                  type: string
+                id: {type: string}
+                url: {type: string}
+                name: {type: string}
               additionalProperties: false
         additionalProperties: false
     additionalProperties: false
     description: Secret providers backing secret("vault", "item", "field") references in values.
-
-  # AWS provider configuration (only consumed when platform == 'aws').
   aws:
     type: object
     additionalProperties: false
     properties:
-      enabled:
-        type: boolean
-        description: Enable AWS integration
-      profile:
-        type: string
-        pattern: '^[A-Za-z0-9_+=,.@\-]+$'
-        description: AWS CLI profile to use for authentication. Defaults to the context name when unset, so `aws configure sso` inside the context auto-wires a usable profile. AWS profile-name character set (alphanumerics plus `_+=,.@-`).
-      region:
-        type: string
-        pattern: '^[a-z]{2,3}(-[a-z]+)+-\d+$'
-        description: AWS region for API calls. Surfaced as AWS_REGION to every tool run inside the context. Covers all AWS partition formats — commercial (us-west-2, eu-central-1), GovCloud (us-gov-west-1), China (cn-north-1), and ISO (us-iso-east-1).
-      endpoint_url:
-        $ref: '#/$defs/httpUrl'
-        description: Custom endpoint URL for AWS services (e.g. LocalStack testing). http or https URL.
-      s3_hostname:
-        $ref: '#/$defs/dnsHostname'
-        description: Custom hostname for the S3 service. Lowercase DNS-labels separated by dots; no scheme, port, or trailing dot.
-      mwaa_endpoint:
-        $ref: '#/$defs/httpUrl'
-        description: Endpoint for Managed Workflows for Apache Airflow. http or https URL.
+      enabled: {type: boolean}
+      profile: {type: string, pattern: '^[A-Za-z0-9_+=,.@\-]+$'}
+      region: {type: string, pattern: '^[a-z]{2,3}(-[a-z]+)+-\d+$'}
+      endpoint_url: {$ref: '#/$defs/httpUrl'}
+      s3_hostname: {$ref: '#/$defs/dnsHostname'}
+      mwaa_endpoint: {$ref: '#/$defs/httpUrl'}
     description: AWS provider authentication and endpoint configuration
-
-  # Azure provider configuration. Azure integration activates whenever this block is
-  # present or `platform: azure` is set; there is no separate `enabled` flag (mirrors
-  # the AWS schema, which also keys on platform/block-presence alone).
   azure:
     type: object
     additionalProperties: false
     properties:
-      subscription_id:
-        $ref: '#/$defs/uuid'
-        description: Azure subscription identifier (UUID, e.g. 00000000-0000-0000-0000-000000000000).
-      tenant_id:
-        $ref: '#/$defs/uuid'
-        description: Azure tenant identifier (UUID, same format as subscription_id).
-      region:
-        type: string
-        pattern: '^[a-z][a-z0-9]*$'
-        description: Azure region for network, cluster, and database resources. Defaults to eastus when unset.
+      subscription_id: {$ref: '#/$defs/uuid'}
+      tenant_id: {$ref: '#/$defs/uuid'}
+      region: {type: string, pattern: '^[a-z][a-z0-9]*$'}
       environment:
         type: string
-        enum:
-          - public
-          - usgovernment
-          - china
-          - german
-        description: Azure cloud environment. `public` is Azure Public Cloud (default), `usgovernment` is Azure Government, `china` is Azure China 21Vianet, `german` is the deprecated Azure Germany cloud.
+        enum: [public, usgovernment, china, german]
       kubelogin_mode:
         type: string
-        enum:
-          - ""
-          - devicecode
-          - interactive
-          - spn
-          - ropc
-          - msi
-          - azurecli
-          - azd
-          - workloadidentity
-          - azurepipelines
-        description: |
-          Override the kubelogin login mode used for AAD-enabled AKS clusters.
-          Leave empty (default) to let windsor auto-detect from the Azure
-          credential chain at apply time: AZURE_FEDERATED_TOKEN_FILE →
-          workloadidentity, AZURE_CLIENT_SECRET / AZURE_CLIENT_CERTIFICATE_PATH
-          → spn, otherwise azurecli. Set explicitly when the active credential
-          is managed identity (msi) or another mode that lacks a process-env
-          signal windsor can detect.
+        enum: ['', devicecode, interactive, spn, ropc, msi, azurecli, azd, workloadidentity, azurepipelines]
     description: Azure provider authentication configuration
-
-  # GCP provider configuration. GCP integration activates whenever this block is
-  # present or `platform: gcp` is set, mirroring the AWS/Azure schemas.
   gcp:
     type: object
     additionalProperties: false
     properties:
-      project_id:
-        type: string
-        pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
-        description: GCP project ID for API calls and resource provisioning.
-      region:
-        type: string
-        pattern: '^[a-z]+-[a-z]+\d+$'
-        description: GCP region for network, cluster, and database resources. Defaults to us-central1 when unset.
+      project_id: {type: string, pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'}
+      region: {type: string, pattern: '^[a-z]+-[a-z]+\d+$'}
     description: GCP provider authentication and project configuration
-
-  # Hetzner Cloud provider configuration (only consumed when platform == 'hetzner').
-  # The API token is env-driven (HCLOUD_TOKEN) like other providers' credentials;
-  # this block carries only region placement — which datacenter servers and the
-  # cloud load balancer live in, and which network zone the private network spans.
   hetzner:
     type: object
     additionalProperties: false
     properties:
       location:
         type: string
-        enum:
-          - fsn1
-          - nbg1
-          - hel1
-          - ash
-          - hil
-          - sin
+        enum: [fsn1, nbg1, hel1, ash, hil, sin]
         default: fsn1
-        description: Hetzner datacenter location for servers and the cloud load balancer (fsn1/nbg1 Germany, hel1 Finland, ash US-east, hil US-west, sin Singapore).
       network_zone:
         type: string
-        enum:
-          - eu-central
-          - us-east
-          - us-west
-          - ap-southeast
-        description: Network zone for the private network. Defaults to the zone of the chosen location.
-      token:
-        type: string
-        sensitive: true
-        description: Hetzner Cloud API token for the Terraform providers and in-cluster hcloud/DNS secrets. Set via a secret() reference or the HCLOUD_TOKEN environment variable.
-      dns_parent_zone:
-        $ref: '#/$defs/dnsHostname'
-        description: Parent DNS zone in the same Hetzner account for auto-delegating dns.public_domain (e.g. windsorcli.dev when public_domain is hetzner.windsorcli.dev). When set, Terraform creates the NS delegation record in the parent. Leave unset to delegate manually.
+        enum: [eu-central, us-east, us-west, ap-southeast]
+      token: {type: string, sensitive: true}
+      dns_parent_zone: {$ref: '#/$defs/dnsHostname'}
     description: Hetzner Cloud provider location and credentials
-
-  # Hyper-V provider configuration (only consumed when platform == 'hyperv').
-  # Connection details (host, credentials, transport) are env-var driven by the
-  # provider itself (HYPERV_HOST, HYPERV_USERNAME, etc.); this block carries
-  # only host-side pointers the facet cannot derive. The CIDR the cluster
-  # lives on (LAN-bridged or NAT-internal) is network.cidr_block.
   hyperv:
     type: object
     additionalProperties: false
     properties:
-      switch_name:
-        type: string
-        description: >
-          Existing Hyper-V virtual switch to attach VMs to. When set, Windsor
-          does not create a switch (create_network=false). Use this when the
-          host NIC is already bound to an External switch. Ignored when
-          gateway.service_type is NodePort, which still creates a NAT switch.
+      switch_name: {type: string}
       net_adapter:
         type: array
-        items:
-          type: string
-        description: >
-          Host NIC(s) the virtual switch binds to. When set, windsor creates
-          an External switch (L2-bridged, MetalLB/Cilium L2 reachable on the
-          bench LAN). Unset uses Internal (host-only); flipped to NAT
-          automatically when gateway.service_type=NodePort. Ignored when
-          switch_name is set.
-      force_management_os_migration:
-        type: boolean
-        default: false
-        description: >
-          Lets windsor destroy an External switch that shares the host NIC. The
-          host IP migrates back to the NIC and the host connection can drop.
-          Takes effect once applied, so set it before the destroy.
-      base_dir:
-        type: string
-        pattern: '^[A-Za-z]:[\\/].*$'
-        default: "C:/hyperv"
-        description: >
-          Absolute path on the host. Per-VM VHDXs are written to
-          <base_dir>/vhds and parent images to <base_dir>/images. Forward
-          and back slashes are accepted equivalently by Hyper-V.
+        items: {type: string}
+      force_management_os_migration: {type: boolean, default: false}
+      base_dir: {type: string, pattern: '^[A-Za-z]:[\\/].*$', default: 'C:/hyperv'}
     description: Hyper-V infrastructure configuration
-
-  # VMware vSphere provider configuration (only consumed when platform == 'vsphere').
-  # Connection credentials (server, username, password) are env-var driven by the
-  # provider itself (VSPHERE_SERVER, VSPHERE_USER, VSPHERE_PASSWORD,
-  # VSPHERE_ALLOW_UNVERIFIED_SSL); this block carries only the vSphere inventory
-  # pointers the facet cannot derive — datacenter, cluster, datastore, and port
-  # group. All four are required for compute; `folder` and `resource_pool` are
-  # optional and default to a `windsor-<context id>` VM folder and the cluster's
-  # root pool respectively.
   vsphere:
     type: object
     additionalProperties: false
     properties:
-      datacenter:
-        type: string
-        description: >
-          vSphere datacenter name (exact match as shown in the vCenter inventory,
-          e.g. "dc-prod"). Required for all vSphere operations.
-      cluster:
-        type: string
-        description: >
-          vSphere compute cluster name (e.g. "cluster-01"). VMs are scheduled
-          onto hosts in this cluster. Required.
-      datastore:
-        type: string
-        description: >
-          Datastore or datastore cluster name where VM disks are placed
-          (e.g. "datastore-01" or "vsanDatastore"). Required.
-      network:
-        type: string
-        description: >
-          Port group name the VM primary NIC attaches to
-          (e.g. "VM Network" or "vlan-prod-100"). Required.
-      folder:
-        type: string
-        description: >
-          VM folder path relative to the datacenter VM folder root
-          (e.g. "prod/talos"). The folder must already exist. Leave unset to
-          create a `windsor-<context id>` folder for this deployment.
-      resource_pool:
-        type: string
-        description: >
-          Resource pool path relative to the compute cluster
-          (e.g. "talos-pool"). Leave unset to use the cluster's root resource
-          pool.
-      host_system:
-        type: string
-        description: >
-          ESXi host name or IP to place VMs on (e.g. "esxi-01.dc-prod.local").
-          Required when the datacenter has more than one host; leave unset
-          only for single-host datacenters.
+      datacenter: {type: string}
+      cluster: {type: string}
+      datastore: {type: string}
+      network: {type: string}
+      folder: {type: string}
+      resource_pool: {type: string}
+      host_system: {type: string}
     description: VMware vSphere infrastructure configuration
-
-  # Nutanix AHV configuration, read only when platform == 'nutanix'.
   nutanix:
     type: object
     additionalProperties: false
     properties:
-      cluster:
-        type: string
-        minLength: 1
-        description: Name of the Prism Element cluster that hosts the VMs. Required.
-      subnet:
-        type: string
-        minLength: 1
-        description: Name of the existing subnet the VM NICs attach to. network.cidr_block describes it. Required.
-      nic_model:
-        type: string
-        default: VIRTIO
-        description: NIC model of each VM.
-      image_url:
-        type: string
-        pattern: "^https?://"
-        description: URL Prism Central downloads the Talos metal ISO from. Unset uses the siderolabs release for talos.talos_version. The host MUST serve TLS 1.2.
+      cluster: {type: string, minLength: 1}
+      subnet: {type: string, minLength: 1}
+      nic_model: {type: string, default: VIRTIO}
+      image_url: {type: string, pattern: '^https?://'}
     description: Nutanix AHV infrastructure configuration
-
-  # Proxmox VE configuration, read only when platform == 'proxmox'.
   proxmox:
     type: object
     additionalProperties: false
     properties:
       nodes:
         type: array
-        items:
-          type: string
-          minLength: 1
+        items: {type: string, minLength: 1}
         minItems: 1
-        description: Node names of one Proxmox VE cluster (e.g. [pve]). Control plane N and worker N take entry (N - 1) modulo the list length. Required. The first entry is the primary node. Repeating a name gives that node more VMs.
-      datastore:
-        type: string
-        default: local-lvm
-        description: Datastore for VM disks, EFI disks, and cloud-init drives.
-      image_datastore:
-        type: string
-        default: local
-        description: Datastore that receives the Talos disk image. It must allow the import content type (Proxmox VE 8.4 or later).
-      bridge:
-        type: string
-        default: vmbr0
-        description: Linux bridge the VM NICs attach to. network.cidr_block describes the LAN behind it.
-      vlan_id:
-        type: integer
-        minimum: 1
-        maximum: 4094
-        description: VLAN tag for the VM NICs. Unset leaves them untagged.
+      datastore: {type: string, default: local-lvm}
+      image_datastore: {type: string, default: local}
+      bridge: {type: string, default: vmbr0}
+      vlan_id: {type: integer, minimum: 1, maximum: 4094}
       arch:
         type: string
-        enum:
-          - amd64
-          - arm64
+        enum: [amd64, arm64]
         default: amd64
-        description: Node architecture. arm64 selects the nocloud-arm64 image, the virt machine, OVMF firmware, and the host CPU type.
-      cpu_type:
-        type: string
-        description: QEMU CPU type. Unset selects x86-64-v2-AES on amd64 and host on arm64. Talos needs x86-64-v2 or newer on amd64.
+      cpu_type: {type: string}
       bios:
         type: string
-        enum:
-          - seabios
-          - ovmf
+        enum: [seabios, ovmf]
         default: seabios
-        description: Firmware for amd64 VMs. ovmf adds an EFI disk. arm64 VMs always use ovmf.
-      manage_image_datastore:
-        type: boolean
-        default: false
-        description: Create the directory storage named in image_datastore at image_datastore_path. Other contexts reference it by id. Kept on destroy.
-      image_datastore_path:
-        type: string
-        pattern: "^/"
-        description: Absolute directory path on the node that backs the image datastore. Required with manage_image_datastore.
-      pool:
-        type: string
-        pattern: "^[A-Za-z0-9_-]+$"
-        description: Resource pool the VMs join. Unset leaves them outside any pool.
-      create_pool:
-        type: boolean
-        default: false
-        description: Create the pool named in pool (needs Pool.Allocate on /pool). False uses an existing pool.
-      vm_id_start:
-        type: integer
-        minimum: 100
-        maximum: 999999000
-        description: >-
-          First VM ID of a free range. Control plane N takes vm_id_start + N - 1
-          and worker N takes vm_id_start + 9 + N. Unset lets Proxmox pick the
-          next free ID.
+      manage_image_datastore: {type: boolean, default: false}
+      image_datastore_path: {type: string, pattern: ^/}
+      pool: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+      create_pool: {type: boolean, default: false}
+      vm_id_start: {type: integer, minimum: 100, maximum: 999999000}
     description: Proxmox VE infrastructure configuration
-
-  # Incus configuration, read only when platform == 'incus' and workstation.runtime is unset.
   incus:
     type: object
     additionalProperties: false
     properties:
-      remote:
-        type: string
-        minLength: 1
-        description: Incus client remote that hosts the VMs (e.g. a cluster added with `incus remote add`). Unset uses the client's default remote.
+      remote: {type: string, minLength: 1}
       targets:
         type: array
-        items:
-          type: string
-          minLength: 1
+        items: {type: string, minLength: 1}
         minItems: 1
-        description: Member names of one Incus cluster. Control plane N and worker N take entry (N - 1) modulo the list length. Repeating a name gives that member more VMs. Unset places the VMs round-robin on every member.
-      network:
-        type: string
-        minLength: 1
-        default: lan
-        description: >-
-          Host bridge on every member that the VMs attach to. Incus serves no
-          DHCP on it, so each node MUST declare its address in
-          cluster.controlplanes.nodes or cluster.workers.nodes, reserved on the
-          LAN's DHCP server. nat creates a NAT bridge from network.cidr_block
-          instead.
+      network: {type: string, minLength: 1, default: lan}
       bridges:
         type: object
-        additionalProperties:
-          type: string
-          minLength: 1
-        description: Host bridge per cluster member, keyed by member name, for members whose bridge name differs from network. Not allowed with network nat.
-      storage_pool:
-        type: string
-        minLength: 1
-        default: local
-        description: Storage pool for root and data disks, present on every member. IncusOS creates local.
-      host:
-        type: boolean
-        default: false
-        description: Creates storage_pool on every member from the IncusOS volume <storage_pool>/incus. Set in one context per cluster. Kept on destroy.
+        additionalProperties: {type: string, minLength: 1}
+      storage_pool: {type: string, minLength: 1, default: local}
+      host: {type: boolean, default: false}
     description: Incus infrastructure configuration
-
-  # Free-form env vars injected by `windsor exec` and into terraform applies.
-  # Keyed by env-var name; values are strings (quote numerics in YAML).
-  # Useful for provider-side credentials read from env (e.g. HYPERV_*).
   environment:
     type: object
-    propertyNames:
-      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
-    additionalProperties:
-      type: string
-    description: Environment variables exported by `windsor exec` and seen by terraform providers. Keys must be valid POSIX-style env-var names (letter or underscore, followed by letters, digits, or underscores) — catches shell-incompatible names like `MY-VAR` or `2VAR` at config-load.
-
-  # Terraform execution config
+    propertyNames: {pattern: '^[A-Za-z_][A-Za-z0-9_]*$'}
+    additionalProperties: {type: string}
+    description: Environment variables exported by `windsor exec` and seen by terraform providers. Keys must be valid POSIX-style
+      env-var names (letter or underscore, followed by letters, digits, or underscores) — catches shell-incompatible names
+      like `MY-VAR` or `2VAR` at config-load.
   terraform:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: true
-        description: Enable Terraform in stacks
+      enabled: {type: boolean, default: true}
       backend:
         type: object
         additionalProperties: false
         properties:
           type:
             type: string
-            enum:
-              - local
-              - s3
-              - azurerm
-              - gcs
-              - kubernetes
-              - none
-            description: Backend type (local, s3, azurerm, gcs, kubernetes, or none)
-          prefix:
-            type: string
-            description: Optional state key/prefix applied per module
-          local:
-            type: object
-            additionalProperties: true
-            description: Local backend configuration (https://developer.hashicorp.com/terraform/language/backend/local)
-          s3:
-            type: object
-            additionalProperties: true
-            description: S3 backend configuration (https://developer.hashicorp.com/terraform/language/backend/s3)
+            enum: [local, s3, azurerm, gcs, kubernetes, none]
+          prefix: {type: string}
+          local: {type: object, additionalProperties: true}
+          s3: {type: object, additionalProperties: true}
           kubernetes:
             type: object
             properties:
-              namespace:
-                type: string
-                default: system-terraform
-                description: Namespace that holds the state Secrets
+              namespace: {type: string, default: system-terraform}
             additionalProperties: true
-            description: Kubernetes backend configuration (https://developer.hashicorp.com/terraform/language/backend/kubernetes)
-          azurerm:
-            type: object
-            additionalProperties: true
-            description: AzureRM backend configuration (https://developer.hashicorp.com/terraform/language/backend/azurerm)
-          gcs:
-            type: object
-            additionalProperties: true
-            description: GCS backend configuration (https://developer.hashicorp.com/terraform/language/backend/gcs)
-        description: Terraform backend configuration
+          azurerm: {type: object, additionalProperties: true}
+          gcs: {type: object, additionalProperties: true}
     additionalProperties: true
     description: Terraform execution and backend overrides
-
-  # Demo mode
   demo:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: Enable demo resources
+      enabled: {type: boolean, default: false}
       resources:
         type: object
         properties:
-          database:
-            type: boolean
-            default: true
-            description: Enable demo database cluster
-          static:
-            type: boolean
-            default: false
-            description: Enable static website demo
-          bookinfo:
-            type: boolean
-            default: false
-            description: Enable Istio bookinfo demo application
+          database: {type: boolean, default: true}
+          static: {type: boolean, default: false}
+          bookinfo: {type: boolean, default: false}
         additionalProperties: false
       database:
         type: object
         properties:
-          instance_type:
-            type: string
-            description: Demo database instance size. Format is driver-dependent (an RDS instance class, an Azure Flexible Server SKU, a Cloud SQL tier).
+          instance_type: {type: string}
         additionalProperties: false
     additionalProperties: false
-
-  # Timezone
   timezone:
     type: string
     anyOf:
-      - enum:
-          - utc
-          - browser
-      - pattern: '^[A-Z][A-Za-z_]*(/[A-Za-z_+\-0-9]+)*$'
+    - enum: [utc, browser]
+    - {pattern: '^[A-Z][A-Za-z_]*(/[A-Za-z_+\-0-9]+)*$'}
     default: utc
-    description: Default timezone for Grafana dashboards. `utc` or `browser` (Grafana magic values), or an IANA zone (e.g. `America/New_York`, `Etc/GMT+5`).
-
-  # Time format
+    description: Default timezone for Grafana dashboards. `utc` or `browser` (Grafana magic values), or an IANA zone (e.g.
+      `America/New_York`, `Etc/GMT+5`).
   time_format:
     type: string
-    enum:
-      - 12h
-      - 24h
+    enum: [12h, 24h]
     default: 24h
     description: Time format for Grafana dashboards (12h or 24h)
-
-  # Log level
   log_level:
     type: string
-    enum:
-      - trace
-      - debug
-      - info
-      - warn
-      - error
+    enum: [trace, debug, info, warn, error]
     default: info
     description: Minimum log level to retain (logs below this level are dropped)
-
-  # Telemetry configuration
   telemetry:
     type: object
     properties:
       metrics:
         type: object
         properties:
-          enabled:
-            type: boolean
-            default: true
-            description: >
-              Deploy the metrics pipeline (Prometheus operator, kube-prometheus-stack, metrics-server)
-              and all per-component ServiceMonitors. Disable on resource-constrained clusters that
-              don't need in-cluster metrics.
+          enabled: {type: boolean, default: true}
         additionalProperties: false
       logs:
         type: object
         properties:
-          enabled:
-            type: boolean
-            default: true
-            description: >
-              Deploy the logs pipeline (fluent-bit per-node shipper + fluentd aggregator). Disable
-              on resource-constrained clusters. Force-on when observability.enabled is true,
-              since observability's log sinks need the fluent-bit/fluentd path.
+          enabled: {type: boolean, default: true}
           driver:
             type: string
-            enum:
-              - fluentd
-              - none
+            enum: [fluentd, none]
             default: fluentd
-            description: Log aggregation driver for FluentBit output (fluentd is default, none keeps the per-node shipper but drops the central aggregator)
         additionalProperties: false
       alerts:
         type: object
         properties:
-          enabled:
-            type: boolean
-            default: true
-            description: >
-              Deploy PrometheusRule alerting rules for core cluster components. Requires
-              telemetry.metrics.enabled.
-          grafana_url:
-            type: string
-            description: Base URL for the Grafana links in alert notifications, no trailing slash. Overrides the derived https://grafana.<domain>.
+          enabled: {type: boolean, default: true}
+          grafana_url: {type: string}
           slack:
             type: object
             properties:
-              webhook_url:
-                type: string
-                sensitive: true
-                description: Slack incoming webhook URL. Set via a secret() reference; windsor materializes it into the alertmanager-notification-slack Secret. Providing it enables Slack routing.
-              channel:
-                type: string
-                default: "#alerts"
-                description: Slack channel to post to.
+              webhook_url: {type: string, sensitive: true}
+              channel: {type: string, default: '#alerts'}
               severity:
                 type: array
                 default: [warning, critical]
@@ -1041,7 +442,6 @@ properties:
                 items:
                   type: string
                   enum: [warning, critical]
-                description: Alert severities routed to Slack. Ignored when routes is set.
               routes:
                 type: array
                 minItems: 1
@@ -1055,992 +455,504 @@ properties:
                       items:
                         type: string
                         enum: [warning, critical]
-                      description: Alert severities this route matches.
-                    channel:
-                      type: string
-                      description: Slack channel for this route. Defaults to the channel field.
-                    repeat_interval:
-                      type: string
-                      default: 4h
-                      description: Interval before a firing alert in this route is re-sent.
+                    channel: {type: string}
+                    repeat_interval: {type: string, default: 4h}
                   additionalProperties: false
-                description: Per-severity Slack routes. Replaces the channel and severity fields as the single default route.
             additionalProperties: false
-            description: Route alerts to Slack. Set webhook_url (sensitive) to the incoming webhook.
           heartbeat:
             type: object
             properties:
-              url:
-                type: string
-                sensitive: true
-                description: Heartbeat webhook URL. Set via a secret() reference; windsor materializes it into the alertmanager-notification-heartbeat Secret. Providing it enables the Watchdog route.
+              url: {type: string, sensitive: true}
             additionalProperties: false
-            description: Send the always-firing Watchdog alert every minute to an external dead man's switch, such as healthchecks.io. Set url (sensitive) to the ping endpoint.
         additionalProperties: false
     additionalProperties: false
-
   observability:
     type: object
     properties:
-      enabled:
-        type: boolean
-        description: Enable observability stack
+      enabled: {type: boolean}
       metrics_backend:
         type: string
-        enum:
-          - prometheus
+        enum: [prometheus]
         default: prometheus
-        description: Metrics backend (prometheus is default and included in base telemetry)
       dashboards:
         type: string
-        enum:
-          - grafana
+        enum: [grafana]
         default: grafana
-        description: Dashboards provider (grafana for self-hosted Grafana)
       logs_driver:
         type: string
-        enum:
-          - stdout
-          - quickwit
-          - elasticsearch
+        enum: [stdout, quickwit, elasticsearch]
         default: quickwit
-        description: Log storage driver (stdout for console output, quickwit for local storage, elasticsearch for ELK stack)
-      logs_retention:
-        type: string
-        pattern: '^[1-9][0-9]* (hours?|days?|weeks?)$'
-        default: 7 days
-        description: Age at which the quickwit log store expires logs, such as "14 days".
-      logs_volume_size:
-        type: string
-        pattern: '^[1-9][0-9]*(Gi|Ti)$'
-        default: 10Gi
-        description: Size of the quickwit index volume, such as "50Gi". The volume can grow but not shrink.
-      admin_password:
-        type: string
-        description: Grafana admin password
+      logs_retention: {type: string, pattern: '^[1-9][0-9]* (hours?|days?|weeks?)$', default: 7 days}
+      logs_volume_size: {type: string, pattern: '^[1-9][0-9]*(Gi|Ti)$', default: 10Gi}
+      admin_password: {type: string}
       grafana:
         type: object
         properties:
-          sso:
-            type: boolean
-            description: Force or disable Grafana SSO; inferred on when identity is enabled
-          client_secret:
-            type: string
-            description: Client secret for an external oidc provider (supports ${secret(...)}). Unset registers Grafana as a public PKCE client.
-          role_attribute_path:
-            type: string
-            description: Grafana role mapping as a JMESPath over token claims
+          sso: {type: boolean}
+          client_secret: {type: string}
+          role_attribute_path: {type: string}
         additionalProperties: false
     additionalProperties: false
-
   policies:
     type: object
     description: Policy configuration
     properties:
-      enabled:
-        type: boolean
-        default: true
-        description: >
-          Deploy the Kyverno admission controller and cluster policies. Set to false to skip both
-          policy-base and policy-resources entirely — useful for single-node or resource-constrained
-          clusters. Individual policies (require_image_digest, resource_limits_requests) can be
-          disabled separately via their own fields.
+      enabled: {type: boolean, default: true}
       reporting:
         type: string
-        enum:
-          - enabled
-          - disabled
+        enum: [enabled, disabled]
         default: disabled
-        description: Run Kyverno's reports-controller to emit PolicyReport / ClusterPolicyReport resources (background audit scans). Admission enforcement is unaffected when this is disabled.
       cleanup:
         type: string
-        enum:
-          - enabled
-          - disabled
+        enum: [enabled, disabled]
         default: disabled
-        description: Run Kyverno's cleanup-controller to execute CleanupPolicy / ClusterCleanupPolicy resources on a cron. Windsor ships no CleanupPolicy resources by default, so this is off unless you provide your own.
       require_image_digest:
         type: string
-        enum:
-          - enabled
-          - disabled
+        enum: [enabled, disabled]
         default: enabled
-        description: Enable or disable the require-image-digest policy
       resource_limits_requests:
         type: string
-        enum:
-          - enabled
-          - disabled
+        enum: [enabled, disabled]
         default: enabled
-        description: Enable or disable the resource limits/requests policy
       external_dns_ttl:
         type: string
-        enum:
-          - enabled
-          - disabled
+        enum: [enabled, disabled]
         default: enabled
-        description: Enable or disable the policy that sets a default external-dns TTL on HTTPRoutes
     additionalProperties: false
-
   docker:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: "[DEPRECATED] Unused. Local dev is via terraform compute/workstation only."
+      enabled: {type: boolean, default: false}
       registries:
         type: object
         propertyNames:
           anyOf:
-            - $ref: '#/$defs/dnsHostname'
-            - const: '*'
+          - {$ref: '#/$defs/dnsHostname'}
+          - {const: '*'}
         additionalProperties:
           type: object
           properties:
-            remote:
-              $ref: '#/$defs/httpUrl'
-              description: Upstream registry URL (e.g. https://gcr.io). http or https URL.
-            local:
-              $ref: '#/$defs/dnsHostname'
-              description: Client-facing registry host for mirror key (e.g. docker.io). Omit to use the registry map key. Lowercase DNS-labels separated by dots.
-            hostname:
-              $ref: '#/$defs/dnsHostname'
-              description: Hostname of the workstation pull-through cache (e.g. registry.test). Lowercase DNS-labels separated by dots.
-            endpoint:
-              type: string
-              pattern: '^(https?://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*$'
-              description: Cluster mirror as an optional http or https scheme, host, optional port, and optional path (e.g. harbor.example.com:8443/windsor). The default scheme is https.
-            username:
-              type: string
-              description: Username for the mirror at endpoint. Set together with password.
-            password:
-              type: string
-              sensitive: true
-              description: Password or token for the mirror at endpoint. Set via a secret() reference, together with username.
+            remote: {$ref: '#/$defs/httpUrl'}
+            local: {$ref: '#/$defs/dnsHostname'}
+            hostname: {$ref: '#/$defs/dnsHostname'}
+            endpoint: {type: string, pattern: '^(https?://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*$'}
+            username: {type: string}
+            password: {type: string, sensitive: true}
           additionalProperties: false
-        description: "[DEPRECATED] Use the top-level registries key."
     additionalProperties: false
-
   registries:
     type: object
     propertyNames:
       anyOf:
-        - $ref: '#/$defs/dnsHostname'
-        - const: '*'
+      - {$ref: '#/$defs/dnsHostname'}
+      - {const: '*'}
     additionalProperties:
       type: object
       properties:
-        remote:
-          $ref: '#/$defs/httpUrl'
-          description: Upstream registry URL (e.g. https://gcr.io). http or https URL.
-        local:
-          $ref: '#/$defs/dnsHostname'
-          description: Client-facing registry host for mirror key (e.g. docker.io). Omit to use the registry map key. Lowercase DNS-labels separated by dots.
-        hostname:
-          $ref: '#/$defs/dnsHostname'
-          description: Hostname of the workstation pull-through cache (e.g. registry.test). Lowercase DNS-labels separated by dots.
-        endpoint:
-          type: string
-          pattern: '^(https?://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*$'
-          description: Cluster mirror as an optional http or https scheme, host, optional port, and optional path (e.g. harbor.example.com:8443/windsor). The default scheme is https.
-        username:
-          type: string
-          description: Username for the mirror at endpoint. Set together with password.
-        password:
-          type: string
-          sensitive: true
-          description: Password or token for the mirror at endpoint. Set via a secret() reference, together with username.
+        remote: {$ref: '#/$defs/httpUrl'}
+        local: {$ref: '#/$defs/dnsHostname'}
+        hostname: {$ref: '#/$defs/dnsHostname'}
+        endpoint: {type: string, pattern: '^(https?://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*$'}
+        username: {type: string}
+        password: {type: string, sensitive: true}
       additionalProperties: false
-    description: Registry config keyed by registry host (e.g. gcr.io, ghcr.io), or * for every registry without its own entry. An entry with endpoint is a cluster mirror, and nodes pull its images only from that mirror. An entry with only hostname is a workstation pull-through cache.
-
-  # Cluster topology preset — selects between a single-node cluster, a
-  # multi-node cluster without HA guarantees, and a fully HA cluster
-  # (3+ control planes, multi-replica components, PDBs, anti-affinity).
-  # The precise node/pool layout is defined by the blueprint; this knob
-  # just picks which cross-cutting HA components get layered in.
+    description: Registry config keyed by registry host (e.g. gcr.io, ghcr.io), or * for every registry without its own entry.
+      An entry with endpoint is a cluster mirror, and nodes pull its images only from that mirror. An entry with only hostname
+      is a workstation pull-through cache.
   topology:
     type: string
-    enum:
-      - single-node
-      - multi-node
-      - ha
+    enum: [single-node, multi-node, ha]
     description: Cluster topology preset (single-node, multi-node, or ha).
-
-  # Network configuration (used by terraform templates)
   network:
     type: object
     properties:
-      cidr_block:
-        type: string
-        pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
-        default: "10.5.0.0/16"
-        description: >
-          Cluster network CIDR. Windsor either creates this network
-          (cloud VPCs, incus bridges, docker bridges, hyperv NodePort
-          NetNat) or attaches to an existing one at this address (metal,
-          vSphere, Proxmox, hyperv with net_adapter). Override when the default
-          conflicts with existing routes on the host. On gcp, 172.16.0.0/12
-          is reserved for the cluster's pod and Service ranges, the control
-          plane, and Cloud SQL's private service range.
-      gateway:
-        type: string
-        pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
-        description: >
-          IPv4 default-route gateway for the cluster network. Required for
-          platforms that deliver static network config to the guest (Hyper-V
-          CIDATA, vSphere guestinfo, Proxmox cloud-init). Defaults to
-          cidrhost(cidr_block, 1).
-          Set explicitly when the router is not the first usable host (for
-          example a /22 plant LAN shared by more than one cluster).
+      cidr_block: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$', default: 10.5.0.0/16}
+      gateway: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}$'}
       nameservers:
         type: array
-        items:
-          type: string
-          pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
-        default:
-          - "1.1.1.1"
-          - "8.8.8.8"
-        description: DNS resolvers seeded into guest network config. Same delivery path as gateway (CIDATA on hyperv, etc.).
-      dhcp:
-        type: boolean
-        default: false
-        description: >
-          When true, Hyper-V, vSphere, Proxmox, and Incus guests take IPv4 from DHCP and
-          compute reports the leased addresses. When false, every node MUST have an
-          address in cluster.controlplanes.nodes or cluster.workers.nodes. More than one
-          control plane requires cluster.endpoint, which MUST sit outside the DHCP scope;
-          control planes SHOULD hold DHCP reservations. Hyper-V NodePort keeps static guest IPs.
-          On metal, false turns off DHCP on the cluster.vip interface, which takes DHCP otherwise.
+        items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}$'}
+        default: [1.1.1.1, 8.8.8.8]
+      dhcp: {type: boolean, default: false}
       ntp_servers:
         type: array
         items:
           type: string
           anyOf:
-            - pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
-            - pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'
-        description: NTP servers for Talos's machine.time.servers. Unset keeps Talos's own default (time.cloudflare.com).
+          - {pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'}
+          - {pattern: '^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'}
       loadbalancer_ips:
         type: object
         properties:
-          start:
-            $ref: '#/$defs/ipv4'
-            description: Start of the address range for LoadBalancer Services that do not pin an IP (IPv4 dotted-quad). The range MUST NOT include a gateway.<name>.ip.
-          end:
-            $ref: '#/$defs/ipv4'
-            description: End of the address range for LoadBalancer Services that do not pin an IP (IPv4 dotted-quad).
+          start: {$ref: '#/$defs/ipv4'}
+          end: {$ref: '#/$defs/ipv4'}
         additionalProperties: false
       loadbalancer_driver:
         type: string
-        enum:
-          - cilium
-          - metallb
-          - kube-vip
-          - none
-        description: >
-          Load balancer for LoadBalancer Services. Defaults to cilium with the Cilium CNI and kube-vip
-          otherwise, on by default on metal, vsphere, hyperv, incus, and proxmox. none turns it off.
+        enum: [cilium, metallb, kube-vip, none]
       loadbalancer_mode:
         type: string
-        enum:
-          - arp
-        description: Load balancer mode (only 'arp' is currently supported; use for flat L2 networks with ARP broadcasts)
+        enum: [arp]
     additionalProperties: false
-
-  # Cluster configuration
   cluster:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: true
-        description: Enable cluster Terraform (and compute when platform is docker with workstation enabled)
+      enabled: {type: boolean, default: true}
       driver:
         type: string
-        enum:
-          - talos
-          - aks
-          - eks
-          - gke
-        description: Cluster driver. Defaulted by platform-base based on the active platform (aws → eks, azure → aks, gcp → gke, otherwise → talos); an explicit value here wins.
-      endpoint:
-        type: string
-        pattern: '^https://[A-Za-z0-9.\-]+(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/.*)?$'
-        description: Kubernetes API endpoint (https://host:port), IPv4 only. A control-plane node IP, a Talos VIP with cluster.vip, or an address an external load balancer serves.
-      vip:
-        type: boolean
-        default: false
-        description: >
-          Configure the host in cluster.endpoint as the Talos shared VIP on every control plane, on Incus, Proxmox,
-          vSphere, Hyper-V, and metal. The host MUST be an IPv4 address no control plane uses, on the control planes' layer-2 segment.
+        enum: [talos, aks, eks, gke]
+      endpoint: {type: string, pattern: '^https://[A-Za-z0-9.\-]+(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/.*)?$'}
+      vip: {type: boolean, default: false}
       api_allowed_cidrs:
         type: array
-        items:
-          type: string
-          pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
+        items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'}
         minItems: 1
-        default:
-          - "0.0.0.0/0"
-        description: >
-          IPv4 CIDRs allowed to reach the cluster APIs (Hetzner, EKS, AKS, GKE) and, on Azure, the key vault and managed state
-          storage. Open by default. A restricted list MUST contain the address that runs Terraform. Azure rejects private ranges. Removing the list does not reopen Azure state storage.
+        default: [0.0.0.0/0]
       controlplanes:
         type: object
         properties:
-          <<: *nodePool
-          count:
-            type: integer
-            minimum: 1
-            default: 1
-            description: Number of control plane nodes
+          devices: *id003
+          count: {type: integer, minimum: 1, default: 1}
+          image: *id006
+          board: *id007
+          config_patches: *id008
+          platform: *id009
+          labels: *id010
+          taints: *id011
+          storage: *id012
+          local_storage: *id013
+          storage_devices: *id014
+          disk_selector: *id004
+          wipe_disk: *id015
+          extra_kernel_args: *id016
+          instance_type: *id017
+          cpu: *id018
+          memory: *id019
+          root_disk_size: *id020
+          disks: *id021
+          hostports: *id022
           nodes:
-            <<: *nodesSchema
-            description: >
-              Named control plane node configurations. On Hyper-V, vSphere, Proxmox,
-              and Incus, node/endpoint IPv4 is the guest NIC address unless
-              network.dhcp is true. Without DHCP, every control plane MUST have an
-              entry keyed controlplane-1 to controlplane-N.
-              Hyper-V names guests by pool position (controlplane, or
-              controlplane-N when count > 1) and ignores hostname, which keys
-              the VM, its disk and its seed ISO.
-          schedulable:
-            type: boolean
-            description: Allow scheduling workloads on control plane nodes. Unset lets the platform facet default it (true for a workerless single control plane).
+            type: object
+            propertyNames: *id023
+            additionalProperties: *id024
+          volumes: *id025
+          schedulable: {type: boolean}
         additionalProperties: false
       workers:
         type: object
         properties:
-          <<: *nodePool
-          count:
-            type: integer
-            minimum: 0
-            description: Number of worker nodes; unset lets the platform facet default it (hetzner defaults to 1)
+          devices: *id003
+          count: {type: integer, minimum: 0}
+          image: *id006
+          board: *id007
+          config_patches: *id008
+          platform: *id009
+          labels: *id010
+          taints: *id011
+          storage: *id012
+          local_storage: *id013
+          storage_devices: *id014
+          disk_selector: *id004
+          wipe_disk: *id015
+          extra_kernel_args: *id016
+          instance_type: *id017
+          cpu: *id018
+          memory: *id019
+          root_disk_size: *id020
+          disks: *id021
+          hostports: *id022
           nodes:
-            <<: *nodesSchema
-            description: >
-              Named worker node configurations. On Hyper-V, vSphere, Proxmox, and
-              Incus, node/endpoint IPv4 is the guest NIC address unless network.dhcp
-              is true. Without DHCP, every worker MUST have an entry keyed worker-1
-              to worker-N. On Hyper-V, hostname is ignored the same way it is for
-              control planes.
+            type: object
+            propertyNames: *id023
+            additionalProperties: *id024
           volumes:
             type: array
-            items:
-              $ref: '#/$defs/bindMountPath'
-            default:
-              - "/var/mnt/local"
-            description: "Node directory paths for extra mounts. For directory-based storage include storage.local_base_path. Path or host:dest for local dev bind mounts. Block/device storage uses disks."
+            items: {$ref: '#/$defs/bindMountPath'}
+            default: [/var/mnt/local]
         additionalProperties: false
-      # Node pools for elastic providers (aws, azure, gcp, omni). Map keyed by
-      # user-chosen pool name. When set, takes precedence over cluster.workers
-      # on elastic providers. Static-node providers (metal, docker, incus)
-      # continue to use cluster.workers.
       pools:
         type: object
-        propertyNames:
-          $ref: '#/$defs/dnsLabel'
+        propertyNames: {$ref: '#/$defs/dnsLabel'}
         additionalProperties:
           type: object
-          required:
-            - class
-            - count
+          required: [class, count]
           properties:
             class:
               type: string
-              enum:
-                - system
-                - general
-                - compute
-                - memory
-                - storage
-                - gpu
-                - arm64
-              description: Portable pool class. Maps to a per-provider instance family and emits a windsorcli.dev/pool-class label so workloads target pools uniformly across clouds.
-            count:
-              type: integer
-              minimum: 0
-              description: Pool size. The fixed node count when autoscaling is off; when on, it seeds the default min/max bounds.
+              enum: [system, general, compute, memory, storage, gpu, arm64]
+            count: {type: integer, minimum: 0}
             autoscaling:
               type: object
               properties:
-                enabled:
-                  type: boolean
-                  description: Turn autoscaling on or off; overrides the class default.
-                min:
-                  type: integer
-                  minimum: 0
-                  description: Minimum node count when autoscaling is on. Defaults to 1.
-                max:
-                  type: integer
-                  minimum: 1
-                  description: Maximum node count when autoscaling is on. Defaults to 3 (or count, if larger).
+                enabled: {type: boolean}
+                min: {type: integer, minimum: 0}
+                max: {type: integer, minimum: 1}
               additionalProperties: false
-              description: Per-pool autoscaling. Defaults on (min 1, max 3) for every class except system, which is fixed.
             lifecycle:
               type: string
-              enum:
-                - on-demand
-                - spot
+              enum: [on-demand, spot]
               default: on-demand
-              description: Capacity type. spot uses interruptible instances.
             instance_types:
               type: array
-              items:
-                type: string
-              description: Provider-locked instance type list. Pinning a single type is an anti-pattern (capacity shortages take the pool down); prefer multi-type lists. Falls back to the class default when unset.
-            root_disk_size:
-              type: integer
-              minimum: 1
-              description: EBS root volume size in GB. Defaults to the provider module default (64 GB on EKS).
+              items: {type: string}
+            root_disk_size: {type: integer, minimum: 1}
             labels:
               type: object
-              propertyNames:
-                $ref: '#/$defs/k8sLabelKey'
-              additionalProperties:
-                $ref: '#/$defs/k8sLabelValue'
-              description: Kubernetes labels applied to nodes in this pool, on top of the auto-injected windsorcli.dev/pool=<name> and windsorcli.dev/pool-class=<class>. Keys and values follow the k8s label spec.
+              propertyNames: {$ref: '#/$defs/k8sLabelKey'}
+              additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
             taints:
               type: array
               items:
                 type: object
-                required:
-                  - key
-                  - effect
+                required: [key, effect]
                 properties:
-                  key:
-                    $ref: '#/$defs/k8sLabelKey'
-                  value:
-                    $ref: '#/$defs/k8sLabelValue'
+                  key: {$ref: '#/$defs/k8sLabelKey'}
+                  value: {$ref: '#/$defs/k8sLabelValue'}
                   effect:
                     type: string
-                    enum:
-                      - NoSchedule
-                      - PreferNoSchedule
-                      - NoExecute
+                    enum: [NoSchedule, PreferNoSchedule, NoExecute]
                 additionalProperties: false
-              description: Kubernetes taints applied to nodes in this pool.
           additionalProperties: false
-        description: Node pool definitions, keyed by pool name. Each pool requires a class and a count.
       storage:
         type: object
         properties:
-          single_storage_type:
-            type: string
-            deprecated: true
-            description: Deprecated. Use storage.single_storage_type. Fallback when that is unset.
-          local_base_path:
-            $ref: '#/$defs/posixPath'
-            deprecated: true
-            description: Deprecated. Use storage.local_base_path. Fallback when that is unset.
-          quota:
-            type: boolean
-            deprecated: true
-            description: Deprecated. Use storage.quota. Fallback when that is unset.
+          single_storage_type: {type: string, deprecated: true}
+          local_base_path: {$ref: '#/$defs/posixPath', deprecated: true}
+          quota: {type: boolean, deprecated: true}
           driver:
             type: string
             enum: [openebs, longhorn, mayastor]
             deprecated: true
-            description: Deprecated. Use storage.driver. Fallback when that is unset.
         additionalProperties: false
       cni:
         type: object
         properties:
           driver:
             type: string
-            enum:
-              - flannel
-              - cilium
-            description: >
-              CNI driver. flannel is the Talos built-in default and requires no extra bootstrap.
-              cilium bootstraps Cilium via terraform/cni/cilium before Flux starts (disables
-              flannel and kube-proxy in Talos machine config) and manages it via Flux GitOps.
-          encryption:
-            type: boolean
-            description: >
-              Encrypt pod traffic between nodes with Cilium's WireGuard transparent encryption.
-              Defaults to true outside workstation contexts. Traffic between pods on the same node
-              stays unencrypted.
+            enum: [flannel, cilium]
+          encryption: {type: boolean}
         additionalProperties: false
       oidc:
         type: object
         properties:
-          enabled:
-            type: boolean
-            default: false
-            description: Enable OIDC authentication on the kube-apiserver. Talos only; independent of the cluster identity provider.
-          issuer_url:
-            type: string
-            pattern: '^https://.+'
-            description: OIDC issuer URL the kube-apiserver validates tokens against. Required when enabled.
-          client_id:
-            type: string
-            description: OIDC client ID the kube-apiserver expects in the token audience. Required when enabled.
-          username_claim:
-            type: string
-            default: sub
-            description: JWT claim mapped to the Kubernetes username.
-          groups_claim:
-            type: string
-            default: groups
-            description: JWT claim mapped to Kubernetes groups.
-          admin_group:
-            type: string
-            description: Group, as it appears in the groups claim, bound to cluster-admin. With the hosted Keycloak, the group path, such as /platform-admins.
-          public_ca:
-            type: boolean
-            description: Verify the issuer's certificate against system roots instead of the pki CA and pki.trusted_cas. Set true for a publicly trusted issuer certificate, such as Let's Encrypt.
+          enabled: {type: boolean, default: false}
+          issuer_url: {type: string, pattern: '^https://.+'}
+          client_id: {type: string}
+          username_claim: {type: string, default: sub}
+          groups_claim: {type: string, default: groups}
+          admin_group: {type: string}
+          public_ca: {type: boolean}
         additionalProperties: false
     additionalProperties: false
+  email: {type: string, format: email, description: 'Primary operator email for the deployment. Used as the contact address
+      for things like ACME (Let''s Encrypt) account registration and may be reused by other contact-aware integrations (alerting,
+      certificate expiry notices, etc.). Required when public TLS is active (e.g. AWS + dns.public_domain).
 
-  # Operator contact
-  email:
-    type: string
-    format: email
-    description: >
-      Primary operator email for the deployment. Used as the contact
-      address for things like ACME (Let's Encrypt) account registration
-      and may be reused by other contact-aware integrations (alerting,
-      certificate expiry notices, etc.). Required when public TLS is
-      active (e.g. AWS + dns.public_domain).
-
-  # DNS configuration
+      '}
   dns:
     type: object
     properties:
-      domain:
-        $ref: '#/$defs/dnsHostname'
-        deprecated: true
-        description: Deprecated. Use dns.private_domain. Fallback for private_domain when that is unset; never sets public_domain.
-      public_domain:
-        $ref: '#/$defs/dnsHostname'
-        description: >
-          Publicly-routable DNS zone for the deployment. Provisions a
-          public DNS zone on the active platform (Route53, Azure DNS,
-          Cloud DNS, or Hetzner DNS) or in Cloudflare (dns.public.driver),
-          the cert-manager identity binding
-          for DNS-01 challenges, and an ACME ClusterIssuer that issues
-          real Let's Encrypt certificates for the gateway. The operator
-          must delegate this domain at their registrar to the name
-          servers the dns-zone module outputs. Leave unset for
-          selfsigned-only (just-works) mode, or with the cloudflare
-          driver to issue only the internal gateway certificate. Lowercase DNS labels
-          separated by dots; no scheme, port, or trailing dot.
-      public_zone:
-        type: boolean
-        default: true
-        description: Provision the managed public DNS zone, external-dns and DNS-01 identity for dns.public_domain. Set false when the domain is only a hostname label.
+      domain: {$ref: '#/$defs/dnsHostname', deprecated: true}
+      public_domain: {$ref: '#/$defs/dnsHostname'}
+      public_zone: {type: boolean, default: true}
       public:
         type: object
         properties:
           driver:
             type: string
-            enum:
-              - cloud
-              - cloudflare
-            description: Server for the public zone. cloud is the zone service of the platform and works on aws, azure, gcp, and hetzner; cloudflare works on every platform. Without dns.public_domain, cloudflare only issues the internal gateway certificate. Unset uses cloud on aws, azure, gcp, and hetzner, and no public zone elsewhere.
+            enum: [cloud, cloudflare]
           cloudflare:
             type: object
-            description: Settings for the cloudflare driver.
             properties:
-              zone_name:
-                $ref: '#/$defs/dnsHostname'
-                description: Cloudflare zone that holds dns.public_domain or dns.private_domain. Defaults to dns.public_domain. Required when dns.public_domain is unset.
-              create_zone:
-                type: boolean
-                default: false
-                description: Create the zone instead of looking it up. A created zone is deleted by windsor destroy and stays pending until its name servers are set at the registrar.
-              account_id:
-                type: string
-                description: Cloudflare account that owns the zone. Required with create_zone.
-              api_token:
-                type: string
-                sensitive: true
-                description: Cloudflare API token for Terraform, external-dns and cert-manager, as a secret reference. Scope it to Zone:Read and DNS:Edit on the one zone. create_zone also needs Zone:Edit on the account.
-              proxied:
-                type: boolean
-                default: false
-                description: Route the records external-dns writes through the Cloudflare proxy. Needs a public gateway address, dns.public_domain equal to the zone, and the zone SSL mode set to Full (strict). Only HTTP(S) ports are proxied.
+              zone_name: {$ref: '#/$defs/dnsHostname'}
+              create_zone: {type: boolean, default: false}
+              account_id: {type: string}
+              api_token: {type: string, sensitive: true}
+              proxied: {type: boolean, default: false}
             additionalProperties: false
         additionalProperties: false
-      private_domain:
-        $ref: '#/$defs/dnsHostname'
-        description: Private DNS zone, served by the dns.private.driver. Must differ from dns.public_domain. Lowercase DNS labels separated by dots.
+      private_domain: {$ref: '#/$defs/dnsHostname'}
       private:
         type: object
         properties:
           driver:
             type: string
-            enum:
-              - cloud
-              - coredns
-              - pdns
-              - pdns-remote
-              - none
-            description: Server for the private zone. cloud is the VPC-attached zone on aws, azure and gcp; coredns runs in-cluster CoreDNS; pdns runs in-cluster PowerDNS on a PostgreSQL database; pdns-remote writes to an existing PowerDNS server through its API. Unset uses cloud on aws, azure and gcp, none on hetzner, and coredns elsewhere when dns.private_domain is set.
-          enabled:
-            type: boolean
-            deprecated: true
-            description: Deprecated. Use dns.private.driver. true is an alias for coredns.
+            enum: [cloud, coredns, pdns, pdns-remote, none]
+          enabled: {type: boolean, deprecated: true}
           pdns:
             type: object
-            description: Settings for the pdns and pdns-remote drivers.
             properties:
-              url:
-                $ref: '#/$defs/httpUrl'
-                description: Base URL of the PowerDNS API, for example https://10.5.1.11:8443. Required for the pdns-remote driver.
-              server_id:
-                type: string
-                default: localhost
-                description: PowerDNS server ID in the API path. Used by the pdns-remote driver.
-              api_key:
-                type: string
-                description: PowerDNS API key, as a secret reference. pdns generates one when unset; pdns-remote requires it.
+              url: {$ref: '#/$defs/httpUrl'}
+              server_id: {type: string, default: localhost}
+              api_key: {type: string}
               zones:
                 type: array
-                items:
-                  $ref: '#/$defs/dnsHostname'
-                description: Extra zones the pdns driver creates on its server, for example zones that other clusters write to with pdns-remote.
+                items: {$ref: '#/$defs/dnsHostname'}
               api:
                 type: object
-                description: Access to the pdns driver's API from outside the cluster.
                 properties:
-                  expose:
-                    type: boolean
-                    default: false
-                    description: Serve the API over TLS on port 8443 of the internal gateway, with a certificate from the cluster CA.
+                  expose: {type: boolean, default: false}
                   allowed_cidrs:
                     type: array
-                    items:
-                      type: string
-                      pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
-                    description: Source CIDRs that reach the exposed API. Defaults to network.cidr_block.
+                    items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'}
                 additionalProperties: false
             additionalProperties: false
           recursor:
             type: object
-            description: Recursive resolver in front of the pdns driver, on port 53 of the internal gateway address.
             properties:
-              enabled:
-                type: boolean
-                default: false
-                description: Answers every name, forwards dns.private_domain and dns.private.pdns.zones to the pdns server, and moves the pdns server to a ClusterIP Service.
+              enabled: {type: boolean, default: false}
               upstreams:
                 type: array
-                items:
-                  type: string
-                description: Resolvers that answer names outside the private zones. Unset resolves from the root servers.
+                items: {type: string}
               allow_from:
                 type: array
-                items:
-                  type: string
-                description: Client CIDRs the recursor answers. Defaults to network.cidr_block and the RFC 1918 ranges.
+                items: {type: string}
             additionalProperties: false
         additionalProperties: false
     additionalProperties: false
-
-  # PKI configuration
   pki:
     type: object
     properties:
-      enabled:
-        type: boolean
-        deprecated: true
-        description: Deprecated and ignored. The cluster CA and trust-manager are always installed.
+      enabled: {type: boolean, deprecated: true}
       public_issuer:
         type: string
         deprecated: true
-        enum:
-          - acme
-          - selfsigned
-        description: Deprecated. Use gateway.external.tls.issuer. selfsigned is an alias for selfsigned there; acme keeps the inferred issuer.
+        enum: [acme, selfsigned]
       acme:
         type: object
-        description: Internal ACME server that issues gateway certificates in place of the cluster CA and the selfsigned fallback.
         properties:
-          server:
-            $ref: '#/$defs/httpUrl'
-            description: ACME directory URL. The CA MUST pre-authorize the gateway domains for the account.
-          ca_bundle:
-            type: string
-            description: PEM-encoded CA that signs the ACME server's own TLS certificate. Unset uses the system roots.
+          server: {$ref: '#/$defs/httpUrl'}
+          ca_bundle: {type: string}
           eab:
             type: object
-            description: External account binding the ACME server issued.
             properties:
-              key_id:
-                type: string
-                description: EAB key ID. Requires hmac_key.
-              hmac_key:
-                type: string
-                sensitive: true
-                description: Base64url-encoded EAB HMAC key. Requires key_id.
+              key_id: {type: string}
+              hmac_key: {type: string, sensitive: true}
             additionalProperties: false
-        required:
-          - server
+        required: [server]
         additionalProperties: false
       ca:
         type: object
-        description: Cluster CA that signs workload certificates and backs the trust bundle.
         properties:
-          cert:
-            type: string
-            sensitive: true
-            description: PEM-encoded CA certificate chain. Set alone to the signed pki/ca CSR to keep the generated key, or with key to bring your own CA. Unset self-signs.
-          key:
-            type: string
-            sensitive: true
-            description: PEM-encoded CA private key. Requires cert. Unset generates one via Terraform.
+          cert: {type: string, sensitive: true}
+          key: {type: string, sensitive: true}
         additionalProperties: false
       dns01_resolvers:
         type: array
-        items:
-          type: string
-        description: Resolvers cert-manager queries for DNS-01 propagation checks, as host:port or DoH URLs. Unset uses public resolvers on a local workstation or with a private domain. An empty list uses the cluster resolver.
+        items: {type: string}
       trusted_cas:
         type: array
-        items:
-          type: string
-        description: PEM-encoded root certificates added to the cluster trust bundle, the API server's OIDC CA file, and the system roots of Talos nodes. Reboot running nodes after a change.
+        items: {type: string}
       private_ca:
         type: object
         deprecated: true
-        description: Deprecated. Use pki.ca. Fallback for pki.ca when that is unset.
         properties:
-          cert:
-            type: string
-            sensitive: true
-            description: Deprecated. Use pki.ca.cert.
-          key:
-            type: string
-            sensitive: true
-            description: Deprecated. Use pki.ca.key.
+          cert: {type: string, sensitive: true}
+          key: {type: string, sensitive: true}
         additionalProperties: false
     additionalProperties: false
-
-  # GitOps configuration
   gitops:
     type: object
     properties:
       mode:
         type: string
-        enum:
-          - pull
-          - push
+        enum: [pull, push]
         default: push
-        description: |
-          GitOps reconciliation mode.
-          push — a Flux Receiver is emitted so webhook POSTs trigger immediate reconciliation; intervals act as a safety-net poll only (default).
-          pull — Flux polls the GitRepository on its configured interval; no Receiver is emitted.
       repository:
         type: object
         properties:
-          name:
-            $ref: '#/$defs/dnsLabel'
-            default: local
-            description: Flux GitRepository name used as the primary source for reconciliations.
+          name: {$ref: '#/$defs/dnsLabel', default: local}
         additionalProperties: false
       git:
         type: object
         properties:
-          ssh_private_key:
-            type: string
-            sensitive: true
-            description: SSH private key Flux uses to clone a private GitOps repository. Set with ssh_public_key.
-          ssh_public_key:
-            type: string
-            sensitive: true
-            description: SSH public key paired with ssh_private_key. Setting it selects SSH authentication for the flux-system secret.
-          username:
-            type: string
-            description: Username Flux uses for HTTPS authentication to a private GitOps repository. Ignored when ssh_public_key is set.
-          password:
-            type: string
-            sensitive: true
-            description: Password or personal access token Flux uses for HTTPS authentication to a private GitOps repository. Ignored when ssh_public_key is set.
+          ssh_private_key: {type: string, sensitive: true}
+          ssh_public_key: {type: string, sensitive: true}
+          username: {type: string}
+          password: {type: string, sensitive: true}
         additionalProperties: false
       webhook:
         type: object
         properties:
-          token:
-            type: string
-            sensitive: true
-            description: Token for the Flux Receiver secret (push mode only). Defaults to a placeholder in workstation mode; set explicitly for production.
+          token: {type: string, sensitive: true}
         additionalProperties: false
-      web_ui:
-        type: boolean
-        default: false
-        description: Expose the flux-operator web UI through the gateway at flux.<domain>. The UI is unauthenticated, so only enable it behind a trusted or private gateway. Off by default; always reachable via port-forward regardless.
-      concurrency:
-        type: integer
-        minimum: 1
-        description: Override the CPU/memory-derived Flux controller --concurrent value. For constrained hosts (e.g. CI runners) where the control-plane container's quota is a small slice of the whole host, not just of a roomy dev machine.
+      web_ui: {type: boolean, default: false}
+      concurrency: {type: integer, minimum: 1}
     additionalProperties: false
-
-  # Helm chart sources
   charts:
     type: object
     properties:
-      registry:
-        type: string
-        pattern: '^$|^((oci|http)://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*/?$'
-        description: OCI registry, with optional oci:// or http:// scheme, port, and path, that all Helm charts pull from (e.g. registry.example.com/windsor serves oci://registry.example.com/windsor/kyverno). The http:// scheme names a plain-HTTP registry. Unset or empty pulls each chart from its vendor.
+      registry: {type: string, pattern: '^$|^((oci|http)://)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)*/?$'}
     additionalProperties: false
-
-  # Gateway configuration
   gateway:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: true
-        description: Enable cluster traffic entrypoint
+      enabled: {type: boolean, default: true}
       driver:
         type: string
-        enum:
-          - envoy
-          - cilium
-        description: Gateway driver
+        enum: [envoy, cilium]
       service_type:
         type: string
         deprecated: true
-        enum:
-          - LoadBalancer
-          - NodePort
-        description: Deprecated. Use gateway.external.service_type and gateway.internal.service_type. Sets both gateways' Service type when they leave it unset.
+        enum: [LoadBalancer, NodePort]
       external:
         type: object
-        description: Exposure of the external gateway.
         properties:
-          enabled:
-            type: boolean
-            description: Provision this gateway without dns.public_domain, for ListenerSets. A gateway with its domain is always provisioned.
+          enabled: {type: boolean}
           service_type:
             type: string
-            enum:
-              - LoadBalancer
-              - NodePort
-              - ClusterIP
-            description: Kubernetes Service type for the external gateway. Defaults to gateway.service_type, else LoadBalancer, except NodePort on docker-desktop. A tunnel sets ClusterIP.
-          ip:
-            $ref: '#/$defs/ipv4'
-            description: Address of a LoadBalancer gateway, required on metal, vsphere, hyperv, incus, and proxmox. Not allowed with NodePort or on aws, azure, gcp, and hetzner.
-          node_port:
-            type: integer
-            minimum: 30000
-            maximum: 32767
-            description: HTTPS node port of a NodePort gateway, default 30444. The HTTP node port is 30081.
+            enum: [LoadBalancer, NodePort, ClusterIP]
+          ip: {$ref: '#/$defs/ipv4'}
+          node_port: {type: integer, minimum: 30000, maximum: 32767}
           node_ports:
             type: object
-            propertyNames:
-              pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'
-            additionalProperties:
-              type: integer
-              minimum: 30000
-              maximum: 32767
-            description: Map of ListenerSet listener port to node port, such as "3010" to 30310. Admits ListenerSets on a NodePort gateway. On docker-desktop, each listener port is also published on the host.
-          https:
-            type: boolean
-            default: true
-            description: Serve the web-https listener on port 443. Set false to leave 443 to a ListenerSet.
+            propertyNames: {pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'}
+            additionalProperties: {type: integer, minimum: 30000, maximum: 32767}
+          https: {type: boolean, default: true}
           tls:
             type: object
-            description: Certificate source for the external gateway.
             properties:
               issuer:
                 type: string
-                enum:
-                  - ca
-                  - acme
-                  - selfsigned
-                description: Overrides the inferred issuer. ca is the cluster CA, acme is pki.acme.server or else Let's Encrypt, and selfsigned is for testing. Ignored when tls.cert is set.
-              cert:
-                type: string
-                sensitive: true
-                description: PEM-encoded certificate chain, leaf first, served in place of an issued one. MUST cover the gateway domain and its wildcard. Renewal is manual.
-              key:
-                type: string
-                sensitive: true
-                description: PEM-encoded private key for tls.cert.
+                enum: [ca, acme, selfsigned]
+              cert: {type: string, sensitive: true}
+              key: {type: string, sensitive: true}
             additionalProperties: false
         additionalProperties: false
       internal:
         type: object
-        description: Exposure of the internal gateway.
         properties:
-          enabled:
-            type: boolean
-            description: Provision this gateway without dns.private_domain, for ListenerSets. A gateway with its domain is always provisioned.
+          enabled: {type: boolean}
           service_type:
             type: string
-            enum:
-              - LoadBalancer
-              - NodePort
-            description: Kubernetes Service type for the internal gateway. Defaults to gateway.service_type, else LoadBalancer, except NodePort on docker-desktop.
-          ip:
-            $ref: '#/$defs/ipv4'
-            description: Address of a LoadBalancer gateway, required on metal, vsphere, hyperv, incus, and proxmox. Not allowed with NodePort or on aws, azure, gcp, and hetzner.
-          node_port:
-            type: integer
-            minimum: 30000
-            maximum: 32767
-            description: HTTPS node port of a NodePort gateway, default 30443. The HTTP node port is 30080.
+            enum: [LoadBalancer, NodePort]
+          ip: {$ref: '#/$defs/ipv4'}
+          node_port: {type: integer, minimum: 30000, maximum: 32767}
           node_ports:
             type: object
-            propertyNames:
-              pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'
-            additionalProperties:
-              type: integer
-              minimum: 30000
-              maximum: 32767
-            description: Map of ListenerSet listener port to node port, such as "3010" to 30310. Admits ListenerSets on a NodePort gateway. On docker-desktop, each listener port is also published on the host.
-          https:
-            type: boolean
-            default: true
-            description: Serve the web-https listener on port 443. Set false to leave 443 to a ListenerSet.
+            propertyNames: {pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'}
+            additionalProperties: {type: integer, minimum: 30000, maximum: 32767}
+          https: {type: boolean, default: true}
           tls:
             type: object
-            description: Certificate source for the internal gateway.
             properties:
               issuer:
                 type: string
-                enum:
-                  - ca
-                  - acme
-                  - selfsigned
-                description: Overrides the inferred issuer. ca is the cluster CA, acme is pki.acme.server or else Let's Encrypt, and selfsigned is for testing. Ignored when tls.cert is set.
-              cert:
-                type: string
-                sensitive: true
-                description: PEM-encoded certificate chain, leaf first, served in place of an issued one. MUST cover the gateway domain and its wildcard. Renewal is manual.
-              key:
-                type: string
-                sensitive: true
-                description: PEM-encoded private key for tls.cert.
+                enum: [ca, acme, selfsigned]
+              cert: {type: string, sensitive: true}
+              key: {type: string, sensitive: true}
             additionalProperties: false
         additionalProperties: false
       publish_ports:
         type: object
-        propertyNames:
-          pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'
-        additionalProperties:
-          type: integer
-          minimum: 1
-          maximum: 65535
-        description: Map of bench-side listen port to in-cluster NodePort, used by host-level forwarders (e.g. hyperv portproxy + firewall) to expose the gateway on a "real" port like 80/443 from the host machine while the cluster keeps NodePort allocations in the 30000-32767 range. Keyed by the host listen port (e.g. 80), value is the cluster NodePort (e.g. 30080). Keys and values are both bounded to the 1-65535 TCP port range.
+        propertyNames: {pattern: '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'}
+        additionalProperties: {type: integer, minimum: 1, maximum: 65535}
       forward_auth:
         type: object
         properties:
-          enabled:
-            type: boolean
-            default: false
-            description: Require an identity login on labeled HTTPRoutes on the internal gateway.
-          client_secret:
-            type: string
-            sensitive: true
-            description: Secret of the oauth2-proxy client at your provider, with identity.driver oidc.
+          enabled: {type: boolean, default: false}
+          client_secret: {type: string, sensitive: true}
         additionalProperties: false
     additionalProperties: false
-
   security:
     type: object
     description: Runtime security settings.
@@ -2048,629 +960,341 @@ properties:
       runtime:
         type: object
         properties:
-          enabled:
-            type: boolean
-            default: false
-            description: Run Falco on every node to detect threats from kernel events. Alerts go to the logs, and to Alertmanager when telemetry.metrics and telemetry.alerts are enabled.
+          enabled: {type: boolean, default: false}
         additionalProperties: false
     additionalProperties: false
-
   tunnel:
     type: object
     description: Connects the external gateway to the internet through an outbound tunnel, for clusters with no public address.
     properties:
       driver:
         type: string
-        enum:
-          - cloudflare
-        description: Tunnel driver. Unset means no tunnel. Needs dns.public_domain, and the tunnel serves every hostname under it.
+        enum: [cloudflare]
       cloudflare:
         type: object
-        description: Settings for the cloudflare driver. The API token comes from CLOUDFLARE_API_TOKEN in the environment.
         properties:
-          account_id:
-            type: string
-            description: Cloudflare account that owns the tunnel.
-          zone_name:
-            type: string
-            description: Cloudflare zone that holds dns.public_domain. Defaults to dns.public_domain, which suits a domain that is itself a zone.
+          account_id: {type: string}
+          zone_name: {type: string}
         additionalProperties: false
     additionalProperties: false
-
   vpn:
     type: object
     description: Remote access VPN. Lets devices outside the site reach the private services of the cluster.
     properties:
       driver:
         type: string
-        enum:
-          - tailscale
-        description: VPN driver. Unset means no VPN. Needs dns.private_domain, and the VPN routes only the internal gateway address and vpn.routes.
+        enum: [tailscale]
       routes:
         type: array
-        items:
-          type: string
-          pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
-        description: Extra CIDRs that VPN devices reach through the cluster, for example 10.5.0.2/32 for a DNS server outside it.
+        items: {type: string, pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'}
       tailscale:
         type: object
-        description: Settings for the tailscale driver.
         properties:
-          client_id:
-            type: string
-            description: ID of a Tailscale OAuth client with write access to Devices Core and Auth Keys and the tag tag:k8s-operator.
-          client_secret:
-            type: string
-            sensitive: true
-            description: Secret of the OAuth client, as a secret reference.
+          client_id: {type: string}
+          client_secret: {type: string, sensitive: true}
           tailnet:
             type: object
-            description: Settings of the tailnet that Terraform manages. The policy file is tailnet-policy.hujson in the context folder.
             properties:
-              manage:
-                type: boolean
-                default: false
-                description: Manage the policy file, MagicDNS, and split DNS of the tailnet. One tailnet MUST have only one managing context.
-              client_id:
-                type: string
-                description: ID of a Tailscale OAuth client with write access to Policy File and DNS.
-              client_secret:
-                type: string
-                sensitive: true
-                description: Secret of the OAuth client, as a secret reference.
-              magic_dns:
-                type: boolean
-                default: true
-                description: Whether MagicDNS is on.
+              manage: {type: boolean, default: false}
+              client_id: {type: string}
+              client_secret: {type: string, sensitive: true}
+              magic_dns: {type: boolean, default: true}
               split_nameservers:
                 type: object
-                description: Nameserver addresses by domain. Devices send queries for the domain and its subdomains to them.
                 additionalProperties:
                   type: array
-                  items:
-                    type: string
+                  items: {type: string}
             additionalProperties: false
         additionalProperties: false
     additionalProperties: false
-
-  # Ingress configuration
   ingress:
     type: object
     deprecated: true
     description: Deprecated. Prefer gateway.enabled and gateway.driver.
     properties:
-      enabled:
-        type: boolean
-        default: true
-        description: Enable cluster traffic entrypoint
+      enabled: {type: boolean, default: true}
       driver:
         type: string
-        enum:
-          - nginx
-          - envoy
-          - envoy-gateway
-        description: Legacy gateway driver
+        enum: [nginx, envoy, envoy-gateway]
     additionalProperties: false
-
-  # VM configuration
-  # Deprecated: use workstation.runtime and workstation.enabled instead. vm.driver is still used as fallback when workstation.runtime is unset.
   vm:
     type: object
     deprecated: true
-    description: Deprecated. Prefer workstation.runtime (and workstation.enabled). vm.driver remains as fallback for effective runtime when option-workstation is not applied.
+    description: Deprecated. Prefer workstation.runtime (and workstation.enabled). vm.driver remains as fallback for effective
+      runtime when option-workstation is not applied.
     properties:
       driver:
         type: string
-        enum:
-          - ""
-          - docker-desktop
-          - colima
-        default: ""
-        description: VM driver for local clusters (empty = not colima)
+        enum: ['', docker-desktop, colima]
+        default: ''
       runtime:
         type: string
-        enum:
-          - docker
-          - incus
-        description: Container/VM runtime
-      address:
-        type: string
-        description: Deprecated. Use workstation.address. VM/workstation host address (e.g. Colima VM IP).
+        enum: [docker, incus]
+      address: {type: string}
     additionalProperties: false
-
-  # Workstation (DNS, registries, git livereload)
   workstation:
     type: object
     properties:
-      enabled:
-        type: boolean
-        deprecated: true
-        default: false
-        description: Deprecated. No facet reads this field. `workstation.runtime` is the actual switch that turns on the workstation stack (DNS, registries, git livereload, cluster compute); leave runtime unset to opt out.
+      enabled: {type: boolean, deprecated: true, default: false}
       arch:
         type: string
-        enum:
-          - amd64
-          - arm64
-        description: CPU architecture for Incus Talos images (host arch when workstation enabled; target arch for server deployments). Used by talos.incus_image.
+        enum: [amd64, arm64]
       address:
         type: string
         anyOf:
-          - $ref: '#/$defs/ipv4'
-          - $ref: '#/$defs/dnsHostname'
-        description: Address of the workstation, used for SSH to configure workstation networking. IPv4 dotted-quad or DNS-labelled hostname.
+        - {$ref: '#/$defs/ipv4'}
+        - {$ref: '#/$defs/dnsHostname'}
       runtime:
         type: string
-        enum:
-          - colima
-          - docker-desktop
-          - docker
-        description: Host runtime for local clusters. VM-backed (colima, docker-desktop) or plain engine (docker). When unset, falls back to vm.driver.
+        enum: [colima, docker-desktop, docker]
       dns:
         type: object
-        description: Workstation-specific DNS state (server address, forwarders)
         properties:
           address:
             type: string
             anyOf:
-              - $ref: '#/$defs/ipv4'
-              - $ref: '#/$defs/dnsHostname'
-            description: DNS server address resolved from workstation infrastructure. IPv4 dotted-quad or DNS-labelled hostname.
+            - {$ref: '#/$defs/ipv4'}
+            - {$ref: '#/$defs/dnsHostname'}
           forward:
             type: array
             items:
               type: string
               anyOf:
-                - $ref: '#/$defs/ipv4'
-                - $ref: '#/$defs/dnsHostname'
-            description: Forward DNS servers. IPv4 dotted-quad or DNS-labelled hostname per entry.
+              - {$ref: '#/$defs/ipv4'}
+              - {$ref: '#/$defs/dnsHostname'}
         additionalProperties: false
       services:
         type: object
         properties:
-          dns:
-            type: boolean
-            default: true
-            description: Create the DNS (CoreDNS) container
-          git:
-            type: boolean
-            default: true
-            description: Create the git livereload container
-          registries:
-            type: boolean
-            default: true
-            description: Create registry proxy containers (from registries when true)
+          dns: {type: boolean, default: true}
+          git: {type: boolean, default: true}
+          registries: {type: boolean, default: true}
         additionalProperties: false
-        description: Toggle workstation services
       git:
         type: object
         properties:
-          username:
-            type: string
-            default: local
-            description: Username for git livereload HTTP auth
-          password:
-            type: string
-            default: local
-            description: Password for git livereload HTTP auth
-          livereload:
-            type: boolean
-            default: false
-            description: When true, git-livereload posts to the Flux webhook on push. Requires gitops.mode=push on the cluster side.
+          username: {type: string, default: local}
+          password: {type: string, default: local}
+          livereload: {type: boolean, default: false}
         additionalProperties: false
-        description: Git livereload credentials and push-mode toggle
     additionalProperties: false
-
-  # Cluster identity provider (SSO). driver keycloak hosts one in-cluster; driver
-  # oidc points at an external issuer. Consumers read the effective issuer/realm.
   identity:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: Enable the cluster identity provider (SSO)
+      enabled: {type: boolean, default: false}
       driver:
         type: string
-        enum:
-          - keycloak
-          - oidc
+        enum: [keycloak, oidc]
         default: keycloak
-        description: keycloak hosts one in-cluster; oidc points at an external issuer
-      display_name:
-        type: string
-        default: SSO
-        description: Login button label consumers show (e.g. "Sign in with <name>")
-      admin_group:
-        type: string
-        default: platform-admins
-        description: Group whose members are administrators in every SSO consumer (Grafana Admin, cluster-admin in dev). The hosted Keycloak creates it.
+      display_name: {type: string, default: SSO}
+      admin_group: {type: string, default: platform-admins}
       clients:
         type: object
-        description: >-
-          OIDC clients for the hosted Keycloak realm, keyed by client ID. Driver keycloak writes each confidential
-          client's secret to Secret <client-id>-oidc in its namespace. Driver oidc ignores the map.
         default: {}
         propertyNames:
           pattern: ^[a-z0-9][a-z0-9-]{0,62}$
           not:
-            enum:
-              - grafana
-              - kubernetes
-              - account
-              - account-console
-              - admin-cli
-              - broker
-              - realm-management
-              - security-admin-console
+            enum: [grafana, kubernetes, account, account-console, admin-cli, broker, realm-management, security-admin-console]
         additionalProperties:
           type: object
-          required:
-            - namespace
-            - redirect_uris
+          required: [namespace, redirect_uris]
           properties:
-            namespace:
-              type: string
-              pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
-              description: Namespace that gets the client Secret
+            namespace: {type: string, pattern: '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'}
             redirect_uris:
               type: array
               minItems: 1
-              items:
-                type: string
-                pattern: ^[^\s"'$\\]+$
-              description: Redirect URIs of the client
+              items: {type: string, pattern: '^[^\s"''$\\]+$'}
             web_origins:
               type: array
               default: []
-              items:
-                type: string
-                pattern: ^[^\s"'$\\]+$
-              description: Web origins of the client
-            public:
-              type: boolean
-              default: false
-              description: Public client with PKCE S256 and no secret
+              items: {type: string, pattern: '^[^\s"''$\\]+$'}
+            public: {type: boolean, default: false}
           additionalProperties: false
       oidc:
         type: object
-        description: External OIDC provider settings (driver oidc)
         properties:
-          issuer:
-            type: string
-            description: External OIDC issuer base URL (required for driver oidc)
-          auth_url:
-            type: string
-            description: Override the OIDC authorization endpoint (defaults to the issuer's standard path)
-          token_url:
-            type: string
-            description: Override the OIDC token endpoint (defaults to the issuer's standard path)
-          userinfo_url:
-            type: string
-            description: Override the OIDC userinfo endpoint (defaults to the issuer's standard path)
+          issuer: {type: string}
+          auth_url: {type: string}
+          token_url: {type: string}
+          userinfo_url: {type: string}
         additionalProperties: false
       keycloak:
         type: object
-        description: Hosted Keycloak settings (driver keycloak)
         properties:
-          realm:
-            type: string
-            default: platform
-            description: Realm consumers target; also the issuer path; default platform
-          hostname:
-            type: string
-            description: External hostname or base URL for the hosted server; defaults to keycloak.<domain>
-          image:
-            type: string
-            description: Pre-built optimized server image, digest-pinned; defaults to the stock image built at boot
+          realm: {type: string, default: platform}
+          hostname: {type: string}
+          image: {type: string}
           admin:
             type: object
             properties:
-              username:
-                type: string
-                default: admin
-                description: Bootstrap admin username; seeds the initial admin only at first creation
-              password:
-                type: string
-                description: Admin password for the Keycloak console and, in dev, the SSO admin user (supports ${secret(...)} refs); unset means a dev default, or the operator's temporary admin elsewhere
+              username: {type: string, default: admin}
+              password: {type: string}
             additionalProperties: false
         additionalProperties: false
     additionalProperties: false
-
   database:
     type: object
     properties:
       postgres:
         type: object
         properties:
-          enabled:
-            type: boolean
-            description: Enable the in-cluster CloudNativePG Postgres service
+          enabled: {type: boolean}
           cloud:
             type: object
             properties:
-              enabled:
-                type: boolean
-                default: false
-                description: Also expose a cloud-managed Postgres instance for application charts to request
+              enabled: {type: boolean, default: false}
               driver:
                 type: string
-                enum:
-                  - rds
-                  - azuredb
-                  - cloudsql
-                description: Cloud Postgres driver. Defaults from platform when cloud.enabled.
+                enum: [rds, azuredb, cloudsql]
               encryption:
                 type: object
                 properties:
-                  managed:
-                    type: boolean
-                    default: false
-                    description: Create a dedicated customer-managed key instead of the driver's platform-managed default.
-                  key_id:
-                    type: string
-                    description: Existing encryption key identifier for the active driver, overriding managed. Format is driver-dependent (an ARN for rds, a Key Vault key ID for azuredb, a CryptoKey resource name for cloudsql).
+                  managed: {type: boolean, default: false}
+                  key_id: {type: string}
                 additionalProperties: false
             additionalProperties: false
         additionalProperties: false
     additionalProperties: false
-
   virtualization:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: Run virtual machines on the cluster.
+      enabled: {type: boolean, default: false}
       driver:
         type: string
-        enum:
-          - kubevirt
+        enum: [kubevirt]
         default: kubevirt
-        description: Virtualization implementation.
       windows:
         type: object
         properties:
-          password:
-            type: string
-            sensitive: true
-            description: Password of the localadmin account that os windows creates. Set via a secret() reference.
+          password: {type: string, sensitive: true}
         additionalProperties: false
-        description: Settings that virtual machines with os windows share.
       kubevirt:
         type: object
         properties:
-          cdi:
-            type: boolean
-            default: true
-            description: Install the Containerized Data Importer, which imports disk images into volumes.
-          emulation:
-            type: boolean
-            default: false
-            description: Run guests with software emulation on amd64 nodes without KVM. Required on platform docker.
+          cdi: {type: boolean, default: true}
+          emulation: {type: boolean, default: false}
           device_handoff:
             type: object
-            description: Moves a host device between workloads and virtual machines on the node.
             properties:
-              enabled:
-                type: boolean
-                default: false
-                description: Bind each host_devices device to vfio-pci while a VM requests it.
-              drain_timeout:
-                type: string
-                default: 5m
-                pattern: '^([0-9]+[hms])+$'
-                description: Longest wait for processes to release a device, for example 90s or 5m.
+              enabled: {type: boolean, default: false}
+              drain_timeout: {type: string, default: 5m, pattern: '^([0-9]+[hms])+$'}
             additionalProperties: false
           host_devices:
             type: array
             default: []
-            description: PCI devices that virtual machines can request.
             items:
               type: object
-              required:
-                - resource
-                - selector
+              required: [resource, selector]
               properties:
-                resource:
-                  type: string
-                  pattern: '^[a-z0-9.-]+/[A-Za-z0-9_.-]+$'
-                  description: Resource name, for example nvidia.com/GA106_RTX_A2000_12GB.
-                selector:
-                  type: string
-                  pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'
-                  description: PCI vendor:device ID in lowercase hex, for example 10de:2571.
+                resource: {type: string, pattern: '^[a-z0-9.-]+/[A-Za-z0-9_.-]+$'}
+                selector: {type: string, pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'}
               additionalProperties: false
         additionalProperties: false
       vms:
         type: object
         default: {}
-        description: Virtual machines, keyed by name. Each starts when applied unless run_strategy says otherwise.
-        propertyNames:
-          pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
+        propertyNames: {pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
         additionalProperties:
           type: object
-          required:
-            - node
-            - cpu
-            - memory
-            - disk
+          required: [node, cpu, memory, disk]
           properties:
-            namespace:
-              $ref: '#/$defs/dnsLabel'
-              default: vms
-              description: Namespace of the VM and its root disk.
+            namespace: {$ref: '#/$defs/dnsLabel', default: vms}
             os:
               type: string
-              enum:
-                - windows
-              description: Guest operating system. windows installs Windows 11 Pro unattended.
-            node:
-              type: string
-              description: Hostname of the node that runs the VM.
+              enum: [windows]
+            node: {type: string}
             cpu:
               type: object
-              required:
-                - cores
+              required: [cores]
               properties:
-                cores:
-                  type: integer
-                  minimum: 1
-                  description: Number of virtual CPUs.
-                dedicated:
-                  type: boolean
-                  default: false
-                  description: Pin each virtual CPU to a node CPU. Needs cpu_manager.policy static on the node.
+                cores: {type: integer, minimum: 1}
+                dedicated: {type: boolean, default: false}
               additionalProperties: false
             memory:
               type: object
-              required:
-                - size
+              required: [size]
               properties:
-                size:
-                  type: string
-                  pattern: '^[0-9]+(Mi|Gi|Ti)$'
-                  description: Guest memory, for example 32Gi.
+                size: {type: string, pattern: '^[0-9]+(Mi|Gi|Ti)$'}
                 hugepages:
                   type: string
-                  enum:
-                    - 1Gi
-                  description: Back guest memory with this page size. Needs hugepages on the node.
+                  enum: [1Gi]
               additionalProperties: false
             run_strategy:
               type: string
-              enum:
-                - Always
-                - RerunOnFailure
-                - Manual
-                - Halted
+              enum: [Always, RerunOnFailure, Manual, Halted]
               default: Always
-              description: KubeVirt runStrategy. Always starts the VM on apply and restarts it when it stops. Manual leaves it to virtctl.
-            preference:
-              type: string
-              description: VirtualMachineClusterPreference that supplies guest defaults, for example windows.11.virtio.
+            preference: {type: string}
             disk:
               type: object
-              required:
-                - size
+              required: [size]
               properties:
-                size:
-                  type: string
-                  pattern: '^[0-9]+(Mi|Gi|Ti)$'
-                  description: Size of the root disk. At least the size of the source, when one is set.
-                storage_class:
-                  type: string
-                  description: StorageClass of the root disk. Unset uses replicated on topology ha with a replicated class, else the cluster default.
+                size: {type: string, pattern: '^[0-9]+(Mi|Gi|Ti)$'}
+                storage_class: {type: string}
                 source:
                   type: object
-                  description: Fills the root disk when it is created. Without it the disk is blank.
                   minProperties: 1
                   maxProperties: 1
                   properties:
-                    pvc:
-                      type: string
-                      pattern: '^([a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9.-]*$'
-                      description: Claim to clone, as name (in the VM namespace) or namespace/name.
-                    image:
-                      type: string
-                      description: Container disk image to import.
-                    url:
-                      type: string
-                      pattern: '^https?://'
-                      description: Disk image to import over HTTP.
+                    pvc: {type: string, pattern: '^([a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9.-]*$'}
+                    image: {type: string}
+                    url: {type: string, pattern: '^https?://'}
                   additionalProperties: false
               additionalProperties: false
             cdroms:
               type: array
               default: []
-              description: CD-ROMs in boot order, after the root disk.
               items:
                 type: object
                 oneOf:
-                  - required: [image]
-                  - required: [pvc]
-                  - required: [url]
-                  - required: [upload]
+                - required: [image]
+                - required: [pvc]
+                - required: [url]
+                - required: [upload]
                 properties:
-                  image:
-                    type: string
-                    description: Container disk image.
-                  pvc:
-                    type: string
-                    description: PersistentVolumeClaim in the VM namespace.
-                  url:
-                    type: string
-                    pattern: '^https?://'
-                    description: Disk image to import over HTTP into a volume of the given size.
+                  image: {type: string}
+                  pvc: {type: string}
+                  url: {type: string, pattern: '^https?://'}
                   upload:
                     type: boolean
                     enum: [true]
-                    description: Volume of the given size that virtctl image-upload fills. The VM waits for it.
-                  size:
-                    type: string
-                    pattern: '^[0-9]+(Mi|Gi|Ti)$'
-                    description: Size of the volume that url or upload fills. At least the size of the image.
+                  size: {type: string, pattern: '^[0-9]+(Mi|Gi|Ti)$'}
                 additionalProperties: false
             host_devices:
               type: array
               uniqueItems: true
               default: []
-              description: Resource names from virtualization.kubevirt.host_devices.
-              items:
-                type: string
+              items: {type: string}
             sysprep:
               type: object
-              required:
-                - secret
-              description: Windows answer file, attached as a CD-ROM that does not boot.
+              required: [secret]
               properties:
-                secret:
-                  type: string
-                  minLength: 1
-                  description: Secret in the VM namespace with an autounattend.xml key.
+                secret: {type: string, minLength: 1}
               additionalProperties: false
             expose:
               type: object
-              description: Guest ports to publish on the LAN through a LoadBalancer Service.
-              required:
-                - ports
+              required: [ports]
               properties:
-                ip:
-                  $ref: '#/$defs/ipv4'
-                  description: Fixed address inside network.loadbalancer_ips. Unset takes a free one.
+                ip: {$ref: '#/$defs/ipv4'}
                 ports:
                   type: array
                   minItems: 1
                   items:
                     type: object
-                    required:
-                      - port
+                    required: [port]
                     properties:
-                      port:
-                        type: integer
-                        minimum: 1
-                        maximum: 65535
+                      port: {type: integer, minimum: 1, maximum: 65535}
                       protocol:
                         type: string
-                        enum:
-                          - TCP
-                          - UDP
+                        enum: [TCP, UDP]
                         default: TCP
                     additionalProperties: false
               additionalProperties: false
           additionalProperties: false
     additionalProperties: false
-
   devices:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: >-
-          Install Node Feature Discovery and the device plugins that expose USB serial devices, optical drives, and Intel and NVIDIA GPUs,
-          and set the containerd device-ownership option on every node. A node's or role's devices.enabled wins over it. Talos on metal, incus, proxmox, hyperv, vsphere,
-          and hetzner only.
+      enabled: {type: boolean, default: false}
       gpu:
         type: object
         properties:
@@ -2679,84 +1303,45 @@ properties:
             uniqueItems: true
             items:
               type: string
-              enum:
-                - intel
-                - nvidia
+              enum: [intel, nvidia]
             default: []
-            description: >-
-              GPU drivers to install as Talos extensions on each node, each with its device plugin. A node's or
-              role's devices.gpu.drivers replaces it. Needs devices.enabled.
         additionalProperties: false
       vfio:
         type: array
         uniqueItems: true
-        items:
-          type: string
-          pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'
-        description: >-
-          PCI vendor:device ids each node can give to a VM. Metal nodes only. A node's or role's devices.vfio
-          replaces it.
+        items: {type: string, pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'}
       serial:
         type: object
-        propertyNames:
-          type: string
-          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-          maxLength: 63
+        propertyNames: {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$', maxLength: 63}
         additionalProperties:
           type: array
           minItems: 1
-          items:
-            type: string
-            pattern: '^\S+$'
+          items: {type: string, pattern: ^\S+$}
         default: {}
-        description: >-
-          USB serial devices to expose, keyed by resource name. Each entry lists globs under /dev/serial/by-id/
-          and becomes the resource devices.windsorcli.dev/<name>, mounted at /dev/<name>.
       optical:
         type: object
-        propertyNames:
-          type: string
-          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-          maxLength: 63
+        propertyNames: {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$', maxLength: 63}
         additionalProperties:
           type: object
           properties:
             block:
               type: array
               minItems: 1
-              items:
-                type: string
-                pattern: '^\S+$'
-              description: Globs under /dev/disk/by-id/ that match the drive, such as usb-HL-DT-ST_DVD-ROM_* or ata-*DVD*.
-            generic:
-              type: string
-              pattern: '^/dev/sg\S*$'
-              description: SCSI generic node of the drive, such as /dev/sg3, read from /sys/class/block/sr0/device/scsi_generic on the node. A node that belongs to another disk gives the pod raw access to it. Unset mounts no sg node.
-          required:
-            - block
+              items: {type: string, pattern: ^\S+$}
+            generic: {type: string, pattern: ^/dev/sg\S*$}
+          required: [block]
           additionalProperties: false
         default: {}
-        description: >-
-          Optical drives to expose, keyed by resource name. Each entry becomes the resource
-          devices.windsorcli.dev/<name>, with the block device mounted at /dev/sr0 and the generic node at /dev/sg0.
     additionalProperties: false
-
   storage:
     type: object
     properties:
-      single_storage_type:
-        type: string
-        description: Disk type of the single StorageClass on aws (default gp3), azure (default StandardSSD_LRS) and gcp (default pd-balanced).
-      local_base_path:
-        $ref: '#/$defs/posixPath'
-        description: Base path for directory-based storage, default /var/mnt/local. POSIX absolute path. Must be in the volumes list of every pool that can schedule pods using this storage (controlplanes.volumes when schedulable, workers.volumes).
-      quota:
-        type: boolean
-        description: Enforce each PVC's requested size on openebs directory-based volumes with XFS project quotas. Defaults to true except on the docker platform. local_base_path must be on an XFS filesystem. Talos only.
+      single_storage_type: {type: string}
+      local_base_path: {$ref: '#/$defs/posixPath'}
+      quota: {type: boolean}
       driver:
         type: string
         enum: [openebs, longhorn, mayastor]
-        description: CSI storage driver. openebs for directory-based local storage; longhorn or mayastor for replicated block storage (each needs a dedicated disk and a Talos extension). Defaults to openebs, or hcloud on hetzner.
       disk_pool_labels:
         type: object
         propertyNames: {$ref: '#/$defs/dnsLabel'}
@@ -2764,388 +1349,246 @@ properties:
           type: object
           propertyNames: {$ref: '#/$defs/k8sLabelKey'}
           additionalProperties: {$ref: '#/$defs/k8sLabelValue'}
-        description: >-
-          Mayastor DiskPool topology labels, keyed by the <name> in pool-<node>-<name>: a disk name, or <node>-<index>
-          for a metal worker's storage_devices. Mayastor reads them only when it creates a pool. For an existing pool,
-          also set the label through the Mayastor REST API (see kustomize/csi/README.md).
     additionalProperties: false
-
   object_store:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: Run an S3-compatible object store.
+      enabled: {type: boolean, default: false}
       driver:
         type: string
-        enum:
-          - seaweedfs
-        description: Object storage driver. Unset uses the platform's driver.
-      region:
-        type: string
-        description: S3 region that consumers use. Unset uses us-east-1.
-      prefix:
-        type: string
-        pattern: '^[a-z0-9][a-z0-9-]*$'
-        maxLength: 40
-        description: Bucket name prefix. Each consumer's bucket is <prefix>-<consumer>. Unset uses windsor-<context id>.
+        enum: [seaweedfs]
+      region: {type: string}
+      prefix: {type: string, pattern: '^[a-z0-9][a-z0-9-]*$', maxLength: 40}
       seaweedfs:
         type: object
         properties:
           filer_store:
             type: string
-            enum:
-              - leveldb
-              - postgres
+            enum: [leveldb, postgres]
             default: leveldb
-            description: >-
-              Store for object metadata: leveldb on the filer's volume, or postgres in the in-cluster database.
-              topology ha requires postgres. MUST NOT change after install, because the metadata does not move.
-          replication:
-            type: string
-            pattern: '^[0-9]{3}$'
-            description: >-
-              SeaweedFS replication code: extra copies on other data centers, racks, and volume servers.
-              Unset uses 001 with topology ha and 000 otherwise.
-          storage_size:
-            type: string
-            pattern: '^([1-9][0-9]+Gi|[1-9][0-9]*Ti)$'
-            default: 20Gi
-            description: >-
-              Size of the object data volume, such as "50Gi". The minimum is 10Gi. Topology ha has three of these volumes.
-              The volume can grow but not shrink, and only on a StorageClass that allows expansion.
-          storage_class:
-            type: string
-            description: >-
-              StorageClass of the object store's volumes. Unset uses the cluster default.
-              MUST NOT change after install.
+          replication: {type: string, pattern: '^[0-9]{3}$'}
+          storage_size: {type: string, pattern: '^([1-9][0-9]+Gi|[1-9][0-9]*Ti)$', default: 20Gi}
+          storage_class: {type: string}
         additionalProperties: false
     additionalProperties: false
-
   mqtt:
     type: object
     properties:
-      enabled:
-        type: boolean
-        default: false
-        description: Run an MQTT broker at broker.system-mqtt.svc.
+      enabled: {type: boolean, default: false}
       driver:
         type: string
-        enum:
-          - mosquitto
+        enum: [mosquitto]
         default: mosquitto
-        description: MQTT broker driver.
-      storage_class:
-        type: string
-        description: StorageClass of the broker volume. Unset uses replicated on topology ha with a replicated class, else the cluster default.
+      storage_class: {type: string}
       shared_roots:
         type: array
-        items:
-          type: string
-          pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$'
-        description: First topic levels every MQTTUser may use and none may claim, such as homeassistant.
+        items: {type: string, pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$'}
     additionalProperties: false
-
 required: []
 additionalProperties: false
-
-# Cross-field constraints. JSON Schema's if/then lets us require fields
-# only when other fields are set, surfacing config gaps at validation
-# time instead of at terraform/cluster apply time.
-#
 allOf:
-  # ACME DNS-01 validates through the managed public zone.
-  - if:
-      properties:
-        pki:
-          type: object
-          properties:
-            public_issuer:
-              const: acme
-          required:
-            - public_issuer
-      required:
-        - pki
-    then:
-      properties:
-        dns:
-          type: object
-          properties:
-            public_zone:
-              const: true
-
-  # An external identity provider (driver: oidc) hosts nothing, so it must be
-  # told where to authenticate — the issuer URL is the only usable contract.
-  - if:
-      properties:
-        identity:
-          type: object
-          properties:
-            driver:
-              const: oidc
-          required:
-            - driver
-      required:
-        - identity
-    then:
-      properties:
-        identity:
-          required:
-            - oidc
-          properties:
-            oidc:
-              required:
-                - issuer
-
-  # issuer_url required unless a hosted or external identity provider covers it.
-  - if:
-      properties:
-        cluster:
-          type: object
-          properties:
-            oidc:
-              type: object
-              properties:
-                enabled:
-                  const: true
-              required:
-                - enabled
-          required:
-            - oidc
+- if:
+    properties:
+      pki:
+        type: object
+        properties:
+          public_issuer: {const: acme}
+        required: [public_issuer]
+    required: [pki]
+  then:
+    properties:
+      dns:
+        type: object
+        properties:
+          public_zone: {const: true}
+- if:
+    properties:
+      identity:
+        type: object
+        properties:
+          driver: {const: oidc}
+        required: [driver]
+    required: [identity]
+  then:
+    properties:
+      identity:
+        required: [oidc]
+        properties:
+          oidc:
+            required: [issuer]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          oidc:
+            type: object
+            properties:
+              enabled: {const: true}
+            required: [enabled]
+        required: [oidc]
+      identity:
+        type: object
+        properties:
+          enabled:
+            not: {const: true}
+    required: [cluster]
+  then:
+    properties:
+      cluster:
+        properties:
+          oidc:
+            required: [issuer_url]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          oidc:
+            type: object
+            properties:
+              enabled: {const: true}
+            required: [enabled]
+        required: [oidc]
+    required: [cluster]
+    anyOf:
+    - properties:
         identity:
           type: object
           properties:
             enabled:
-              not:
-                const: true
-      required:
-        - cluster
-    then:
-      properties:
-        cluster:
-          properties:
-            oidc:
-              required:
-                - issuer_url
-
-  # client_id required unless the hosted keycloak driver covers it.
-  - if:
-      properties:
-        cluster:
+              not: {const: true}
+    - properties:
+        identity:
           type: object
           properties:
-            oidc:
-              type: object
-              properties:
-                enabled:
-                  const: true
-              required:
-                - enabled
-          required:
-            - oidc
-      required:
-        - cluster
-      anyOf:
-        - properties:
-            identity:
-              type: object
-              properties:
-                enabled:
-                  not:
-                    const: true
-        - properties:
-            identity:
-              type: object
-              properties:
-                enabled:
-                  const: true
-                driver:
-                  const: oidc
-              required:
-                - enabled
-                - driver
-          required:
-            - identity
-    then:
-      properties:
-        cluster:
-          properties:
-            oidc:
-              required:
-                - client_id
-
-  # Managed-cluster drivers ↔ platform coherence. cluster.driver: eks
-  # binds to AWS EKS (Route53, AWS provider, EKS control plane); aks
-  # binds to Azure AKS. They only make sense on the matching platform,
-  # and the platform-base facet would otherwise inject the right driver
-  # automatically. An explicit mismatch (e.g. platform: metal +
-  # cluster.driver: eks) silently binds the wrong cloud and fails apply.
-  - if:
-      properties:
-        cluster:
-          type: object
-          properties:
-            driver:
-              const: eks
-          required:
-            - driver
-      required:
-        - cluster
-    then:
-      properties:
-        platform:
-          const: aws
-      required:
-        - platform
-
-  - if:
-      properties:
-        cluster:
-          type: object
-          properties:
-            driver:
-              const: aks
-          required:
-            - driver
-      required:
-        - cluster
-    then:
-      properties:
-        platform:
-          const: azure
-      required:
-        - platform
-
-  # storage.driver and cluster.storage.driver are Talos-only.
-  # Fires only when cluster.driver is explicit.
-  - if:
-      properties:
-        cluster:
-          type: object
-          properties:
-            storage:
-              type: object
-              required:
-                - driver
-            driver:
-              type: string
-          required:
-            - storage
-            - driver
-      required:
-        - cluster
-    then:
-      properties:
-        cluster:
-          properties:
-            driver:
-              const: talos
-
-  - if:
-      properties:
-        storage:
-          type: object
-          required:
-            - driver
-        cluster:
-          type: object
-          required:
-            - driver
-      required:
-        - storage
-        - cluster
-    then:
-      properties:
-        cluster:
-          properties:
-            driver:
-              const: talos
-
-  # platform: aws restricts database.postgres.cloud.driver to rds.
-  - if:
-      properties:
-        platform:
-          const: aws
-      required:
-        - platform
-    then:
-      properties:
-        database:
-          type: object
-          properties:
-            postgres:
-              type: object
-              properties:
-                cloud:
-                  type: object
-                  properties:
-                    driver:
-                      const: rds
-
-  # platform: azure restricts database.postgres.cloud.driver to azuredb.
-  - if:
-      properties:
-        platform:
-          const: azure
-      required:
-        - platform
-    then:
-      properties:
-        database:
-          type: object
-          properties:
-            postgres:
-              type: object
-              properties:
-                cloud:
-                  type: object
-                  properties:
-                    driver:
-                      const: azuredb
-
-  # platform: gcp restricts database.postgres.cloud.driver to cloudsql.
-  - if:
-      properties:
-        platform:
-          const: gcp
-      required:
-        - platform
-    then:
-      properties:
-        database:
-          type: object
-          properties:
-            postgres:
-              type: object
-              properties:
-                cloud:
-                  type: object
-                  properties:
-                    driver:
-                      const: cloudsql
-
-  # Any other platform cannot serve a cloud-managed Postgres.
-  - if:
-      properties:
-        platform:
-          not:
-            enum:
-              - aws
-              - azure
-              - gcp
-      required:
-        - platform
-    then:
-      properties:
-        database:
-          type: object
-          properties:
-            postgres:
-              type: object
-              properties:
-                cloud:
-                  type: object
-                  properties:
-                    enabled:
-                      const: false
+            enabled: {const: true}
+            driver: {const: oidc}
+          required: [enabled, driver]
+      required: [identity]
+  then:
+    properties:
+      cluster:
+        properties:
+          oidc:
+            required: [client_id]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          driver: {const: eks}
+        required: [driver]
+    required: [cluster]
+  then:
+    properties:
+      platform: {const: aws}
+    required: [platform]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          driver: {const: aks}
+        required: [driver]
+    required: [cluster]
+  then:
+    properties:
+      platform: {const: azure}
+    required: [platform]
+- if:
+    properties:
+      cluster:
+        type: object
+        properties:
+          storage:
+            type: object
+            required: [driver]
+          driver: {type: string}
+        required: [storage, driver]
+    required: [cluster]
+  then:
+    properties:
+      cluster:
+        properties:
+          driver: {const: talos}
+- if:
+    properties:
+      storage:
+        type: object
+        required: [driver]
+      cluster:
+        type: object
+        required: [driver]
+    required: [storage, cluster]
+  then:
+    properties:
+      cluster:
+        properties:
+          driver: {const: talos}
+- if:
+    properties:
+      platform: {const: aws}
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  driver: {const: rds}
+- if:
+    properties:
+      platform: {const: azure}
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  driver: {const: azuredb}
+- if:
+    properties:
+      platform: {const: gcp}
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  driver: {const: cloudsql}
+- if:
+    properties:
+      platform:
+        not:
+          enum: [aws, azure, gcp]
+    required: [platform]
+  then:
+    properties:
+      database:
+        type: object
+        properties:
+          postgres:
+            type: object
+            properties:
+              cloud:
+                type: object
+                properties:
+                  enabled: {const: false}

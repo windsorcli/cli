@@ -1,4 +1,4 @@
-// The show schema command prints the configuration keys that the schema of the blueprint accepts.
+// The show schema command lists the configuration keys you can set.
 
 package cmd
 
@@ -15,17 +15,15 @@ var showSchemaJSON bool
 
 var showSchemaCmd = &cobra.Command{
 	Use:   "schema [path]",
-	Short: "Display the keys that the schema accepts.",
-	Long: `Print the configuration keys that the schema of the loaded blueprint accepts. With no path, print one level. With a dotted path, print that key and all of its descendants. In a map with free keys, any name is a valid path segment. The entries of a list need no segment of their own. Defaults to YAML; use --json for JSON.
-
-The output does not show the default of a key marked 'sensitive: true'.`,
-	Example: `# List the top level keys
+	Short: "Show the configuration keys you can set.",
+	Long:  `Show the configuration keys under a path. With no path, show the top level.`,
+	Example: `# Top level keys
 windsor show schema
 
-# Show the keys under one path
+# Keys under one path
 windsor show schema cluster.workers
 
-# JSON for tooling
+# JSON output
 windsor show schema cluster --json`,
 	Annotations: map[string]string{
 		"docs.seealso": "[`show values`](show-values.md), [`explain`](explain.md)\n" +
@@ -37,7 +35,7 @@ windsor show schema cluster --json`,
 	RunE:         runShowSchema,
 }
 
-// schemaOutput is the output of show schema: the requested path, then the fields of its node.
+// schemaOutput is the output of show schema.
 type schemaOutput struct {
 	Path               string `json:"path,omitempty" yaml:"path,omitempty"`
 	*config.SchemaNode `yaml:",inline"`
@@ -45,12 +43,11 @@ type schemaOutput struct {
 
 // init registers the flags of show schema.
 func init() {
-	showSchemaCmd.Flags().BoolVar(&showSchemaJSON, "json", false, "Output as JSON instead of YAML.")
+	showSchemaCmd.Flags().BoolVar(&showSchemaJSON, "json", false, "Output as JSON.")
 }
 
-// runShowSchema composes the blueprint to load its schema, and prints the node at the path in args.
-// A composition error does not stop the command when a schema loaded, so that the schema can help
-// to correct an invalid value. The command then prints the error as a warning.
+// runShowSchema prints the schema at the path in args. A composition error is only a warning when a
+// schema loaded, because the schema helps to correct an invalid value.
 func runShowSchema(cmd *cobra.Command, args []string) error {
 	proj, _, _, composeErr := getBlueprint(cmd)
 	if proj == nil {
