@@ -101,6 +101,9 @@ const DefaultTerraformDestroyRetryBackoff = 30 * time.Second
 // DefaultTerraformDestroyGracePeriod is the wait between the interrupt and the kill of a timed-out destroy.
 const DefaultTerraformDestroyGracePeriod = 2 * time.Minute
 
+// DefaultComponentStatusTimeout is the time limit to read the component statuses from the cluster.
+const DefaultComponentStatusTimeout = 10 * time.Second
+
 // DefaultKubernetesReachabilityCheckTimeout is the time limit of the Kubernetes check before a destroy.
 const DefaultKubernetesReachabilityCheckTimeout = 30 * time.Second
 

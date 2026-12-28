@@ -32,6 +32,7 @@ type MockKubernetesManager struct {
 	ApplyVersionMarkerFunc              func(namespace string, marker VersionMarker) error
 	GetVersionMarkerFunc                func(namespace string) (VersionMarker, bool, error)
 	GetHelmReleasesForKustomizationFunc func(name, namespace string) ([]helmv2.HelmRelease, error)
+	GetComponentStatusesFunc            func(kustomizations []blueprintv1alpha1.Kustomization) ([]ComponentStatus, error)
 	KustomizationExistsFunc             func(name, namespace string) (bool, error)
 	GetKustomizationFunc                func(name, namespace string) (*kustomizev1.Kustomization, error)
 	GetOCIRepositoryDigestFunc          func(name, namespace string) (string, string, error)
@@ -172,6 +173,14 @@ func (m *MockKubernetesManager) GetHelmReleasesForKustomization(name, namespace 
 }
 
 // WaitForKustomizationDeletionProcessed waits for the specified kustomization deletion to be processed.
+
+// GetComponentStatuses implements KubernetesManager interface
+func (m *MockKubernetesManager) GetComponentStatuses(kustomizations []blueprintv1alpha1.Kustomization) ([]ComponentStatus, error) {
+	if m.GetComponentStatusesFunc != nil {
+		return m.GetComponentStatusesFunc(kustomizations)
+	}
+	return nil, nil
+}
 
 // KustomizationExists implements KubernetesManager interface
 func (m *MockKubernetesManager) KustomizationExists(name, namespace string) (bool, error) {
