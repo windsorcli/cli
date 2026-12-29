@@ -25,6 +25,7 @@ type MockKubernetesClient struct {
 	ListResourcesByLabelFunc func(gvr schema.GroupVersionResource, namespace, labelSelector string) (*unstructured.UnstructuredList, error)
 	WatchResourcesFunc       func(ctx context.Context, gvr schema.GroupVersionResource, namespace, resourceVersion string) (watch.Interface, error)
 	ApplyResourceFunc        func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error)
+	CreateResourceFunc       func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	DeleteResourceFunc       func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error
 	ResourceForFunc          func(gvk schema.GroupVersionKind) (schema.GroupVersionResource, error)
 	IsNamespacedFunc         func(gvk schema.GroupVersionKind) (bool, error)
@@ -83,6 +84,14 @@ func (m *MockKubernetesClient) WatchResources(ctx context.Context, gvr schema.Gr
 func (m *MockKubernetesClient) ApplyResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
 	if m.ApplyResourceFunc != nil {
 		return m.ApplyResourceFunc(gvr, obj, opts)
+	}
+	return obj, nil
+}
+
+// CreateResource implements KubernetesClient interface
+func (m *MockKubernetesClient) CreateResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	if m.CreateResourceFunc != nil {
+		return m.CreateResourceFunc(gvr, obj)
 	}
 	return obj, nil
 }
