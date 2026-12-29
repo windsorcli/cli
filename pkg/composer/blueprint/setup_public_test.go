@@ -36,6 +36,55 @@ type fixture struct {
 const blueprintHeader = "kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\n"
 const facetHeader = "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\n"
 
+// sensitiveListSchema marks a property of a list item, a property in a nested list, and a scalar list
+// item as sensitive.
+const sensitiveListSchema = `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  selected:
+    type: integer
+  zones:
+    type: array
+    items:
+      type: string
+  codes:
+    type: array
+    items:
+      type: string
+      sensitive: true
+  users:
+    type: array
+    items:
+      type: object
+      properties:
+        name:
+          type: string
+        password:
+          type: string
+          sensitive: true
+        keys:
+          type: array
+          items:
+            type: object
+            properties:
+              secret:
+                type: string
+                sensitive: true
+`
+
+// sensitiveListValues holds invented values for sensitiveListSchema.
+const sensitiveListValues = `platform: docker
+selected: 0
+zones: [zone-a, zone-b]
+codes: [invented-code]
+users:
+- name: ada
+  password: invented-password
+  keys:
+  - secret: invented-key-a
+  - secret: invented-key-b
+`
+
 // newFixture returns a project in a fresh temporary directory, with the local context selected. Its
 // terraform_output helper defers unless asked to resolve, then reads the fixture's outputs map.
 func newFixture(t *testing.T) *fixture {

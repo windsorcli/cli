@@ -1,0 +1,12 @@
+users:
+  - name: visible-first-user
+    password: invented-first-password
+  - name: visible-second-user
+    password: invented-second-password
+    keys:
+      - id: visible-key
+        secret: invented-key-secret
+recovery_codes:
+  - invented-recovery-code
+registry:
+  password: invented-registry-password

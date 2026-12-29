@@ -69,6 +69,8 @@ properties:
         sensitive: true
 ```
 
+The marker also works on the `items` of a list and on a property inside a list item.
+
 A `substitutions`/`substitute` value that references a `sensitive: true` property is rejected at
 composition time rather than rendered into a plaintext ConfigMap — see the note in the
 [Blueprint reference](blueprint.md). No built-in Windsor schema marks a property sensitive today;
