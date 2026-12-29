@@ -256,6 +256,57 @@ func TestPlanRecord_HasNoSensitiveValue(t *testing.T) {
 	}
 }
 
+func TestPlanRecord_HidesASensitiveOutputInAPlainInput(t *testing.T) {
+	t.Parallel()
+	p := newPlanRecordProject(t)
+	p.replace(t, "terraform/network/outputs.tf", "output \"id\"",
+		"output \"password\" {\n  value     = \"upstream-password\"\n  sensitive = true\n}\n\noutput \"id\"")
+	p.replace(t, "terraform/app/main.tf", "variable \"token\"", "variable \"password\" {\n  type = string\n}\n\nvariable \"token\"")
+	p.replace(t, "terraform/app/main.tf", "network = var.network_id", "network = var.network_id\n    password = var.password")
+	p.replace(t, templateBlueprint, "token: first-token-value",
+		"token: first-token-value\n      password: ${terraform_output(\"network\", \"password\")}")
+	p.run(t, "apply", "terraform", "network")
+	p.run(t, "apply", "terraform", "app")
+	p.replace(t, "terraform/app/main.tf", "network = var.network_id", "extra = \"new\"\n    network = var.network_id")
+
+	p.run(t, "plan", "terraform", "app")
+
+	data, err := os.ReadFile(p.recordPath())
+	if err != nil {
+		t.Fatalf("expected a plan record: %v", err)
+	}
+	if strings.Contains(string(data), "upstream-password") {
+		t.Error("expected no value of a sensitive output in the plan record")
+	}
+	if !strings.Contains(string(data), "input.password") {
+		t.Errorf("expected the record to name input.password as sensitive, got:\n%s", data)
+	}
+	p.run(t, "apply", "terraform", "app")
+}
+
+func TestPlanRecord_ApplyReadsTheOutputsOfANamedComponentAgain(t *testing.T) {
+	t.Parallel()
+	p := newPlanRecordProject(t)
+	p.replace(t, "terraform/network/outputs.tf", "output \"id\"",
+		"output \"size\" {\n  value = terraform_data.network.input\n}\n\noutput \"id\"")
+	p.replace(t, templateBlueprint, "terraform_output(\"network\", \"id\")", "terraform_output(\"network\", \"size\")")
+	p.replace(t, templateBlueprint, "- path: network", "- path: network\n    name: net")
+	p.run(t, "apply", "terraform", "net")
+	p.run(t, "apply", "terraform", "app")
+	p.replace(t, templateBlueprint, "size: small", "size: large")
+	p.run(t, "plan")
+
+	stderr := p.fail(t, "apply")
+
+	if !strings.Contains(stderr, "matches the plan") || !strings.Contains(stderr, "error applying kustomize") {
+		t.Fatalf("expected apply to match the record and stop only at the missing cluster, got: %s", stderr)
+	}
+
+	if state, _ := p.state(t, "app"); !strings.Contains(state, "large") {
+		t.Errorf("expected app to use the new output of network, got:\n%s", state)
+	}
+}
+
 func TestPlanRecord_FailedPlanDeletesTheRecord(t *testing.T) {
 	t.Parallel()
 	p := newPlanRecordProject(t)

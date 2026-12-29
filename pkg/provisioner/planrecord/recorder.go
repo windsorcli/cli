@@ -8,7 +8,7 @@ package planrecord
 import (
 	"encoding/hex"
 	"encoding/json"
-	"net/url"
+	"errors"
 	"slices"
 	"strings"
 
@@ -28,12 +28,14 @@ type Recorder struct {
 }
 
 // componentPlan is what the recorder knows about one component before Build finds its result.
+// failure is the reason that Terraform has no plan. unreadable is the reason that Windsor cannot read the plan.
 type componentPlan struct {
 	references []string
 	unresolved []string
-	planned    bool
+	document   map[string]any
 	changes    []Change
 	failure    error
+	unreadable error
 }
 
 // IncompleteError names the components that have no plan. Cause is the failure of the first one.
@@ -43,31 +45,42 @@ type IncompleteError struct {
 }
 
 // =============================================================================
+// Interfaces
+// =============================================================================
+
+// SecretFinder finds the registered secrets of the cli in a text.
+// HoldsSecret also finds a secret in an escaped or encoded form, which ScrubSecrets does not replace.
+type SecretFinder interface {
+	ScrubSecrets(text string) string
+	HoldsSecret(text string) bool
+}
+
+// =============================================================================
 // Constructor
 // =============================================================================
 
-// NewRecorder returns a recorder with a new salt. scrub replaces each registered secret in a text.
-func NewRecorder(scrub func(string) string) (*Recorder, error) {
+// NewRecorder returns a recorder with a new salt.
+func NewRecorder(secrets SecretFinder) (*Recorder, error) {
 	salt, err := newSalt()
 	if err != nil {
 		return nil, err
 	}
-	return newRecorder(salt, scrub)
+	return newRecorder(salt, secrets)
 }
 
 // NewRecorderFor returns a recorder whose digests are comparable with those of the saved record.
-func NewRecorderFor(saved *Record, scrub func(string) string) (*Recorder, error) {
-	return newRecorder(saved.Salt, scrub)
+func NewRecorderFor(saved *Record, secrets SecretFinder) (*Recorder, error) {
+	return newRecorder(saved.Salt, secrets)
 }
 
 // newRecorder returns a recorder that uses the salt.
-func newRecorder(salt string, scrub func(string) string) (*Recorder, error) {
+func newRecorder(salt string, secrets SecretFinder) (*Recorder, error) {
 	key, err := hex.DecodeString(salt)
 	if err != nil || len(key) != saltSize {
 		return nil, werror.New("The saved plan has an invalid salt.", planAgainAdvice, err)
 	}
 	return &Recorder{
-		digester: &digester{salt: key, scrub: scrub},
+		digester: &digester{salt: key, secrets: secrets},
 		salt:     salt,
 		plans:    make(map[string]*componentPlan),
 	}, nil
@@ -99,31 +112,31 @@ func (r *Recorder) AddReferences(componentID string, references, unresolved []st
 	plan.unresolved = slices.Clone(unresolved)
 }
 
-// AddPlan records the changes in the JSON form of a Terraform plan file.
+// AddPlan records the JSON form of a Terraform plan file.
+// Build makes the digests, so it also leaves out a secret that a later component registers.
 func (r *Recorder) AddPlan(componentID string, document []byte) error {
-	changes, err := r.digester.parsePlan(document)
+	root, err := decodePlan(document)
 	if err != nil {
 		return werror.Wrap(err, "error reading the plan of %s", componentID)
 	}
-	plan := r.plan(componentID)
-	plan.changes = changes
-	plan.planned = true
+	r.plan(componentID).document = root
 	return nil
 }
 
-// AddFailure records that a component could not be planned, so Build returns an IncompleteError.
+// AddFailure records that Terraform could not plan a component.
+// Build then gives the component the result unknown when an output that it reads does not exist.
 func (r *Recorder) AddFailure(componentID string, err error) {
 	r.plan(componentID).failure = err
 }
 
-// IsUnknown reports whether an input of the component needs an output that does not exist.
-func (r *Recorder) IsUnknown(componentID string) bool {
-	plan, ok := r.plans[componentID]
-	return ok && len(plan.unresolved) > 0
+// AddUnreadablePlan records that Windsor could not read the plan of a component.
+// Build then returns an IncompleteError.
+func (r *Recorder) AddUnreadablePlan(componentID string, err error) {
+	r.plan(componentID).unreadable = err
 }
 
 // Build returns the record of the run for the part of the blueprint that the scope includes.
-// It returns an IncompleteError when a component in scope has no plan and is not unknown.
+// It returns an IncompleteError when a component in scope has no readable plan and is not unknown.
 func (r *Recorder) Build(header Header, bp *blueprintv1alpha1.Blueprint) (*Record, error) {
 	header.FormatVersion = FormatVersion
 	record := &Record{Header: header, Salt: r.salt, Sources: r.sources(bp)}
@@ -150,55 +163,70 @@ func (r *Recorder) plan(componentID string) *componentPlan {
 	return r.plans[componentID]
 }
 
+// isPlanned reports whether Terraform planned the component.
+func (p *componentPlan) isPlanned() bool {
+	return p.document != nil && p.failure == nil
+}
+
 // sources returns the reference and the digest of each blueprint source.
 func (r *Recorder) sources(bp *blueprintv1alpha1.Blueprint) []Source {
 	sources := make([]Source, 0, len(bp.Sources))
 	for _, source := range bp.Sources {
-		reference := sourceReference(source)
-		digest := source.Digest
-		if digest == "" {
-			if _, pinned, ok := strings.Cut(reference, "@sha256:"); ok {
-				digest = "sha256:" + pinned
-			}
-		}
-		sources = append(sources, Source{Name: source.Name, Reference: r.digester.scrub(reference), Digest: digest})
+		sources = append(sources, Source{
+			Name: source.Name, Reference: r.digester.name(sourceReference(source)), Digest: sourceDigest(source),
+		})
 	}
 	return sources
+}
+
+// readPlans makes the changes of each component. It returns an IncompleteError when a component has no plan,
+// unless an output that the component reads does not exist.
+func (r *Recorder) readPlans(components []blueprintv1alpha1.TerraformComponent) error {
+	incomplete := &IncompleteError{}
+	for _, component := range components {
+		id := component.GetID()
+		plan := r.plan(id)
+		if plan.unreadable == nil && plan.isPlanned() {
+			changes, err := r.digester.planChanges(plan.document)
+			if err != nil {
+				return werror.Wrap(err, "error reading the plan of %s", id)
+			}
+			plan.changes = changes
+			continue
+		}
+		if plan.unreadable == nil && len(plan.unresolved) > 0 {
+			continue
+		}
+		incomplete.Components = append(incomplete.Components, id)
+		if incomplete.Cause == nil {
+			incomplete.Cause = errors.Join(plan.unreadable, plan.failure)
+		}
+	}
+	if len(incomplete.Components) > 0 {
+		return incomplete
+	}
+	return nil
 }
 
 // components returns the record entry of each Terraform component in scope, in blueprint order.
 func (r *Recorder) components(bp *blueprintv1alpha1.Blueprint, scope Scope) ([]Component, error) {
 	inScope := terraformInScope(bp, scope)
-	incomplete := &IncompleteError{}
-	for _, component := range inScope {
-		plan := r.plan(component.GetID())
-		if (plan.planned && plan.failure == nil) || len(plan.unresolved) > 0 {
-			continue
-		}
-		incomplete.Components = append(incomplete.Components, component.GetID())
-		if incomplete.Cause == nil {
-			incomplete.Cause = plan.failure
-		}
+	if err := r.readPlans(inScope); err != nil {
+		return nil, err
 	}
-	if len(incomplete.Components) > 0 {
-		return nil, incomplete
-	}
-
 	graph := r.upstreamGraph(inScope)
 	components := make([]Component, 0, len(inScope))
 	for _, component := range inScope {
 		id := component.GetID()
 		plan := r.plans[id]
-		entry := Component{ID: id, Source: component.Source, Result: ResultFinal, Changes: []Change{}}
+		source := r.digester.name(withoutCredentials(component.Source))
+		entry := Component{ID: id, Source: source, Result: ResultFinal, Changes: append([]Change{}, plan.changes...)}
 		switch {
-		case len(plan.unresolved) > 0:
+		case !plan.isPlanned():
 			entry.Result = ResultUnknown
 			entry.Unresolved = plan.unresolved
 		case r.upstreamChanges(graph, id, map[string]bool{}):
 			entry.Result = ResultProvisional
-		}
-		if entry.Result != ResultUnknown {
-			entry.Changes = append(entry.Changes, plan.changes...)
 		}
 		components = append(components, entry)
 	}
@@ -227,7 +255,7 @@ func (r *Recorder) upstreamGraph(components []blueprintv1alpha1.TerraformCompone
 	return graph
 }
 
-// upstreamChanges reports whether a direct or transitive upstream has changes or an unresolved input.
+// upstreamChanges reports whether a direct or transitive upstream has changes or has no plan.
 func (r *Recorder) upstreamChanges(graph map[string][]string, id string, seen map[string]bool) bool {
 	seen[id] = true
 	for _, upstream := range graph[id] {
@@ -235,7 +263,7 @@ func (r *Recorder) upstreamChanges(graph map[string][]string, id string, seen ma
 			continue
 		}
 		plan := r.plans[upstream]
-		if len(plan.changes) > 0 || len(plan.unresolved) > 0 || r.upstreamChanges(graph, upstream, seen) {
+		if len(plan.changes) > 0 || !plan.isPlanned() || r.upstreamChanges(graph, upstream, seen) {
 			return true
 		}
 	}
@@ -249,6 +277,7 @@ func (r *Recorder) addKustomizations(record *Record, bp *blueprintv1alpha1.Bluep
 		if !kustomization.IsInstallable() || !record.Scope.IncludesKustomization(kustomization.Name) {
 			continue
 		}
+		kustomization.Source = r.digester.name(withoutCredentials(kustomization.Source))
 		digest, sensitive, err := r.specDigest(kustomization)
 		if err != nil {
 			return werror.Wrap(err, "error reading kustomization %s", kustomization.Name)
@@ -281,23 +310,4 @@ func (r *Recorder) specDigest(spec any) (string, []string, error) {
 	redacted := &redaction{digester: r.digester}
 	digest, err := r.digester.sum(redacted.apply(value, masks{}, ""))
 	return digest, redacted.names, err
-}
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-// sourceReference returns the URL and the ref of a source, without the user information in the URL.
-func sourceReference(source blueprintv1alpha1.Source) string {
-	reference := source.Url
-	if parsed, err := url.Parse(source.Url); err == nil && parsed.User != nil {
-		parsed.User = nil
-		reference = parsed.String()
-	}
-	for _, ref := range []string{source.Ref.Commit, source.Ref.SemVer, source.Ref.Tag, source.Ref.Branch} {
-		if ref != "" {
-			return reference + "?ref=" + ref
-		}
-	}
-	return reference
 }

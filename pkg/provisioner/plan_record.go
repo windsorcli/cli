@@ -1,5 +1,5 @@
 // The plan record methods of the Provisioner connect a plan to the apply run that follows it.
-// It provides RecordPlan, CheckPlanRecord, ClearPlanRecord, and the PlanCheck type.
+// It provides RecordPlan, HasPlanRecord, CheckPlanRecord, ClearPlanRecord, and the PlanCheck type.
 // A plan saves a record of its changes in the scratch directory of the context.
 // An apply run plans again and compares that plan with the record before work starts.
 
@@ -33,10 +33,12 @@ const maxRecordAge = time.Hour
 
 // PlanCheck is the comparison of a saved plan record with the plan of an apply run.
 // Summary is the plan of the apply run, and Age is the time since the saved plan.
+// Unknown names the components that Terraform could not plan, so Windsor did not compare their changes.
 type PlanCheck struct {
 	Summary     *PlanSummary
 	Age         time.Duration
 	Differences []string
+	Unknown     []string
 }
 
 // =============================================================================
@@ -52,7 +54,7 @@ func (i *Provisioner) RecordPlan(
 	if err := i.ClearPlanRecord(); err != nil {
 		return err
 	}
-	recorder, err := planrecord.NewRecorder(i.shell.ScrubSecrets)
+	recorder, err := planrecord.NewRecorder(i.shell)
 	if err != nil {
 		return err
 	}
@@ -60,14 +62,25 @@ func (i *Provisioner) RecordPlan(
 		return err
 	}
 	if err := i.savePlanRecord(recorder, blueprint, scope); err != nil {
-		presenter.Warn(ctx, fmt.Sprintf("Windsor did not save a record of this plan: %v", err))
+		presenter.Warn(ctx, i.shell.ScrubSecrets(fmt.Sprintf("Windsor did not save a record of this plan: %v", err)))
 	}
 	return nil
+}
+
+// HasPlanRecord reports whether a saved record counts for a run with this scope.
+// It returns false when Windsor cannot read the record. CheckPlanRecord gives that error.
+func (i *Provisioner) HasPlanRecord(scope planrecord.Scope, onTerminal bool) bool {
+	saved, err := i.planStore().Load()
+	if err != nil || saved == nil {
+		return false
+	}
+	return i.ignoredRecordReason(saved, scope, i.Shims.Now().Sub(saved.Time), onTerminal) == ""
 }
 
 // CheckPlanRecord plans the scope of an apply run and compares that plan with the saved record.
 // It returns nil, and does not plan, when no saved record counts for the run.
 // On a terminal, a record that is older than one hour does not count.
+// It drops the cached Terraform outputs, so the run that follows reads each output again.
 func (i *Provisioner) CheckPlanRecord(
 	ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, scope planrecord.Scope, onTerminal bool,
 ) (*PlanCheck, error) {
@@ -80,9 +93,12 @@ func (i *Provisioner) CheckPlanRecord(
 		presenter.Message(ctx, "Windsor does not use the saved plan, because "+reason+".")
 		return nil, nil
 	}
-	recorder, err := planrecord.NewRecorderFor(saved, i.shell.ScrubSecrets)
+	recorder, err := planrecord.NewRecorderFor(saved, i.shell)
 	if err != nil {
 		return nil, err
+	}
+	if provider := i.runtime.TerraformProvider; provider != nil {
+		defer provider.ClearOutputs()
 	}
 	check := &PlanCheck{Age: age}
 	if err := presenter.Track(ctx, "plan", "Comparing with the saved plan", func(context.Context) error {
@@ -99,6 +115,11 @@ func (i *Provisioner) CheckPlanRecord(
 			"Correct the error, and run windsor plan again.", err)
 	}
 	check.Differences = planrecord.Compare(saved, current)
+	for _, component := range current.Terraform {
+		if component.Result == planrecord.ResultUnknown {
+			check.Unknown = append(check.Unknown, component.ID)
+		}
+	}
 	return check, nil
 }
 
@@ -153,11 +174,17 @@ func (i *Provisioner) savePlanRecord(
 
 // buildPlanRecord returns the record of a finished plan.
 // The record has no Terraform components when Terraform is off for the context.
+// It registers the secrets of the terraform directory first, so each scope hides the same values.
 func (i *Provisioner) buildPlanRecord(
 	recorder *planrecord.Recorder, blueprint *blueprintv1alpha1.Blueprint, scope planrecord.Scope,
 ) (*planrecord.Record, error) {
 	if blueprint == nil {
 		return nil, werror.Errorf("blueprint not provided")
+	}
+	if provider := i.runtime.TerraformProvider; provider != nil {
+		if err := provider.RegisterScopedSecrets(); err != nil {
+			return nil, err
+		}
 	}
 	if i.TerraformStack == nil && len(blueprint.TerraformComponents) > 0 {
 		withoutTerraform := *blueprint

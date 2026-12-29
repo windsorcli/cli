@@ -44,6 +44,9 @@ type MockShell struct {
 	RegisterSecretFunc                  func(value string)
 	RegisterResolvedSecretFunc          func(value string)
 	ScrubSecretsFunc                    func(value string) string
+	RegisterSensitiveValueFunc          func(value string)
+	HoldsSecretFunc                     func(text string) bool
+	ExecCaptureUnscrubbedWithEnvFunc    func(command string, env map[string]string, args ...string) (string, error)
 }
 
 // =============================================================================
@@ -291,6 +294,30 @@ func (s *MockShell) ScrubSecrets(value string) string {
 		return s.ScrubSecretsFunc(value)
 	}
 	return value
+}
+
+// RegisterSensitiveValue calls the custom RegisterSensitiveValueFunc if provided.
+func (s *MockShell) RegisterSensitiveValue(value string) {
+	if s.RegisterSensitiveValueFunc != nil {
+		s.RegisterSensitiveValueFunc(value)
+	}
+}
+
+// HoldsSecret calls the custom HoldsSecretFunc if provided. Otherwise it reports whether ScrubSecrets changes the text.
+func (s *MockShell) HoldsSecret(text string) bool {
+	if s.HoldsSecretFunc != nil {
+		return s.HoldsSecretFunc(text)
+	}
+	return s.ScrubSecrets(text) != text
+}
+
+// ExecCaptureUnscrubbedWithEnv calls the custom ExecCaptureUnscrubbedWithEnvFunc if provided.
+// Otherwise it calls ExecCaptureWithEnv, so one function can answer both.
+func (s *MockShell) ExecCaptureUnscrubbedWithEnv(command string, env map[string]string, args ...string) (string, error) {
+	if s.ExecCaptureUnscrubbedWithEnvFunc != nil {
+		return s.ExecCaptureUnscrubbedWithEnvFunc(command, env, args...)
+	}
+	return s.ExecCaptureWithEnv(command, env, args...)
 }
 
 // =============================================================================

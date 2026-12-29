@@ -1,6 +1,6 @@
 // The digester makes the salted digests of a plan record.
 // It provides the redaction that keeps sensitive values out of each digest.
-// Terraform marks a value as sensitive in its plan document, and the scrub function finds the values of the cli.
+// Terraform marks a value as sensitive in its plan document, and the secret finder finds the values of the cli.
 // A redacted value adds only the name of its attribute to the digest.
 
 package planrecord
@@ -37,10 +37,10 @@ const (
 // Types
 // =============================================================================
 
-// digester makes digests with one salt. scrub replaces each registered secret in a text.
+// digester makes digests with one salt.
 type digester struct {
-	salt  []byte
-	scrub func(string) string
+	salt    []byte
+	secrets SecretFinder
 }
 
 // masks holds the sensitive marks for one value.
@@ -74,7 +74,7 @@ func (d *digester) sum(value any) (string, error) {
 // isSecret reports whether text holds a registered secret.
 // It also looks inside JSON and base64 text, because a secret has another form there.
 func (d *digester) isSecret(text string, depth int) bool {
-	if strings.Contains(text, scrubbedMarker) || d.scrub(text) != text {
+	if strings.Contains(text, scrubbedMarker) || d.secrets.HoldsSecret(text) {
 		return true
 	}
 	if depth >= maxEncodedDepth {
@@ -88,8 +88,35 @@ func (d *digester) isSecret(text string, depth int) bool {
 	if len(text) < minBase64Length {
 		return false
 	}
-	decoded, err := base64.StdEncoding.DecodeString(text)
-	return err == nil && d.isSecret(string(decoded), depth+1)
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+		if !strings.ContainsRune(text, base64.StdPadding) {
+			encoding = encoding.WithPadding(base64.NoPadding)
+		}
+		if decoded, err := encoding.DecodeString(text); err == nil && d.isSecret(string(decoded), depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// name returns a text that the record holds in plain form, without the registered secrets in it.
+func (d *digester) name(text string) string {
+	scrubbed := d.secrets.ScrubSecrets(text)
+	if d.secrets.HoldsSecret(scrubbed) {
+		return redactedValueLabel
+	}
+	return scrubbed
+}
+
+// address returns the address of a change without registered secrets.
+// It leaves out the instance keys when one holds a secret in an encoded form.
+func (d *digester) address(text string) string {
+	name := d.name(text)
+	if name != redactedValueLabel {
+		return name
+	}
+	resource, _, _ := strings.Cut(text, "[")
+	return d.name(resource) + "[" + redactedValueLabel + "]"
 }
 
 // holdsSecret reports whether a decoded JSON value holds a registered secret in a key or a leaf.
@@ -121,7 +148,10 @@ func (r *redaction) apply(value any, marks masks, path string) any {
 	case map[string]any:
 		result := make(map[string]any, len(typed))
 		for _, key := range sortedKeys(typed) {
-			name := r.digester.scrub(key)
+			name := r.digester.name(key)
+			for _, taken := result[name]; taken; _, taken = result[name] {
+				name += "+"
+			}
 			result[name] = r.apply(typed[key], marks.field(key), joinPath(path, name))
 		}
 		return result
@@ -139,6 +169,29 @@ func (r *redaction) apply(value any, marks masks, path string) any {
 	return value
 }
 
+// replacePaths returns the attribute paths that cause a replacement, without their sensitive parts.
+// A path stops at a value that is sensitive as a whole, because its keys are sensitive too.
+func (r *redaction) replacePaths(value any, marks masks) []any {
+	paths, _ := value.([]any)
+	result := make([]any, 0, len(paths))
+	for _, item := range paths {
+		steps, _ := item.([]any)
+		path := make([]any, 0, len(steps))
+		current := marks
+		for _, step := range steps {
+			next, name := current.step(step)
+			if name == "" || current.whole() {
+				path = append(path, redactedValueLabel)
+				break
+			}
+			path = append(path, r.digester.name(name))
+			current = next
+		}
+		result = append(result, path)
+	}
+	return result
+}
+
 // remove adds the name of one removed attribute and returns the label that takes its place.
 func (r *redaction) remove(path string) string {
 	r.names = append(r.names, path)
@@ -148,6 +201,11 @@ func (r *redaction) remove(path string) string {
 // coverAll reports whether the marks make the whole value sensitive.
 func (m masks) coverAll(value any) bool {
 	return covers(m.exact, value) || slices.ContainsFunc(m.loose, func(mark any) bool { return covers(mark, value) })
+}
+
+// whole reports whether a mark is true for the value itself and not only for a part of it.
+func (m masks) whole() bool {
+	return m.exact == true || slices.Contains(m.loose, any(true))
 }
 
 // field returns the marks of one map entry.
@@ -176,6 +234,20 @@ func (m masks) element(index int) masks {
 		}
 	}
 	return next
+}
+
+// step returns the marks and the name of one step in an attribute path.
+// The name is empty when the step is not a field or an index.
+func (m masks) step(step any) (masks, string) {
+	switch typed := step.(type) {
+	case string:
+		return m.field(typed), typed
+	case json.Number:
+		if index, err := strconv.Atoi(typed.String()); err == nil && index >= 0 {
+			return m.element(index), typed.String()
+		}
+	}
+	return masks{}, ""
 }
 
 // =============================================================================

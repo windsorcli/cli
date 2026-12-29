@@ -112,7 +112,7 @@ func (s *TerraformStack) planResourceChangesJSON(component *blueprintv1alpha1.Te
 		return err
 	}
 
-	compacted, err := compactPlanJSON(showOutput)
+	compacted, err := compactPlanJSON(s.runtime.Shell.ScrubSecrets(showOutput))
 	if err != nil {
 		return werror.Wrap(err, "error parsing terraform plan JSON for %s", component.Path)
 	}

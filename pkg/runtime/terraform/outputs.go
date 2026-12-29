@@ -1,15 +1,15 @@
 // The output functions read the Terraform outputs of a component and cache them.
 // They run terraform output in a scoped context and restore the environment after the run.
 // The terraform_output helper of the evaluator calls them to resolve output expressions.
-// ClearCache removes the cached outputs so that the next read runs Terraform again.
+// ClearCache and ClearOutputs remove the cached outputs, so the next read runs Terraform again.
 
 package terraform
 
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
@@ -93,6 +93,9 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 			if valueMap, ok := value.(map[string]any); ok {
 				if outputValue, exists := valueMap["value"]; exists {
 					result[key] = outputValue
+					if valueMap["sensitive"] == true {
+						ctx.provider.registerSensitiveOutput(outputValue)
+					}
 				}
 			}
 		}
@@ -101,24 +104,31 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 	})
 }
 
-// CacheOutputs proactively fetches and caches all outputs for a component.
-// This is called after terraform apply to warm the cache, so subsequent terraform_output()
-// calls for this component will hit the cache instead of running terraform output again.
+// CacheOutputs reads the outputs of a component and replaces its cached outputs with them.
+// The apply path calls it after each component, so the next component reads the new values.
+// When it reads no outputs, it removes the cached outputs and the next read runs Terraform again.
 func (p *DefaultTerraformProvider) CacheOutputs(componentID string) error {
+	id := p.canonicalID(componentID)
 	outputs, err := p.GetTerraformOutputs(componentID)
-	if err != nil {
-		return err
-	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
-	if p.cache[componentID] == nil {
-		p.cache[componentID] = make(map[string]any)
+	delete(p.cache, id)
+	if err != nil {
+		return err
 	}
-	maps.Copy(p.cache[componentID], outputs)
-
+	if len(outputs) > 0 {
+		p.cache[id] = outputs
+	}
 	return nil
+}
+
+// ClearOutputs removes the cached outputs of all components and keeps the components and the config scope.
+// The next read of an output runs Terraform again.
+func (p *DefaultTerraformProvider) ClearOutputs() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cache = make(map[string]map[string]any)
 }
 
 // ClearCache clears the session cache for all components and the config scope.
@@ -187,49 +197,61 @@ func (p *DefaultTerraformProvider) getOutput(componentID, key string, expression
 // lookupOutput returns one output value from the cache, or reads the outputs of the component into the cache.
 // It returns nil when the component does not have the output.
 func (p *DefaultTerraformProvider) lookupOutput(componentID, key string) (any, error) {
-	if p.hasNoOutputs(componentID) {
+	id := p.canonicalID(componentID)
+	if p.hasNoOutputs(id) {
 		return nil, nil
 	}
 	p.mu.RLock()
-	if cached, exists := p.cache[componentID]; exists {
-		if value, exists := cached[key]; exists {
-			p.mu.RUnlock()
-			return value, nil
-		}
-		p.mu.RUnlock()
-		return nil, nil
-	}
+	cached, exists := p.cache[id]
 	p.mu.RUnlock()
+	if exists {
+		return cached[key], nil
+	}
 
 	outputs, err := p.GetTerraformOutputs(componentID)
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to get terraform outputs for component '%s'", componentID)
 	}
 	if len(outputs) == 0 {
-		p.trackNoOutputs(componentID)
+		p.trackNoOutputs(id)
 		return nil, nil
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if cached, exists := p.cache[id]; exists {
+		return cached[key], nil
+	}
+	p.cache[id] = outputs
+	return outputs[key], nil
+}
 
-	if cached, exists := p.cache[componentID]; exists {
-		if value, exists := cached[key]; exists {
-			return value, nil
+// canonicalID returns the ID of the component that an ID or a path names.
+// It returns the given ID when the blueprint has no such component. The caller must not hold the lock.
+func (p *DefaultTerraformProvider) canonicalID(componentID string) string {
+	if component := p.GetTerraformComponent(componentID); component != nil {
+		return component.GetID()
+	}
+	return componentID
+}
+
+// registerSensitiveOutput makes the shell find each string and number of a sensitive output value.
+// The shell does not scrub them from command output, because a later component can read the value.
+func (p *DefaultTerraformProvider) registerSensitiveOutput(value any) {
+	switch typed := value.(type) {
+	case string:
+		p.shell.RegisterSensitiveValue(typed)
+	case float64:
+		p.shell.RegisterSensitiveValue(strconv.FormatFloat(typed, 'f', -1, 64))
+	case []any:
+		for _, element := range typed {
+			p.registerSensitiveOutput(element)
+		}
+	case map[string]any:
+		for _, element := range typed {
+			p.registerSensitiveOutput(element)
 		}
 	}
-
-	if p.cache[componentID] == nil {
-		p.cache[componentID] = make(map[string]any)
-	}
-
-	maps.Copy(p.cache[componentID], outputs)
-
-	if value, exists := outputs[key]; exists {
-		return value, nil
-	}
-
-	return nil, nil
 }
 
 // prepareTerraformContext sets up the Terraform environment of a component for one run.

@@ -5,7 +5,3 @@ variable "size" {
 resource "terraform_data" "network" {
   input = var.size
 }
-
-output "id" {
-  value = terraform_data.network.id
-}

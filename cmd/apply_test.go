@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,12 +17,14 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/project"
 	"github.com/windsorcli/cli/pkg/provisioner"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -1271,6 +1274,68 @@ func TestApplyCmd_PlanRecord(t *testing.T) {
 		// Then the work runs
 		if err != nil || !applied {
 			t.Errorf("expected the component to apply, got applied=%v and %v", applied, err)
+		}
+	})
+
+	t.Run("PinsTheSourcesOfAComponentOnlyWithARecord", func(t *testing.T) {
+		// Given a run that reports if the blueprint handler pins the source digests
+		mocks, run, record := setup(t)
+		pinned := false
+		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+
+		// When a component is applied with the record and then without it
+		first := run(cliCmd.ApplyTerraformCmd, "cluster")
+		withRecord := pinned
+		second := run(cliCmd.ApplyTerraformCmd, "cluster")
+		withoutRecord := pinned
+
+		// Then only the first run pins the digests
+		if first != nil || second != nil {
+			t.Fatalf("expected no errors, got %v and %v", first, second)
+		}
+		if !withRecord || withoutRecord {
+			t.Errorf("expected true and false, got %v and %v (record %s)", withRecord, withoutRecord, record)
+		}
+	})
+
+	t.Run("WarnsAboutTheComponentsThatItDidNotCompare", func(t *testing.T) {
+		// Given a component that Terraform cannot plan because an output does not exist
+		mocks, _, _ := setup(t)
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Path: "cluster"}}}
+		}
+		var recorder *planrecord.Recorder
+		mocks.TerraformStack.SetPlanRecorderFunc = func(r *planrecord.Recorder) { recorder = r }
+		mocks.TerraformStack.PlanSummaryFunc = func(*blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
+			recorder.AddReferences("cluster", []string{"network"}, []string{"network.id"})
+			recorder.AddFailure("cluster", errors.New("no value for a required variable"))
+			return []terraforminfra.TerraformComponentPlan{{ComponentID: "cluster"}}
+		}
+		events := &eventRecorder{}
+		run := func(source *cobra.Command) error {
+			cmd := makeApplyTestCmd(source)
+			cmd.SetArgs([]string{})
+			ctx := context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, newApplyAllProject(mocks))
+			cmd.SetContext(presenter.NewContext(ctx, events))
+			return cmd.Execute()
+		}
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+
+		// When the blueprint is applied
+		err := run(cliCmd.ApplyCmd)
+
+		// Then a warning names the component
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		text := strings.Join(events.messages(), "\n")
+		if !strings.Contains(text, "did not compare the changes of these components") || !strings.Contains(text, ": cluster.") {
+			t.Errorf("expected a warning about cluster, got %q", text)
 		}
 	})
 

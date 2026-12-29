@@ -3,6 +3,7 @@ package terraform
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ type recordFixture struct {
 func setupRecordFixture(t *testing.T, state string) *recordFixture {
 	t.Helper()
 	mocks := setupWindsorStackMocks(t)
-	recorder, err := planrecord.NewRecorder(func(text string) string { return text })
+	recorder, err := planrecord.NewRecorder(mocks.Shell)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +53,14 @@ func setupRecordFixture(t *testing.T, state string) *recordFixture {
 		return "", nil
 	}
 	return f
+}
+
+// missOutputOf makes a component read an output that does not exist.
+func (f *recordFixture) missOutputOf(componentID string) {
+	f.mocks.Runtime.TerraformProvider = &missingOutputProvider{
+		TerraformProvider: f.mocks.Runtime.TerraformProvider,
+		componentID:       componentID,
+	}
 }
 
 // build returns the Terraform components of the record of all plans that the recorder got.
@@ -113,16 +122,22 @@ func TestTerraformStack_SetPlanRecorder(t *testing.T) {
 		}
 	})
 
-	t.Run("DoesNotPlanAComponentWithAMissingOutput", func(t *testing.T) {
-		// Given a first component whose input needs an output that does not exist
+	t.Run("MarksAComponentUnknownWhenAnOutputIsMissingAndItsPlanFails", func(t *testing.T) {
+		// Given a first component that needs an output that does not exist, and that Terraform cannot plan
 		f := setupRecordFixture(t, emptyState)
-		provider := f.mocks.Runtime.TerraformProvider
-		f.mocks.Runtime.TerraformProvider = &missingOutputProvider{TerraformProvider: provider, componentID: "remote/path"}
+		f.missOutputOf("remote/path")
+		capture := f.mocks.Shell.ExecCaptureWithEnvFunc
+		f.mocks.Shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if args[1] == "plan" && strings.HasSuffix(args[0], filepath.FromSlash("remote/path")) {
+				return "", errors.New("no value for a required variable")
+			}
+			return capture(command, env, args...)
+		}
 
 		// When the stack plans
 		f.stack.PlanSummary(createTestBlueprint())
 
-		// Then the record marks the component as unknown and only the second component has a plan
+		// Then the record marks only the first component as unknown
 		components, err := f.build(t)
 		if err != nil {
 			t.Fatalf("expected a record, got %v", err)
@@ -130,8 +145,97 @@ func TestTerraformStack_SetPlanRecorder(t *testing.T) {
 		if components[0].Result != planrecord.ResultUnknown || components[1].Result == planrecord.ResultUnknown {
 			t.Errorf("unexpected results: %+v", components)
 		}
-		if got := strings.Join(f.captured, " "); got != "plan show" {
-			t.Errorf("expected one plan, got %q", got)
+	})
+
+	t.Run("KeepsTheChangesOfAComponentThatTerraformPlansWithoutAnOutput", func(t *testing.T) {
+		// Given a component that needs an output that does not exist, and that Terraform can plan
+		f := setupRecordFixture(t, someState)
+		f.missOutputOf("remote/path")
+
+		// When the stack plans
+		f.stack.PlanSummary(createTestBlueprint())
+
+		// Then the record has the changes of the component
+		components, err := f.build(t)
+		if err != nil {
+			t.Fatalf("expected a record, got %v", err)
+		}
+		if components[0].Result == planrecord.ResultUnknown || len(components[0].Changes) != 1 {
+			t.Errorf("expected the changes of the component, got %+v", components[0])
+		}
+	})
+
+	t.Run("DeletesThePlanFileOfANewComponent", func(t *testing.T) {
+		// Given components with no state
+		f := setupRecordFixture(t, emptyState)
+		var removed []string
+		f.stack.shims.Remove = func(path string) error {
+			removed = append(removed, filepath.Base(path))
+			return nil
+		}
+
+		// When the stack plans
+		f.stack.PlanSummary(createTestBlueprint())
+
+		// Then the stack deletes one plan file for each component
+		count := 0
+		for _, name := range removed {
+			if name == "terraform.tfplan" {
+				count++
+			}
+		}
+		if count != 2 {
+			t.Errorf("expected two deleted plan files, got %v", removed)
+		}
+	})
+
+	t.Run("ReadsAPlanThatHoldsANumericSecret", func(t *testing.T) {
+		// Given a plan with a number that is also a registered secret
+		f := setupRecordFixture(t, someState)
+		f.mocks.Shell.ExecCaptureUnscrubbedWithEnvFunc = func(_ string, _ map[string]string, _ ...string) (string, error) {
+			return `{"format_version":"1.2","resource_changes":[` +
+				`{"address":"t.a","change":{"actions":["create"],"after":{"pin":12345678}}}]}`, nil
+		}
+		f.mocks.Shell.ScrubSecretsFunc = func(text string) string {
+			return strings.ReplaceAll(text, "12345678", "********")
+		}
+
+		// When the stack plans
+		f.stack.PlanSummary(createTestBlueprint())
+
+		// Then the record names the attribute and leaves out its value
+		components, err := f.build(t)
+		if err != nil {
+			t.Fatalf("expected a record, got %v", err)
+		}
+		if got := components[0].Changes[0].Sensitive; len(got) != 1 || got[0] != "pin" {
+			t.Errorf("expected the sensitive attribute pin, got %v", got)
+		}
+	})
+
+	t.Run("HidesASecretInTheErrorOfAPlan", func(t *testing.T) {
+		// Given a plan that fails with one message that holds a secret and one that does not
+		f := setupRecordFixture(t, someState)
+		capture := f.mocks.Shell.ExecCaptureWithEnvFunc
+		f.mocks.Shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if args[1] != "plan" {
+				return capture(command, env, args...)
+			}
+			return `{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"bad pass\\u0026word"}}` + "\n" +
+				`{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"bad region"}}`, errors.New("exit 1")
+		}
+		f.mocks.Shell.HoldsSecretFunc = func(text string) bool { return strings.Contains(text, "pass&word") }
+
+		// When the stack plans
+		results := f.stack.PlanSummary(createTestBlueprint())
+
+		// Then the error shows only the message without the secret
+		if results[0].Err == nil {
+			t.Fatal("expected an error")
+		}
+		message := results[0].Err.Error()
+		if strings.Contains(message, "pass&word") || !strings.Contains(message, "bad region") {
+			t.Errorf("unexpected error text: %q", message)
 		}
 	})
 
