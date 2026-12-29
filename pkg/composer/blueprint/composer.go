@@ -165,6 +165,10 @@ func (c *BaseBlueprintComposer) Compose(loaders []BlueprintLoader, initLoaderNam
 		return nil, err
 	}
 
+	if err := c.resolveBooleanExpressions(result, userBlueprintPath, configScope); err != nil {
+		return nil, err
+	}
+
 	c.setContextMetadata(result)
 	c.applyCommonSubstitutions(result)
 	if err := c.discoverContextPatches(result); err != nil {
@@ -340,6 +344,69 @@ func pruneEmptyValue(v any) any {
 	default:
 		return v
 	}
+}
+
+// resolveBooleanExpressions evaluates the enabled and destroy expressions that a source or context
+// blueprint.yaml sets on a Terraform component, kustomization, or flux system and its tiers. Facet
+// processing evaluates only facet entries, and an unevaluated expression counts as true. It does nothing without an evaluator.
+func (c *BaseBlueprintComposer) resolveBooleanExpressions(result *blueprintv1alpha1.Blueprint, sourceFilePath string, configScope map[string]any) error {
+	if c.runtime == nil || c.runtime.Evaluator == nil {
+		return nil
+	}
+	resolve := func(value **blueprintv1alpha1.BoolExpression, field, kind, id string) error {
+		resolved, err := resolveBooleanExpression(c.runtime.Evaluator, *value, sourceFilePath, configScope)
+		if err != nil {
+			return werror.Wrap(err, "error evaluating %s for %s '%s'", field, kind, id)
+		}
+		*value = resolved
+		return nil
+	}
+	for i := range result.TerraformComponents {
+		component := &result.TerraformComponents[i]
+		if err := resolve(&component.Enabled, "enabled", "component", component.GetID()); err != nil {
+			return err
+		}
+		if err := resolve(&component.Destroy, "destroy", "component", component.GetID()); err != nil {
+			return err
+		}
+	}
+	for i := range result.Kustomizations {
+		kustomization := &result.Kustomizations[i]
+		if err := resolve(&kustomization.Enabled, "enabled", "kustomization", kustomization.Name); err != nil {
+			return err
+		}
+		if err := resolve(&kustomization.Destroy, "destroy", "kustomization", kustomization.Name); err != nil {
+			return err
+		}
+	}
+	for i := range result.FluxSystems {
+		system := &result.FluxSystems[i]
+		if err := resolve(&system.Enabled, "enabled", "flux system", system.Name); err != nil {
+			return err
+		}
+		if err := resolve(&system.Destroy, "destroy", "flux system", system.Name); err != nil {
+			return err
+		}
+		if system.Install != nil {
+			if err := resolve(&system.Install.Enabled, "enabled", "flux install tier", system.InstallTierName()); err != nil {
+				return err
+			}
+			if err := resolve(&system.Install.Destroy, "destroy", "flux install tier", system.InstallTierName()); err != nil {
+				return err
+			}
+		}
+		for j := range system.Resources {
+			variant := &system.Resources[j]
+			tier := system.ResourcesTierName(variant.Name)
+			if err := resolve(&variant.Enabled, "enabled", "flux resources tier", tier); err != nil {
+				return err
+			}
+			if err := resolve(&variant.Destroy, "destroy", "flux resources tier", tier); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // setContextMetadata sets the blueprint metadata name and description based on the current context.
