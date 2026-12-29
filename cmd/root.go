@@ -292,15 +292,10 @@ func silenceErrorsOnAncestors(cmd *cobra.Command) {
 // Windsor exports the override to its environment, so every subprocess and nested windsor call uses
 // the same context.
 func setupGlobalContext(cmd *cobra.Command) error {
-	ctx := cmd.Root().Context()
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	format, err := logging.ParseFormat(formatFlag)
+	ctx, err := outputContext(cmd)
 	if err != nil {
-		return werror.New(fmt.Sprintf("Unknown output format %q.", formatFlag), "Run the command again with --format text or --format json.", err)
+		return err
 	}
-	ctx = withOutput(ctx, cmd.ErrOrStderr(), format)
 	if noCache {
 		if err := os.Setenv("NO_CACHE", "true"); err != nil {
 			return werror.Wrap(err, "failed to set NO_CACHE environment variable")
@@ -334,6 +329,19 @@ func setupGlobalContext(cmd *cobra.Command) error {
 	debug.Log("debug logging enabled")
 	cmd.SetContext(ctx)
 	return nil
+}
+
+// outputContext returns the root context of cmd with the presenter and the logger for --format.
+func outputContext(cmd *cobra.Command) (context.Context, error) {
+	ctx := cmd.Root().Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	format, err := logging.ParseFormat(formatFlag)
+	if err != nil {
+		return nil, werror.New(fmt.Sprintf("Unknown output format %q.", formatFlag), "Run the command again with --format text or --format json.", err)
+	}
+	return withOutput(ctx, cmd.ErrOrStderr(), format), nil
 }
 
 // withOutput returns ctx with a presenter for format that writes to w, and a logger that routes
