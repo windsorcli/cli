@@ -165,6 +165,10 @@ func (c *BaseBlueprintComposer) Compose(loaders []BlueprintLoader, initLoaderNam
 		return nil, err
 	}
 
+	if err := c.resolveBooleanExpressions(result, userBlueprintPath, configScope); err != nil {
+		return nil, err
+	}
+
 	c.setContextMetadata(result)
 	c.applyCommonSubstitutions(result)
 	if err := c.discoverContextPatches(result); err != nil {
@@ -337,6 +341,42 @@ func pruneEmptyValue(v any) any {
 	default:
 		return v
 	}
+}
+
+// resolveBooleanExpressions evaluates the enabled and destroy expressions that a source or context
+// blueprint.yaml sets on a Terraform component or kustomization. Facet processing evaluates only
+// facet entries, and an unevaluated expression counts as true. It does nothing without an evaluator.
+func (c *BaseBlueprintComposer) resolveBooleanExpressions(result *blueprintv1alpha1.Blueprint, sourceFilePath string, configScope map[string]any) error {
+	if c.runtime == nil || c.runtime.Evaluator == nil {
+		return nil
+	}
+	resolve := func(value **blueprintv1alpha1.BoolExpression, field, kind, id string) error {
+		resolved, err := resolveBooleanExpression(c.runtime.Evaluator, *value, sourceFilePath, configScope)
+		if err != nil {
+			return werror.Wrap(err, "error evaluating %s for %s '%s'", field, kind, id)
+		}
+		*value = resolved
+		return nil
+	}
+	for i := range result.TerraformComponents {
+		component := &result.TerraformComponents[i]
+		if err := resolve(&component.Enabled, "enabled", "component", component.GetID()); err != nil {
+			return err
+		}
+		if err := resolve(&component.Destroy, "destroy", "component", component.GetID()); err != nil {
+			return err
+		}
+	}
+	for i := range result.Kustomizations {
+		kustomization := &result.Kustomizations[i]
+		if err := resolve(&kustomization.Enabled, "enabled", "kustomization", kustomization.Name); err != nil {
+			return err
+		}
+		if err := resolve(&kustomization.Destroy, "destroy", "kustomization", kustomization.Name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // setContextMetadata sets the blueprint metadata name and description based on the current context.

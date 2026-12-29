@@ -111,12 +111,11 @@ func (p *BaseBlueprintProcessor) collectTerraformComponent(
 		}
 		processed.DependsOn = slices.DeleteFunc(evaluated, func(s string) bool { return s == "" })
 	}
-	if processed.Destroy != nil && processed.Destroy.IsExpr {
-		evaluated, err := p.evaluateBooleanExpression(processed.Destroy.Expr, facet.Path, facetScope)
-		if err != nil {
-			return werror.Wrap(err, "error evaluating destroy for component '%s'", processed.GetID())
-		}
-		processed.Destroy = &blueprintv1alpha1.BoolExpression{Value: evaluated, IsExpr: false}
+	if processed.Enabled, err = resolveBooleanExpression(p.evaluator, processed.Enabled, facet.Path, facetScope); err != nil {
+		return werror.Wrap(err, "error evaluating enabled for component '%s'", processed.GetID())
+	}
+	if processed.Destroy, err = resolveBooleanExpression(p.evaluator, processed.Destroy, facet.Path, facetScope); err != nil {
+		return werror.Wrap(err, "error evaluating destroy for component '%s'", processed.GetID())
 	}
 	if processed.Parallelism != nil && processed.Parallelism.IsExpr {
 		evaluated, err := p.evaluateIntegerExpression(processed.Parallelism.Expr, facet.Path, facetScope)
@@ -300,12 +299,11 @@ func (p *BaseBlueprintProcessor) collectKustomization(facet blueprintv1alpha1.Fa
 		}
 		processed.Components = evaluated
 	}
-	if processed.Destroy != nil && processed.Destroy.IsExpr {
-		evaluated, err := p.evaluateBooleanExpression(processed.Destroy.Expr, facet.Path, facetScope)
-		if err != nil {
-			return werror.Wrap(err, "error evaluating destroy for kustomization '%s'", processed.Name)
-		}
-		processed.Destroy = &blueprintv1alpha1.BoolExpression{Value: evaluated, IsExpr: false}
+	if processed.Enabled, err = resolveBooleanExpression(p.evaluator, processed.Enabled, facet.Path, facetScope); err != nil {
+		return werror.Wrap(err, "error evaluating enabled for kustomization '%s'", processed.Name)
+	}
+	if processed.Destroy, err = resolveBooleanExpression(p.evaluator, processed.Destroy, facet.Path, facetScope); err != nil {
+		return werror.Wrap(err, "error evaluating destroy for kustomization '%s'", processed.Name)
 	}
 	if processed.Source == "" {
 		processed.Source = resolveSourceName(sourceName)
