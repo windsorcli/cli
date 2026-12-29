@@ -249,6 +249,48 @@ func TestBundleInspect_IgnoresAKeyThatTheBundleSupplies(t *testing.T) {
 	}
 }
 
+func TestBundleInspect_UsesTheRecordedKeyBehindAProjectOnTheDisk(t *testing.T) {
+	t.Parallel()
+	key, fingerprint := newKeyFile(t)
+	_, another := newKeyFile(t)
+	_, _, out := buildBundle(t, key)
+	above, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(above, "disk")
+	writeProjectFile(t, disk, "windsor.yaml", "version: v1alpha1\n")
+	if err := os.Rename(out, filepath.Join(disk, "site")); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, project := range map[string]string{"global": "", "above": above} {
+		_, home, env := siteEnv(t)
+		env = append(env, "WINDSOR_CONTEXT=local")
+		if project == "" {
+			project = filepath.Join(home, ".config", "windsor")
+		} else {
+			writeProjectFile(t, project, "windsor.yaml", "version: v1alpha1\n")
+			writeProjectFile(t, home, ".config/windsor/.trusted", project+"\n")
+		}
+		record := func(fingerprint string) {
+			writeProjectFile(t, project, "contexts/local/"+airgap.TrustedKeyName, fingerprint+"\n")
+		}
+
+		record(another)
+		_, stderr, err := helpers.RunCLI(disk, []string{"bundle", "inspect", "site"}, env)
+		if err == nil || !strings.Contains(string(stderr), another) || !strings.Contains(string(stderr), "warning: windsor did not use") {
+			t.Errorf("%s: expected a warning and an error with the recorded key, got %v\nstderr: %s", name, err, stderr)
+		}
+
+		record(fingerprint)
+		stdout, stderr, err := helpers.RunCLI(disk, []string{"bundle", "inspect", "site"}, env)
+		if err != nil || !strings.Contains(string(stdout), "the context recorded") {
+			t.Errorf("%s: expected the recorded key in the report, got %v\nstdout: %s\nstderr: %s", name, err, stdout, stderr)
+		}
+	}
+}
+
 func TestBundleAirGap_NamesTheFilesOfAnOlderBuild(t *testing.T) {
 	t.Parallel()
 	key, _ := newKeyFile(t)

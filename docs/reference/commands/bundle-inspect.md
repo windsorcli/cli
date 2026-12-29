@@ -9,7 +9,7 @@ windsor bundle inspect <directory> [flags]
 
 Check the signature of an air-gapped bundle, then the size and SHA-256 digest of every file. The command fails when a file is changed, missing or added, and names the file. It needs no project and no network, and it writes nothing.
 
---trust-key gives the key fingerprint from the trust sheet. Without it, the command uses the key that the context recorded in trusted-bundle-key. It reads that file only when the project directory itself is trusted, and is not inside the bundle. The command fails when another key signed the bundle. When there is no trusted key, compare the fingerprint in the report with the trust sheet.
+--trust-key gives the key fingerprint from the trust sheet. Without it, the command uses the key that the context recorded in trusted-bundle-key. It reads that file only when the project directory itself is trusted, and is not inside the bundle. Otherwise it uses the next project above, or the global context. The command fails when another key signed the bundle. When there is no trusted key, compare the fingerprint in the report with the trust sheet.
 
 The command refuses a bundle with no signature. --allow-unsigned accepts one for this run, but not with --trust-key or in a context with a recorded key. No flag accepts a wrong signature or a changed file.
 

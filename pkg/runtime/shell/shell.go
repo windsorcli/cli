@@ -153,6 +153,31 @@ func (s *DefaultShell) HasProjectRoot() bool {
 	return err == nil
 }
 
+// LeaveProject replaces the project root with the next project above it, or with the global root when there is
+// none. It returns false, and changes nothing, when there is no other root. Like HasProjectRoot, it creates nothing.
+func (s *DefaultShell) LeaveProject() bool {
+	root, err := s.GetProjectRoot()
+	if err != nil || s.global {
+		return false
+	}
+	if parent := filepath.Dir(root); parent != root {
+		if found := s.findProject(parent); found != "" {
+			s.projectRoot = found
+			return true
+		}
+	}
+	homeDir, err := s.shims.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	globalRoot := filepath.Join(homeDir, ".config", "windsor")
+	if _, err := s.shims.Stat(globalRoot); err != nil {
+		return false
+	}
+	s.projectRoot, s.global = globalRoot, true
+	return true
+}
+
 // RenderEnvVars returns the rendered environment variables as a string instead of printing them
 // The export parameter controls whether to use OS-specific export commands or plain KEY=value format
 func (s *DefaultShell) RenderEnvVars(envVars map[string]string, export bool) string {
