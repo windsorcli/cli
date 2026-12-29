@@ -39,6 +39,10 @@ concurrency:
 # action step itself from being flagged as a failure distinct from that.
 # Remove once upstream ships #1021 (SDK exposing its schema so the action
 # can sanitize settings before validation).
+#
+# The jobs also review PRs from windsor-agent[bot], so each step lists it in
+# allowed_bots. A non-empty list turns off the action's default auto permission
+# mode. The pull_request jobs set --permission-mode auto to keep that mode.
 jobs:
   review:
     name: Full Review
@@ -48,7 +52,8 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.action != 'synchronize' &&
-      github.event.pull_request.user.type != 'Bot' &&
+      (github.event.pull_request.user.type != 'Bot' ||
+       github.event.pull_request.user.login == 'windsor-agent[bot]') &&
       !contains(github.event.pull_request.labels.*.name, 'dependencies') &&
       !github.event.pull_request.draft
     permissions:
@@ -101,6 +106,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          allowed_bots: windsor-agent
           prompt: |
             Review this pull request and produce two output files. Do NOT post
             anything to GitHub yourself — a later CI step publishes what you
@@ -222,6 +228,7 @@ jobs:
             edit the PR.
           claude_args: |
             --model claude-sonnet-5-6
+            --permission-mode auto
             --max-turns 80
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Write"
             --disallowedTools WebSearch,WebFetch
@@ -264,7 +271,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          allowed_bots: github-actions
+          allowed_bots: github-actions,windsor-agent
           prompt: |
             Review this pull request and produce two output files. Do NOT post
             anything to GitHub yourself — a later CI step publishes what you
@@ -408,7 +415,8 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.action == 'synchronize' &&
-      github.event.pull_request.user.type != 'Bot' &&
+      (github.event.pull_request.user.type != 'Bot' ||
+       github.event.pull_request.user.login == 'windsor-agent[bot]') &&
       !contains(github.event.pull_request.labels.*.name, 'dependencies') &&
       !github.event.pull_request.draft
     permissions:
@@ -458,6 +466,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: windsor-agent
           prompt: |
             Your only job is to check whether existing review comments on
             this PR have been addressed and resolve the ones that have.
@@ -497,6 +506,7 @@ jobs:
             description. Be fast.
           claude_args: |
             --model claude-sonnet-5-6
+            --permission-mode auto
             --max-turns 80
             --allowedTools Read,Bash(gh:*),Bash(cat:*),Bash(jq:*)
             --disallowedTools WebSearch,WebFetch
