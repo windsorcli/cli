@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
 )
@@ -389,6 +390,80 @@ func TestInspect_HostileManifest(t *testing.T) {
 		// Then it has no code and no long text
 		if strings.ContainsAny(got, "\x1b\a\u202e") || strings.Contains(got, strings.Repeat("x", 300)) {
 			t.Errorf("Expected a safe text, got %q", got)
+		}
+	})
+
+	t.Run("PrintsNoControlCharactersInAnError", func(t *testing.T) {
+		copier, err := airgap.NewCopierTo("registry.example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := "\x1b[2J\x1b[H\u202eKey"
+		encoded, err := json.Marshal(code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := "sha256:" + strings.Repeat("0", 64)
+		for _, text := range []string{
+			`{"versions":{` + string(encoded) + `:1}}`,
+			`{` + string(encoded) + `:` + code + `}`,
+			"\u202e",
+			`{"version":` + string(encoded) + `}`,
+			`{"version":"` + strings.Repeat("x", 5000) + `"}`,
+			`{"version":"v1alpha1","artifacts":[{"kind":"image","reference":"app","digest":` + string(encoded) + `}]}`,
+			`{"version":"v1alpha1","artifacts":[{"kind":"image","reference":` + string(encoded) + `,"digest":"` + hash + `"}]}`,
+			`{"version":"v1alpha1","artifacts":[{"kind":` + string(encoded) + `,"reference":"app","digest":"` + hash + `"}]}`,
+		} {
+			// Given a directory with a manifest that has terminal codes or a long text
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, airgap.ManifestName), text)
+
+			// When inspecting it and copying it
+			_, inspectErr := airgap.Inspect(context.Background(), dir, airgap.InspectOptions{AllowUnsigned: true})
+			_, copyErr := copier.Copy(context.Background(), dir)
+
+			// Then neither error has a code or a long text
+			for _, err := range []error{inspectErr, copyErr} {
+				if err == nil {
+					continue
+				}
+				got := err.Error()
+				if found := werror.Find(err); found != nil {
+					got += found.Remediation
+				}
+				if strings.ContainsAny(got, "\x1b\u202e") || strings.Contains(got, strings.Repeat("x", 300)) {
+					t.Errorf("Expected a safe error for %q, got %q", text[:min(len(text), 80)], got)
+				}
+			}
+			if copyErr == nil {
+				t.Errorf("Expected an error for %q", text[:min(len(text), 80)])
+			}
+		}
+	})
+
+	t.Run("PrintsNoControlCharactersOfAnImageManifest", func(t *testing.T) {
+		copier, err := airgap.NewCopierTo("registry.example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, content := range []string{
+			`{"mediaType":"\u001b[2J"}`, `{"config":{"annotations":{"\u001b[2J":1}}}`, "\x1b[2J",
+			`{"config":{"digest":"\u001b[2J"}}`, `{"config":{"digest":"sha256:\u202e"}}`,
+		} {
+			// Given a bundle with an image manifest that has terminal codes
+			dir, digest := t.TempDir(), strings.TrimPrefix(digestOf([]byte(content)), "sha256:")
+			writeFile(t, filepath.Join(dir, "oci", "blobs", "sha256", digest), content)
+			writeFile(t, filepath.Join(dir, airgap.ManifestName),
+				`{"version":"v1alpha1","artifacts":[{"kind":"image","reference":"docker.io/library/app","digest":"sha256:`+digest+`"}]}`)
+
+			// When copying it
+			_, err := copier.Copy(context.Background(), dir)
+
+			// Then the error has no code
+			expectError(t, err, "failed to copy the image docker.io/library/app")
+			if strings.ContainsAny(err.Error(), "\x1b\u202e") {
+				t.Errorf("Expected a safe error for %q, got %q", content, err)
+			}
 		}
 	})
 

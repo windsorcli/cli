@@ -464,13 +464,30 @@ func foldPath(name string) string {
 
 // printable returns text from a bundle in a form that cannot control a terminal. It cuts a long text.
 func printable(text string) string {
-	runes := []rune(text)
-	if len(runes) > maxPrintedLength {
-		text = string(runes[:maxPrintedLength]) + "..."
-	}
+	text = shortened(text, maxPrintedLength)
 	if text == "" ||
 		strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) || r == unicode.ReplacementChar }) {
 		return strconv.QuoteToASCII(text)
 	}
 	return text
+}
+
+// safeCause returns err with each text in a form that cannot control a terminal. An error of a parser can repeat
+// a text of the bundle.
+func safeCause(err error) error {
+	return werror.MapText(err, func(text string) string {
+		if text == "" {
+			return ""
+		}
+		return printable(text)
+	})
+}
+
+// shortened returns the first limit characters of text, and three dots when text is longer.
+func shortened(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "..."
 }

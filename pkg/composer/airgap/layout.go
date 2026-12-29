@@ -259,7 +259,7 @@ func (l *layout) writeIndex(ctx context.Context) error {
 func parseManifest(data []byte) (manifestContent, error) {
 	var content manifestContent
 	if err := json.Unmarshal(data, &content); err != nil {
-		return content, werror.Wrap(err, "the manifest is not valid JSON")
+		return content, werror.Wrap(safeCause(err), "the manifest is not valid JSON")
 	}
 	if content.MediaType == "" {
 		content.MediaType = types.OCIManifestSchema1
@@ -273,7 +273,7 @@ func parseManifest(data []byte) (manifestContent, error) {
 	case content.MediaType.IsImage() && content.Config != nil:
 		return content, nil
 	}
-	return content, werror.Errorf("the manifest type %s is not supported", content.MediaType)
+	return content, werror.Errorf("the manifest type %s is not supported", printable(string(content.MediaType)))
 }
 
 // blobPath returns the path in the bundle of the blob with digest.

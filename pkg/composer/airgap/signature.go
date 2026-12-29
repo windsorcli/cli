@@ -193,8 +193,9 @@ func checkFingerprint(text string) error {
 }
 
 // signatureError returns the error for a signature that does not prove the source of the bundle.
+// The cause can have text from the bundle.
 func signatureError(message string, cause error) error {
-	return werror.New(message, "Do not use this bundle. Get a new copy from the person who built it.", cause)
+	return werror.New(message, "Do not use this bundle. Get a new copy from the person who built it.", safeCause(cause))
 }
 
 // unsupportedKeyError returns the error for a key type that a bundle cannot have.
