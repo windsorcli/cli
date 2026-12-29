@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "command": "plan",
+  "windsorVersion": "v0.12.0",
+  "context": { "name": "prod", "id": "prod8k2" },
+  "startedAt": "2027-03-02T09:14:05Z",
+  "finishedAt": "2027-03-02T09:14:21Z",
+  "result": "Succeeded",
+  "inputDigest": "sha256:a00333a4cc3c3eee9d1f191c2cbfb6193d473a2aab53ab2d8051dc3860be9428",
+  "planDigest": "sha256:451dc29b6a4275058c0acb3f9f7e9866a5c4fce5ef7cda1455fa551c71a40a48",
+  "sources": [{ "name": "core", "type": "OCI", "url": "oci://ghcr.io/windsorcli/core:v0.10.0", "digest": "sha256:5d0c7a4be1f2936c8d07a5b4c3e2f1908f7e6d5c4b3a29181706f5e4d3c2b1a0" }],
+  "counts": { "create": 2, "change": 1, "delete": 1, "unknown": 0 },
+  "changes": [
+    { "action": "create", "by": "windsor", "group": "", "kind": "ConfigMap", "namespace": "system-gitops", "name": "values-ingress" },
+    { "action": "create", "by": "windsor", "group": "kustomize.toolkit.fluxcd.io", "kind": "Kustomization", "namespace": "system-gitops", "name": "ingress" },
+    { "action": "change", "by": "windsor", "group": "source.toolkit.fluxcd.io", "kind": "OCIRepository", "namespace": "system-gitops", "name": "core" },
+    { "action": "delete", "by": "flux", "group": "", "kind": "PersistentVolumeClaim", "namespace": "system-db", "name": "postgres-1", "kustomization": "system-db" }
+  ],
+  "kustomizations": [
+    { "name": "ingress", "namespace": "system-gitops", "deletes": { "status": "known" } },
+    { "name": "system-db", "namespace": "system-gitops", "deletes": { "status": "known" }, "inventoryDigest": "sha256:366611a7493abc860f3290ba980ccbdb78d4a257e1e14759776925cf666b4b02" }
+  ],
+  "orphans": []
+}

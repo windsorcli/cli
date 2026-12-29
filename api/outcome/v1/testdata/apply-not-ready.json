@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "command": "apply",
+  "windsorVersion": "v0.12.0",
+  "context": { "name": "prod", "id": "prod8k2" },
+  "startedAt": "2027-03-02T09:14:40Z",
+  "finishedAt": "2027-03-02T09:29:52Z",
+  "result": "Failed",
+  "error": {
+    "class": "NotReady",
+    "message": "Kustomization system-db is not ready after 15m0s",
+    "retryable": false,
+    "object": { "group": "kustomize.toolkit.fluxcd.io", "kind": "Kustomization", "namespace": "system-gitops", "name": "system-db" }
+  },
+  "clusterChanged": true,
+  "inputDigest": "sha256:a00333a4cc3c3eee9d1f191c2cbfb6193d473a2aab53ab2d8051dc3860be9428",
+  "planDigest": "sha256:36c0e3ffb9cd31fea1827d234b08cfadcc2825487b68d9253e7fbe865cce1934",
+  "sources": [{ "name": "core", "type": "OCI", "url": "oci://ghcr.io/windsorcli/core:v0.10.0", "digest": "sha256:5d0c7a4be1f2936c8d07a5b4c3e2f1908f7e6d5c4b3a29181706f5e4d3c2b1a0" }],
+  "counts": { "create": 2, "change": 1, "delete": 0, "unknown": 0 },
+  "changes": [
+    { "action": "create", "by": "windsor", "group": "", "kind": "ConfigMap", "namespace": "system-gitops", "name": "values-ingress", "applied": true },
+    { "action": "create", "by": "windsor", "group": "kustomize.toolkit.fluxcd.io", "kind": "Kustomization", "namespace": "system-gitops", "name": "ingress", "applied": true },
+    { "action": "change", "by": "windsor", "group": "source.toolkit.fluxcd.io", "kind": "OCIRepository", "namespace": "system-gitops", "name": "core", "applied": true }
+  ],
+  "kustomizations": [
+    { "name": "ingress", "namespace": "system-gitops", "deletes": { "status": "known" }, "health": { "ready": "True", "reason": "ReconciliationSucceeded" } },
+    {
+      "name": "system-db",
+      "namespace": "system-gitops",
+      "deletes": { "status": "known" },
+      "inventoryDigest": "sha256:366611a7493abc860f3290ba980ccbdb78d4a257e1e14759776925cf666b4b02",
+      "health": { "ready": "False", "reason": "HealthCheckFailed", "message": "timeout waiting for: [Cluster/system-db/postgres status: 'InProgress']" }
+    }
+  ],
+  "orphans": []
+}

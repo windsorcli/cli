@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "context": { "name": "prod", "id": "prod8k2" },
+  "prune": true,
+  "blueprint": {
+    "sources": [{ "name": "core", "url": "oci://ghcr.io/windsorcli/core:v0.10.0", "digest": "sha256:5d0c7a4be1f2936c8d07a5b4c3e2f1908f7e6d5c4b3a29181706f5e4d3c2b1a0" }],
+    "kustomize": [
+      { "name": "ingress", "source": "core", "path": "ingress", "substitutions": { "external_domain": "example.com" } },
+      { "name": "system-db", "source": "core", "path": "database/postgres" }
+    ]
+  }
+}
