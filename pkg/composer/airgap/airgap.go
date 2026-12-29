@@ -416,11 +416,11 @@ func checkDirectory(output string) error {
 	if output == "" || filepath.Clean(output) == "." {
 		return werror.New("an air-gapped bundle needs its own directory", "Set --output to a new directory.", nil)
 	}
+	if _, err := os.Stat(output); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	entries, err := os.ReadDir(output)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
 		return werror.Wrap(err, "failed to read %s", output)
 	}
 	known := []string{"bin", "boot", "context", layoutDir, bomName, ManifestName}
