@@ -203,19 +203,28 @@ func addToArchive(writer *tar.Writer, root string, file File) error {
 
 // checkArchive fails when an archive of root already exists, because old and new parts would mix.
 func checkArchive(root string) error {
+	archives, err := olderArchives(root)
+	if err != nil || len(archives) == 0 {
+		return err
+	}
+	return werror.New(archives[0]+" already exists", "Move or delete the archive, then run the command again.", nil)
+}
+
+// olderArchives returns the name of each archive of root, and of each part of one, that already exists.
+func olderArchives(root string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Dir(root))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return werror.Wrap(err, "failed to look for an archive of %s", root)
+		return nil, werror.Wrap(err, "failed to look for an archive of %s", root)
 	}
+	var archives []string
 	for _, entry := range entries {
 		suffix, ok := strings.CutPrefix(entry.Name(), filepath.Base(root)+".tar")
 		if ok && archiveSuffix.MatchString(suffix) {
-			return werror.New(filepath.Join(filepath.Dir(root), entry.Name())+" already exists",
-				"Move or delete the archive, then run the command again.", nil)
+			archives = append(archives, filepath.Join(filepath.Dir(root), entry.Name()))
 		}
 	}
-	return nil
+	return archives, nil
 }

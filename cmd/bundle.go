@@ -179,6 +179,9 @@ func bundleAirGap(cmd *cobra.Command) error {
 		return err
 	}
 	fmt.Print(summary)
+	for _, warning := range summary.Warnings {
+		fmt.Fprintln(os.Stderr, "warning: "+warning)
+	}
 	for _, note := range result.Notes {
 		fmt.Fprintln(os.Stderr, note)
 	}

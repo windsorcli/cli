@@ -63,7 +63,8 @@ type Options struct {
 }
 
 // Summary describes a finished bundle. Key is the fingerprint of the key that signed it, and Sheet is the name of
-// its trust sheet. Both are empty when the bundle has no signature.
+// its trust sheet. Both are empty when the bundle has no signature. Warnings has a text for the files of an older
+// build that are still next to the bundle.
 type Summary struct {
 	Directory string
 	Digest    string
@@ -72,6 +73,7 @@ type Summary struct {
 	Archives  []string
 	Key       string
 	Sheet     string
+	Warnings  []string
 }
 
 // build holds the parts that one run of Build shares. The recorded map has the artifact of each entry, by key.
@@ -158,6 +160,7 @@ func (b *Builder) Build(ctx context.Context, result *inventory.Result, options O
 		dropErr := run.files.dropCreated(SignatureName, PublicKeyName, ManifestName)
 		return nil, errors.Join(err, dropErr, run.files.restoreReplaced())
 	}
+	summary.Warnings = olderFiles(root, options)
 	if err := run.files.discardReplaced(); err != nil || !options.Archive {
 		return summary, err
 	}
@@ -487,6 +490,25 @@ func checkDirectory(output string) error {
 		}
 	}
 	return nil
+}
+
+// olderFiles returns a warning for each kind of file next to root that a build with options does not write.
+// A person could send such a file with the new bundle. A file that windsor cannot read gives no warning.
+func olderFiles(root string, options Options) []string {
+	var warnings []string
+	if archives, err := olderArchives(root); err == nil && len(archives) > 0 && !options.Archive {
+		name := archives[0]
+		if more := len(archives) - 1; more > 0 {
+			name += fmt.Sprintf(" and %d more", more)
+		}
+		warnings = append(warnings, "this build did not write "+name+". Do not send an older archive with the new bundle.")
+	}
+	sheet := filepath.Join(filepath.Dir(root), trustSheetName)
+	if own, err := isSheetOf(root, sheet); err == nil && own && options.Signer == nil {
+		warnings = append(warnings,
+			"this build did not write "+sheet+", because --key is not set. Do not send an older trust sheet with the new bundle.")
+	}
+	return warnings
 }
 
 // checkOlderBundle fails when the bundle in root has an artifact that entries lack, because its files would stay in
