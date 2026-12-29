@@ -1,6 +1,7 @@
 package airgap_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -401,12 +402,31 @@ func TestCopier_Copy(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(s.options.Output, layer), data, 0600); err != nil {
 			t.Fatal(err)
 		}
+		var received atomic.Bool
+		r.answer = func(request *http.Request) (int, string) {
+			if request.Method != http.MethodPatch {
+				return 0, ""
+			}
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				return http.StatusBadRequest, ""
+			}
+			if bytes.Equal(body, data) {
+				received.Store(true)
+			}
+			request.Body = io.NopCloser(bytes.NewReader(body))
+			return 0, ""
+		}
 
 		// When the copy runs
 		_, err := s.copyTo(context.Background(), "http://"+r.host)
 
-		// Then the error names the file, and the registry has no such image
+		// Then the error names the file, and the registry has no such image and did not receive the whole layer
 		expectError(t, err, layer, "damaged")
+		r.restart(t)
+		if received.Load() {
+			t.Errorf("Expected the registry not to receive all of %s", layer)
+		}
 		if got := r.digest(t, "library/nginx:1.0.0"); got != "" {
 			t.Errorf("Expected no image in the registry, got %s", got)
 		}
