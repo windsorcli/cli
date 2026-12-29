@@ -24,8 +24,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMENTED_AT: ${{ github.event.comment.created_at }}
+          COMMENTER: ${{ github.event.comment.user.login }}
         run: |
           PR_JSON=$(gh api repos/${{ github.repository }}/pulls/${{ github.event.issue.number }})
+          HEAD_REPO=$(echo "$PR_JSON" | jq -r .head.repo.full_name)
+          # The on-demand review holds the API key, so the agent bot cannot
+          # request it for code from a fork.
+          if [ "$COMMENTER" = "windsor-agent[bot]" ] && [ "$HEAD_REPO" != "${{ github.repository }}" ]; then
+            echo "::error::windsor-agent[bot] cannot request a review of a fork pull request. A maintainer can comment /review."
+            exit 1
+          fi
           HEAD_SHA=$(echo "$PR_JSON" | jq -r .head.sha)
           BASE_REF=$(echo "$PR_JSON" | jq -r .base.ref)
           PUSHED_AT=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$HEAD_SHA&event=pull_request" \
