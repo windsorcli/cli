@@ -566,3 +566,66 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 		}
 	})
 }
+
+func TestShell_CheckTrustedRoot(t *testing.T) {
+	t.Run("AcceptsOnlyADirectoryInTheTrustedFile", func(t *testing.T) {
+		for root, want := range map[string]bool{
+			"/trusted/project": true, "/trusted/other": true, "/trusted/project/nested": false, "/trusted": false,
+			"/trusted/project-2": false,
+		} {
+			// Given a trusted file with two directories, and a project
+			mocks := setupShellMocks(t)
+			subject := shell.NewDefaultShell()
+			subject.SetShims(mocks.Shims)
+			mocks.Shims.Getwd = func() (string, error) { return filepath.FromSlash(root), nil }
+			mocks.Shims.UserHomeDir = func() (string, error) { return "/home/test", nil }
+			mocks.Shims.ReadFile = func(string) ([]byte, error) {
+				return []byte(filepath.FromSlash("/trusted/project/") + "\n\n " + filepath.FromSlash("/trusted/other") + "\n"), nil
+			}
+
+			// When checking the project root
+			err := subject.CheckTrustedRoot()
+
+			// Then only an equal directory is trusted
+			if (err == nil) != want {
+				t.Errorf("Expected trust %v for %s, got %v", want, root, err)
+			}
+		}
+	})
+
+	t.Run("FailsWhenItCannotReadTheTrustedFile", func(t *testing.T) {
+		for _, readErr := range []error{os.ErrNotExist, os.ErrPermission} {
+			// Given a trusted file that windsor cannot read
+			mocks := setupShellMocks(t)
+			subject := shell.NewDefaultShell()
+			subject.SetShims(mocks.Shims)
+			mocks.Shims.ReadFile = func(string) ([]byte, error) { return nil, readErr }
+
+			// When checking the project root
+			err := subject.CheckTrustedRoot()
+
+			// Then the project is not trusted
+			if err == nil {
+				t.Errorf("Expected an error for %v", readErr)
+			}
+		}
+	})
+
+	t.Run("AcceptsGlobalMode", func(t *testing.T) {
+		// Given a shell in global mode
+		mocks := setupShellMocks(t)
+		subject := shell.NewDefaultShell()
+		subject.SetShims(mocks.Shims)
+		mocks.Shims.Getwd = func() (string, error) { return "/some/random/dir", nil }
+		mocks.Shims.Stat = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+		mocks.Shims.UserHomeDir = func() (string, error) { return "/home/test", nil }
+
+		// When checking the project root
+		err := subject.CheckTrustedRoot()
+
+		// Then the global directory is trusted
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+	})
+}

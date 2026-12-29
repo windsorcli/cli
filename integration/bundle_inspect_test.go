@@ -212,8 +212,34 @@ func TestBundleInspect_UsesTheKeyOfATrustedContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bundle inspect in a project that is not trusted: %v\nstderr: %s", err, stderr)
 	}
-	if !strings.Contains(string(stderr), "did not look for a trusted key") ||
+	if !strings.Contains(string(stderr), "did not use a trusted key") ||
 		!strings.Contains(string(stdout), "did not compare this key") {
 		t.Errorf("expected a warning and no trusted key\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+}
+
+func TestBundleInspect_IgnoresAKeyThatTheBundleSupplies(t *testing.T) {
+	t.Parallel()
+	key, _ := newKeyFile(t)
+	_, supplied := newKeyFile(t)
+	_, _, out := buildBundle(t, key)
+	writeProjectFile(t, out, "windsor.yaml", "version: v1alpha1\n")
+	writeProjectFile(t, out, "contexts/local/"+airgap.TrustedKeyName, supplied+"\n")
+	root, err := filepath.EvalSymlinks(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, trusted := range []string{filepath.Dir(root), root} {
+		_, home, env := siteEnv(t)
+		writeProjectFile(t, home, ".config/windsor/.trusted", trusted+"\n")
+
+		_, stderr, err := helpers.RunCLI(root, []string{"bundle", "inspect", "."}, append(env, "WINDSOR_CONTEXT=local"))
+
+		if err == nil || !strings.Contains(string(stderr), "windsor.yaml is not in bundle.json") {
+			t.Errorf("expected an error about the added files, got %v\nstderr: %s", err, stderr)
+		}
+		if strings.Contains(string(stderr), supplied) || !strings.Contains(string(stderr), "warning: windsor did not use") {
+			t.Errorf("expected a warning and no use of the key in the bundle with %s trusted:\n%s", trusted, stderr)
+		}
 	}
 }
