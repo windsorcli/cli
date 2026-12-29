@@ -682,6 +682,9 @@ func (p *BaseBlueprintProcessor) collectFluxSystem(facet blueprintv1alpha1.Facet
 		}
 		installCopy := *system.Install.DeepCopy()
 		installCopy.Components = comps
+		if err := p.evalFluxTierBooleans(&installCopy, facet.Path, facetScope); err != nil {
+			return werror.Wrap(err, "error evaluating install for system '%s'", system.Name)
+		}
 		if err := p.evalKustomizationSubstitutions(&installCopy, facet.Path, "flux."+system.Name+".install.substitutions.", facetScope); err != nil {
 			return werror.Wrap(err, "error evaluating install substitutions for system '%s'", system.Name)
 		}
@@ -722,6 +725,9 @@ func (p *BaseBlueprintProcessor) collectFluxSystem(facet blueprintv1alpha1.Facet
 		}
 		evalV.Components = comps
 		evalV.When = ""
+		if err := p.evalFluxTierBooleans(&evalV.Kustomization, facet.Path, facetScope); err != nil {
+			return werror.Wrap(err, "error evaluating resources for system '%s'", system.Name)
+		}
 
 		extraDeps, err := p.evalDropEmpty(v.DependsOn, facet.Path, facetScope)
 		if err != nil {
@@ -767,6 +773,22 @@ func (p *BaseBlueprintProcessor) collectFluxSystem(facet blueprintv1alpha1.Facet
 		return err
 	}
 	settleEntryTrace(p, entryKey, previous, &system, fluxSystemByName[system.Name])
+	return nil
+}
+
+// evalFluxTierBooleans evaluates the enabled and destroy expressions of one flux tier in place. An
+// unevaluated expression counts as true, so a false one would otherwise install the tier.
+func (p *BaseBlueprintProcessor) evalFluxTierBooleans(tier *blueprintv1alpha1.Kustomization, facetPath string, scope map[string]any) error {
+	for _, value := range []**blueprintv1alpha1.BoolExpression{&tier.Enabled, &tier.Destroy} {
+		if *value == nil || !(*value).IsExpr {
+			continue
+		}
+		evaluated, err := p.evaluateBooleanExpression((*value).Expr, facetPath, scope)
+		if err != nil {
+			return err
+		}
+		*value = &blueprintv1alpha1.BoolExpression{Value: evaluated}
+	}
 	return nil
 }
 
