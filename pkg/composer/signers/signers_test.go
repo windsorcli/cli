@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/signers"
 	"github.com/windsorcli/cli/pkg/composer/signers/signertest"
 )
@@ -21,6 +22,9 @@ import (
 const (
 	identityEntry = "{prefix: example.com/a/, identity: ci@example.com, issuer: https://issuer.example.com}"
 	unsignedEntry = "{prefix: example.com/a/, signed: false}"
+
+	localRemedy   = "Correct contexts/_template/signers.yaml."
+	sourcesRemedy = "Use versions of the two source blueprints that expect the same signer for the image."
 )
 
 // readLists writes a list of entries for each blueprint and reads all lists. The first is the local blueprint.
@@ -71,6 +75,14 @@ func expectError(t *testing.T, err error, texts ...string) {
 		if !strings.Contains(err.Error(), text) {
 			t.Errorf("Expected the error to contain %q, got %q", text, err.Error())
 		}
+	}
+}
+
+// expectRemedy fails the test when the remediation of err is not want.
+func expectRemedy(t *testing.T, err error, want string) {
+	t.Helper()
+	if found := werror.Find(err); found == nil || found.Remediation != want {
+		t.Errorf("Expected the remediation %q, got %+v", want, found)
 	}
 }
 
@@ -289,17 +301,28 @@ func TestLists_Find(t *testing.T) {
 				continue
 			}
 			expectError(t, err, "example.com/a/app", `"site"`, `"base"`)
+			expectRemedy(t, err, "Make the two entries equal, or remove the entry from the local signers.yaml.")
 		}
 	})
 
 	t.Run("RejectsDifferentSignersOfTwoSources", func(t *testing.T) {
-		// Given two sources that differ, and no local entry
-		lists := mustRead(t, []string{"{prefix: example.com/z/, signed: false}"},
-			[]string{identityEntry}, []string{unsignedEntry})
+		// Given two sources that differ, and a local list with no entry or with the entry of one source
+		for name, entry := range map[string]string{
+			"no local entry":        "{prefix: example.com/z/, signed: false}",
+			"entry of one source":   identityEntry,
+			"entry of other source": unsignedEntry,
+		} {
+			t.Run(name, func(t *testing.T) {
+				lists := mustRead(t, []string{entry}, []string{identityEntry}, []string{unsignedEntry})
 
-		// When windsor finds the rule, then the message names both sources
-		_, err := lists.Find("example.com/a/app")
-		expectError(t, err, `"base"`, `"other"`)
+				// When windsor finds the rule
+				_, err := lists.Find("example.com/a/app")
+
+				// Then the message names both sources, and the hint does not blame the local list
+				expectError(t, err, `"base"`, `"other"`)
+				expectRemedy(t, err, sourcesRemedy)
+			})
+		}
 	})
 }
 
@@ -331,6 +354,23 @@ func TestLists_Check(t *testing.T) {
 
 		// Then the message names each of them
 		expectError(t, err, "example.com/b/app: no prefix", "example.com/unused/: no image", `"base" expects signer`)
+		expectRemedy(t, err, localRemedy)
+	})
+
+	t.Run("GivesTheHintForTwoSourcesThatDiffer", func(t *testing.T) {
+		// Given two sources that differ for one image, and a local entry for another image
+		lists := mustRead(t, []string{"{prefix: example.com/z/, signed: false}"},
+			[]string{identityEntry}, []string{unsignedEntry})
+		images := []signers.Image{{Repository: "example.com/a/app", Local: true}, {Repository: "example.com/z/app"}}
+
+		// When no other check fails, then the hint is only about the sources
+		_, err := lists.Check(images)
+		expectError(t, err, `"base"`, `"other"`)
+		expectRemedy(t, err, sourcesRemedy)
+
+		// When a local image also has no entry, then the hint is about the local list and the sources
+		_, err = lists.Check(append(images, signers.Image{Repository: "example.com/b/app", Local: true}))
+		expectRemedy(t, err, localRemedy+" "+sourcesRemedy)
 	})
 
 	t.Run("NeedsAnEntryPerLocalImageWithNoList", func(t *testing.T) {

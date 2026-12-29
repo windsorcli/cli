@@ -41,6 +41,9 @@ const FingerprintPrefix = "SHA256:"
 // dockerHub is the registry host that image references use for Docker Hub.
 const dockerHub = "docker.io"
 
+// sourcesRemedy is the hint for two sources that differ, because no local entry can override a source.
+const sourcesRemedy = "Use versions of the two source blueprints that expect the same signer for the image."
+
 // repositoryPattern matches a registry host with a repository path. The path can be empty or end with a slash.
 var repositoryPattern = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)*/?$`)
 
@@ -126,27 +129,32 @@ func Read(files []File) (Lists, error) {
 // =============================================================================
 
 // Find returns the rule for the image repository, or nil when no list has one.
-// It fails when two lists expect different signers for the image.
+// It fails when two lists expect different signers for the image. It reports two sources that differ first,
+// because a change of the local list cannot correct them.
 func (l Lists) Find(repository string) (*Rule, error) {
 	normalized := normalize(repository)
-	var found *Rule
-	for _, one := range l {
+	var local, source *Rule
+	for i, one := range l {
 		rule := one.find(normalized)
-		if rule == nil {
+		switch {
+		case rule == nil:
 			continue
-		}
-		if found == nil {
-			found = rule
-			continue
-		}
-		if found.expects != rule.expects {
-			return nil, werror.New(
-				fmt.Sprintf("the signer lists differ for image %s: blueprint %q expects %s, and blueprint %q expects %s",
-					repository, found.Blueprint, found, rule.Blueprint, rule),
-				"Make the two entries equal, or remove the entry from the local "+FileName+".", nil)
+		case i == 0:
+			local = rule
+		case source == nil:
+			source = rule
+		case source.expects != rule.expects:
+			return nil, conflict(repository, source, rule, sourcesRemedy)
 		}
 	}
-	return found, nil
+	if local == nil {
+		return source, nil
+	}
+	if source != nil && local.expects != source.expects {
+		return nil, conflict(repository, local, source,
+			"Make the two entries equal, or remove the entry from the local "+FileName+".")
+	}
+	return local, nil
 }
 
 // Check compares the lists with the images of the inventory. It fails for a local image that no list has, and for
@@ -156,7 +164,7 @@ func (l Lists) Check(images []Image) (int, error) {
 	if len(images) == 0 {
 		return 0, werror.New("the inventory has no images", "Add artifact tags to the image references.", nil)
 	}
-	covered := 0
+	covered, sourceConflicts := 0, 0
 	used := make(map[*Rule]bool)
 	var failed []error
 	for _, image := range images {
@@ -166,6 +174,9 @@ func (l Lists) Check(images []Image) (int, error) {
 		rule, err := l.Find(image.Repository)
 		if err != nil {
 			failed = append(failed, err)
+			if found := werror.Find(err); found != nil && found.Remediation == sourcesRemedy {
+				sourceConflicts++
+			}
 			continue
 		}
 		if rule != nil {
@@ -184,8 +195,13 @@ func (l Lists) Check(images []Image) (int, error) {
 		}
 	}
 	if len(failed) > 0 {
-		return covered, werror.New("the signer lists do not match the images:"+indented(failed),
-			"Correct contexts/_template/"+FileName+".", nil)
+		remedy := "Correct contexts/_template/" + FileName + "."
+		if sourceConflicts == len(failed) {
+			remedy = sourcesRemedy
+		} else if sourceConflicts > 0 {
+			remedy += " " + sourcesRemedy
+		}
+		return covered, werror.New("the signer lists do not match the images:"+indented(failed), remedy, nil)
 	}
 	return covered, nil
 }
@@ -336,6 +352,13 @@ func Fingerprint(key crypto.PublicKey) string {
 // FingerprintOf returns the fingerprint of the public key with sum, the SHA-256 digest of its DER form.
 func FingerprintOf(sum [sha256.Size]byte) string {
 	return FingerprintPrefix + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// conflict returns the error for two rules that expect different signers for the image repository.
+func conflict(repository string, first, second *Rule, remedy string) error {
+	return werror.New(
+		fmt.Sprintf("the signer lists differ for image %s: blueprint %q expects %s, and blueprint %q expects %s",
+			repository, first.Blueprint, first, second.Blueprint, second), remedy, nil)
 }
 
 // indented returns the text of each error on its own indented lines. It goes in the message of an error,
