@@ -10,11 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+    # The agent bot can quote /review in other text, so only an exact comment
+    # from it counts.
     if: >-
       github.event.issue.pull_request &&
-      contains(github.event.comment.body, '/review') &&
-      (contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) ||
-       github.event.comment.user.login == 'windsor-agent[bot]')
+      ((contains(github.event.comment.body, '/review') &&
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) ||
+       (github.event.comment.body == '/review' &&
+        github.event.comment.user.login == 'windsor-agent[bot]'))
     steps:
       # Dispatches only a head commit pushed before the /review comment.
       - name: Dispatch review workflow with pinned SHA
