@@ -310,6 +310,78 @@ func TestShell_HasProjectRoot(t *testing.T) {
 	})
 }
 
+func TestShell_LeaveProject(t *testing.T) {
+	inner, outer := filepath.Join("/test", "current"), filepath.Join("/test")
+	global := filepath.Join("/home/user", ".config", "windsor")
+	cases := []struct {
+		name   string
+		exists []string
+		want   []string
+	}{
+		{"FindsTheNextProjectAndThenTheGlobalRoot", []string{
+			filepath.Join(inner, "windsor.yaml"), filepath.Join(outer, "windsor.yml"), global,
+		}, []string{outer, global}},
+		{"FindsNoOtherRoot", []string{filepath.Join(inner, "windsor.yaml")}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a shell in a project, on a file system with only some paths
+			mocks := setupShellMocks(t)
+			subject := shell.NewDefaultShell()
+			subject.SetShims(mocks.Shims)
+			mocks.Shims.Getwd = func() (string, error) { return inner, nil }
+			mocks.Shims.UserHomeDir = func() (string, error) { return "/home/user", nil }
+			mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
+				if slices.Contains(tc.exists, name) {
+					return nil, nil
+				}
+				return nil, os.ErrNotExist
+			}
+			mocks.Shims.MkdirAll = func(name string, _ os.FileMode) error {
+				t.Errorf("Expected no new directory, got %s", name)
+				return nil
+			}
+
+			// When leaving each project
+			var roots []string
+			for subject.LeaveProject() {
+				root, err := subject.GetProjectRoot()
+				if err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+				roots = append(roots, root)
+			}
+
+			// Then the shell has each other root once, and only the global root sets global mode
+			if !slices.Equal(roots, tc.want) {
+				t.Errorf("Expected %v, got %v", tc.want, roots)
+			}
+			if subject.IsGlobal() != (len(tc.want) > 0) {
+				t.Errorf("Expected global mode %v, got %v", len(tc.want) > 0, subject.IsGlobal())
+			}
+		})
+	}
+
+	t.Run("FindsNothingWithNoHomeDirectory", func(t *testing.T) {
+		// Given a shell with a project root and no home directory
+		mocks := setupShellMocks(t)
+		subject := shell.NewDefaultShell()
+		subject.SetShims(mocks.Shims)
+		subject.SetProjectRoot(inner)
+		mocks.Shims.Stat = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+		mocks.Shims.UserHomeDir = func() (string, error) { return "", os.ErrNotExist }
+
+		// When leaving the project
+		got := subject.LeaveProject()
+
+		// Then the shell keeps its root
+		root, err := subject.GetProjectRoot()
+		if got || err != nil || root != inner {
+			t.Errorf("Expected false and %s, got %v and %s, %v", inner, got, root, err)
+		}
+	})
+}
+
 func TestShell_GetProjectRoot(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
