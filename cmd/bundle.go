@@ -35,6 +35,8 @@ The BOM has the license that each image and chart declares in its annotations or
 
 With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only the files that are missing or damaged. When an image, a chart or a blueprint has a new version, set --output to a new directory.
 
+With --air-gap, the images are for the CPU architecture of the cluster. The command reads the architecture from the platform and the nodes of the context, and prints it with the reason. An image for one architecture has a different digest from the original multi-platform image. The command writes the new digests to the blueprints in the bundle. With --arch all, the bundle has every platform of each image, and all digests stay the same. An image that a chart or a file of the project names by digest also keeps every platform.
+
 With --air-gap, the command stops when values.yaml has a sensitive value in plain text, or when a context file has a URL with a password. It cannot find other secrets in blueprint.yaml, so do not write a secret there.`,
 	Example: `# Bundle using metadata.yaml for name/version, into the current directory
 windsor bundle
@@ -53,6 +55,9 @@ windsor bundle --air-gap -o ./bundle
 
 # The same bundle as one archive in parts that fit on a FAT32 disk
 windsor bundle --air-gap -o ./bundle --archive --split 4GB
+
+# Images for every architecture, for a cluster with amd64 and arm64 nodes
+windsor bundle --air-gap -o ./bundle --arch all
 
 # Air-gapped bundle from a development build of windsor
 windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
@@ -110,7 +115,7 @@ windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
 func checkBundleFlags(cmd *cobra.Command) error {
 	flags := cmd.Flags()
 	if airGap, _ := flags.GetBool("air-gap"); !airGap {
-		for _, name := range []string{"archive", "split", "bin"} {
+		for _, name := range []string{"archive", "split", "bin", "arch"} {
 			if flags.Changed(name) {
 				return werror.New("--"+name+" needs --air-gap", "Add --air-gap, or remove --"+name+".", nil)
 			}
@@ -132,6 +137,7 @@ func bundleAirGap(cmd *cobra.Command) error {
 	var options airgap.Options
 	options.Output, _ = cmd.Flags().GetString("output")
 	options.Binaries, _ = cmd.Flags().GetString("bin")
+	options.Arch, _ = cmd.Flags().GetString("arch")
 	options.Archive, _ = cmd.Flags().GetBool("archive")
 	if split, _ := cmd.Flags().GetString("split"); split != "" {
 		size, err := airgap.ParseSize(split)
@@ -152,6 +158,11 @@ func bundleAirGap(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	architecture, err := builder.Architecture(options)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Cluster images: %s\n", architecture)
 	defer presenter.GuardInterrupts()()
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -177,6 +188,7 @@ func init() {
 	bundleCmd.Flags().StringP("output", "o", ".", "Output path for the archive. May be a file or a directory. With --air-gap, a new directory.")
 	bundleCmd.Flags().StringP("tag", "t", "", "Tag in 'name:version' form. Required when metadata.yaml lacks name or version.")
 	bundleCmd.Flags().Bool("air-gap", false, "Write everything that an air-gapped site needs for the current context.")
+	bundleCmd.Flags().String("arch", "", "CPU architecture of the cluster images: amd64, arm64 or all. The default comes from the platform and the nodes of the context.")
 	bundleCmd.Flags().Bool("archive", false, "Also write the air-gapped bundle to <output>.tar.")
 	bundleCmd.Flags().String("split", "", "Cut the archive into parts of this size, such as 4GB or 700MB.")
 	bundleCmd.Flags().String("bin", "", "Directory with the windsor binaries for the bundle, such as linux_amd64/windsor. A development build needs it.")

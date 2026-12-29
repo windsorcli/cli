@@ -1,6 +1,7 @@
 package airgap
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -46,21 +48,23 @@ const bomName = "bom.cdx.json"
 // =============================================================================
 
 // Builder writes bundles for the context of its runtime. Version is the version of windsor,
-// ReleaseURL is the address of its releases, and Now returns the build date.
+// ReleaseURL is the address of its releases, Now returns the build date, and HostArch is the CPU of this machine.
 type Builder struct {
 	Version    string
 	ReleaseURL string
 	Now        func() time.Time
+	HostArch   string
 	runtime    *runtime.Runtime
 }
 
 // Options sets where and how Build writes a bundle. Split is the largest size of one archive part in bytes,
-// and zero writes one archive file.
+// and zero writes one archive file. Arch is amd64, arm64 or AllArchitectures, and empty uses the default.
 type Options struct {
 	Output   string
 	Binaries string
 	Archive  bool
 	Split    int64
+	Arch     string
 }
 
 // Summary describes a finished bundle.
@@ -78,8 +82,18 @@ type build struct {
 	remote   *remoteSource
 	layout   *layout
 	charts   *inventory.RegistryDigests
+	swap     *digestSwap
 	mu       sync.Mutex
 	recorded map[string]Artifact
+}
+
+// pass holds the state of addArtifacts. Its entries have the digests to copy, and artifacts has the results.
+type pass struct {
+	build     *build
+	entries   []inventory.Entry
+	names     []string
+	artifacts []Artifact
+	done      atomic.Int64
 }
 
 // =============================================================================
@@ -88,7 +102,9 @@ type build struct {
 
 // NewBuilder returns a Builder for the context of rt that uses the running version of windsor.
 func NewBuilder(rt *runtime.Runtime) *Builder {
-	return &Builder{Version: constants.Version, ReleaseURL: DefaultReleaseURL, Now: time.Now, runtime: rt}
+	return &Builder{
+		Version: constants.Version, ReleaseURL: DefaultReleaseURL, Now: time.Now, HostArch: goruntime.GOARCH, runtime: rt,
+	}
 }
 
 // =============================================================================
@@ -101,7 +117,7 @@ func (b *Builder) Check(options Options) error {
 		return werror.New("a context with the OpenTofu driver cannot make an air-gapped bundle",
 			"Set terraform.driver to terraform.", nil)
 	}
-	if _, err := b.architecture(); err != nil {
+	if _, err := b.Architecture(options); err != nil {
 		return err
 	}
 	if err := b.checkBinaries(options.Binaries); err != nil {
@@ -138,13 +154,16 @@ func (b *Builder) Build(ctx context.Context, result *inventory.Result, options O
 	if err := checkOlderBundle(root, result.Inventory.Artifacts); err != nil {
 		return nil, err
 	}
-	run, err := b.start(root)
+	run, err := b.start(root, options)
 	if err != nil {
 		return nil, err
 	}
 	summary, err := b.write(ctx, run, result, options)
 	if err != nil {
-		return nil, errors.Join(err, run.files.restoreReplaced())
+		if restoreErr := run.files.restoreReplaced(); restoreErr != nil {
+			return nil, errors.Join(err, restoreErr)
+		}
+		return nil, err
 	}
 	if err := run.files.discardReplaced(); err != nil || !options.Archive {
 		return summary, err
@@ -173,7 +192,10 @@ func (r *build) License(entry inventory.Entry) (string, error) {
 	if !ok {
 		return "", werror.Errorf("the bundle does not have this artifact")
 	}
-	documents := make([][]byte, 0, 1+2*len(added.Manifests))
+	documents := make([][]byte, 0, 2+2*len(added.Manifests))
+	if index, ok := r.layout.indexes[added.OriginalDigest]; ok {
+		documents = append(documents, index)
+	}
 	for _, digest := range slices.Compact(append([]string{added.Digest}, added.Manifests...)) {
 		data, err := r.layout.readBlob(digest)
 		if err != nil {
@@ -237,19 +259,20 @@ func (s *Summary) count(kind inventory.Kind) int {
 }
 
 // start prepares the parts of a build that writes to root.
-func (b *Builder) start(root string) (*build, error) {
+func (b *Builder) start(root string, options Options) (*build, error) {
 	mirrors, err := config.NewMirrors(b.runtime.ConfigHandler.GetHeader().Registries)
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to read the registries of the context")
 	}
-	architecture, err := b.architecture()
+	architecture, err := b.Architecture(options)
 	if err != nil {
 		return nil, err
 	}
 	files, remote := newStore(root), newRemoteSource(mirrors)
 	return &build{
-		files: files, remote: remote, layout: newLayout(files, remote, architecture),
+		files: files, remote: remote, layout: newLayout(files, remote, architecture.Name),
 		charts:   inventory.NewRegistryDigests(),
+		swap:     newDigestSwap(),
 		recorded: make(map[string]Artifact),
 	}, nil
 }
@@ -258,8 +281,15 @@ func (b *Builder) start(root string) (*build, error) {
 func (b *Builder) write(
 	ctx context.Context, run *build, result *inventory.Result, options Options,
 ) (*Summary, error) {
-	artifacts, err := run.addArtifacts(ctx, result.Inventory.Artifacts, cachedDigests(result.Tree))
+	if err := b.addProject(run.swap, result.Tree); err != nil {
+		return nil, err
+	}
+	artifacts, err := run.addArtifacts(ctx, result.Inventory.Artifacts, result.Tree)
 	if err != nil {
+		return nil, err
+	}
+	if err := b.checkProject(run.swap, result.Inventory.Artifacts); err != nil {
+		run.files.removeCreated()
 		return nil, err
 	}
 	if err := b.checkUnlisted(run.files); err != nil {
@@ -281,28 +311,9 @@ func (b *Builder) write(
 	manifest := Manifest{
 		Version: ManifestVersion, Context: result.Inventory.Context, Created: timestamp(b.Now()),
 		Development: options.Binaries != "", Versions: componentVersions(b.Version, artifacts),
-		Platforms: []string{"linux/" + run.layout.architecture}, Artifacts: artifacts, Files: files,
+		Platforms: run.layout.platforms(), Artifacts: artifacts, Files: files,
 	}
 	return finish(ctx, run.files, manifest)
-}
-
-// architecture returns the CPU architecture of the nodes of the context.
-func (b *Builder) architecture() (string, error) {
-	handler := b.runtime.ConfigHandler
-	architecture := ""
-	if platform := handler.GetString("platform"); platform != "" {
-		architecture = handler.GetString(platform + ".arch")
-	}
-	if architecture == "" {
-		architecture = handler.GetString("workstation.arch")
-	}
-	switch architecture {
-	case "":
-		return "amd64", nil
-	case "amd64", "arm64":
-		return architecture, nil
-	}
-	return "", werror.New("the architecture "+architecture+" is not supported", "Use amd64 or arm64.", nil)
 }
 
 // checkUnlisted fails when the directory has a file that this build does not list, such as a layer of an older
@@ -332,34 +343,77 @@ func (b *Builder) checkUnlisted(files *store) error {
 	return nil
 }
 
-// addArtifacts copies every entry and returns its artifacts in the order of entries.
-// It copies a blueprint with no digest by its digest in cached, because the other entries come from that content.
+// addArtifacts copies every entry and returns its artifacts in the order of entries. It copies the images after the
+// charts, because the digests in a chart decide which images stay complete. It copies the blueprints last, one at a
+// time. Each one follows the blueprints that it names, to get their new digests.
 func (r *build) addArtifacts(
-	ctx context.Context, entries []inventory.Entry, cached map[string]string,
+	ctx context.Context, entries []inventory.Entry, tree inventory.SourceTree,
 ) ([]Artifact, error) {
-	artifacts, names := make([]Artifact, len(entries)), bootNames(entries)
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(maxArtifacts)
-	var done atomic.Int64
+	run := &pass{
+		build: r, entries: slices.Clone(entries), names: bootNames(entries), artifacts: make([]Artifact, len(entries)),
+	}
+	cached := cachedDigests(tree)
+	var charts, others, images, blueprints []int
 	for i, entry := range entries {
-		group.Go(func() error {
-			pinned := entry
-			if entry.Kind == inventory.KindBlueprint && entry.Digest == "" {
-				pinned.Digest = cached[entryKey(entry)]
+		switch entry.Kind {
+		case inventory.KindBlueprint:
+			if entry.Digest == "" {
+				run.entries[i].Digest = cached[entryKey(entry)]
 			}
-			added, err := r.addArtifact(groupCtx, pinned, names[i])
+			blueprints = append(blueprints, i)
+		case inventory.KindImage:
+			if entry.Digest == "" {
+				r.swap.tagged[imagePlace(entry)] = true
+			}
+			images = append(images, i)
+		case inventory.KindChart:
+			charts = append(charts, i)
+		default:
+			others = append(others, i)
+		}
+	}
+	if err := run.add(ctx, append(slices.Clone(charts), others...), entries, maxArtifacts); err != nil {
+		return nil, err
+	}
+	for _, i := range charts {
+		if err := r.addChartDigests(run.artifacts[i]); err != nil {
+			return nil, err
+		}
+	}
+	if err := run.add(ctx, images, entries, maxArtifacts); err != nil {
+		return nil, err
+	}
+	order := blueprintOrder(tree)
+	slices.SortStableFunc(blueprints, func(x, y int) int {
+		return cmp.Compare(order.position(run.entries[x].Digest), order.position(run.entries[y].Digest))
+	})
+	return run.artifacts, run.add(ctx, blueprints, entries, 1)
+}
+
+// add copies the entries at indexes, with no more than limit at the same time. The entries of the pass can have a
+// digest that the original entry does not have, and the build records each artifact under the original.
+func (p *pass) add(ctx context.Context, indexes []int, original []inventory.Entry, limit int) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(limit)
+	for _, i := range indexes {
+		group.Go(func() error {
+			if err := groupCtx.Err(); err != nil {
+				return err
+			}
+			entry := original[i]
+			added, err := p.build.addArtifact(groupCtx, p.entries[i], p.names[i])
 			if err != nil {
 				return werror.Wrap(err, "failed to add the %s %s", entry.Kind, describeEntry(entry))
 			}
 			added.Kind, added.Reference, added.Name = entry.Kind, entry.Reference, entry.Name
 			added.Version, added.Destination = entry.Version, entry.Destination
-			artifacts[i] = added
-			r.record(entry, added)
-			presenter.Progress(ctx, fmt.Sprintf("%d/%d", done.Add(1), len(entries)))
+			p.artifacts[i] = added
+			p.build.record(entry, added)
+			presenter.Progress(ctx, fmt.Sprintf("%d/%d", p.done.Add(1), len(original)))
 			return nil
 		})
 	}
-	return artifacts, group.Wait()
+	return group.Wait()
 }
 
 // addArtifact copies one entry to oci/, or to boot/ under bootName when it is a file.
@@ -392,18 +446,23 @@ func (r *build) addArtifact(ctx context.Context, entry inventory.Entry, bootName
 	if entry.Kind == inventory.KindChart {
 		tag = chartTag(tag)
 	}
-	added, err := r.layout.addReference(ctx, entry.Reference, tag, entry.Digest)
-	if err == nil && entry.Kind == inventory.KindImage {
-		err = r.layout.checkPlatform(entry.Reference, added)
+	switch entry.Kind {
+	case inventory.KindBlueprint:
+		return r.addBlueprint(ctx, entry)
+	case inventory.KindImage:
+		return r.layout.addImage(ctx, entry.Reference, tag, entry.Digest, func(digest string) bool {
+			return r.swap.keeps(entry, digest)
+		})
 	}
-	return added, err
+	return r.layout.addReference(ctx, entry.Reference, tag, entry.Digest)
 }
 
-// record keeps the artifact of entry for the bill of materials.
+// record keeps the artifact of entry for the bill of materials, and its new digest for the blueprints.
 func (r *build) record(entry inventory.Entry, added Artifact) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.recorded[entryKey(entry)] = added
+	r.swap.record(added)
 }
 
 // addBOM writes the bill of materials with the licenses and the digests that the build recorded.
@@ -420,6 +479,7 @@ func (r *build) addBOM(ctx context.Context, tree inventory.SourceTree) error {
 	if err != nil {
 		return err
 	}
+	data, _ = r.swap.replace(data)
 	_, err = r.files.addBytes(ctx, bomName, data, 0o644)
 	return err
 }

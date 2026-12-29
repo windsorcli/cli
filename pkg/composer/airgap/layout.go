@@ -17,8 +17,8 @@ import (
 )
 
 // The layout writes images, charts, and blueprints to oci/ as an OCI image layout.
-// It provides every manifest with its original bytes, so that each artifact keeps its upstream digest.
-// An index keeps the entries of all platforms, and the layout has the content of one platform only.
+// It provides every manifest with its original bytes, so that a copy keeps the digest of its source.
+// An image index becomes the image of one architecture, or stays complete with every platform.
 
 // =============================================================================
 // Constants
@@ -40,13 +40,15 @@ const refNameAnnotation = "org.opencontainers.image.ref.name"
 // Types
 // =============================================================================
 
-// layout adds artifacts to the store and collects their descriptors for index.json.
+// layout adds artifacts to the store and collects their descriptors for index.json. The indexes map has the content
+// of each index that addImage replaced with one of its images, by digest.
 type layout struct {
 	store        *store
 	remote       *remoteSource
 	architecture string
 	mu           sync.Mutex
 	descriptors  map[string]v1.Descriptor
+	indexes      map[string][]byte
 }
 
 // manifestContent has the fields that an index, an image, and an OCI artifact use to name other content.
@@ -61,10 +63,12 @@ type manifestContent struct {
 // Constructor
 // =============================================================================
 
-// newLayout returns a layout that holds the content for Linux on architecture.
+// newLayout returns a layout whose images are for Linux on architecture, or for every platform when architecture
+// is AllArchitectures.
 func newLayout(files *store, source *remoteSource, architecture string) *layout {
 	return &layout{
-		store: files, remote: source, architecture: architecture, descriptors: make(map[string]v1.Descriptor),
+		store: files, remote: source, architecture: architecture,
+		descriptors: make(map[string]v1.Descriptor), indexes: make(map[string][]byte),
 	}
 }
 
@@ -73,12 +77,60 @@ func newLayout(files *store, source *remoteSource, architecture string) *layout 
 // =============================================================================
 
 // addReference copies repository from its registry, by digest when digest is set and by tag otherwise.
-// The returned Artifact has the digest, the media type, and the manifests that the layout holds.
+// It copies every platform of an index.
 func (l *layout) addReference(ctx context.Context, repository, tag, digest string) (Artifact, error) {
 	data, err := l.readManifest(ctx, repository, tag, digest)
 	if err != nil {
 		return Artifact{}, err
 	}
+	return l.addManifest(ctx, repository, tag, data)
+}
+
+// addImage copies the image of repository for the architecture. An index gives one of its images, and the artifact
+// keeps the digest of the index. It copies the complete index when keep returns true for its digest.
+func (l *layout) addImage(
+	ctx context.Context, repository, tag, digest string, keep func(digest string) bool,
+) (Artifact, error) {
+	data, err := l.readManifest(ctx, repository, tag, digest)
+	if err != nil {
+		return Artifact{}, err
+	}
+	original := digestOf(data)
+	content, err := parseManifest(data)
+	if err != nil {
+		return Artifact{}, werror.Wrap(err, "failed to read the manifest of %s", repository)
+	}
+	if l.architecture == AllArchitectures || content.MediaType.IsIndex() && keep(original) {
+		return l.addManifest(ctx, repository, tag, data)
+	}
+	index := data
+	for content.MediaType.IsIndex() {
+		child, err := l.selectChild(repository, content.Manifests)
+		if err != nil {
+			return Artifact{}, err
+		}
+		if data, err = l.readManifest(ctx, repository, "", child); err != nil {
+			return Artifact{}, err
+		}
+		if content, err = parseManifest(data); err != nil {
+			return Artifact{}, werror.Wrap(err, "failed to read the manifest of %s@%s", repository, child)
+		}
+	}
+	added, err := l.addManifest(ctx, repository, tag, data)
+	if err != nil {
+		return Artifact{}, err
+	}
+	if added.Digest != original {
+		added.OriginalDigest = original
+		l.mu.Lock()
+		l.indexes[original] = index
+		l.mu.Unlock()
+	}
+	return added, l.checkPlatform(repository, added)
+}
+
+// addManifest writes the manifest data of repository with its content, and returns the artifact for it.
+func (l *layout) addManifest(ctx context.Context, repository, tag string, data []byte) (Artifact, error) {
 	content, err := parseManifest(data)
 	if err != nil {
 		return Artifact{}, werror.Wrap(err, "failed to read the manifest of %s", repository)
@@ -87,19 +139,12 @@ func (l *layout) addReference(ctx context.Context, repository, tag, digest strin
 	if err != nil {
 		return Artifact{}, err
 	}
-	name := repository
-	if tag != "" {
-		name += ":" + tag
-	}
-	return l.describe(name, data, content.MediaType, manifests), nil
+	return l.describe(referenceName(repository, tag), data, content.MediaType, manifests), nil
 }
 
-// checkPlatform fails when added is one image that is not for Linux on the architecture. It accepts an index,
-// because addReference selects its images, and an image whose config names no platform.
+// checkPlatform fails when the image added is not for Linux on the architecture. It accepts an image whose config
+// names no platform.
 func (l *layout) checkPlatform(repository string, added Artifact) error {
-	if types.MediaType(added.MediaType).IsIndex() {
-		return nil
-	}
 	data, err := l.readBlob(added.Digest)
 	if err != nil {
 		return err
@@ -120,9 +165,15 @@ func (l *layout) checkPlatform(repository string, added Artifact) error {
 	}
 	if platform.OS != "" && platform.OS != "linux" ||
 		platform.Architecture != "" && platform.Architecture != l.architecture {
-		return werror.Errorf("%s has no image for linux/%s", repository, l.architecture)
+		return l.platformError(repository)
 	}
 	return nil
+}
+
+// platformError returns the error for an image that does not have the architecture.
+func (l *layout) platformError(repository string) error {
+	return werror.New(repository+" has no image for linux/"+l.architecture,
+		"Use --arch to choose an architecture that the image has.", nil)
 }
 
 // readBlob returns the content of a blob that the layout holds.
@@ -149,17 +200,14 @@ func (l *layout) describe(name string, data []byte, mediaType types.MediaType, m
 }
 
 // addContent writes a manifest and the content that it names, and returns the digests of the image manifests.
-// It writes the manifest last, so that a manifest in the layout always has its content.
+// It writes the manifest last, so that a manifest in the layout always has its content. It skips a layer that its
+// license does not let a registry distribute, which some Windows images have.
 func (l *layout) addContent(
 	ctx context.Context, repository string, data []byte, content manifestContent,
 ) ([]string, error) {
 	var manifests []string
 	if content.MediaType.IsIndex() {
-		children, err := l.selectChildren(repository, content.Manifests)
-		if err != nil {
-			return nil, err
-		}
-		for _, child := range children {
+		for _, child := range content.Manifests {
 			nested, err := l.addChild(ctx, repository, child.Digest.String())
 			if err != nil {
 				return nil, err
@@ -167,7 +215,7 @@ func (l *layout) addContent(
 			manifests = append(manifests, nested...)
 		}
 	} else {
-		for _, blob := range append([]v1.Descriptor{*content.Config}, content.Layers...) {
+		for _, blob := range content.blobs() {
 			if err := l.addBlob(ctx, repository, blob.Digest.String()); err != nil {
 				return nil, err
 			}
@@ -214,19 +262,45 @@ func (l *layout) readManifest(ctx context.Context, repository, tag, digest strin
 	return l.remote.manifest(ctx, repository+"@"+digest)
 }
 
-// selectChildren returns the entries of an index for Linux on the architecture, and the entries with no platform.
-func (l *layout) selectChildren(repository string, children []v1.Descriptor) ([]v1.Descriptor, error) {
-	var selected []v1.Descriptor
+// selectChild returns the digest of the entry of an index for Linux on the architecture. It prefers the entry whose
+// CPU variant every machine of the architecture has, and uses an entry with no platform when no other matches.
+func (l *layout) selectChild(repository string, children []v1.Descriptor) (string, error) {
+	var matching, unnamed []string
 	for _, child := range children {
 		platform := child.Platform
-		if platform == nil || platform.OS == "linux" && platform.Architecture == l.architecture {
-			selected = append(selected, child)
+		switch {
+		case platform == nil:
+			unnamed = append(unnamed, child.Digest.String())
+		case platform.OS != "linux" || platform.Architecture != l.architecture:
+		case platform.Variant == "" || platform.Variant == "v8":
+			return child.Digest.String(), nil
+		default:
+			matching = append(matching, child.Digest.String())
 		}
 	}
-	if len(selected) == 0 {
-		return nil, werror.Errorf("%s has no image for linux/%s", repository, l.architecture)
+	if candidates := append(matching, unnamed...); len(candidates) > 0 {
+		return candidates[0], nil
 	}
-	return selected, nil
+	return "", l.platformError(repository)
+}
+
+// blobs returns the config and the layers of an image that a registry can hold.
+func (c manifestContent) blobs() []v1.Descriptor {
+	blobs := []v1.Descriptor{*c.Config}
+	for _, layer := range c.Layers {
+		if layer.MediaType.IsDistributable() {
+			blobs = append(blobs, layer)
+		}
+	}
+	return blobs
+}
+
+// platforms returns the platforms of the images for bundle.json, such as linux/amd64, or AllArchitectures.
+func (l *layout) platforms() []string {
+	if l.architecture == AllArchitectures {
+		return []string{AllArchitectures}
+	}
+	return []string{"linux/" + l.architecture}
 }
 
 // writeIndex writes index.json and oci-layout.
@@ -274,6 +348,14 @@ func parseManifest(data []byte) (manifestContent, error) {
 		return content, nil
 	}
 	return content, werror.Errorf("the manifest type %s is not supported", content.MediaType)
+}
+
+// referenceName returns repository with tag, or repository alone when tag is empty.
+func referenceName(repository, tag string) string {
+	if tag == "" {
+		return repository
+	}
+	return repository + ":" + tag
 }
 
 // blobPath returns the path in the bundle of the blob with digest.

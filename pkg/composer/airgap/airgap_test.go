@@ -115,6 +115,11 @@ func (u *upstream) pushIndex(
 		if err != nil {
 			t.Fatal(err)
 		}
+		img, err = mutate.ConfigFile(img, &v1.ConfigFile{OS: "linux", Architecture: architecture,
+			RootFS: configOf(t, img).RootFS})
+		if err != nil {
+			t.Fatal(err)
+		}
 		digest, err := img.Digest()
 		if err != nil {
 			t.Fatal(err)
@@ -127,6 +132,16 @@ func (u *upstream) pushIndex(
 		t.Fatal(err)
 	}
 	return ociEntry(inventory.KindImage, u.registry+"/"+repository, tag), digests
+}
+
+// configOf returns the config of img.
+func configOf(t *testing.T, img v1.Image) *v1.ConfigFile {
+	t.Helper()
+	config, err := img.ConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
 }
 
 // reference parses a tag of the registry.
@@ -1059,7 +1074,7 @@ func TestBuilder_Check(t *testing.T) {
 			want: []string{"OpenTofu"},
 		},
 		"RefusesAnUnknownArchitecture": {
-			change: func(_ *testing.T, s *site) { s.values["workstation.arch"] = "riscv64" },
+			change: func(_ *testing.T, s *site) { s.values["platform"], s.values["proxmox.arch"] = "proxmox", "riscv64" },
 			want:   []string{"riscv64"},
 		},
 		"RefusesADevelopmentBuildWithNoBinaries": {

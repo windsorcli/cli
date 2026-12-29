@@ -21,6 +21,9 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/integration/helpers"
@@ -122,6 +125,49 @@ func pushTaggedImages(t *testing.T, dir, host string) {
 			t.Fatalf("push %s: %v", ref, err)
 		}
 	}
+}
+
+// pushWorkerIndex replaces the worker image of the fixture with an index for amd64 and arm64. It returns the digest
+// of each image by its architecture, and the digest of the index as "all".
+func pushWorkerIndex(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	tags, err := artifact.ScanTagsDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(tags, func(tag artifact.ArtifactTag) bool {
+		return strings.HasSuffix(tag.Name, "/example/worker")
+	})
+	if at < 0 {
+		t.Fatal("the fixture has no worker image")
+	}
+	digests := make(map[string]string)
+	record := func(name string, image interface{ Digest() (v1.Hash, error) }) {
+		digest, err := image.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		digests[name] = digest.String()
+	}
+	var index v1.ImageIndex = empty.Index
+	for _, architecture := range []string{"amd64", "arm64"} {
+		img, err := random.Image(64, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record(architecture, img)
+		index = mutate.AppendManifests(index, mutate.IndexAddendum{Add: img,
+			Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: architecture}}})
+	}
+	record("all", index)
+	ref, err := name.ParseReference(tags[at].Name + ":" + tags[at].Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.WriteIndex(ref, index); err != nil {
+		t.Fatalf("push %s: %v", ref, err)
+	}
+	return digests
 }
 
 // chartArchive returns a packed cert-manager chart.
@@ -226,6 +272,51 @@ func TestBundleAirGap_HasEveryArtifactOfShowArtifacts(t *testing.T) {
 		if err != nil || "sha256:"+sha256Hex(data) != a.Digest {
 			t.Errorf("%s: %s does not have the content of %s: %v", a.Reference, path, a.Digest, err)
 		}
+	}
+}
+
+func TestBundleAirGap_HasTheImagesOfOneArchitecture(t *testing.T) {
+	t.Parallel()
+	dir, env, bin := prepareAirGapProject(t)
+	writeProjectFile(t, dir, "contexts/local/values.yaml", "platform: vsphere\n")
+	digests := pushWorkerIndex(t, dir)
+	cases := []struct {
+		name string
+		args []string
+		arch string
+		line string
+	}{
+		{"Default", nil, "amd64", "Cluster images: amd64 (default for vsphere)"},
+		{"Arm64", []string{"--arch", "arm64"}, "arm64", "Cluster images: arm64 (from --arch)"},
+		{"All", []string{"--arch", "all"}, "all", "Cluster images: all (from --arch)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out := filepath.Join(t.TempDir(), "site")
+
+			args := append([]string{"bundle", "--air-gap", "-o", out, "--bin", bin}, tc.args...)
+			stdout, stderr, err := helpers.RunCLI(dir, args, env)
+
+			if err != nil {
+				t.Fatalf("bundle --air-gap: %v\nstderr: %s", err, stderr)
+			}
+			if !strings.Contains(string(stdout)+string(stderr), tc.line) {
+				t.Errorf("the output has no %q:\n%s%s", tc.line, stdout, stderr)
+			}
+			for _, a := range readBundleManifest(t, out).Artifacts {
+				if strings.HasSuffix(a.Reference, "/example/worker") && a.Digest != digests[tc.arch] {
+					t.Errorf("the worker image has %s, want %s", a.Digest, digests[tc.arch])
+				}
+			}
+			for _, architecture := range []string{"amd64", "arm64"} {
+				digest := digests[architecture]
+				_, err := os.Stat(filepath.Join(out, "oci", "blobs", "sha256", strings.TrimPrefix(digest, "sha256:")))
+				if want := tc.arch == architecture || tc.arch == "all"; want != (err == nil) {
+					t.Errorf("the bundle has the %s image: %t, want %t", architecture, err == nil, want)
+				}
+			}
+		})
 	}
 }
 
@@ -350,6 +441,8 @@ func TestBundleAirGap_StopsBeforeItWritesABundle(t *testing.T) {
 		{"ArchiveWithoutAirGap", []string{"--archive"}, "--archive needs --air-gap"},
 		{"SplitWithoutArchive", []string{"--air-gap", "--bin", bin, "--split", "1GB"}, "--split needs --archive"},
 		{"SplitWithoutAUnit", []string{"--air-gap", "--bin", bin, "--archive", "--split", "lots"}, "lots"},
+		{"ArchWithoutAirGap", []string{"--arch", "arm64"}, "--arch needs --air-gap"},
+		{"UnknownArch", []string{"--air-gap", "--bin", bin, "--arch", "x86"}, "the architecture x86 is not supported"},
 		{"TagWithAirGap", []string{"--air-gap", "--bin", bin, "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
 	}
 	for _, tc := range cases {

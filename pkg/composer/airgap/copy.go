@@ -43,6 +43,9 @@ import (
 // chartsRegistryKey is the context value that names the registry of the charts.
 const chartsRegistryKey = "charts.registry"
 
+// everyPlatform describes an index, and a blueprint that names images with every platform.
+const everyPlatform = "every platform"
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -157,6 +160,9 @@ func (c *Copier) Copy(ctx context.Context, directory string) (*CopySummary, erro
 	}
 	run := &transfer{content: &layout{store: &store{root: directory}}, pusher: pusher, puller: puller,
 		blobs: map[string]*sentBlob{}}
+	if err := run.checkTags(ctx, targets); err != nil {
+		return nil, err
+	}
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(maxArtifacts)
 	var done atomic.Int64
@@ -286,6 +292,76 @@ func (c *Copier) isMirror(host string) bool {
 	return false
 }
 
+// checkTags checks the tag of each target before the copy changes the registry.
+func (r *transfer) checkTags(ctx context.Context, targets []target) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(maxArtifacts)
+	for i := range targets {
+		group.Go(func() error { return r.checkTag(groupCtx, &targets[i]) })
+	}
+	return group.Wait()
+}
+
+// checkTag fails when t is for one architecture and its tag in the registry is for another one, because clusters
+// can use that tag. When the tag has every platform and already includes the image, it removes the tag from t, so
+// that the copy does not write it. It accepts a tag that the user cannot read, because the copy reports that.
+func (r *transfer) checkTag(ctx context.Context, t *target) error {
+	if t.artifact.OriginalDigest == "" || t.tag == "" {
+		return nil
+	}
+	tag := t.repository.Tag(t.tag)
+	current, err := r.puller.Get(ctx, tag)
+	var refused *transport.Error
+	if errors.As(err, &refused) && slices.Contains(
+		[]int{http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden}, refused.StatusCode) {
+		return nil
+	}
+	if err != nil {
+		return copyError(err, *t)
+	}
+	if includes(current, t.artifact.Digest) {
+		t.tag = ""
+		return nil
+	}
+	platform, err := r.platform(t.artifact)
+	if err != nil {
+		return err
+	}
+	existing, err := currentPlatform(current, t.artifact.Kind)
+	if err != nil {
+		return copyError(err, *t)
+	}
+	if existing == platform {
+		return nil
+	}
+	return werror.New(
+		fmt.Sprintf("%s has the %s for %s, and the bundle has it for %s", tag.Name(), t.artifact.Kind, existing, platform),
+		"Copy the bundle to another registry path, or build it again with --arch "+AllArchitectures+".", nil)
+}
+
+// platform returns the platform of a, a blueprint or an image for one architecture in the bundle.
+func (r *transfer) platform(a Artifact) (string, error) {
+	data, err := r.readManifest(a.Digest)
+	if err != nil {
+		return "", err
+	}
+	if a.Kind == inventory.KindBlueprint {
+		return bundlePlatform(data), nil
+	}
+	manifest, err := parseManifest(data)
+	if err != nil {
+		return "", err
+	}
+	if manifest.Config == nil {
+		return "", damagedError(blobPath(a.Digest), nil)
+	}
+	config, err := r.readManifest(manifest.Config.Digest.String())
+	if err != nil {
+		return "", err
+	}
+	return configPlatform(config)
+}
+
 // copyTarget sends one artifact and then gives it its tag. It does not write a tag that already names the
 // artifact, because a registry with immutable tags refuses each write of a tag.
 func (r *transfer) copyTarget(ctx context.Context, t target) error {
@@ -301,7 +377,7 @@ func (r *transfer) copyTarget(ctx context.Context, t target) error {
 }
 
 // copyManifest sends the manifest with digest after the content that it names, so that a manifest in the registry
-// always has its content. It skips an image of an index that the bundle does not have.
+// always has its content.
 func (r *transfer) copyManifest(ctx context.Context, t target, digest string) (*rawManifest, error) {
 	data, err := r.readManifest(digest)
 	if err != nil {
@@ -313,16 +389,12 @@ func (r *transfer) copyManifest(ctx context.Context, t target, digest string) (*
 	}
 	if content.MediaType.IsIndex() {
 		for _, child := range content.Manifests {
-			childDigest := child.Digest.String()
-			if !slices.Contains(t.artifact.Manifests, childDigest) && !r.has(childDigest) {
-				continue
-			}
-			if _, err := r.copyManifest(ctx, t, childDigest); err != nil {
+			if _, err := r.copyManifest(ctx, t, child.Digest.String()); err != nil {
 				return nil, err
 			}
 		}
 	} else {
-		for _, blob := range append([]v1.Descriptor{*content.Config}, content.Layers...) {
+		for _, blob := range content.blobs() {
 			if err := r.copyBlob(ctx, t.repository, blob); err != nil {
 				return nil, err
 			}
@@ -370,7 +442,8 @@ func (r *transfer) copyBlob(ctx context.Context, repository name.Repository, blo
 	return nil
 }
 
-// readManifest returns the manifest with digest, and fails when the bundle has other content under that digest.
+// readManifest returns the manifest or the config with digest. It fails when the bundle has other content under
+// that digest.
 func (r *transfer) readManifest(digest string) ([]byte, error) {
 	if _, err := v1.NewHash(digest); err != nil {
 		return nil, werror.Wrap(err, "%s has an invalid digest", ManifestName)
@@ -383,12 +456,6 @@ func (r *transfer) readManifest(digest string) ([]byte, error) {
 		return nil, damagedError(blobPath(digest), nil)
 	}
 	return data, nil
-}
-
-// has reports whether the bundle has a blob with digest.
-func (r *transfer) has(digest string) bool {
-	_, err := os.Stat(r.path(digest))
-	return err == nil
 }
 
 // path returns the file of the blob with digest.
@@ -451,19 +518,61 @@ func damagedError(path string, cause error) error {
 // copyError returns err with the artifact and the registry of t, and with a remedy for an error that the user can fix.
 func copyError(err error, t target) error {
 	message := fmt.Sprintf("failed to copy the %s %s to %s", t.artifact.Kind, t.artifact.Reference, t.repository.Name())
-	var refused *transport.Error
-	switch {
-	case artifact.IsAuthenticationError(err):
+	if artifact.IsAuthenticationError(err) {
 		return werror.New(message, "Run docker login "+t.repository.RegistryStr()+".", err)
-	case errors.As(err, &refused) && refused.Request != nil && refused.Request.Method == http.MethodPut &&
-		slices.ContainsFunc(refused.Errors, func(d transport.Diagnostic) bool {
-			return d.Code == transport.ManifestBlobUnknownErrorCode || d.Code == transport.ManifestUnknownErrorCode
-		}):
-		return werror.New(message+", because the bundle has only one platform of it",
-			"Set the registry to accept an index with missing images. "+
-				"In Distribution, set validation.manifests.indexes.platforms to none.", err)
 	}
 	return werror.Wrap(err, "%s", message)
+}
+
+// includes reports whether current is the manifest with digest, or an index that names it.
+func includes(current *remote.Descriptor, digest string) bool {
+	if current.Digest.String() == digest {
+		return true
+	}
+	content, err := parseManifest(current.Manifest)
+	return err == nil && content.MediaType.IsIndex() && slices.ContainsFunc(content.Manifests,
+		func(child v1.Descriptor) bool { return child.Digest.String() == digest })
+}
+
+// currentPlatform returns the platform of the artifact of kind that a registry has.
+func currentPlatform(current *remote.Descriptor, kind inventory.Kind) (string, error) {
+	if kind == inventory.KindBlueprint {
+		return bundlePlatform(current.Manifest), nil
+	}
+	if current.MediaType.IsIndex() {
+		return everyPlatform, nil
+	}
+	image, err := current.Image()
+	if err != nil {
+		return "", err
+	}
+	config, err := image.RawConfigFile()
+	if err != nil {
+		return "", err
+	}
+	return configPlatform(config)
+}
+
+// bundlePlatform returns the platform that a build wrote to the manifest data of a blueprint. A blueprint with
+// none names images with every platform.
+func bundlePlatform(data []byte) string {
+	var manifest v1.Manifest
+	if json.Unmarshal(data, &manifest) != nil || manifest.Annotations[platformAnnotation] == "" {
+		return everyPlatform
+	}
+	return manifest.Annotations[platformAnnotation]
+}
+
+// configPlatform returns the platform that the config data of an image gives. The config can name none.
+func configPlatform(data []byte) (string, error) {
+	var platform v1.Platform
+	if err := json.Unmarshal(data, &platform); err != nil {
+		return "", werror.Wrap(err, "the config of the image is not valid")
+	}
+	if platform.Architecture == "" {
+		return "an unknown platform", nil
+	}
+	return platform.OS + "/" + platform.Architecture, nil
 }
 
 // splitScheme returns registry with no URL scheme and no trailing slash, and true when the scheme is http.
