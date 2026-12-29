@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -386,6 +387,9 @@ func TestBaseLister_List(t *testing.T) {
 		notes := strings.Join(result.Notes, "\n")
 		if !strings.Contains(notes, `Source "git" is not an oci:// source`) || !strings.Contains(notes, `Source "core" is not in the cache`) {
 			t.Errorf("expected a note for each source, got %q", notes)
+		}
+		if want := []string{"git", "core"}; !slices.Equal(result.Unread, want) {
+			t.Errorf("expected the unread sources %v, got %v", want, result.Unread)
 		}
 	})
 

@@ -1,0 +1,244 @@
+package airgap
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+
+	"github.com/windsorcli/cli/internal/werror"
+)
+
+// The store writes the files of a bundle and records the size and the SHA-256 digest of each one.
+// It provides atomic writes with a digest check and it keeps a file that is already correct,
+// so that a second build of the same bundle downloads nothing twice.
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+// maxFileSize is the largest file that a FAT32 volume can hold.
+const maxFileSize = 1<<32 - 1
+
+// maxAttempts is the number of times that the store reads a source before it fails.
+const maxAttempts = 3
+
+// partialSuffix marks a file that the store has not verified.
+const partialSuffix = ".partial"
+
+// =============================================================================
+// Types
+// =============================================================================
+
+// source describes one file to add. An empty digest means that the caller does not know it.
+type source struct {
+	path   string
+	digest string
+	mode   os.FileMode
+	open   func(ctx context.Context) (io.ReadCloser, error)
+}
+
+// store holds the files that one build added, by slash-separated path under root.
+// The created list has the full name of each file that was not there before.
+type store struct {
+	root    string
+	mu      sync.Mutex
+	files   map[string]*storedFile
+	created []string
+}
+
+// storedFile is the result of one add. The once field makes concurrent adds of one path share the work.
+type storedFile struct {
+	once sync.Once
+	file File
+	err  error
+}
+
+// =============================================================================
+// Constructor
+// =============================================================================
+
+// newStore returns a store that writes under root.
+func newStore(root string) *store {
+	return &store{root: root, files: make(map[string]*storedFile)}
+}
+
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// add writes the file that src describes and returns its record. It keeps a file that already has the digest.
+// A second add of the same path returns the first record, and it fails when the digests differ.
+func (s *store) add(ctx context.Context, src source) (File, error) {
+	s.mu.Lock()
+	entry, ok := s.files[src.path]
+	if !ok {
+		entry = &storedFile{}
+		s.files[src.path] = entry
+	}
+	s.mu.Unlock()
+	entry.once.Do(func() { entry.file, entry.err = s.write(ctx, src) })
+	if entry.err != nil {
+		return File{}, entry.err
+	}
+	if src.digest != "" && entry.file.Digest != src.digest {
+		return File{}, werror.Errorf("%s has two different contents: %s and %s", src.path, entry.file.Digest, src.digest)
+	}
+	return entry.file, nil
+}
+
+// addBytes writes data to path and returns its record.
+func (s *store) addBytes(ctx context.Context, path string, data []byte, mode os.FileMode) (File, error) {
+	return s.add(ctx, source{path: path, digest: digestOf(data), mode: mode, open: openBytes(data)})
+}
+
+// addLocal copies the file at name to path and returns its record.
+func (s *store) addLocal(ctx context.Context, path, name string, mode os.FileMode) (File, error) {
+	_, digest, err := hashFile(name)
+	if err != nil {
+		return File{}, err
+	}
+	return s.add(ctx, source{path: path, digest: digest, mode: mode, open: func(context.Context) (io.ReadCloser, error) {
+		return os.Open(name) // #nosec G304 -- the caller names a file of the project or of --bin
+	}})
+}
+
+// list returns the records of all files, sorted by path.
+func (s *store) list() []File {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files := make([]File, 0, len(s.files))
+	for _, entry := range s.files {
+		if entry.err == nil {
+			files = append(files, entry.file)
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	return files
+}
+
+// removeCreated deletes each file that the store created, and keeps each file that was there before.
+func (s *store) removeCreated() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, name := range s.created {
+		_ = os.Remove(name)
+	}
+	s.created = nil
+}
+
+// write returns the record of the existing file when its digest is correct. Otherwise it downloads the file,
+// and it tries again when a read fails or a digest is wrong.
+func (s *store) write(ctx context.Context, src source) (File, error) {
+	target := filepath.Join(s.root, filepath.FromSlash(src.path))
+	if src.digest != "" {
+		size, digest, err := hashFile(target)
+		if err == nil && digest == src.digest {
+			return newFile(src.path, size, digest), os.Chmod(target, src.mode)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return File{}, err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 -- a bundle has no secret
+		return File{}, werror.Wrap(err, "failed to create the directory of %s", src.path)
+	}
+	var err error
+	for range maxAttempts {
+		var file File
+		if file, err = s.download(ctx, src, target); err == nil {
+			return file, nil
+		}
+		if ctx.Err() != nil || errors.Is(err, errPermanent) {
+			break
+		}
+	}
+	return File{}, err
+}
+
+// download copies the content of src to a partial file, checks its digest and size, and renames it to target.
+func (s *store) download(ctx context.Context, src source, target string) (File, error) {
+	reader, err := src.open(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	defer reader.Close()
+	partial := target + partialSuffix
+	size, digest, err := copyToFile(partial, reader, src.mode)
+	if err == nil && src.digest != "" && digest != src.digest {
+		err = werror.Errorf("%s has the digest %s instead of %s", src.path, digest, src.digest)
+	}
+	if err == nil && size > maxFileSize {
+		err = errors.Join(errPermanent, werror.Errorf("%s is larger than 4 GB, which a FAT32 volume cannot hold", src.path))
+	}
+	if err != nil {
+		_ = os.Remove(partial)
+		return File{}, err
+	}
+	_, statErr := os.Lstat(target)
+	if err := os.Rename(partial, target); err != nil {
+		return File{}, werror.Wrap(err, "failed to write %s", src.path)
+	}
+	if errors.Is(statErr, os.ErrNotExist) {
+		s.mu.Lock()
+		s.created = append(s.created, target)
+		s.mu.Unlock()
+	}
+	return newFile(src.path, size, digest), nil
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// errPermanent marks an error that a second attempt cannot repair.
+var errPermanent = errors.New("the bundle cannot hold this file")
+
+// newFile returns the record of a file.
+func newFile(path string, size int64, digest string) File {
+	return File{Path: path, Size: size, Digest: digest}
+}
+
+// copyToFile writes reader to a new file at name with mode, and returns the size and the digest of the content.
+// It stops one byte after maxFileSize, so that an endless source cannot fill the disk.
+func copyToFile(name string, reader io.Reader, mode os.FileMode) (int64, string, error) {
+	out, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode) // #nosec G304 -- a path in the bundle
+	if err != nil {
+		return 0, "", werror.Wrap(err, "failed to create %s", name)
+	}
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(reader, maxFileSize+1))
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return 0, "", werror.Wrap(err, "failed to write %s", name)
+	}
+	return size, "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// hashFile returns the size and the digest of the file at name.
+func hashFile(name string) (int64, string, error) {
+	in, err := os.Open(name) // #nosec G304 -- a path in the bundle, in the project, or in --bin
+	if err != nil {
+		return 0, "", werror.Wrap(err, "failed to open %s", name)
+	}
+	defer in.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, in)
+	if err != nil {
+		return 0, "", werror.Wrap(err, "failed to read %s", name)
+	}
+	return size, "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// digestOf returns the sha256 digest of data.
+func digestOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}

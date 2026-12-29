@@ -79,23 +79,7 @@ windsor show artifacts --all -o cyclonedx`,
 		if err != nil {
 			return err
 		}
-		var trace inventory.FacetTrace
-		if bh, ok := proj.Composer.BlueprintHandler.(*blueprintcomposer.BaseBlueprintHandler); ok && !showArtifactsAll {
-			collector := blueprintcomposer.NewTraceCollector()
-			bh.SetTraceCollector(collector)
-			trace = collector
-		}
-		if err := proj.ComposeBlueprint(); err != nil {
-			return err
-		}
-		blueprint := proj.Composer.BlueprintHandler.Generate()
-		if blueprint == nil {
-			return fmt.Errorf("failed to generate blueprint")
-		}
-		display, _ := blueprintcomposer.RenderForDisplay(blueprint, false, proj.Composer.BlueprintHandler.GetDeferredPaths()).(*blueprintv1alpha1.Blueprint)
-
-		lister := inventory.NewLister(proj.Runtime, proj.Composer.ArtifactBuilder)
-		result, err := lister.List(display, inventory.Options{ChartsTo: showArtifactsChartsTo, All: showArtifactsAll, Trace: trace})
+		result, err := listArtifacts(proj, showArtifactsChartsTo, showArtifactsAll)
 		if err != nil {
 			return err
 		}
@@ -427,4 +411,26 @@ func getValues(cmd *cobra.Command) (map[string]any, map[string]any, error) {
 func buildFluxKustomization(blueprint *blueprintv1alpha1.Blueprint, kustomization *blueprintv1alpha1.Kustomization, basePrefix, namespace string, mode constants.GitopsMode) kustomizev1.Kustomization {
 	defaultSourceName := blueprint.Metadata.Name
 	return kubernetes.FluxKustomization(kustomization, basePrefix, namespace, defaultSourceName, blueprint.Sources, mode, blueprint.ConfigMaps)
+}
+
+// listArtifacts composes the blueprint of proj and lists its artifacts. When all is false, the list has only
+// the artifacts that the context uses.
+func listArtifacts(proj *project.Project, chartsTo string, all bool) (*inventory.Result, error) {
+	var trace inventory.FacetTrace
+	if bh, ok := proj.Composer.BlueprintHandler.(*blueprintcomposer.BaseBlueprintHandler); ok && !all {
+		collector := blueprintcomposer.NewTraceCollector()
+		bh.SetTraceCollector(collector)
+		trace = collector
+	}
+	if err := proj.ComposeBlueprint(); err != nil {
+		return nil, err
+	}
+	blueprint := proj.Composer.BlueprintHandler.Generate()
+	if blueprint == nil {
+		return nil, fmt.Errorf("failed to generate blueprint")
+	}
+	deferred := proj.Composer.BlueprintHandler.GetDeferredPaths()
+	display, _ := blueprintcomposer.RenderForDisplay(blueprint, false, deferred).(*blueprintv1alpha1.Blueprint)
+	lister := inventory.NewLister(proj.Runtime, proj.Composer.ArtifactBuilder)
+	return lister.List(display, inventory.Options{ChartsTo: chartsTo, All: all, Trace: trace})
 }

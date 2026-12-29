@@ -1,0 +1,493 @@
+package airgap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/dustin/go-humanize"
+	"github.com/dustin/go-humanize/english"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/windsorcli/cli/internal/presenter"
+	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/constants"
+	"github.com/windsorcli/cli/pkg/runtime"
+	"github.com/windsorcli/cli/pkg/runtime/config"
+)
+
+// The Builder is a composer component that writes a bundle for a site with no internet connection.
+// It provides one directory with every artifact of the context, the programs that install it,
+// and a manifest that lists each file with its digest.
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+// maxArtifacts is the number of artifacts that the build copies at the same time.
+const maxArtifacts = 8
+
+// bomName is the path of the bill of materials in a bundle.
+const bomName = "bom.cdx.json"
+
+// =============================================================================
+// Types
+// =============================================================================
+
+// Builder writes bundles for the context of its runtime. Version is the version of windsor,
+// ReleaseURL is the address of its releases, and Now returns the build date.
+type Builder struct {
+	Version    string
+	ReleaseURL string
+	Now        func() time.Time
+	runtime    *runtime.Runtime
+}
+
+// Options sets where and how Build writes a bundle. Split is the largest size of one archive part in bytes,
+// and zero writes one archive file.
+type Options struct {
+	Output   string
+	Binaries string
+	Archive  bool
+	Split    int64
+}
+
+// Summary describes a finished bundle.
+type Summary struct {
+	Directory string
+	Digest    string
+	Size      int64
+	Manifest  Manifest
+	Archives  []string
+}
+
+// build holds the parts that one run of Build shares. The recorded map has the artifact of each entry, by key.
+type build struct {
+	files    *store
+	remote   *remoteSource
+	layout   *layout
+	charts   *inventory.RegistryDigests
+	mu       sync.Mutex
+	recorded map[string]Artifact
+}
+
+// =============================================================================
+// Constructor
+// =============================================================================
+
+// NewBuilder returns a Builder for the context of rt that uses the running version of windsor.
+func NewBuilder(rt *runtime.Runtime) *Builder {
+	return &Builder{Version: constants.Version, ReleaseURL: DefaultReleaseURL, Now: time.Now, runtime: rt}
+}
+
+// =============================================================================
+// Public Methods
+// =============================================================================
+
+// Check fails when the context or the options cannot make a bundle. It uses no network.
+func (b *Builder) Check(options Options) error {
+	if manager := b.runtime.ToolsManager; manager != nil && manager.GetTerraformCommand() == "tofu" {
+		return werror.New("a context with the OpenTofu driver cannot make an air-gapped bundle",
+			"Set terraform.driver to terraform.", nil)
+	}
+	if _, err := b.architecture(); err != nil {
+		return err
+	}
+	if err := b.checkBinaries(options.Binaries); err != nil {
+		return err
+	}
+	if err := b.checkSecrets(); err != nil {
+		return err
+	}
+	if err := checkDirectory(options.Output); err != nil {
+		return err
+	}
+	if options.Archive {
+		return checkArchive(filepath.Clean(options.Output))
+	}
+	return nil
+}
+
+// Build writes the bundle for the artifacts of result to the output directory.
+// A file that is already in the directory with the correct digest stays, so a second build copies only changes.
+// Build fails when result lacks the artifacts of a source, because the bundle would be incomplete.
+func (b *Builder) Build(ctx context.Context, result *inventory.Result, options Options) (*Summary, error) {
+	if err := b.Check(options); err != nil {
+		return nil, err
+	}
+	if len(result.Unread) > 0 {
+		return nil, werror.New("the bundle would lack the artifacts of "+strings.Join(result.Unread, ", "),
+			"Give each source an oci:// URL, and make sure that windsor can pull it.", nil)
+	}
+	root, err := filepath.Abs(options.Output)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to find %s", options.Output)
+	}
+	run, err := b.start(root)
+	if err != nil {
+		return nil, err
+	}
+	artifacts, err := run.addArtifacts(ctx, result.Inventory.Artifacts, cachedDigests(result.Tree))
+	if err != nil {
+		return nil, err
+	}
+	if err := b.checkUnlisted(run.files); err != nil {
+		return nil, err
+	}
+	if err := b.addBinaries(ctx, run.files, run.remote, options.Binaries); err != nil {
+		return nil, err
+	}
+	if err := b.addContextFiles(ctx, run.files); err != nil {
+		return nil, err
+	}
+	if err := run.layout.writeIndex(ctx); err != nil {
+		return nil, err
+	}
+	if err := run.addBOM(ctx, result.Tree); err != nil {
+		return nil, err
+	}
+	files := run.files.list()
+	manifest := Manifest{
+		Version: ManifestVersion, Context: result.Inventory.Context, Created: timestamp(b.Now()),
+		Development: options.Binaries != "", Versions: componentVersions(b.Version, artifacts),
+		Platforms: []string{"linux/" + run.layout.architecture}, Artifacts: artifacts, Files: files,
+	}
+	summary, err := finish(ctx, run.files, manifest)
+	if err != nil || !options.Archive {
+		return summary, err
+	}
+	summary.Archives, err = writeArchive(ctx, root, run.files.list(), options.Split)
+	return summary, err
+}
+
+// Digest returns the digest that the build recorded for entry. A chart from an HTTP repository has the digest
+// of its archive.
+func (r *build) Digest(entry inventory.Entry) (string, error) {
+	added, ok := r.recorded[entryKey(entry)]
+	if !ok {
+		return "", werror.Errorf("the bundle does not have this artifact")
+	}
+	if added.ArchiveDigest != "" {
+		return added.ArchiveDigest, nil
+	}
+	return added.Digest, nil
+}
+
+// String returns the contents, the size and the digest of the bundle, and the name of each archive file.
+func (s *Summary) String() string {
+	var text strings.Builder
+	versions := s.Manifest.Versions
+	contents := []string{}
+	for _, name := range slices.Sorted(maps.Keys(versions)) {
+		if name != "windsor" {
+			contents = append(contents, name+" "+versions[name])
+		}
+	}
+	for _, kind := range []inventory.Kind{inventory.KindImage, inventory.KindChart, inventory.KindFile} {
+		if count := s.count(kind); count > 0 {
+			contents = append(contents, english.Plural(count, string(kind), ""))
+		}
+	}
+	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(contents, ", "))
+	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(s.Size, 0))))
+	fmt.Fprintf(&text, "Digest      %s\n", s.Digest)
+	fmt.Fprintf(&text, "Directory   %s\n", s.Directory)
+	for _, name := range s.Archives {
+		fmt.Fprintf(&text, "Archive     %s\n", name)
+	}
+	return text.String()
+}
+
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// count returns the number of artifacts of one kind.
+func (s *Summary) count(kind inventory.Kind) int {
+	count := 0
+	for _, artifact := range s.Manifest.Artifacts {
+		if artifact.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+// start prepares the parts of a build that writes to root.
+func (b *Builder) start(root string) (*build, error) {
+	mirrors, err := config.NewMirrors(b.runtime.ConfigHandler.GetHeader().Registries)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to read the registries of the context")
+	}
+	architecture, err := b.architecture()
+	if err != nil {
+		return nil, err
+	}
+	files, remote := newStore(root), newRemoteSource(mirrors)
+	return &build{
+		files: files, remote: remote, layout: newLayout(files, remote, architecture),
+		charts:   inventory.NewRegistryDigests(),
+		recorded: make(map[string]Artifact),
+	}, nil
+}
+
+// architecture returns the CPU architecture of the nodes of the context.
+func (b *Builder) architecture() (string, error) {
+	handler := b.runtime.ConfigHandler
+	architecture := ""
+	if platform := handler.GetString("platform"); platform != "" {
+		architecture = handler.GetString(platform + ".arch")
+	}
+	if architecture == "" {
+		architecture = handler.GetString("workstation.arch")
+	}
+	switch architecture {
+	case "":
+		return "amd64", nil
+	case "amd64", "arm64":
+		return architecture, nil
+	}
+	return "", werror.New("the architecture "+architecture+" is not supported", "Use amd64 or arm64.", nil)
+}
+
+// checkUnlisted fails when the directory has a file that this build does not list, such as a layer of an older
+// build. It runs before the build writes a file that every bundle has, and it removes the new files when it fails,
+// so an older bundle in the directory stays complete.
+func (b *Builder) checkUnlisted(files *store) error {
+	names, err := b.contextFiles()
+	if err != nil {
+		return err
+	}
+	listed := map[string]bool{ManifestName: true, bomName: true, layoutIndex: true, layoutVersion: true}
+	for _, name := range names {
+		listed["context/"+name] = true
+	}
+	for _, target := range binaryTargets() {
+		listed[target.path()] = true
+	}
+	for _, file := range files.list() {
+		listed[file.Path] = true
+	}
+	if err := checkListed(files.root, listed); err != nil {
+		files.removeCreated()
+		return err
+	}
+	return nil
+}
+
+// addArtifacts copies every entry and returns its artifacts in the order of entries.
+// It copies a blueprint with no digest by its digest in cached, because the other entries come from that content.
+func (r *build) addArtifacts(
+	ctx context.Context, entries []inventory.Entry, cached map[string]string,
+) ([]Artifact, error) {
+	artifacts, names := make([]Artifact, len(entries)), bootNames(entries)
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(maxArtifacts)
+	var done atomic.Int64
+	for i, entry := range entries {
+		group.Go(func() error {
+			pinned := entry
+			if entry.Kind == inventory.KindBlueprint && entry.Digest == "" {
+				pinned.Digest = cached[entryKey(entry)]
+			}
+			added, err := r.addArtifact(groupCtx, pinned, names[i])
+			if err != nil {
+				return werror.Wrap(err, "failed to add the %s %s", entry.Kind, describeEntry(entry))
+			}
+			added.Kind, added.Reference, added.Name = entry.Kind, entry.Reference, entry.Name
+			added.Version, added.Destination = entry.Version, entry.Destination
+			artifacts[i] = added
+			r.record(entry, added)
+			presenter.Progress(ctx, fmt.Sprintf("%d/%d", done.Add(1), len(entries)))
+			return nil
+		})
+	}
+	return artifacts, group.Wait()
+}
+
+// addArtifact copies one entry to oci/, or to boot/ under bootName when it is a file.
+func (r *build) addArtifact(ctx context.Context, entry inventory.Entry, bootName string) (Artifact, error) {
+	if _, found := cutUserInfo(entry.Reference); found {
+		return Artifact{}, werror.New("the URL has a user name or a password, which a bundle must not have",
+			"Remove the user name and the password from the URL.", nil)
+	}
+	if entry.Kind == inventory.KindFile {
+		return addBootFile(ctx, r.files, r.remote, entry, bootName)
+	}
+	if entry.Transport == inventory.TransportGit {
+		return Artifact{}, werror.New("a bundle cannot have a chart from a Git repository",
+			"Use an OCI registry or an HTTP chart repository as the source.", nil)
+	}
+	if entry.Kind == inventory.KindChart && entry.Digest == "" && !inventory.IsExactVersion(entry.Version) {
+		return Artifact{}, werror.New("a bundle needs an exact chart version", "Set one version for the chart.", nil)
+	}
+	if entry.Transport == inventory.TransportHTTP {
+		url, digest, err := r.charts.ChartArchive(entry)
+		if err != nil {
+			return Artifact{}, err
+		}
+		return r.layout.addChart(ctx, url, digest)
+	}
+	if entry.Version == "" && entry.Digest == "" {
+		return Artifact{}, werror.New("a bundle needs a tag or a digest", "Set the tag or the digest.", nil)
+	}
+	tag := entry.Version
+	if entry.Kind == inventory.KindChart {
+		tag = chartTag(tag)
+	}
+	added, err := r.layout.addReference(ctx, entry.Reference, tag, entry.Digest)
+	if err == nil && entry.Kind == inventory.KindImage {
+		err = r.layout.checkPlatform(entry.Reference, added)
+	}
+	return added, err
+}
+
+// record keeps the artifact of entry for the bill of materials.
+func (r *build) record(entry inventory.Entry, added Artifact) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.recorded[entryKey(entry)] = added
+}
+
+// addBOM writes the bill of materials with the digests that the build recorded.
+func (r *build) addBOM(ctx context.Context, tree inventory.SourceTree) error {
+	resolved, err := inventory.ResolveDigests(tree, r)
+	if err != nil {
+		return err
+	}
+	data, err := inventory.CycloneDX(resolved, "", "")
+	if err != nil {
+		return err
+	}
+	_, err = r.files.addBytes(ctx, bomName, data, 0o644)
+	return err
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// finish writes the manifest and returns the summary of the bundle.
+func finish(ctx context.Context, files *store, manifest Manifest) (*Summary, error) {
+	data, err := marshalManifest(manifest)
+	if err != nil {
+		return nil, err
+	}
+	file, err := files.addBytes(ctx, ManifestName, data, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	size := file.Size
+	for _, listed := range manifest.Files {
+		size += listed.Size
+	}
+	return &Summary{Directory: files.root, Digest: file.Digest, Size: size, Manifest: manifest}, nil
+}
+
+// checkDirectory fails when the output directory has a file or a directory that a bundle does not have.
+func checkDirectory(output string) error {
+	if output == "" || filepath.Clean(output) == "." {
+		return werror.New("an air-gapped bundle needs its own directory", "Set --output to a new directory.", nil)
+	}
+	entries, err := os.ReadDir(output)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return werror.Wrap(err, "failed to read %s", output)
+	}
+	known := []string{"bin", "boot", "context", layoutDir, bomName, ManifestName}
+	for _, entry := range entries {
+		if !slices.Contains(known, entry.Name()) {
+			return unlistedError(output, entry.Name(), 1)
+		}
+	}
+	return nil
+}
+
+// checkListed fails when the directory has a file whose path is not in listed.
+func checkListed(root string, listed map[string]bool) error {
+	var extra []string
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if name == root && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		relative, err := filepath.Rel(root, name)
+		if err == nil && !listed[filepath.ToSlash(relative)] {
+			extra = append(extra, filepath.ToSlash(relative))
+		}
+		return err
+	})
+	if err != nil {
+		return werror.Wrap(err, "failed to read %s", root)
+	}
+	if len(extra) > 0 {
+		return unlistedError(root, extra[0], len(extra))
+	}
+	return nil
+}
+
+// unlistedError returns the error for count files that do not belong to the bundle, with the name of the first one.
+func unlistedError(root, name string, count int) error {
+	message := fmt.Sprintf("%s has a file that does not belong to this bundle: %s", root, name)
+	if count > 1 {
+		message = fmt.Sprintf("%s has %d files that do not belong to this bundle, such as %s", root, count, name)
+	}
+	return werror.New(message, "Set --output to a new directory, or delete the files.", nil)
+}
+
+// entryKey returns the key of entry in the recorded artifacts.
+func entryKey(entry inventory.Entry) string {
+	return strings.Join([]string{string(entry.Kind), entry.Reference, entry.Name, entry.Version, entry.Digest}, "\x00")
+}
+
+// cachedDigests returns the digest of each blueprint in tree, by the key of its entry with no digest.
+func cachedDigests(tree inventory.SourceTree) map[string]string {
+	digests := make(map[string]string)
+	for _, source := range tree.Sources {
+		maps.Copy(digests, cachedDigests(source))
+		entry := source.Entry
+		entry.Digest = ""
+		digests[entryKey(entry)] = source.Entry.Digest
+	}
+	return digests
+}
+
+// cutUserInfo returns reference without the user name and the password of its URL, and reports whether it has them.
+func cutUserInfo(reference string) (string, bool) {
+	start := 0
+	if i := strings.Index(reference, "://"); i >= 0 {
+		start = i + len("://")
+	}
+	host, _, _ := strings.Cut(reference[start:], "/")
+	end := strings.LastIndex(host, "@")
+	if end < 0 {
+		return reference, false
+	}
+	return reference[:start] + reference[start+end+1:], true
+}
+
+// describeEntry returns the name of entry for an error message. The name has no password.
+func describeEntry(entry inventory.Entry) string {
+	name, _ := cutUserInfo(entry.Reference)
+	if entry.Transport == inventory.TransportHTTP && entry.Kind == inventory.KindChart {
+		name = entry.Name + " of " + name
+	}
+	if entry.Version != "" {
+		name += " " + entry.Version
+	}
+	return name
+}

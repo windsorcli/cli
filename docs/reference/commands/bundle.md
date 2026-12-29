@@ -1,6 +1,6 @@
 ---
 title: "windsor bundle"
-description: "Bundle the blueprint into a .tar.gz archive."
+description: "Bundle the blueprint, or everything that an air-gapped site needs."
 ---
 
 ```sh
@@ -17,11 +17,17 @@ Before it bundles, the command warns about kustomization paths and components th
 
 The archive holds artifact-manifest.cdx.json, a CycloneDX BOM of the charts, images and files of the blueprint and its oci:// sources. The command pulls each uncached source. It reads the digest of each tag with no digest from its registry or Helm repository.
 
+With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only what changed.
+
 ## Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-o`, `--output` | `.` | Output path for the archive. May be a file or a directory. |
+| `--air-gap` | `false` | Write everything that an air-gapped site needs for the current context. |
+| `--archive` | `false` | Also write the air-gapped bundle to <output>.tar. |
+| `--bin` | `""` | Directory with the windsor binaries for the bundle, such as linux_amd64/windsor. A development build needs it. |
+| `-o`, `--output` | `.` | Output path for the archive. May be a file or a directory. With --air-gap, a new directory. |
+| `--split` | `""` | Cut the archive into parts of this size, such as 4GB or 700MB. |
 | `-t`, `--tag` | `""` | Tag in 'name:version' form. Required when metadata.yaml lacks name or version. |
 
 ## Examples
@@ -38,10 +44,19 @@ windsor bundle -t myapp:v1.0.0 -o ./dist/myapp-v1.0.0.tar.gz
 
 # Tag set, output is a directory (filename auto-generated)
 windsor bundle -t myapp:v1.0.0 -o ./dist/
+
+# Everything that an air-gapped site needs for the current context
+windsor bundle --air-gap -o ./bundle
+
+# The same bundle as one archive in parts that fit on a FAT32 disk
+windsor bundle --air-gap -o ./bundle --archive --split 4GB
+
+# Air-gapped bundle from a development build of windsor
+windsor bundle --air-gap -o ./bundle --bin ./dist/bin
 ```
 
 ## See also
 
 - [Metadata reference](../metadata.md)
-- [`push`](push.md)
+- [`push`](push.md), [`show artifacts`](show.md)
 - Source: [cmd/bundle.go](https://github.com/windsorcli/cli/blob/main/cmd/bundle.go)

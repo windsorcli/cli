@@ -1,0 +1,123 @@
+package airgap
+
+import (
+	"encoding/json"
+	"path"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
+)
+
+// The Manifest is the content of bundle.json, which lists every artifact and every other file of a bundle.
+// It provides the one document whose digest identifies the bundle, so that a person can approve
+// that digest on the connected side and compare it at the site.
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+// ManifestName is the path of the manifest in a bundle.
+const ManifestName = "bundle.json"
+
+// ManifestVersion is the schema version of a Manifest.
+const ManifestVersion = "v1alpha1"
+
+// =============================================================================
+// Types
+// =============================================================================
+
+// Manifest lists the content of a bundle.
+type Manifest struct {
+	Version     string            `json:"version"`
+	Context     string            `json:"context"`
+	Created     string            `json:"created"`
+	Development bool              `json:"development"`
+	Versions    map[string]string `json:"versions"`
+	Platforms   []string          `json:"platforms"`
+	Artifacts   []Artifact        `json:"artifacts"`
+	Files       []File            `json:"files"`
+}
+
+// Artifact is one entry of the inventory of the context and its place in the bundle.
+// Digest names an OCI manifest in oci/, or the content of the file at Path.
+type Artifact struct {
+	Kind          inventory.Kind `json:"kind"`
+	Reference     string         `json:"reference"`
+	Name          string         `json:"name,omitempty"`
+	Version       string         `json:"version,omitempty"`
+	Digest        string         `json:"digest"`
+	MediaType     string         `json:"mediaType,omitempty"`
+	Manifests     []string       `json:"manifests,omitempty"`
+	ArchiveDigest string         `json:"archiveDigest,omitempty"`
+	Destination   string         `json:"destination,omitempty"`
+	Path          string         `json:"path,omitempty"`
+}
+
+// File is one file of a bundle, by slash-separated path.
+type File struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// marshalManifest returns m as indented JSON with a sorted artifact list.
+func marshalManifest(m Manifest) ([]byte, error) {
+	sort.Slice(m.Artifacts, func(i, j int) bool {
+		return artifactKey(m.Artifacts[i]) < artifactKey(m.Artifacts[j])
+	})
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to encode %s", ManifestName)
+	}
+	return append(data, '\n'), nil
+}
+
+// artifactKey returns the sort key of a.
+func artifactKey(a Artifact) string {
+	return strings.Join([]string{string(a.Kind), a.Reference, a.Name, a.Version, a.Digest}, "\x00")
+}
+
+// componentVersions returns the version of windsor and of each blueprint source, by name.
+// The name of a blueprint is the last segment of its repository, or the full repository when two blueprints
+// have the same last segment. A blueprint with no tag has its digest.
+func componentVersions(windsor string, artifacts []Artifact) map[string]string {
+	versions, owners := map[string]string{"windsor": windsor}, map[string]string{"windsor": ""}
+	for _, a := range artifacts {
+		if a.Kind != inventory.KindBlueprint {
+			continue
+		}
+		name := path.Base(a.Reference)
+		if owner, ok := owners[name]; ok && owner != a.Reference {
+			owners[name] = ""
+		} else {
+			owners[name] = a.Reference
+		}
+	}
+	for _, a := range artifacts {
+		if a.Kind != inventory.KindBlueprint {
+			continue
+		}
+		version := a.Version
+		if version == "" {
+			version = a.Digest
+		}
+		name := path.Base(a.Reference)
+		if owners[name] == "" {
+			name = a.Reference
+		}
+		versions[name] = version
+	}
+	return versions
+}
+
+// timestamp returns now as the build date of a bundle.
+func timestamp(now time.Time) string {
+	return now.UTC().Format(time.RFC3339)
+}

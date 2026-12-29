@@ -1,21 +1,26 @@
-// The bundle command packs the blueprint into a .tar.gz archive.
+// The bundle command packs the blueprint into a .tar.gz archive, or writes an air-gapped bundle for the context.
 
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer"
+	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/runtime"
 )
 
 // bundleCmd represents the bundle command
 var bundleCmd = &cobra.Command{
 	Use:   "bundle",
-	Short: "Bundle the blueprint into a .tar.gz archive.",
+	Short: "Bundle the blueprint, or everything that an air-gapped site needs.",
 	Long: `Bundle the current blueprint into a .tar.gz archive for sharing or offline deployment.
 
 Uses metadata.yaml ('name', 'version') to derive the output filename when --tag is not given. If neither is set, --tag is required.
@@ -24,7 +29,9 @@ When --output is a directory, the filename is derived from the tag.
 
 Before it bundles, the command warns about kustomization paths and components that the project lacks, and about kustomize directories under contexts/. Manifests belong in <project>/kustomize/. It also warns when a facet ConfigMap reads project files, because the archive does not include them.
 
-The archive holds artifact-manifest.cdx.json, a CycloneDX BOM of the charts, images and files of the blueprint and its oci:// sources. The command pulls each uncached source. It reads the digest of each tag with no digest from its registry or Helm repository.`,
+The archive holds artifact-manifest.cdx.json, a CycloneDX BOM of the charts, images and files of the blueprint and its oci:// sources. The command pulls each uncached source. It reads the digest of each tag with no digest from its registry or Helm repository.
+
+With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only what changed.`,
 	Example: `# Bundle using metadata.yaml for name/version, into the current directory
 windsor bundle
 
@@ -35,14 +42,30 @@ windsor bundle -t myapp:v1.0.0
 windsor bundle -t myapp:v1.0.0 -o ./dist/myapp-v1.0.0.tar.gz
 
 # Tag set, output is a directory (filename auto-generated)
-windsor bundle -t myapp:v1.0.0 -o ./dist/`,
+windsor bundle -t myapp:v1.0.0 -o ./dist/
+
+# Everything that an air-gapped site needs for the current context
+windsor bundle --air-gap -o ./bundle
+
+# The same bundle as one archive in parts that fit on a FAT32 disk
+windsor bundle --air-gap -o ./bundle --archive --split 4GB
+
+# Air-gapped bundle from a development build of windsor
+windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
 	Annotations: map[string]string{
 		"docs.seealso": "[Metadata reference](../metadata.md)\n" +
-			"[`push`](push.md)",
+			"[`push`](push.md), [`show artifacts`](show.md)",
 		"docs.source": "cmd/bundle.go",
 	},
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkBundleFlags(cmd); err != nil {
+			return err
+		}
+		if airGap, _ := cmd.Flags().GetBool("air-gap"); airGap {
+			return bundleAirGap(cmd)
+		}
+
 		var rtOpts []*runtime.Runtime
 		if overridesVal := cmd.Context().Value(runtimeOverridesKey); overridesVal != nil {
 			rtOpts = []*runtime.Runtime{overridesVal.(*runtime.Runtime)}
@@ -79,9 +102,78 @@ windsor bundle -t myapp:v1.0.0 -o ./dist/`,
 	},
 }
 
+// checkBundleFlags fails when the flags of the command do not go together.
+func checkBundleFlags(cmd *cobra.Command) error {
+	flags := cmd.Flags()
+	if airGap, _ := flags.GetBool("air-gap"); !airGap {
+		for _, name := range []string{"archive", "split", "bin"} {
+			if flags.Changed(name) {
+				return werror.New("--"+name+" needs --air-gap", "Add --air-gap, or remove --"+name+".", nil)
+			}
+		}
+		return nil
+	}
+	if flags.Changed("tag") {
+		return werror.New("--tag does not work with --air-gap", "Remove --tag.", nil)
+	}
+	if archive, _ := flags.GetBool("archive"); flags.Changed("split") && !archive {
+		return werror.New("--split needs --archive", "Add --archive, or remove --split.", nil)
+	}
+	return nil
+}
+
+// bundleAirGap writes the air-gapped bundle of the current context and prints its contents, size and digest.
+// The first interrupt or termination signal stops the build, which removes its temporary files.
+func bundleAirGap(cmd *cobra.Command) error {
+	var options airgap.Options
+	options.Output, _ = cmd.Flags().GetString("output")
+	options.Binaries, _ = cmd.Flags().GetString("bin")
+	options.Archive, _ = cmd.Flags().GetBool("archive")
+	if split, _ := cmd.Flags().GetString("split"); split != "" {
+		size, err := airgap.ParseSize(split)
+		if err != nil {
+			return err
+		}
+		options.Split = size
+	}
+	proj, err := configureProject(cmd)
+	if err != nil {
+		return err
+	}
+	builder := airgap.NewBuilder(proj.Runtime)
+	if err := builder.Check(options); err != nil {
+		return err
+	}
+	result, err := listArtifacts(proj, "", false)
+	if err != nil {
+		return err
+	}
+	defer presenter.GuardInterrupts()()
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
+	var summary *airgap.Summary
+	err = presenter.Track(ctx, "bundle:air-gap", "Writing the bundle", func(ctx context.Context) error {
+		summary, err = builder.Build(ctx, result, options)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Print(summary)
+	for _, note := range result.Notes {
+		fmt.Fprintln(os.Stderr, note)
+	}
+	return nil
+}
+
 // init registers the bundle command and its flags with the root command.
 func init() {
 	rootCmd.AddCommand(bundleCmd)
-	bundleCmd.Flags().StringP("output", "o", ".", "Output path for the archive. May be a file or a directory.")
+	bundleCmd.Flags().StringP("output", "o", ".", "Output path for the archive. May be a file or a directory. With --air-gap, a new directory.")
 	bundleCmd.Flags().StringP("tag", "t", "", "Tag in 'name:version' form. Required when metadata.yaml lacks name or version.")
+	bundleCmd.Flags().Bool("air-gap", false, "Write everything that an air-gapped site needs for the current context.")
+	bundleCmd.Flags().Bool("archive", false, "Also write the air-gapped bundle to <output>.tar.")
+	bundleCmd.Flags().String("split", "", "Cut the archive into parts of this size, such as 4GB or 700MB.")
+	bundleCmd.Flags().String("bin", "", "Directory with the windsor binaries for the bundle, such as linux_amd64/windsor. A development build needs it.")
 }

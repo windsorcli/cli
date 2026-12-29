@@ -98,7 +98,7 @@ func BundleBOMWriter(builder artifact.Artifact, digests DigestLookup) artifact.B
 			return nil, err
 		}
 		if digests != nil {
-			if tree, err = resolveDigests(tree, digests); err != nil {
+			if tree, err = ResolveDigests(tree, digests); err != nil {
 				return nil, err
 			}
 		}

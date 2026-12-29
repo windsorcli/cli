@@ -190,3 +190,53 @@ func TestBundleCmdWithRuntime(t *testing.T) {
 		}
 	})
 }
+
+func TestBundleCmd_AirGap(t *testing.T) {
+	suppressProcessStdout(t)
+	suppressProcessStderr(t)
+	run := func(t *testing.T, args ...string) error {
+		t.Helper()
+		mocks := setupBundleTest(t)
+		cmd := &cobra.Command{Use: "bundle", RunE: cliCmd.BundleCmd.RunE, SilenceUsage: true}
+		cmd.Flags().StringP("output", "o", ".", "")
+		cmd.Flags().StringP("tag", "t", "", "")
+		cmd.Flags().Bool("air-gap", false, "")
+		cmd.Flags().Bool("archive", false, "")
+		cmd.Flags().String("split", "", "")
+		cmd.Flags().String("bin", "", "")
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		ctx := context.WithValue(context.Background(), cliCmd.RuntimeOverridesKey, mocks.Runtime.Runtime)
+		ctx = context.WithValue(ctx, cliCmd.ComposerOverridesKey, mocks.Composer)
+		cmd.SetContext(ctx)
+		cmd.SetArgs(args)
+		return cmd.Execute()
+	}
+
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"ArchiveNeedsAirGap", []string{"--archive"}, "--archive needs --air-gap"},
+		{"SplitNeedsAirGap", []string{"--split", "1GB"}, "--split needs --air-gap"},
+		{"BinNeedsAirGap", []string{"--bin", "bin"}, "--bin needs --air-gap"},
+		{"TagDoesNotWork", []string{"--air-gap", "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
+		{"SplitNeedsArchive", []string{"--air-gap", "--split", "1GB"}, "--split needs --archive"},
+		{"SplitNeedsASize", []string{"--air-gap", "--archive", "--split", "lots"}, "lots"},
+		{"DevelopmentBuildNeedsBin", []string{"--air-gap", "-o", "site"}, "development build"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a project with a context
+
+			// When the command runs with the flags
+			err := run(t, tc.args...)
+
+			// Then the error names the cause
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
