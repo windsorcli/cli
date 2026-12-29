@@ -1,0 +1,454 @@
+package airgap
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/dustin/go-humanize"
+	"github.com/dustin/go-humanize/english"
+	"github.com/google/go-containerregistry/pkg/authn"
+	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/windsorcli/cli/internal/presenter"
+	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/runtime"
+	"github.com/windsorcli/cli/pkg/runtime/config"
+)
+
+// The Copier sends the images, charts, and blueprints of a bundle to the registry of a site.
+// It provides each artifact with the digest in bundle.json, under the name that a context with that registry reads,
+// and skips the content that the registry has.
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+// chartsRegistryKey is the context value that names the registry of the charts.
+const chartsRegistryKey = "charts.registry"
+
+// =============================================================================
+// Types
+// =============================================================================
+
+// Copier holds the registries of one site.
+type Copier struct {
+	mirrors  config.Mirrors
+	charts   string
+	insecure map[string]bool
+}
+
+// CopySummary has the results of a copy. A blob is a layer or a config.
+type CopySummary struct {
+	Registries []string
+	Artifacts  int
+	Files      int
+	Sent       int64
+	SentBytes  int64
+	Skipped    int64
+}
+
+// target is the place of one artifact in a registry. The tag is empty for an artifact with no version.
+type target struct {
+	artifact   Artifact
+	repository name.Repository
+	tag        string
+}
+
+// transfer is one run of a Copier.
+type transfer struct {
+	content   *layout
+	pusher    *remote.Pusher
+	mu        sync.Mutex
+	blobs     map[string]*sentBlob
+	sent      atomic.Int64
+	sentBytes atomic.Int64
+	skipped   atomic.Int64
+}
+
+// sentBlob is a blob that one registry has. Its lock lets one repository send it while the others wait.
+type sentBlob struct {
+	mu     sync.Mutex
+	source *name.Digest
+}
+
+// =============================================================================
+// Constructor
+// =============================================================================
+
+// NewCopier returns a Copier for the registries and the charts.registry of the context of rt.
+func NewCopier(rt *runtime.Runtime) (*Copier, error) {
+	mirrors, err := config.NewMirrors(rt.ConfigHandler.GetHeader().Registries)
+	if err != nil {
+		return nil, err
+	}
+	return newCopier(mirrors, rt.ConfigHandler.GetString(chartsRegistryKey)), nil
+}
+
+// NewCopierTo returns a Copier that sends every artifact to registry, a host with an optional path.
+// A registry that starts with http:// gets a connection with no TLS.
+func NewCopierTo(registry string) (*Copier, error) {
+	location, insecure := splitScheme(registry)
+	if _, err := name.NewRepository(location+"/name", name.StrictValidation); err != nil || location == "" {
+		return nil, werror.New(fmt.Sprintf("%q is not a registry", registry),
+			"Set --to to a host with an optional path, such as registry.example.com/windsor.", nil)
+	}
+	mirrors := config.Mirrors{config.AllRegistriesKey: {Location: location, Insecure: insecure}}
+	return newCopier(mirrors, registry), nil
+}
+
+// newCopier returns a Copier that sends images and blueprints to mirrors, and charts to charts.
+func newCopier(mirrors config.Mirrors, charts string) *Copier {
+	insecure := make(map[string]bool)
+	for _, mirror := range mirrors {
+		if mirror.Insecure {
+			insecure[registryHost(mirror.Location)] = true
+		}
+	}
+	location, plain := splitScheme(charts)
+	if plain {
+		insecure[registryHost(location)] = true
+	}
+	return &Copier{mirrors: mirrors, charts: location, insecure: insecure}
+}
+
+// =============================================================================
+// Public Methods
+// =============================================================================
+
+// Copy sends the artifacts of the bundle in directory. It checks the destination of every artifact first.
+// A copy that stopped continues with the next call, because Copy asks the registry for each blob before it sends it.
+func (c *Copier) Copy(ctx context.Context, directory string) (*CopySummary, error) {
+	manifest, err := readManifestFile(directory)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := c.targets(manifest.Artifacts)
+	if err != nil {
+		return nil, err
+	}
+	pusher, err := remote.NewPusher(remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to start the copy")
+	}
+	run := &transfer{content: &layout{store: &store{root: directory}}, pusher: pusher, blobs: map[string]*sentBlob{}}
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(maxArtifacts)
+	var done atomic.Int64
+	for _, t := range targets {
+		group.Go(func() error {
+			if err := run.copyTarget(groupCtx, t); err != nil {
+				return copyError(err, t)
+			}
+			presenter.Progress(ctx, fmt.Sprintf("%d/%d", done.Add(1), len(targets)))
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	registries := make(map[string]bool)
+	for _, t := range targets {
+		registries[t.repository.RegistryStr()] = true
+	}
+	return &CopySummary{
+		Registries: slices.Sorted(maps.Keys(registries)),
+		Artifacts:  len(targets), Files: len(manifest.Artifacts) - len(targets),
+		Sent: run.sent.Load(), SentBytes: run.sentBytes.Load(), Skipped: run.skipped.Load(),
+	}, nil
+}
+
+// String returns the summary for the terminal.
+func (s *CopySummary) String() string {
+	var text strings.Builder
+	fmt.Fprintf(&text, "Registry    %s\n", strings.Join(s.Registries, ", "))
+	fmt.Fprintf(&text, "Artifacts   %d\n", s.Artifacts)
+	fmt.Fprintf(&text, "Sent        %s, %s\n",
+		english.Plural(int(s.Sent), "blob", ""), humanize.Bytes(uint64(max(s.SentBytes, 0))))
+	fmt.Fprintf(&text, "Skipped     %s that the registry has\n", english.Plural(int(s.Skipped), "blob", ""))
+	if s.Files > 0 {
+		fmt.Fprintf(&text, "Not copied  %s, which a registry cannot hold\n", english.Plural(s.Files, "file", ""))
+	}
+	return text.String()
+}
+
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// targets returns the place of each artifact that a registry can hold. It fails when an artifact has no registry,
+// or when two artifacts with different digests have the same name and tag.
+func (c *Copier) targets(artifacts []Artifact) ([]target, error) {
+	var targets []target
+	var missing []Artifact
+	tags := make(map[string]Artifact)
+	for _, a := range artifacts {
+		if a.Kind == inventory.KindFile {
+			continue
+		}
+		t, err := c.targetOf(a)
+		if err != nil {
+			return nil, err
+		}
+		if t == nil {
+			missing = append(missing, a)
+			continue
+		}
+		place := t.repository.Name() + ":" + t.tag
+		if other, ok := tags[place]; ok && t.tag != "" && other.Digest != a.Digest {
+			return nil, werror.New(fmt.Sprintf("%s and %s have the same destination %s", other.Reference, a.Reference, place),
+				"In the context, give one upstream registry a registries entry with another path.", nil)
+		}
+		tags[place] = a
+		targets = append(targets, *t)
+	}
+	if len(missing) > 0 {
+		return nil, missingRegistryError(missing)
+	}
+	return targets, nil
+}
+
+// targetOf returns the place of a, or nil when the site has no registry for it.
+// An artifact whose own registry is the mirror keeps its name.
+func (c *Copier) targetOf(a Artifact) (*target, error) {
+	entry := inventory.Entry{Kind: a.Kind, Reference: a.Reference, Name: a.Name, Version: a.Version}
+	destination := inventory.DestinationFor(entry, c.charts, c.mirrors)
+	if destination == "" && a.Kind != inventory.KindChart && c.isMirror(registryHost(a.Reference)) {
+		destination = a.Reference
+		if a.Version != "" {
+			destination += ":" + a.Version
+		}
+	}
+	if destination == "" {
+		return nil, nil
+	}
+	path, tag := destination, ""
+	if colon := strings.LastIndex(destination, ":"); colon > strings.LastIndex(destination, "/") {
+		path, tag = destination[:colon], chartTag(destination[colon+1:])
+	}
+	var options []name.Option
+	if c.insecure[registryHost(path)] {
+		options = append(options, name.Insecure)
+	}
+	repository, err := name.NewRepository(path, options...)
+	if err != nil {
+		return nil, werror.Wrap(err, "%s has an invalid destination", a.Reference)
+	}
+	return &target{artifact: a, repository: repository, tag: tag}, nil
+}
+
+// isMirror reports whether a mirror is on host.
+func (c *Copier) isMirror(host string) bool {
+	for _, mirror := range c.mirrors {
+		if mirror.Location != "" && registryHost(mirror.Location) == host {
+			return true
+		}
+	}
+	return false
+}
+
+// copyTarget sends one artifact and then gives it its tag.
+func (r *transfer) copyTarget(ctx context.Context, t target) error {
+	data, err := r.copyManifest(ctx, t, t.artifact.Digest)
+	if err != nil || t.tag == "" {
+		return err
+	}
+	return r.pusher.Put(ctx, t.repository.Tag(t.tag), data)
+}
+
+// copyManifest sends the manifest with digest after the content that it names, so that a manifest in the registry
+// always has its content. It skips an image of an index that the bundle does not have.
+func (r *transfer) copyManifest(ctx context.Context, t target, digest string) (*rawManifest, error) {
+	data, err := r.readManifest(digest)
+	if err != nil {
+		return nil, err
+	}
+	content, err := parseManifest(data)
+	if err != nil {
+		return nil, err
+	}
+	if content.MediaType.IsIndex() {
+		for _, child := range content.Manifests {
+			childDigest := child.Digest.String()
+			if !slices.Contains(t.artifact.Manifests, childDigest) && !r.has(childDigest) {
+				continue
+			}
+			if _, err := r.copyManifest(ctx, t, childDigest); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		for _, blob := range append([]v1.Descriptor{*content.Config}, content.Layers...) {
+			if err := r.copyBlob(ctx, t.repository, blob); err != nil {
+				return nil, err
+			}
+		}
+	}
+	manifest := &rawManifest{data: data, mediaType: content.MediaType}
+	return manifest, r.pusher.Put(ctx, t.repository.Digest(digest), manifest)
+}
+
+// copyBlob sends one blob to repository when the registry does not have it. When another repository of the registry
+// has it, the registry can take it from there.
+func (r *transfer) copyBlob(ctx context.Context, repository name.Repository, blob v1.Descriptor) error {
+	if _, err := v1.NewHash(blob.Digest.String()); err != nil {
+		return werror.Wrap(err, "the manifest has an invalid digest")
+	}
+	key := repository.RegistryStr() + "/" + blob.Digest.String()
+	r.mu.Lock()
+	shared, ok := r.blobs[key]
+	if !ok {
+		shared = &sentBlob{}
+		r.blobs[key] = shared
+	}
+	r.mu.Unlock()
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+
+	file := &blobFile{path: r.path(blob.Digest.String()), descriptor: blob}
+	var layer v1.Layer = file
+	if shared.source != nil {
+		layer = &remote.MountableLayer{Layer: file, Reference: *shared.source}
+	}
+	if err := r.pusher.Upload(ctx, repository, layer); err != nil {
+		return err
+	}
+	if shared.source == nil {
+		source := repository.Digest(blob.Digest.String())
+		shared.source = &source
+	}
+	if file.opened.Load() {
+		r.sent.Add(1)
+		r.sentBytes.Add(blob.Size)
+	} else {
+		r.skipped.Add(1)
+	}
+	return nil
+}
+
+// readManifest returns the manifest with digest, and fails when the bundle has other content under that digest.
+func (r *transfer) readManifest(digest string) ([]byte, error) {
+	if _, err := v1.NewHash(digest); err != nil {
+		return nil, werror.Wrap(err, "%s has an invalid digest", ManifestName)
+	}
+	data, err := r.content.readBlob(digest)
+	if err != nil {
+		return nil, damagedError(blobPath(digest), err)
+	}
+	if digestOf(data) != digest {
+		return nil, damagedError(blobPath(digest), nil)
+	}
+	return data, nil
+}
+
+// has reports whether the bundle has a blob with digest.
+func (r *transfer) has(digest string) bool {
+	_, err := os.Stat(r.path(digest))
+	return err == nil
+}
+
+// path returns the file of the blob with digest.
+func (r *transfer) path(digest string) string {
+	return filepath.Join(r.content.store.root, filepath.FromSlash(blobPath(digest)))
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// readManifestFile returns the contents of bundle.json in directory.
+func readManifestFile(directory string) (*Manifest, error) {
+	data, err := os.ReadFile(filepath.Join(directory, ManifestName)) // #nosec G304 -- the bundle that the caller names
+	if err != nil {
+		if info, statErr := os.Stat(directory); statErr == nil && !info.IsDir() {
+			return nil, werror.New(directory+" is a file", "Unpack the archive, and give the directory.", nil)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, werror.New(directory+" is not an air-gapped bundle, because it has no "+ManifestName,
+				"Give the directory that windsor bundle --air-gap wrote.", nil)
+		}
+		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+	}
+	if manifest.Version != ManifestVersion {
+		return nil, werror.New(
+			fmt.Sprintf("%s has the version %q, which this windsor cannot read", ManifestName, manifest.Version),
+			"Use windsor from the bin directory of the bundle.",
+			nil,
+		)
+	}
+	return &manifest, nil
+}
+
+// missingRegistryError returns the error for artifacts that have no registry.
+func missingRegistryError(missing []Artifact) error {
+	first := missing[0]
+	message := fmt.Sprintf("the context has no registry for the %s %s", first.Kind, first.Reference)
+	if len(missing) > 1 {
+		message = fmt.Sprintf("the context has no registry for %d artifacts, such as the %s %s",
+			len(missing), first.Kind, first.Reference)
+	}
+	remedy := fmt.Sprintf("Set registries.%q.endpoint in values.yaml, or set --to.", registryHost(first.Reference))
+	if first.Kind == inventory.KindChart {
+		remedy = "Set " + chartsRegistryKey + " in values.yaml, or set --to."
+	}
+	return werror.New(message, remedy, nil)
+}
+
+// damagedError returns the error for a file of the bundle that is missing or has other content.
+func damagedError(path string, cause error) error {
+	return werror.New(path+" is missing or damaged in the bundle",
+		"Copy the bundle again from its source, or build it again.", cause)
+}
+
+// copyError returns err with the artifact and the registry of t, and with a remedy for an error that the user can fix.
+func copyError(err error, t target) error {
+	message := fmt.Sprintf("failed to copy the %s %s to %s", t.artifact.Kind, t.artifact.Reference, t.repository.Name())
+	var refused *transport.Error
+	switch {
+	case artifact.IsAuthenticationError(err):
+		return werror.New(message, "Run docker login "+t.repository.RegistryStr()+".", err)
+	case errors.As(err, &refused) && refused.Request != nil && refused.Request.Method == http.MethodPut &&
+		slices.ContainsFunc(refused.Errors, func(d transport.Diagnostic) bool {
+			return d.Code == transport.ManifestBlobUnknownErrorCode || d.Code == transport.ManifestUnknownErrorCode
+		}):
+		return werror.New(message+", because the bundle has only one platform of it",
+			"Set the registry to accept an index with missing images. "+
+				"In Distribution, set validation.manifests.indexes.platforms to none.", err)
+	}
+	return werror.Wrap(err, "%s", message)
+}
+
+// splitScheme returns registry with no URL scheme and no trailing slash, and true when the scheme is http.
+func splitScheme(registry string) (string, bool) {
+	scheme, location, found := strings.Cut(strings.TrimSpace(registry), "://")
+	if !found {
+		scheme, location = "", scheme
+	}
+	return strings.TrimSuffix(location, "/"), strings.EqualFold(scheme, "http")
+}
+
+// registryHost returns the host of a reference or of a registry with no scheme.
+func registryHost(reference string) string {
+	host, _, _ := strings.Cut(reference, "/")
+	return host
+}

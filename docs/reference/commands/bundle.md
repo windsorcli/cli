@@ -34,6 +34,10 @@ With --air-gap, the command stops when values.yaml has a sensitive value in plai
 | `--split` | `""` | Cut the archive into parts of this size, such as 4GB or 700MB. |
 | `-t`, `--tag` | `""` | Tag in 'name:version' form. Required when metadata.yaml lacks name or version. |
 
+## Subcommands
+
+- [`windsor bundle copy`](bundle-copy.md) — Copy an air-gapped bundle to a registry
+
 ## Examples
 
 ```sh
@@ -62,5 +66,5 @@ windsor bundle --air-gap -o ./bundle --bin ./dist/bin
 ## See also
 
 - [Metadata reference](../metadata.md)
-- [`push`](push.md), [`show artifacts`](show.md)
+- [`bundle copy`](bundle-copy.md), [`push`](push.md), [`show artifacts`](show-artifacts.md)
 - Source: [cmd/bundle.go](https://github.com/windsorcli/cli/blob/main/cmd/bundle.go)
