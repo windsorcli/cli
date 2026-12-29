@@ -176,6 +176,20 @@ func (p *DefaultTerraformProvider) getOutput(componentID, key string, expression
 		}
 	}
 
+	value, err := p.lookupOutput(componentID, key)
+	if err != nil {
+		return nil, err
+	}
+	p.trackOutputRead(componentID, value == nil)
+	return value, nil
+}
+
+// lookupOutput returns one output value from the cache, or reads the outputs of the component into the cache.
+// It returns nil when the component does not have the output.
+func (p *DefaultTerraformProvider) lookupOutput(componentID, key string) (any, error) {
+	if p.hasNoOutputs(componentID) {
+		return nil, nil
+	}
 	p.mu.RLock()
 	if cached, exists := p.cache[componentID]; exists {
 		if value, exists := cached[key]; exists {
@@ -192,6 +206,7 @@ func (p *DefaultTerraformProvider) getOutput(componentID, key string, expression
 		return nil, werror.Wrap(err, "failed to get terraform outputs for component '%s'", componentID)
 	}
 	if len(outputs) == 0 {
+		p.trackNoOutputs(componentID)
 		return nil, nil
 	}
 

@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
@@ -93,6 +92,7 @@ func (s *TerraformStack) PlanAllResourceChangesJSON(blueprint *blueprintv1alpha1
 // as terraform produced them.
 func (s *TerraformStack) planResourceChangesJSON(component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, terraformArgs *envvars.TerraformArgs) error {
 	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
 
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return err
@@ -107,11 +107,9 @@ func (s *TerraformStack) planResourceChangesJSON(component *blueprintv1alpha1.Te
 		return werror.Wrap(err, "error running terraform plan for %s", component.Path)
 	}
 
-	tfPlanPath := filepath.ToSlash(filepath.Join(terraformArgs.TFDataDir, "terraform.tfplan"))
-	showArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "show", "-json", tfPlanPath}
-	showOutput, err := s.runtime.Shell.ExecCaptureWithEnv(terraformCommand, planEnv, showArgs...)
+	showOutput, err := s.showPlan(component, planEnv, terraformArgs)
 	if err != nil {
-		return werror.Wrap(err, "error reading terraform plan JSON for %s", component.Path)
+		return err
 	}
 
 	compacted, err := compactPlanJSON(showOutput)
@@ -119,6 +117,7 @@ func (s *TerraformStack) planResourceChangesJSON(component *blueprintv1alpha1.Te
 		return werror.Wrap(err, "error parsing terraform plan JSON for %s", component.Path)
 	}
 	fmt.Fprintln(os.Stdout, compacted)
+	s.recordPlanDocument(component, showOutput)
 
 	return nil
 }

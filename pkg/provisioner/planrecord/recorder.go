@@ -108,15 +108,18 @@ func (r *Recorder) AddPlan(componentID string, document []byte) error {
 	plan := r.plan(componentID)
 	plan.changes = changes
 	plan.planned = true
-	plan.failure = nil
 	return nil
 }
 
 // AddFailure records that a component could not be planned, so Build returns an IncompleteError.
 func (r *Recorder) AddFailure(componentID string, err error) {
-	plan := r.plan(componentID)
-	plan.planned = false
-	plan.failure = err
+	r.plan(componentID).failure = err
+}
+
+// IsUnknown reports whether an input of the component needs an output that does not exist.
+func (r *Recorder) IsUnknown(componentID string) bool {
+	plan, ok := r.plans[componentID]
+	return ok && len(plan.unresolved) > 0
 }
 
 // Build returns the record of the run for the part of the blueprint that the scope includes.
@@ -169,7 +172,7 @@ func (r *Recorder) components(bp *blueprintv1alpha1.Blueprint, scope Scope) ([]C
 	incomplete := &IncompleteError{}
 	for _, component := range inScope {
 		plan := r.plan(component.GetID())
-		if plan.planned || len(plan.unresolved) > 0 {
+		if (plan.planned && plan.failure == nil) || len(plan.unresolved) > 0 {
 			continue
 		}
 		incomplete.Components = append(incomplete.Components, component.GetID())

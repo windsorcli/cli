@@ -16,6 +16,7 @@ type MockTerraformProvider struct {
 	SetTerraformComponentsFunc       func(components []blueprintv1alpha1.TerraformComponent)
 	SetConfigScopeFunc               func(scope map[string]any)
 	GetTerraformOutputsFunc          func(componentID string) (map[string]any, error)
+	GetOutputReferencesFunc          func(componentID string) (OutputReferences, error)
 	CacheOutputsFunc                 func(componentID string) error
 	GetTFDataDirFunc                 func(componentID string) (string, error)
 	GetStatePathFunc                 func(componentID string) (string, error)
@@ -102,6 +103,14 @@ func (m *MockTerraformProvider) GetTerraformOutputs(componentID string) (map[str
 		return m.GetTerraformOutputsFunc(componentID)
 	}
 	return make(map[string]any), nil
+}
+
+// GetOutputReferences implements TerraformProvider.
+func (m *MockTerraformProvider) GetOutputReferences(componentID string) (OutputReferences, error) {
+	if m.GetOutputReferencesFunc != nil {
+		return m.GetOutputReferencesFunc(componentID)
+	}
+	return OutputReferences{}, nil
 }
 
 // CacheOutputs implements TerraformProvider.

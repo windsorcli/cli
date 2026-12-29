@@ -4,6 +4,7 @@ import (
 	"context"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 )
 
 // The MockStack is a test implementation of the Stack interface.
@@ -35,6 +36,7 @@ type MockStack struct {
 	KubernetesStateSnapshotFunc     func(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error)
 	ReconfigureBackendFunc          func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PostApplyFunc                   func(fns ...func(ctx context.Context, id string) error)
+	SetPlanRecorderFunc             func(recorder *planrecord.Recorder)
 	DestroyAllFunc                  func(blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	PlanFunc                        func(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PlanAllFunc                     func(blueprint *blueprintv1alpha1.Blueprint) error
@@ -197,6 +199,13 @@ func (m *MockStack) ReconfigureBackend(blueprint *blueprintv1alpha1.Blueprint, c
 		return m.ReconfigureBackendFunc(blueprint, componentID)
 	}
 	return nil
+}
+
+// SetPlanRecorder is a mock implementation of the SetPlanRecorder method.
+func (m *MockStack) SetPlanRecorder(recorder *planrecord.Recorder) {
+	if m.SetPlanRecorderFunc != nil {
+		m.SetPlanRecorderFunc(recorder)
+	}
 }
 
 // PostApply is a mock implementation of the PostApply method.

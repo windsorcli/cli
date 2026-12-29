@@ -132,6 +132,7 @@ func (s *TerraformStack) Plan(blueprint *blueprintv1alpha1.Blueprint, componentI
 	}
 	defer cleanup()
 	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
 
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return err
@@ -148,6 +149,7 @@ func (s *TerraformStack) Plan(blueprint *blueprintv1alpha1.Blueprint, componentI
 	if planOutput != "" {
 		fmt.Fprint(os.Stdout, planOutput)
 	}
+	s.recordPlan(component, planEnv, terraformArgs)
 
 	return nil
 }
@@ -176,6 +178,7 @@ func (s *TerraformStack) PlanJSON(blueprint *blueprintv1alpha1.Blueprint, compon
 	}
 	defer cleanup()
 	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
 
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return err
@@ -193,6 +196,7 @@ func (s *TerraformStack) PlanJSON(blueprint *blueprintv1alpha1.Blueprint, compon
 	if planOutput != "" {
 		fmt.Fprint(os.Stdout, planOutput)
 	}
+	s.recordPlan(component, planEnv, terraformArgs)
 
 	return nil
 }
@@ -348,38 +352,47 @@ func (s *TerraformStack) planComponents(blueprint *blueprintv1alpha1.Blueprint, 
 	components := s.resolveTerraformComponents(blueprint, projectRoot)
 
 	for i := range components {
-		component := &components[i]
-
-		s.printComponentHeader(component.Path)
-
-		terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentEnv(component)
-		if err != nil {
+		if err := s.planComponent(&components[i], jsonMode); err != nil {
 			return err
-		}
-		terraformVars["TF_VAR_operation"] = "apply"
-
-		if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
-			cleanup()
-			return err
-		}
-
-		terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-		planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan"}
-		if jsonMode {
-			planArgs = append(planArgs, "-json", "-no-color")
-		}
-		planArgs = append(planArgs, terraformArgs.PlanArgs...)
-		planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
-		planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
-		cleanup()
-		if err != nil {
-			wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-			return wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
-		}
-		if planOutput != "" {
-			fmt.Fprint(os.Stdout, planOutput)
 		}
 	}
+
+	return nil
+}
+
+// planComponent runs terraform init and plan for one component and prints the plan.
+// When jsonMode is true, the output is JSON lines.
+func (s *TerraformStack) planComponent(component *blueprintv1alpha1.TerraformComponent, jsonMode bool) error {
+	s.printComponentHeader(component.Path)
+
+	terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentEnv(component)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
+
+	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
+		return err
+	}
+
+	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
+	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan"}
+	if jsonMode {
+		planArgs = append(planArgs, "-json", "-no-color")
+	}
+	planArgs = append(planArgs, terraformArgs.PlanArgs...)
+	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
+	planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
+	if err != nil {
+		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
+		return wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
+	}
+	if planOutput != "" {
+		fmt.Fprint(os.Stdout, planOutput)
+	}
+	s.recordPlan(component, planEnv, terraformArgs)
 
 	return nil
 }
@@ -393,8 +406,10 @@ func (s *TerraformStack) planComponents(blueprint *blueprintv1alpha1.Blueprint, 
 // has never been applied — IsNew is set and plan is skipped, since plan would either
 // produce a misleading "all creates" picture or fail when `data "terraform_remote_state"`
 // references upstream layers that are also empty.
-func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.TerraformComponent) TerraformComponentPlan {
-	result := TerraformComponentPlan{ComponentID: component.GetID(), Path: component.Path}
+func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.TerraformComponent) (result TerraformComponentPlan) {
+	result = TerraformComponentPlan{ComponentID: component.GetID(), Path: component.Path}
+	defer func() { s.recordFailure(component, result.Err) }()
+	s.recordReferences(component)
 
 	terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentEnv(component)
 	if err != nil {
@@ -414,8 +429,10 @@ func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.Te
 		result.Err = err
 		return result
 	}
+	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
 	if !hasState {
 		result.IsNew = true
+		s.recordNewComponent(component, planEnv, terraformArgs)
 		return result
 	}
 
@@ -425,7 +442,6 @@ func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.Te
 	// is required by terraform alongside -json.
 	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan", "-json", "-no-color"}
 	planArgs = append(planArgs, terraformArgs.PlanArgs...)
-	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
 	planOutput, err := s.runtime.Shell.ExecCaptureWithEnv(terraformCommand, planEnv, planArgs...)
 	if err != nil {
 		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
@@ -434,6 +450,7 @@ func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.Te
 	}
 
 	result.Add, result.Change, result.Destroy, result.NoChanges, result.Resources = parseTerraformPlanJSON(planOutput)
+	s.recordPlan(component, planEnv, terraformArgs)
 	return result
 }
 
