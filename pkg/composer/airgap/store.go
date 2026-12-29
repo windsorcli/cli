@@ -138,12 +138,49 @@ func (s *store) removeCreated() {
 	s.created = nil
 }
 
-// restoreReplaced gives each replaced file its older content again.
+// retire takes the file at path out of the bundle, and keeps its content until the build ends.
+// Content that a stopped build left is older than the file, so retire keeps that and deletes the file.
+func (s *store) retire(path string) error {
+	target := filepath.Join(s.root, filepath.FromSlash(path))
+	s.adoptReplaced(target)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var err error
+	if slices.Contains(s.replaced, target) {
+		err = os.Remove(target)
+	} else if err = os.Rename(target, target+replacedSuffix); err == nil {
+		s.replaced = append(s.replaced, target)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return werror.Wrap(err, "failed to replace %s", path)
+	}
+	return nil
+}
+
+// dropCreated deletes the file at each path that the store created.
+func (s *store) dropCreated(paths ...string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var failed error
+	for _, path := range paths {
+		target := filepath.Join(s.root, filepath.FromSlash(path))
+		if !slices.Contains(s.created, target) {
+			continue
+		}
+		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = errors.Join(failed, werror.Wrap(err, "failed to delete %s", path))
+		}
+	}
+	return failed
+}
+
+// restoreReplaced gives each replaced file its older content again. It starts with the last file, so that
+// an older manifest is back before its signature.
 func (s *store) restoreReplaced() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var failed error
-	for _, name := range s.replaced {
+	for _, name := range slices.Backward(s.replaced) {
 		if err := os.Rename(name+replacedSuffix, name); err != nil {
 			failed = errors.Join(failed, werror.Wrap(err, "failed to restore %s", name))
 		}
@@ -193,7 +230,9 @@ func (s *store) adoptReplaced(target string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.replaced = append(s.replaced, target)
+	if !slices.Contains(s.replaced, target) {
+		s.replaced = append(s.replaced, target)
+	}
 }
 
 // write returns the record of the existing file when its digest is correct. Otherwise it downloads the file,

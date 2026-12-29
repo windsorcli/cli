@@ -35,6 +35,10 @@ The BOM has the license that each image and chart declares in its annotations or
 
 With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only the files that are missing or damaged. When an image, a chart or a blueprint has a new version, set --output to a new directory.
 
+With --key, the command signs bundle.json and writes the signature to bundle.sigstore.json and the public key to cosign.pub. The key is a cosign private key file, or a KMS key with the prefix awskms://, gcpkms://, azurekms:// or hashivault://. COSIGN_PASSWORD has the password of a key file. When it is not set, the command asks for the password on a terminal. The command sends nothing to a public transparency log.
+
+A signed build also writes trust-sheet.html next to the output directory. The sheet has the key fingerprint, the digest of bundle.json, and the digest of windsor for each platform. Send the sheet to the site by a different path than the disk.
+
 With --air-gap, the command stops when values.yaml has a sensitive value in plain text, or when a context file has a URL with a password. It cannot find other secrets in blueprint.yaml, so do not write a secret there.`,
 	Example: `# Bundle using metadata.yaml for name/version, into the current directory
 windsor bundle
@@ -54,11 +58,14 @@ windsor bundle --air-gap -o ./bundle
 # The same bundle as one archive in parts that fit on a FAT32 disk
 windsor bundle --air-gap -o ./bundle --archive --split 4GB
 
+# A signed bundle and its trust sheet
+windsor bundle --air-gap -o ./bundle --key cosign.key
+
 # Air-gapped bundle from a development build of windsor
 windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
 	Annotations: map[string]string{
 		"docs.seealso": "[Metadata reference](../metadata.md)\n" +
-			"[`bundle copy`](bundle-copy.md), [`push`](push.md), [`show artifacts`](show-artifacts.md)",
+			"[`bundle copy`](bundle-copy.md), [`bundle inspect`](bundle-inspect.md), [`push`](push.md), [`show artifacts`](show-artifacts.md)",
 		"docs.source": "cmd/bundle.go",
 	},
 	SilenceUsage: true,
@@ -110,7 +117,7 @@ windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
 func checkBundleFlags(cmd *cobra.Command) error {
 	flags := cmd.Flags()
 	if airGap, _ := flags.GetBool("air-gap"); !airGap {
-		for _, name := range []string{"archive", "split", "bin"} {
+		for _, name := range []string{"archive", "split", "bin", "key"} {
 			if flags.Changed(name) {
 				return werror.New("--"+name+" needs --air-gap", "Add --air-gap, or remove --"+name+".", nil)
 			}
@@ -143,6 +150,13 @@ func bundleAirGap(cmd *cobra.Command) error {
 	proj, err := configureProject(cmd)
 	if err != nil {
 		return err
+	}
+	if cmd.Flags().Changed("key") {
+		key, _ := cmd.Flags().GetString("key")
+		options.Signer, err = airgap.LoadSigner(cmd.Context(), key, func() ([]byte, error) { return keyPassword(cmd) })
+		if err != nil {
+			return err
+		}
 	}
 	builder := airgap.NewBuilder(proj.Runtime)
 	if err := builder.Check(options); err != nil {
@@ -180,4 +194,5 @@ func init() {
 	bundleCmd.Flags().Bool("archive", false, "Also write the air-gapped bundle to <output>.tar.")
 	bundleCmd.Flags().String("split", "", "Cut the archive into parts of this size, such as 4GB or 700MB.")
 	bundleCmd.Flags().String("bin", "", "Directory with the windsor binaries for the bundle, such as linux_amd64/windsor. A development build needs it.")
+	bundleCmd.Flags().String("key", "", "Sign the air-gapped bundle with this cosign private key file or KMS key, such as awskms:///alias/bundles.")
 }

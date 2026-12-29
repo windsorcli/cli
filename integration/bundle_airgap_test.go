@@ -350,6 +350,8 @@ func TestBundleAirGap_StopsBeforeItWritesABundle(t *testing.T) {
 		{"ArchiveWithoutAirGap", []string{"--archive"}, "--archive needs --air-gap"},
 		{"SplitWithoutArchive", []string{"--air-gap", "--bin", bin, "--split", "1GB"}, "--split needs --archive"},
 		{"SplitWithoutAUnit", []string{"--air-gap", "--bin", bin, "--archive", "--split", "lots"}, "lots"},
+		{"KeyWithoutAirGap", []string{"--key", "cosign.key"}, "--key needs --air-gap"},
+		{"KeyThatIsNotThere", []string{"--air-gap", "--bin", bin, "--key", "missing.key"}, "missing.key"},
 		{"TagWithAirGap", []string{"--air-gap", "--bin", bin, "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
 	}
 	for _, tc := range cases {

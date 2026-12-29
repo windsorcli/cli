@@ -2,10 +2,14 @@ package airgap
 
 import (
 	"encoding/json"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/dustin/go-humanize/english"
 
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
@@ -71,6 +75,28 @@ type File struct {
 func (a Artifact) matches(entry inventory.Entry) bool {
 	return a.Kind == entry.Kind && a.Reference == entry.Reference && a.Name == entry.Name && a.Version == entry.Version &&
 		(entry.Digest == "" || entry.Digest == a.Digest || entry.Digest == a.ArchiveDigest)
+}
+
+// contents returns the version of each blueprint and the number of images, charts and files.
+func (m Manifest) contents() []string {
+	contents := []string{}
+	for _, name := range slices.Sorted(maps.Keys(m.Versions)) {
+		if name != "windsor" {
+			contents = append(contents, name+" "+m.Versions[name])
+		}
+	}
+	for _, kind := range []inventory.Kind{inventory.KindImage, inventory.KindChart, inventory.KindFile} {
+		count := 0
+		for _, artifact := range m.Artifacts {
+			if artifact.Kind == kind {
+				count++
+			}
+		}
+		if count > 0 {
+			contents = append(contents, english.Plural(count, string(kind), ""))
+		}
+	}
+	return contents
 }
 
 // =============================================================================
