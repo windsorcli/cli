@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -248,6 +249,55 @@ func TestRedactSensitiveValues(t *testing.T) {
 		}
 	})
 
+	t.Run("RedactsListItems", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			path  string
+			value any
+			want  any
+		}{
+			{
+				"FieldOfEachItem", "root.*.password",
+				[]any{map[string]any{"name": "a", "password": "p1"}, map[string]any{"name": "b"}, map[string]any{"password": "p2"}},
+				[]any{map[string]any{"name": "a", "password": config.SensitiveRedactionMarker}, map[string]any{"name": "b"}, map[string]any{"password": config.SensitiveRedactionMarker}},
+			},
+			{
+				"FieldInAListInsideAnItem", "root.*.keys.*.secret",
+				[]any{map[string]any{"keys": []any{map[string]any{"id": "a", "secret": "s1"}}}},
+				[]any{map[string]any{"keys": []any{map[string]any{"id": "a", "secret": config.SensitiveRedactionMarker}}}},
+			},
+			{
+				"FieldInAListOfLists", "root.*.*.secret",
+				[]any{[]any{map[string]any{"secret": "s1"}}, []any{map[string]any{"secret": "s2"}}},
+				[]any{[]any{map[string]any{"secret": config.SensitiveRedactionMarker}}, []any{map[string]any{"secret": config.SensitiveRedactionMarker}}},
+			},
+			{
+				"WholeItem", "root.*",
+				[]any{"c1", map[string]any{"code": "c2"}},
+				[]any{config.SensitiveRedactionMarker, config.SensitiveRedactionMarker},
+			},
+			{
+				"NamedSegmentMatchesNoItem", "root.password",
+				[]any{map[string]any{"password": "p1"}},
+				[]any{map[string]any{"password": "p1"}},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				// Given values with a list
+				values := map[string]any{"root": tt.value}
+
+				// When redacting the path
+				config.RedactSensitiveValues(values, []string{tt.path})
+
+				// Then only the matching values are redacted
+				if !reflect.DeepEqual(values["root"], tt.want) {
+					t.Errorf("Expected %v, got %v", tt.want, values["root"])
+				}
+			})
+		}
+	})
+
 	t.Run("AbsentPathIsNotFabricated", func(t *testing.T) {
 		// Given values lacking the sensitive path
 		values := map[string]any{"cdn": map[string]any{"zone": "example.com"}}
@@ -294,6 +344,27 @@ func TestSensitiveValues(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, []string{"atok", "btok"}) {
 			t.Errorf("Expected [atok btok], got %v", got)
+		}
+	})
+
+	t.Run("ReturnsValuesInListItems", func(t *testing.T) {
+		// Given sensitive values in list items, in a nested list, and in an object
+		values := map[string]any{
+			"users": []any{
+				map[string]any{"name": "a", "password": "p1"},
+				map[string]any{"name": "b", "keys": []any{map[string]any{"id": "k", "secret": "s1"}}},
+			},
+			"codes": []any{"c1", "c2"},
+			"cdn":   map[string]any{"key": "k1"},
+		}
+
+		// When collecting the values at the sensitive paths
+		got := config.SensitiveValues(values, []string{"users.*.password", "users.*.keys.*.secret", "codes.*", "cdn.key", "users.name"})
+
+		// Then only the sensitive values are returned
+		slices.Sort(got)
+		if want := []string{"c1", "c2", "k1", "p1", "s1"}; !slices.Equal(got, want) {
+			t.Errorf("Expected %v, got %v", want, got)
 		}
 	})
 
