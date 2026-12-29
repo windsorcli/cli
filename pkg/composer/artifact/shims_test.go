@@ -1,4 +1,4 @@
-package artifact
+package artifact_test
 
 import (
 	"net/http"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 )
 
 // =============================================================================
@@ -18,7 +19,7 @@ import (
 func TestNewShims(t *testing.T) {
 	t.Run("SetsSharedAndArtifactShims", func(t *testing.T) {
 		// Given the default shims
-		s := NewShims()
+		s := artifact.NewShims()
 
 		// Then the shared shims and the artifact shims are set
 		if s.ReadFile == nil || s.Stat == nil || s.MkdirAll == nil || s.YamlMarshal == nil || s.YamlUnmarshal == nil {
@@ -31,7 +32,7 @@ func TestNewShims(t *testing.T) {
 
 	t.Run("ParseReferenceForwardsOptions", func(t *testing.T) {
 		// Given the default shims
-		shims := NewShims()
+		shims := artifact.NewShims()
 
 		// When parsing a bare repo:tag with a custom default registry option
 		ref, err := shims.ParseReference("repo:tag", name.WithDefaultRegistry("custom.example.com"))
@@ -59,7 +60,7 @@ func TestNewShims(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse server url: %v", err)
 		}
-		shims := NewShims()
+		shims := artifact.NewShims()
 		ref, err := name.ParseReference(u.Host + "/repo:tag")
 		if err != nil {
 			t.Fatalf("parse ref: %v", err)

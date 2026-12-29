@@ -7,12 +7,13 @@ package artifact
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/windsorcli/cli/internal/werror"
 )
 
 // =============================================================================
@@ -67,10 +68,9 @@ type ArtifactTag struct {
 // =============================================================================
 
 // ScanTags returns the artifact tags in the content of one file. A tag on a comment line of its own
-// binds to the next line that is not blank and not a comment. A tag at the end of a line binds to
-// that line. The value is the last scalar on the bound line, and an @sha256 suffix gives the digest.
-// It returns an error for a tag with no value, an unknown type, no name and no full image reference,
-// a chart with no repo, a referrers value that is not true or false, or a chart with referrers.
+// binds to the next line that is not blank and not a comment. Another tag binds to its own line.
+// The value is the last scalar on the bound line, and an @sha256 suffix gives the digest.
+// It returns an error for a tag with no value, and for a tag that parseTag rejects.
 func ScanTags(filePath string, content []byte) ([]ArtifactTag, error) {
 	lines := strings.Split(string(content), "\n")
 	var tags []ArtifactTag
@@ -81,7 +81,7 @@ func ScanTags(filePath string, content []byte) ([]ArtifactTag, error) {
 		}
 		tag, err := parseTag(line[loc[2]:loc[3]])
 		if err != nil {
-			return nil, fmt.Errorf("%s:%d: %w", filePath, i+1, err)
+			return nil, werror.Errorf("%s:%d: %w", filePath, i+1, err)
 		}
 		value, valueLine := "", 0
 		if code := strings.TrimSpace(line[:loc[0]]); code != "" {
@@ -90,10 +90,10 @@ func ScanTags(filePath string, content []byte) ([]ArtifactTag, error) {
 			value, valueLine = nextValueLine(lines, i+1)
 		}
 		if value == "" {
-			return nil, fmt.Errorf("%s:%d: the artifact tag has no value on the line it binds to", filePath, i+1)
+			return nil, werror.Errorf("%s:%d: the artifact tag has no value on the line it binds to", filePath, i+1)
 		}
 		if err := tag.bind(value); err != nil {
-			return nil, fmt.Errorf("%s:%d: %w", filePath, i+1, err)
+			return nil, werror.Errorf("%s:%d: %w", filePath, i+1, err)
 		}
 		tag.File = filePath
 		tag.Line = valueLine
@@ -167,7 +167,8 @@ func isTagPath(path string) bool {
 // hasTagExtension reports whether the file at path is a YAML, Terraform or tfvars file.
 // It does not accept .tfvars.json, because JSON has no comments and cannot hold a tag.
 func hasTagExtension(path string) bool {
-	return strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml") || strings.HasSuffix(path, ".tf") || strings.HasSuffix(path, ".tfvars")
+	return strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml") || strings.HasSuffix(path, ".tf") ||
+		strings.HasSuffix(path, ".tfvars")
 }
 
 // parseTag reads the key=value pairs of a tag body and checks them.
@@ -184,22 +185,26 @@ func parseTag(body string) (ArtifactTag, error) {
 		}
 	}
 	if tag.Type != ArtifactTagImage && tag.Type != ArtifactTagChart {
-		return tag, fmt.Errorf("the artifact tag has type %q, and the type must be image or chart", tag.Type)
+		return tag, werror.Errorf("the artifact tag has type %q, and the type must be image or chart", tag.Type)
 	}
 	if tag.Type == ArtifactTagChart {
 		if tag.Name == "" {
-			return tag, fmt.Errorf("the artifact tag for a chart has no name")
+			return tag, werror.Errorf("the artifact tag for a chart has no name")
 		}
-		if !strings.HasPrefix(tag.Repo, "https://") && !strings.HasPrefix(tag.Repo, "http://") && !strings.HasPrefix(tag.Repo, "oci://") {
-			return tag, fmt.Errorf("the artifact tag for chart %q needs a repo that starts with https:// or oci://", tag.Name)
+		if !strings.HasPrefix(tag.Repo, "https://") && !strings.HasPrefix(tag.Repo, "http://") &&
+			!strings.HasPrefix(tag.Repo, "oci://") {
+			return tag, werror.Errorf("the artifact tag for chart %q needs a repo that starts with https:// or oci://", tag.Name)
 		}
 	}
 	if m := referrersPattern.FindStringSubmatch(body); m != nil {
 		if tag.Type == ArtifactTagChart {
-			return tag, fmt.Errorf("the artifact tag for chart %q has referrers, and only an image tag can have referrers", tag.Name)
+			return tag, werror.Errorf(
+				"the artifact tag for chart %q has referrers, and only an image tag can have referrers",
+				tag.Name,
+			)
 		}
 		if m[1] != "true" && m[1] != "false" {
-			return tag, fmt.Errorf("the artifact tag has referrers %q, and the value must be true or false", m[1])
+			return tag, werror.Errorf("the artifact tag has referrers %q, and the value must be true or false", m[1])
 		}
 		tag.NoReferrers = m[1] == "false"
 	}
@@ -226,7 +231,7 @@ func (t *ArtifactTag) bind(value string) error {
 		return nil
 	}
 	if idx < 0 && t.Name == "" && strings.Contains(ref, "/") {
-		return fmt.Errorf("the artifact tag value %q has no tag", value)
+		return werror.Errorf("the artifact tag value %q has no tag", value)
 	}
 	if idx >= 0 {
 		t.Version = ref[idx+1:]
@@ -237,10 +242,10 @@ func (t *ArtifactTag) bind(value string) error {
 		t.Version = ref
 	}
 	if t.Name == "" {
-		return fmt.Errorf("the artifact tag has no name and %q is not a full image reference", value)
+		return werror.Errorf("the artifact tag has no name and %q is not a full image reference", value)
 	}
 	if t.Version == "" {
-		return fmt.Errorf("the artifact tag value %q has no version", value)
+		return werror.Errorf("the artifact tag value %q has no version", value)
 	}
 	return nil
 }

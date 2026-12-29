@@ -1,4 +1,4 @@
-package artifact
+package artifact_test
 
 import (
 	"archive/tar"
@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/internal/presenter"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
@@ -27,11 +29,11 @@ import (
 // =============================================================================
 
 func TestArtifactBuilder_GetCacheDir(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
@@ -63,7 +65,13 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		expectedPath := filepath.Join(mocks.Runtime.ProjectRoot, ".windsor", "cache", "oci", "registry.example.com_namespace_subnamespace_repo_latest")
+		expectedPath := filepath.Join(
+			mocks.Runtime.ProjectRoot,
+			".windsor",
+			"cache",
+			"oci",
+			"registry.example.com_namespace_subnamespace_repo_latest",
+		)
 		if cacheDir != expectedPath {
 			t.Errorf("Expected cache dir %s, got %s", expectedPath, cacheDir)
 		}
@@ -87,14 +95,11 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 	})
 }
 
-// =============================================================================
-// Test Private Methods
-// =============================================================================
 func TestArtifactBuilder_Pull(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 
 		// Set up OCI mocks
 		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
@@ -205,7 +210,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		}
 
 		// Then the cache holds the digest of the pulled image
-		digest, err := ReadCachedDigest(artifacts["registry.example.com/my-repo:v1.0.0"])
+		digest, err := artifact.ReadCachedDigest(artifacts["registry.example.com/my-repo:v1.0.0"])
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -219,7 +224,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		builder, mocks := setup(t)
 		create := mocks.Shims.Create
 		mocks.Shims.Create = func(path string) (io.WriteCloser, error) {
-			if filepath.Base(path) == digestFilename {
+			if filepath.Base(path) == "digest" {
 				return nil, fmt.Errorf("disk full")
 			}
 			return create(path)
@@ -228,13 +233,13 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		// When Pull is called
 		_, err := builder.Pull([]string{"oci://registry.example.com/my-repo:v1.0.0"})
 
-		// Then it fails, and the next validation finds no cache
+		// Then it fails and leaves no cache directory
 		if err == nil || !strings.Contains(err.Error(), "failed to write the digest file") {
 			t.Fatalf("expected a digest write error, got %v", err)
 		}
 		cacheDir, _ := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
-		if builder.validateOCIDiskCache(cacheDir) == nil {
-			t.Error("expected no valid cache after the failed write")
+		if _, err := os.Stat(cacheDir); !os.IsNotExist(err) {
+			t.Errorf("expected no cache directory after the failed write, got %v", err)
 		}
 	})
 
@@ -422,8 +427,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	t.Run("CachingPreventsRedundantDownloads", func(t *testing.T) {
 		// Given an ArtifactBuilder with mocked dependencies
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		_ = shell.NewMockShell()
 
 		testTarData := createTestTarGz(t, map[string][]byte{
@@ -433,30 +438,30 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 
 		// And download counter to track calls
 		downloadCount := 0
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return &mockReference{}, nil
 		}
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return &mockImage{}, nil
 		}
-		builder.shims.ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
+		builder.Shims().ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
 			return []v1.Layer{&mockLayer{}}, nil
 		}
-		builder.shims.LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
+		builder.Shims().LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
 			downloadCount++
 			return io.NopCloser(bytes.NewReader(testTarData)), nil
 		}
-		builder.shims.Stat = os.Stat
-		builder.shims.Create = func(name string) (io.WriteCloser, error) {
+		builder.Shims().Stat = os.Stat
+		builder.Shims().Create = func(name string) (io.WriteCloser, error) {
 			dir := filepath.Dir(name)
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				return nil, err
 			}
 			return os.Create(name)
 		}
-		builder.shims.RemoveAll = os.RemoveAll
-		builder.shims.Rename = os.Rename
-		builder.shims.MkdirAll = os.MkdirAll
+		builder.Shims().RemoveAll = os.RemoveAll
+		builder.Shims().Rename = os.Rename
+		builder.Shims().MkdirAll = os.MkdirAll
 
 		ociRefs := []string{
 			"oci://registry.example.com/my-repo:v1.0.0",
@@ -527,7 +532,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		if err := os.MkdirAll(cacheDir, 0755); err != nil {
 			t.Fatalf("Failed to create cache dir: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(cacheDir, artifactTarFilename), testTarData, 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(cacheDir, "artifact.tar"), testTarData, 0644); err != nil {
 			t.Fatalf("Failed to write artifact.tar: %v", err)
 		}
 		mocks.Shims.Stat = os.Stat
@@ -680,7 +685,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		if err := os.MkdirAll(cacheDir, 0755); err != nil {
 			t.Fatalf("Failed to create cache dir: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(cacheDir, artifactTarFilename), []byte("old"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(cacheDir, "artifact.tar"), []byte("old"), 0644); err != nil {
 			t.Fatalf("Failed to write artifact.tar: %v", err)
 		}
 		mocks.Shims.Stat = os.Stat
@@ -718,7 +723,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			"_template/test.yaml": []byte("test content"),
 		})
 
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
+		artifactTarPath := filepath.Join(cacheDir, "artifact.tar")
 		if err := os.WriteFile(artifactTarPath, testTarData, 0644); err != nil {
 			t.Fatalf("Failed to write artifact.tar: %v", err)
 		}
@@ -760,7 +765,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			"_template/test.yaml": []byte("test content"),
 		})
 
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
+		artifactTarPath := filepath.Join(cacheDir, "artifact.tar")
 		if err := os.WriteFile(artifactTarPath, testTarData, 0644); err != nil {
 			t.Fatalf("Failed to write artifact.tar: %v", err)
 		}
@@ -829,7 +834,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			t.Fatalf("Failed to create cache dir: %v", err)
 		}
 
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
+		artifactTarPath := filepath.Join(cacheDir, "artifact.tar")
 
 		testTarData := createTestTarGz(t, map[string][]byte{
 			"metadata.yaml":       []byte("name: test\nversion: v1.0.0\n"),
@@ -974,8 +979,8 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	t.Run("CachingWorksWithMixedNewAndCachedArtifacts", func(t *testing.T) {
 		// Given an ArtifactBuilder with mocked dependencies
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		_ = shell.NewMockShell()
 
 		testTarData := createTestTarGz(t, map[string][]byte{
@@ -985,33 +990,33 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 
 		// And download counter to track calls
 		downloadCount := 0
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return &mockReference{}, nil
 		}
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return &mockImage{}, nil
 		}
-		builder.shims.ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
+		builder.Shims().ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
 			return []v1.Layer{&mockLayer{}}, nil
 		}
-		builder.shims.LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
+		builder.Shims().LayerUncompressed = func(layer v1.Layer) (io.ReadCloser, error) {
 			downloadCount++
 			return io.NopCloser(bytes.NewReader(testTarData)), nil
 		}
-		builder.shims.ReadAll = func(r io.Reader) ([]byte, error) {
+		builder.Shims().ReadAll = func(r io.Reader) ([]byte, error) {
 			return io.ReadAll(r)
 		}
-		builder.shims.Stat = os.Stat
-		builder.shims.MkdirAll = os.MkdirAll
-		builder.shims.Create = func(name string) (io.WriteCloser, error) {
+		builder.Shims().Stat = os.Stat
+		builder.Shims().MkdirAll = os.MkdirAll
+		builder.Shims().Create = func(name string) (io.WriteCloser, error) {
 			dir := filepath.Dir(name)
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				return nil, err
 			}
 			return os.Create(name)
 		}
-		builder.shims.RemoveAll = os.RemoveAll
-		builder.shims.Rename = os.Rename
+		builder.Shims().RemoveAll = os.RemoveAll
+		builder.Shims().Rename = os.Rename
 
 		// When Pull is called with one artifact
 		artifacts1, err := builder.Pull([]string{"oci://registry.example.com/repo1:v1.0.0"})
@@ -1062,12 +1067,303 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 	})
 }
 
-func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+func TestArtifactBuilder_Pull_Extraction(t *testing.T) {
+	const ref = "oci://registry.example.com/my-repo:v1.0.0"
+
+	setup := func(t *testing.T, entries []tarEntry) (*artifact.ArtifactBuilder, *ArtifactMocks, string) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		useDiskShims(mocks.Shims)
+		serveArchive(t, mocks, entries)
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
+		cacheDir, err := builder.GetCacheDir("registry.example.com", "my-repo", "v1.0.0")
+		if err != nil {
+			t.Fatalf("failed to get the cache directory: %v", err)
+		}
+		return builder, mocks, cacheDir
+	}
+
+	blueprint := []tarEntry{
+		{name: "metadata.yaml", content: "name: test\n", mode: 0644},
+		{name: "_template/schemas/", mode: 0755, dir: true},
+		{name: "_template/blueprint.yaml", content: "kind: Blueprint\n", mode: 0644},
+		{name: "kustomize/app/kustomization.yaml", content: "resources: []\n", mode: 0644},
+		{name: "terraform/module/run.sh", content: "#!/bin/sh\n", mode: 0755},
+		{name: "docs/", mode: 0755, dir: true},
+		{name: "docs/index.md", content: "# Docs\n", mode: 0644},
+	}
+
+	t.Run("ExtractsOnlyTheBlueprintFilesWithTheirModes", func(t *testing.T) {
+		// Given an archive with blueprint files and one other file
+		builder, _, cacheDir := setup(t, blueprint)
+
+		// When Pull is called
+		if _, err := builder.Pull([]string{ref}); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Then the cache has the blueprint files, the archive, and the digest
+		for path, want := range map[string]os.FileMode{
+			"metadata.yaml":                    0644,
+			"_template/blueprint.yaml":         0644,
+			"kustomize/app/kustomization.yaml": 0644,
+			"terraform/module/run.sh":          0755,
+			"artifact.tar":                     0,
+			"digest":                           0,
+		} {
+			info, err := os.Stat(filepath.Join(cacheDir, path))
+			if err != nil {
+				t.Errorf("expected %s in the cache, got %v", path, err)
+				continue
+			}
+			if want != 0 && goruntime.GOOS != "windows" && info.Mode().Perm() != want {
+				t.Errorf("expected mode %v for %s, got %v", want, path, info.Mode().Perm())
+			}
+		}
+		if _, err := os.Stat(filepath.Join(cacheDir, "docs")); !os.IsNotExist(err) {
+			t.Errorf("expected no docs directory in the cache, got %v", err)
+		}
+	})
+
+	for name, path := range map[string]string{
+		"RejectsAParentDirectory":       "../evil.yaml",
+		"RejectsAParentBelowATemplate":  "_template/../../evil.yaml",
+		"RejectsAUnixAbsolutePath":      "/etc/evil.yaml",
+		"RejectsAWindowsAbsolutePath":   "C:/evil.yaml",
+		"RejectsALowerCaseWindowsDrive": "c:/evil.yaml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an archive with an unsafe path
+			builder, mocks, cacheDir := setup(t, []tarEntry{{name: path, content: "evil", mode: 0644}})
+
+			// When Pull is called
+			_, err := builder.Pull([]string{ref})
+
+			// Then it fails and writes no file
+			if err == nil || !strings.Contains(err.Error(), "invalid path in tar archive") {
+				t.Fatalf("expected an invalid path error, got %v", err)
+			}
+			assertNoCacheEntry(t, cacheDir)
+			if found := findFiles(t, mocks.Runtime.ProjectRoot, "evil.yaml"); len(found) != 0 {
+				t.Errorf("expected no file from the unsafe path, got %v", found)
+			}
+		})
+	}
+
+	failOn := func(suffix string) func(string) error {
+		return func(path string) error {
+			if strings.HasSuffix(filepath.ToSlash(path), suffix) {
+				return fmt.Errorf("disk error")
+			}
+			return nil
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		fault func(*artifact.Shims)
+		want  string
+	}{
+		"ErrorWhenTheArchiveCannotBeRead": {
+			fault: func(s *artifact.Shims) {
+				s.NewTarReader = func(io.Reader) artifact.TarReader {
+					return &mockTarReader{nextFunc: func() (*tar.Header, error) { return nil, fmt.Errorf("bad header") }}
+				}
+			},
+			want: "failed to read tar header",
+		},
+		"ErrorWhenTheTemporaryDirectoryCannotBeCreated": {
+			fault: func(s *artifact.Shims) { failMkdir(s, failOn(".tmp")) },
+			want:  "failed to create temporary extraction directory",
+		},
+		"ErrorWhenADirectoryCannotBeCreated": {
+			fault: func(s *artifact.Shims) { failMkdir(s, failOn("/_template/schemas")) },
+			want:  "failed to create directory",
+		},
+		"ErrorWhenAParentDirectoryCannotBeCreated": {
+			fault: func(s *artifact.Shims) { failMkdir(s, failOn("/kustomize/app")) },
+			want:  "failed to create parent directory for",
+		},
+		"ErrorWhenAFileCannotBeCreated": {
+			fault: func(s *artifact.Shims) { failCreate(s, failOn("/blueprint.yaml")) },
+			want:  "failed to create file",
+		},
+		"ErrorWhenAFileCannotBeWritten": {
+			fault: func(s *artifact.Shims) {
+				s.Copy = func(io.Writer, io.Reader) (int64, error) { return 0, fmt.Errorf("disk error") }
+			},
+			want: "failed to write file",
+		},
+		"ReportsTheWriteErrorBeforeTheCloseError": {
+			fault: func(s *artifact.Shims) {
+				replaceFile(s, "/metadata.yaml", &errorCloseWriteCloser{})
+				s.Copy = func(io.Writer, io.Reader) (int64, error) { return 0, fmt.Errorf("disk error") }
+			},
+			want: "failed to write file",
+		},
+		"ErrorWhenAFileCannotBeClosed": {
+			fault: func(s *artifact.Shims) { replaceFile(s, "/metadata.yaml", &errorCloseWriteCloser{}) },
+			want:  "failed to close file",
+		},
+		"ErrorWhenTheFileModeCannotBeSet": {
+			fault: func(s *artifact.Shims) {
+				s.Chmod = func(string, os.FileMode) error { return fmt.Errorf("disk error") }
+			},
+			want: "failed to set file permissions for",
+		},
+		"ErrorWhenTheArchiveCopyCannotBeCreated": {
+			fault: func(s *artifact.Shims) { failCreate(s, failOn("/artifact.tar")) },
+			want:  "failed to create artifact.tar file",
+		},
+		"ErrorWhenTheArchiveCopyCannotBeWritten": {
+			fault: func(s *artifact.Shims) { replaceFile(s, "/artifact.tar", &errorWriteCloser{}) },
+			want:  "failed to write artifact.tar file",
+		},
+		"ErrorWhenTheArchiveCopyCannotBeClosed": {
+			fault: func(s *artifact.Shims) { replaceFile(s, "/artifact.tar", &errorCloseWriteCloser{}) },
+			want:  "failed to close artifact.tar file",
+		},
+		"ErrorWhenTheDigestCannotBeWritten": {
+			fault: func(s *artifact.Shims) { replaceFile(s, "/digest", &errorWriteCloser{}) },
+			want:  "failed to write the digest file",
+		},
+		"ErrorWhenTheParentOfTheCacheEntryCannotBeCreated": {
+			fault: func(s *artifact.Shims) { failMkdir(s, failOn("/oci")) },
+			want:  "failed to create parent directory",
+		},
+		"ErrorWhenTheTemporaryDirectoryCannotBeRenamed": {
+			fault: func(s *artifact.Shims) {
+				s.Rename = func(string, string) error { return fmt.Errorf("disk error") }
+			},
+			want: "failed to rename temporary extraction directory",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a cache with one file operation that fails
+			builder, mocks, cacheDir := setup(t, blueprint)
+			tc.fault(mocks.Shims)
+
+			// When Pull is called
+			_, err := builder.Pull([]string{ref})
+
+			// Then it fails and leaves no cache entry
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected an error with %q, got %v", tc.want, err)
+			}
+			assertNoCacheEntry(t, cacheDir)
+		})
+	}
+
+	t.Run("KeepsTheFirstErrorWhenTheCleanupFails", func(t *testing.T) {
+		// Given a cache where the rename and the cleanup fail
+		builder, mocks, _ := setup(t, blueprint)
+		mocks.Shims.Rename = func(string, string) error { return fmt.Errorf("rename error") }
+		mocks.Shims.RemoveAll = func(string) error { return fmt.Errorf("cleanup error") }
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it returns the rename error
+		if err == nil || !strings.Contains(err.Error(), "rename error") {
+			t.Errorf("expected the rename error, got %v", err)
+		}
+	})
+
+	t.Run("RemovesATemporaryDirectoryThatAnEarlierPullLeft", func(t *testing.T) {
+		// Given a temporary directory with an old file
+		builder, _, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir+".tmp", "_template", "old.yaml"), "old")
+
+		// When Pull is called
+		if _, err := builder.Pull([]string{ref}); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Then the cache entry does not have the old file
+		if _, err := os.Stat(filepath.Join(cacheDir, "_template", "old.yaml")); !os.IsNotExist(err) {
+			t.Errorf("expected no old file in the cache entry, got %v", err)
+		}
+	})
+
+	t.Run("ErrorWhenAnOldTemporaryDirectoryCannotBeRemoved", func(t *testing.T) {
+		// Given an old temporary directory that cannot be removed
+		builder, mocks, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir+".tmp", "metadata.yaml"), "old")
+		mocks.Shims.RemoveAll = func(string) error { return fmt.Errorf("disk error") }
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "failed to clean up existing temporary") {
+			t.Errorf("expected a cleanup error, got %v", err)
+		}
+	})
+
+	t.Run("DownloadsAgainWhenTheCachedArchiveIsEmpty", func(t *testing.T) {
+		// Given a cache entry with an empty archive
+		builder, mocks, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "")
+		count := countDownloads(t, mocks)
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it downloads the artifact
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if *count != 1 {
+			t.Errorf("expected 1 download, got %d", *count)
+		}
+	})
+
+	t.Run("ErrorWhenACorruptedCacheEntryCannotBeRemoved", func(t *testing.T) {
+		// Given a cache entry with an empty archive that cannot be removed
+		builder, mocks, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "")
+		mocks.Shims.RemoveAll = func(string) error { return fmt.Errorf("disk error") }
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "failed to remove corrupted OCI cache directory") {
+			t.Errorf("expected a remove error, got %v", err)
+		}
+	})
+
+	t.Run("ErrorWhenTheOldCacheEntryCannotBeReplaced", func(t *testing.T) {
+		// Given NO_CACHE and a cache entry that cannot be removed
+		builder, mocks, cacheDir := setup(t, blueprint)
+		setNoCache(mocks)
+		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
+		mocks.Shims.RemoveAll = func(path string) error {
+			if path == cacheDir {
+				return fmt.Errorf("disk error")
+			}
+			return os.RemoveAll(path)
+		}
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it fails and keeps the old cache entry
+		if err == nil || !strings.Contains(err.Error(), "failed to remove existing extraction directory") {
+			t.Fatalf("expected a remove error, got %v", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(cacheDir, "artifact.tar")); statErr != nil {
+			t.Errorf("expected the old cache entry, got %v", statErr)
+		}
+	})
+}
+
+func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
+		t.Helper()
+		mocks := setupArtifactMocks(t)
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
@@ -1115,7 +1411,7 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 			"terraform/test-module/variables.tf": []byte("variable \"test\" {}"),
 		})
 
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
+		artifactTarPath := filepath.Join(cacheDir, "artifact.tar")
 		if err := os.MkdirAll(cacheDir, 0755); err != nil {
 			t.Fatalf("Failed to create cache dir: %v", err)
 		}
@@ -1126,7 +1422,7 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 		mocks.Shims.Stat = os.Stat
 		mocks.Shims.ReadFile = os.ReadFile
 		mocks.Shims.NewBytesReader = bytes.NewReader
-		mocks.Shims.NewTarReader = func(r io.Reader) TarReader {
+		mocks.Shims.NewTarReader = func(r io.Reader) artifact.TarReader {
 			return tar.NewReader(r)
 		}
 		mocks.Shims.MkdirAll = os.MkdirAll
@@ -1211,7 +1507,7 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 			"terraform/test-module/main.tf": []byte("resource \"test\" {}"),
 		})
 
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
+		artifactTarPath := filepath.Join(cacheDir, "artifact.tar")
 		if err := os.MkdirAll(cacheDir, 0755); err != nil {
 			t.Fatalf("Failed to create cache dir: %v", err)
 		}
@@ -1224,7 +1520,7 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 		}
 		mocks.Shims.ReadFile = os.ReadFile
 		mocks.Shims.NewBytesReader = bytes.NewReader
-		mocks.Shims.NewTarReader = func(r io.Reader) TarReader {
+		mocks.Shims.NewTarReader = func(r io.Reader) artifact.TarReader {
 			return &mockTarReader{
 				nextFunc: func() (*tar.Header, error) {
 					return nil, fmt.Errorf("tar read error")
@@ -1257,7 +1553,7 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 			"_template/some-file.yaml":       []byte("content"),
 		})
 
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
+		artifactTarPath := filepath.Join(cacheDir, "artifact.tar")
 		if err := os.MkdirAll(cacheDir, 0755); err != nil {
 			t.Fatalf("Failed to create cache dir: %v", err)
 		}
@@ -1268,7 +1564,7 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 		mocks.Shims.Stat = os.Stat
 		mocks.Shims.ReadFile = os.ReadFile
 		mocks.Shims.NewBytesReader = bytes.NewReader
-		mocks.Shims.NewTarReader = func(r io.Reader) TarReader {
+		mocks.Shims.NewTarReader = func(r io.Reader) artifact.TarReader {
 			return tar.NewReader(r)
 		}
 		mocks.Shims.MkdirAll = os.MkdirAll
@@ -1289,686 +1585,6 @@ func TestArtifactBuilder_ExtractModulePath(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), requestedModulePath) {
 			t.Errorf("Expected error to mention module path %s, got %v", requestedModulePath, err)
-		}
-	})
-}
-
-// =============================================================================
-// Test Private Methods
-// =============================================================================
-
-func TestArtifactBuilder_validateOCIDiskCache(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SuccessWhenCacheDirAndArtifactTarExist", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		cacheDir := filepath.Join(tmpDir, "cache")
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
-
-		if err := os.MkdirAll(cacheDir, 0755); err != nil {
-			t.Fatalf("Failed to create cache dir: %v", err)
-		}
-		if err := os.WriteFile(artifactTarPath, []byte("test data"), 0644); err != nil {
-			t.Fatalf("Failed to create artifact.tar: %v", err)
-		}
-
-		mocks.Shims.Stat = os.Stat
-		mocks.Shims.ReadFile = os.ReadFile
-
-		err := builder.validateOCIDiskCache(cacheDir)
-
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenCacheDirDoesNotExist", func(t *testing.T) {
-		builder, mocks := setup(t)
-		cacheDir := "/nonexistent/cache"
-
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			return nil, os.ErrNotExist
-		}
-
-		err := builder.validateOCIDiskCache(cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("Expected os.ErrNotExist, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenArtifactTarDoesNotExist", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		cacheDir := filepath.Join(tmpDir, "cache")
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
-
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == cacheDir {
-				return &mockFileInfo{name: filepath.Base(name), isDir: true}, nil
-			}
-			if name == artifactTarPath {
-				return nil, os.ErrNotExist
-			}
-			return nil, os.ErrNotExist
-		}
-
-		err := builder.validateOCIDiskCache(cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("Expected os.ErrNotExist, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenArtifactTarIsEmpty", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		cacheDir := filepath.Join(tmpDir, "cache")
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
-
-		if err := os.MkdirAll(cacheDir, 0755); err != nil {
-			t.Fatalf("Failed to create cache dir: %v", err)
-		}
-		if err := os.WriteFile(artifactTarPath, []byte{}, 0644); err != nil {
-			t.Fatalf("Failed to create empty artifact.tar: %v", err)
-		}
-
-		mocks.Shims.Stat = os.Stat
-
-		err := builder.validateOCIDiskCache(cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "artifact.tar is empty") {
-			t.Errorf("Expected 'artifact.tar is empty' error, got %v", err)
-		}
-	})
-}
-
-func TestArtifactBuilder_validateAndSanitizePath(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SuccessWithValidRelativePath", func(t *testing.T) {
-		builder, _ := setup(t)
-
-		result, err := builder.validateAndSanitizePath("terraform/module/main.tf")
-
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-		expected := filepath.ToSlash("terraform/module/main.tf")
-		actual := filepath.ToSlash(result)
-		if actual != expected {
-			t.Errorf("Expected '%s', got %s", expected, actual)
-		}
-	})
-
-	t.Run("ErrorWithPathTraversal", func(t *testing.T) {
-		builder, _ := setup(t)
-
-		_, err := builder.validateAndSanitizePath("../../etc/passwd")
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "directory traversal") {
-			t.Errorf("Expected directory traversal error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWithAbsoluteUnixPath", func(t *testing.T) {
-		builder, _ := setup(t)
-
-		_, err := builder.validateAndSanitizePath("/etc/passwd")
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "absolute paths are not allowed") {
-			t.Errorf("Expected absolute path error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWithAbsoluteWindowsPath", func(t *testing.T) {
-		builder, _ := setup(t)
-
-		_, err := builder.validateAndSanitizePath("C:\\Windows\\System32")
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "absolute paths are not allowed") {
-			t.Errorf("Expected absolute path error, got %v", err)
-		}
-	})
-
-	t.Run("RejectsUnixAbsolutePathsOnAllPlatforms", func(t *testing.T) {
-		builder, _ := setup(t)
-
-		unixAbsolutePaths := []string{
-			"/etc/passwd",
-			"/root/.ssh/id_rsa",
-			"/var/log/syslog",
-			"/usr/bin/bash",
-		}
-
-		for _, path := range unixAbsolutePaths {
-			_, err := builder.validateAndSanitizePath(path)
-			if err == nil {
-				t.Errorf("Expected error for Unix absolute path %s, got nil", path)
-			}
-			if !strings.Contains(err.Error(), "absolute paths are not allowed") {
-				t.Errorf("Expected absolute path error for %s, got %v", path, err)
-			}
-		}
-	})
-}
-
-func TestArtifactBuilder_extractTarEntries(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("ErrorWhenTarReaderFails", func(t *testing.T) {
-		builder, _ := setup(t)
-		tmpDir := t.TempDir()
-
-		mockReader := &mockTarReader{
-			nextFunc: func() (*tar.Header, error) {
-				return nil, fmt.Errorf("read error")
-			},
-		}
-
-		err := builder.extractTarEntries(mockReader, tmpDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to read tar header") {
-			t.Errorf("Expected tar header error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenPathInvalid", func(t *testing.T) {
-		builder, _ := setup(t)
-		tmpDir := t.TempDir()
-
-		mockReader := &mockTarReader{
-			nextFunc: func() (*tar.Header, error) {
-				return &tar.Header{Name: "../../etc/passwd", Typeflag: tar.TypeReg}, nil
-			},
-		}
-
-		err := builder.extractTarEntries(mockReader, tmpDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "invalid path in tar archive") {
-			t.Errorf("Expected invalid path error, got %v", err)
-		}
-	})
-
-	t.Run("ExtractsKustomizeDirectory", func(t *testing.T) {
-		builder, _ := setup(t)
-		tmpDir := t.TempDir()
-		callCount := 0
-		content := []byte("resources:\n")
-
-		mockReader := &mockTarReader{
-			nextFunc: func() (*tar.Header, error) {
-				callCount++
-				if callCount == 1 {
-					return &tar.Header{Name: "kustomize/file.yaml", Typeflag: tar.TypeReg, Size: int64(len(content)), Mode: 0644}, nil
-				}
-				return nil, io.EOF
-			},
-			readFunc: func(p []byte) (int, error) {
-				n := copy(p, content)
-				content = content[n:]
-				if len(content) == 0 {
-					return n, io.EOF
-				}
-				return n, nil
-			},
-		}
-
-		err := builder.extractTarEntries(mockReader, tmpDir)
-
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-		kustomizeFile := filepath.Join(tmpDir, "kustomize", "file.yaml")
-		if _, statErr := os.Stat(kustomizeFile); statErr != nil {
-			t.Errorf("Expected kustomize/file.yaml to be extracted, got stat error: %v", statErr)
-		}
-	})
-
-	t.Run("RejectsPathTraversalUsingRelCheck", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		destDir := filepath.Join(tmpDir, "cache")
-
-		mocks.Shims.FilepathRel = func(basepath, targpath string) (string, error) {
-			rel, err := filepath.Rel(basepath, targpath)
-			if err != nil {
-				return "", err
-			}
-			if strings.HasPrefix(rel, "..") {
-				return "", fmt.Errorf("path escapes base directory")
-			}
-			return rel, nil
-		}
-
-		mockReader := &mockTarReader{
-			nextFunc: func() (*tar.Header, error) {
-				return &tar.Header{Name: "../evil/file", Typeflag: tar.TypeReg}, nil
-			},
-		}
-
-		err := builder.extractTarEntries(mockReader, destDir)
-
-		if err == nil {
-			t.Error("Expected error for path traversal, got nil")
-		}
-		if !strings.Contains(err.Error(), "path traversal attempt detected") && !strings.Contains(err.Error(), "invalid path") {
-			t.Errorf("Expected path traversal error, got %v", err)
-		}
-	})
-
-	t.Run("ReportsCopyErrorBeforeCloseError", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-
-		copyError := fmt.Errorf("copy failed")
-
-		mocks.Shims.Copy = func(dst io.Writer, src io.Reader) (int64, error) {
-			return 0, copyError
-		}
-
-		mockReader := &mockTarReader{
-			nextFunc: func() (*tar.Header, error) {
-				return &tar.Header{Name: "terraform/test.txt", Typeflag: tar.TypeReg, Size: 10}, nil
-			},
-		}
-
-		err := builder.extractTarEntries(mockReader, tmpDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to write file") {
-			t.Errorf("Expected write error, got %v", err)
-		}
-		if !strings.Contains(err.Error(), copyError.Error()) {
-			t.Errorf("Expected Copy error to be reported, got %v", err)
-		}
-	})
-
-}
-
-func TestArtifactBuilder_extractArtifactToCache(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("ErrorWhenProjectRootNotSet", func(t *testing.T) {
-		builder, mocks := setup(t)
-		builder.runtime = nil
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		tmpDir := t.TempDir()
-		testExtractionDir := filepath.Join(tmpDir, "test-extraction")
-		if err := os.RemoveAll(testExtractionDir); err != nil {
-			t.Fatalf("Failed to clean up test directory: %v", err)
-		}
-
-		mocks.Shims.MkdirAll = func(path string, perm os.FileMode) error {
-			return fmt.Errorf("mkdir error")
-		}
-
-		err := builder.extractArtifactToCache(testTar, "", testExtractionDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if err != nil && !strings.Contains(err.Error(), "failed to create temporary extraction directory") && !strings.Contains(err.Error(), "failed to create parent directory") {
-			t.Errorf("Expected extraction directory error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenExtractTarEntriesFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		mocks.Shims.NewTarReader = func(r io.Reader) TarReader {
-			return &mockTarReader{
-				nextFunc: func() (*tar.Header, error) {
-					return nil, fmt.Errorf("tar read error")
-				},
-			}
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to read tar header") {
-			t.Errorf("Expected tar read error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenCreateArtifactTarFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		mocks.Shims.Create = func(name string) (io.WriteCloser, error) {
-			if strings.Contains(name, artifactTarFilename) {
-				return nil, fmt.Errorf("create error")
-			}
-			dir := filepath.Dir(name)
-			os.MkdirAll(dir, 0755)
-			return os.Create(name)
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to create artifact.tar file") {
-			t.Errorf("Expected create error, got %v", err)
-		}
-	})
-
-	t.Run("Success", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-			"metadata.yaml":            []byte("name: test\nversion: v1.0.0\n"),
-		})
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-
-		artifactTarPath := filepath.Join(cacheDir, artifactTarFilename)
-		if _, err := os.Stat(artifactTarPath); err != nil {
-			t.Errorf("Expected artifact.tar to exist, got error: %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenWriteArtifactTarFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		mocks.Shims.Create = func(name string) (io.WriteCloser, error) {
-			if strings.Contains(name, artifactTarFilename) {
-				return &errorWriteCloser{}, nil
-			}
-			dir := filepath.Dir(name)
-			os.MkdirAll(dir, 0755)
-			return os.Create(name)
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to write artifact.tar file") {
-			t.Errorf("Expected write error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenCloseArtifactTarFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		mocks.Shims.Create = func(name string) (io.WriteCloser, error) {
-			if strings.Contains(name, artifactTarFilename) {
-				return &errorCloseWriteCloser{}, nil
-			}
-			dir := filepath.Dir(name)
-			os.MkdirAll(dir, 0755)
-			return os.Create(name)
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to close artifact.tar file") {
-			t.Errorf("Expected close error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenCreateParentDirFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		parentDir := filepath.Dir(cacheDir)
-
-		callCount := 0
-		mocks.Shims.MkdirAll = func(path string, perm os.FileMode) error {
-			callCount++
-			normalizedPath := filepath.ToSlash(path)
-			normalizedParentDir := filepath.ToSlash(parentDir)
-			if callCount > 1 && normalizedPath == normalizedParentDir {
-				return fmt.Errorf("mkdir error")
-			}
-			return os.MkdirAll(path, perm)
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if err != nil && !strings.Contains(err.Error(), "failed to create parent directory") {
-			t.Errorf("Expected parent dir error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenRemoveExistingExtractionDirFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-
-		if err := os.MkdirAll(cacheDir, 0755); err != nil {
-			t.Fatalf("Failed to create cache dir: %v", err)
-		}
-
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == cacheDir {
-				return &mockFileInfo{name: filepath.Base(name), isDir: true}, nil
-			}
-			return os.Stat(name)
-		}
-
-		mocks.Shims.RemoveAll = func(path string) error {
-			if path == cacheDir {
-				return fmt.Errorf("remove error")
-			}
-			return os.RemoveAll(path)
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to remove existing extraction directory") {
-			t.Errorf("Expected remove error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenRenameFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		mocks.Shims.Rename = func(oldpath, newpath string) error {
-			return fmt.Errorf("rename error")
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to rename temporary extraction directory") {
-			t.Errorf("Expected rename error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenCleanupExistingTempDirFails", func(t *testing.T) {
-		builder, mocks := setup(t)
-		tmpDir := t.TempDir()
-		mocks.Runtime.ProjectRoot = tmpDir
-
-		cacheDir, err := builder.GetCacheDir("registry", "repo", "tag")
-		if err != nil {
-			t.Fatalf("Failed to get cache dir: %v", err)
-		}
-
-		tmpExtractionDir := cacheDir + ".tmp"
-		if err := os.MkdirAll(tmpExtractionDir, 0755); err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == tmpExtractionDir {
-				return &mockFileInfo{name: filepath.Base(name), isDir: true}, nil
-			}
-			return os.Stat(name)
-		}
-
-		mocks.Shims.RemoveAll = func(path string) error {
-			if path == tmpExtractionDir {
-				return fmt.Errorf("remove error")
-			}
-			return os.RemoveAll(path)
-		}
-
-		testTar := createTestTarGzForPrivate(t, map[string][]byte{
-			"terraform/module/main.tf": []byte("resource \"test\" {}"),
-		})
-
-		err = builder.extractArtifactToCache(testTar, "", cacheDir)
-
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to clean up existing temporary extraction directory") {
-			t.Errorf("Expected cleanup error, got %v", err)
 		}
 	})
 }
@@ -2023,5 +1639,114 @@ func setNoCache(mocks *ArtifactMocks) {
 			return "true", true
 		}
 		return "", false
+	}
+}
+
+// tarEntry is one entry of a test archive.
+type tarEntry struct {
+	name    string
+	content string
+	mode    int64
+	dir     bool
+}
+
+// useDiskShims makes the file shims use the disk, and hides the environment of the test process.
+func useDiskShims(shims *artifact.Shims) {
+	shims.Stat = os.Stat
+	shims.Create = func(path string) (io.WriteCloser, error) { return os.Create(path) }
+	shims.LookupEnv = func(string) (string, bool) { return "", false }
+}
+
+// serveArchive makes each pull return an image whose first layer is a tar archive of the entries.
+func serveArchive(t *testing.T, mocks *ArtifactMocks, entries []tarEntry) {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := tar.NewWriter(&buf)
+	for _, entry := range entries {
+		header := &tar.Header{Name: entry.name, Mode: entry.mode, Size: int64(len(entry.content))}
+		if entry.dir {
+			header.Typeflag = tar.TypeDir
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			t.Fatalf("failed to write the header of %s: %v", entry.name, err)
+		}
+		if _, err := writer.Write([]byte(entry.content)); err != nil {
+			t.Fatalf("failed to write %s: %v", entry.name, err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("failed to close the archive: %v", err)
+	}
+	mocks.Shims.RemoteImage = func(name.Reference, ...remote.Option) (v1.Image, error) { return &mockImage{}, nil }
+	mocks.Shims.ImageLayers = func(v1.Image) ([]v1.Layer, error) { return []v1.Layer{&mockLayer{}}, nil }
+	mocks.Shims.LayerUncompressed = func(v1.Layer) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(buf.Bytes())), nil
+	}
+}
+
+// failMkdir makes MkdirAll return the error that fault gives for a path.
+func failMkdir(shims *artifact.Shims, fault func(string) error) {
+	shims.MkdirAll = func(path string, mode os.FileMode) error {
+		if err := fault(path); err != nil {
+			return err
+		}
+		return os.MkdirAll(path, mode)
+	}
+}
+
+// failCreate makes Create return the error that fault gives for a path.
+func failCreate(shims *artifact.Shims, fault func(string) error) {
+	shims.Create = func(path string) (io.WriteCloser, error) {
+		if err := fault(path); err != nil {
+			return nil, err
+		}
+		return os.Create(path)
+	}
+}
+
+// replaceFile makes Create return file for each path that ends with suffix.
+func replaceFile(shims *artifact.Shims, suffix string, file io.WriteCloser) {
+	shims.Create = func(path string) (io.WriteCloser, error) {
+		if strings.HasSuffix(filepath.ToSlash(path), suffix) {
+			return file, nil
+		}
+		return os.Create(path)
+	}
+}
+
+// writeTestFile writes content to path and creates its parent directories.
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatalf("failed to create the directory of %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write %s: %v", path, err)
+	}
+}
+
+// findFiles returns each path below root whose base name is base.
+func findFiles(t *testing.T, root, base string) []string {
+	t.Helper()
+	var found []string
+	err := filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
+		if err == nil && filepath.Base(path) == base {
+			found = append(found, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("failed to walk %s: %v", root, err)
+	}
+	return found
+}
+
+// assertNoCacheEntry fails the test if cacheDir or its temporary directory exists.
+func assertNoCacheEntry(t *testing.T, cacheDir string) {
+	t.Helper()
+	for _, path := range []string{cacheDir, cacheDir + ".tmp"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("expected no directory %s, got %v", path, err)
+		}
 	}
 }

@@ -90,12 +90,10 @@ type scopedScan struct {
 // Public Methods
 // =============================================================================
 
-// ScanTagsScoped returns the artifact tags in the files of root that scope uses, and notes for the
-// operator. File paths are relative to root. It always reads the contexts, _template and
-// kustomize/crds directories. For each kustomization and Terraform component, it reads the directory
-// and follows its local entries and modules. It does not enter a subdirectory that is its own root,
-// unless an entry reaches it. A name that holds an expression widens the scan and gives a note. A
-// path that the source does not hold gives a note.
+// ScanTagsScoped returns the artifact tags in the files of root that scope uses, and notes for the operator.
+// It always reads the contexts, _template and kustomize/crds directories, and follows the local entries and
+// modules of each kustomization and component. It enters a subdirectory with its own root only by an entry.
+// A name that holds an expression widens the scan. That name and a missing path each give a note.
 func ScanTagsScoped(root string, scope TagScope) ([]ArtifactTag, []string, error) {
 	scan := &scopedScan{fsys: os.DirFS(root), files: make(map[string]bool), seen: make(map[string]bool)}
 	for _, dir := range scopedWholeDirs {
@@ -127,7 +125,11 @@ func ScanTagsScoped(root string, scope TagScope) ([]ArtifactTag, []string, error
 // addKustomization adds the files of one kustomization and of each of its components.
 func (s *scopedScan) addKustomization(k KustomizationScope) error {
 	if strings.Contains(k.Dir, expressionMarker) {
-		s.notef("Kustomization %q has the path %q, which the CLI cannot resolve, so the scan reads the whole kustomize directory.", k.Name, k.Dir)
+		s.notef(
+			"Kustomization %q has the path %q, which the CLI cannot resolve, so the scan reads the whole kustomize directory.",
+			k.Name,
+			k.Dir,
+		)
 		return s.addEveryKustomizeDir("kustomize")
 	}
 	dir := path.Clean(k.Dir)
@@ -136,7 +138,11 @@ func (s *scopedScan) addKustomization(k KustomizationScope) error {
 		return err
 	}
 	if !exists {
-		s.notef("Kustomization %q has the path %q, which is not in the source, so the scan reads no files for it.", k.Name, k.Dir)
+		s.notef(
+			"Kustomization %q has the path %q, which is not in the source, so the scan reads no files for it.",
+			k.Name,
+			k.Dir,
+		)
 		return nil
 	}
 	if err := s.addKustomizeDir(dir); err != nil {
@@ -147,7 +153,12 @@ func (s *scopedScan) addKustomization(k KustomizationScope) error {
 			continue
 		}
 		if strings.Contains(component, expressionMarker) {
-			s.notef("Kustomization %q has the component %q, which the CLI cannot resolve, so the scan reads each directory under %q.", k.Name, component, dir)
+			s.notef(
+				"Kustomization %q has the component %q, which the CLI cannot resolve, so the scan reads each directory under %q.",
+				k.Name,
+				component,
+				dir,
+			)
 			if err := s.addEveryKustomizeDir(dir); err != nil {
 				return err
 			}
@@ -159,7 +170,11 @@ func (s *scopedScan) addKustomization(k KustomizationScope) error {
 			return err
 		}
 		if !exists {
-			s.notef("Kustomization %q has the component %q, which is not in the source, so the scan reads no files for it.", k.Name, component)
+			s.notef(
+				"Kustomization %q has the component %q, which is not in the source, so the scan reads no files for it.",
+				k.Name,
+				component,
+			)
 			continue
 		}
 		if err := s.addKustomizeDir(componentDir); err != nil {
@@ -206,7 +221,11 @@ func (s *scopedScan) addKustomizeDir(dir string) error {
 	}
 	var doc kustomizationEntries
 	if err := yaml.Unmarshal(content, &doc); err != nil {
-		s.notef("The scan cannot parse %q, so it does not follow the entries of that file: %s", file, yaml.FormatError(err, false, false))
+		s.notef(
+			"The scan cannot parse %q, so it does not follow the entries of that file: %s",
+			file,
+			yaml.FormatError(err, false, false),
+		)
 		return nil
 	}
 	for _, entry := range doc.all() {
@@ -248,10 +267,21 @@ func (s *scopedScan) addTerraform(t TerraformScope) error {
 			return err
 		}
 		if !exists {
-			s.notef("Terraform component %q has the path %q, and the Terraform root %q is not in the source, so the scan reads no files for it.", t.Name, t.Path, t.Root)
+			s.notef(
+				"Terraform component %q has the path %q, and the Terraform root %q is not in the source, "+
+					"so the scan reads no files for it.",
+				t.Name,
+				t.Path,
+				t.Root,
+			)
 			return nil
 		}
-		s.notef("Terraform component %q has the path %q, which the CLI cannot resolve, so the scan reads the whole %s directory.", t.Name, t.Path, t.Root)
+		s.notef(
+			"Terraform component %q has the path %q, which the CLI cannot resolve, so the scan reads the whole %s directory.",
+			t.Name,
+			t.Path,
+			t.Root,
+		)
 		return s.addEveryTerraformDir(root)
 	}
 	dir := path.Join(t.Root, t.Path)
@@ -260,7 +290,11 @@ func (s *scopedScan) addTerraform(t TerraformScope) error {
 		return err
 	}
 	if !exists {
-		s.notef("Terraform component %q has the path %q, which is not in the source, so the scan reads no files for it.", t.Name, t.Path)
+		s.notef(
+			"Terraform component %q has the path %q, which is not in the source, so the scan reads no files for it.",
+			t.Name,
+			t.Path,
+		)
 		return nil
 	}
 	return s.addTerraformDir(dir)
@@ -461,7 +495,15 @@ func (s *scopedScan) notef(format string, args ...any) {
 
 // all returns each entry of e that names a file or a directory.
 func (e kustomizationEntries) all() []string {
-	entries := slices.Concat(e.Resources, e.Components, e.Bases, e.PatchesStrategicMerge, e.Transformers, e.Generators, e.Validators)
+	entries := slices.Concat(
+		e.Resources,
+		e.Components,
+		e.Bases,
+		e.PatchesStrategicMerge,
+		e.Transformers,
+		e.Generators,
+		e.Validators,
+	)
 	for _, file := range slices.Concat(e.Patches, e.PatchesJSON6902, e.Replacements) {
 		if file.Path != "" {
 			entries = append(entries, file.Path)

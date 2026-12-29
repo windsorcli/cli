@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,13 +33,12 @@ const digestFilename = "digest"
 // Public Methods
 // =============================================================================
 
-// GetCacheDir returns the cache directory path for an OCI artifact identified by registry, repository, and tag.
-// The cache directory is located at <projectRoot>/.windsor/cache/oci/<extractionKey> where extractionKey
-// is the cacheKey with /, :, and @ replaced with _ for filesystem safety.
-// Returns an error if project root is empty.
+// GetCacheDir returns the cache directory of the OCI artifact at registry/repository:tag.
+// The directory is under .windsor/cache/oci in the project root, and its name is the reference
+// with an underscore for each /, :, and @. It returns an error if the project root is empty.
 func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string, error) {
 	if a.runtime == nil || a.runtime.ProjectRoot == "" {
-		return "", fmt.Errorf("project root is not set")
+		return "", werror.Errorf("project root is not set")
 	}
 
 	cacheKey := FormatOCIRef(registry, repository, tag)
@@ -51,11 +49,9 @@ func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string,
 }
 
 // Pull puts each oci:// reference in the disk cache and returns the cache directories by registry/repository:tag.
-// It uses a valid cache entry, and removes a cache directory that is not complete.
-// It downloads and extracts each reference that has no valid cache entry.
+// It downloads each reference that has no complete cache entry. Concurrent calls are safe.
 // All downloads that run at the same time show one "Loading OCI sources" step.
-// If NO_CACHE is "true" or "1", it downloads each reference again, unless this builder downloaded it before.
-// Concurrent calls are safe.
+// If NO_CACHE is "true" or "1", it ignores each entry that this builder did not download.
 func (a *ArtifactBuilder) Pull(ociRefs []string) (map[string]string, error) {
 	ociArtifacts := make(map[string]string)
 
@@ -137,7 +133,7 @@ func (a *ArtifactBuilder) ExtractModulePath(registry, repository, tag, modulePat
 	}
 
 	if _, err := a.shims.Stat(fullModulePath); err != nil {
-		return "", fmt.Errorf("module path %s does not exist in artifact", modulePath)
+		return "", werror.Errorf("module path %s does not exist in artifact", modulePath)
 	}
 
 	return fullModulePath, nil
@@ -211,22 +207,7 @@ func (s *loadStep) release(err error) {
 	}
 }
 
-// writeCachedDigest writes digest to the digest file in cacheDir.
-func (a *ArtifactBuilder) writeCachedDigest(cacheDir, digest string) error {
-	file, err := a.shims.Create(filepath.Join(cacheDir, digestFilename))
-	if err != nil {
-		return err
-	}
-	if _, err := file.Write([]byte(digest)); err != nil {
-		_ = file.Close()
-		return err
-	}
-	return file.Close()
-}
-
-// validateOCIDiskCache checks that an extracted OCI artifact cache directory is complete and ready for use.
-// It verifies that the cache directory exists and contains a non-empty artifact.tar archive file.
-// Returns an error if validation fails or incomplete extraction is detected.
+// validateOCIDiskCache returns an error if cacheDir does not exist or its artifact.tar is missing or empty.
 func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir string) error {
 	if _, err := a.shims.Stat(cacheDir); err != nil {
 		return err
@@ -239,54 +220,48 @@ func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir string) error {
 	}
 
 	if info.Size() == 0 {
-		return fmt.Errorf("artifact.tar is empty")
+		return werror.Errorf("artifact.tar is empty")
 	}
 
 	return nil
 }
 
-// validateAndSanitizePath sanitizes a file path for safe extraction by removing path traversal sequences
-// and rejecting absolute paths. Returns the cleaned path normalized to forward slashes if valid, or an error if the path is unsafe.
-// This function checks for absolute paths in a platform-agnostic way since tar archives use Unix-style paths
-// regardless of the host OS. It checks the original path for Unix-style absolute paths (starting with /)
-// before filepath.Clean, which may convert separators on Windows. The returned path is normalized to forward slashes
-// to ensure consistent behavior across platforms.
+// validateAndSanitizePath returns the clean form of a tar entry path, with forward slashes.
+// It rejects an absolute path and a path with a traversal sequence.
+// A tar path has Unix separators on every host, so it checks for "/" and a drive letter itself.
 func (a *ArtifactBuilder) validateAndSanitizePath(path string) (string, error) {
 	if strings.HasPrefix(path, "/") {
-		return "", fmt.Errorf("absolute paths are not allowed: %s", path)
+		return "", werror.Errorf("absolute paths are not allowed: %s", path)
 	}
 	if len(path) >= 2 && path[1] == ':' && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) {
-		return "", fmt.Errorf("absolute paths are not allowed: %s", path)
+		return "", werror.Errorf("absolute paths are not allowed: %s", path)
 	}
 	cleanPath := filepath.Clean(path)
 	if strings.Contains(cleanPath, "..") {
-		return "", fmt.Errorf("path contains directory traversal sequence: %s", path)
+		return "", werror.Errorf("path contains directory traversal sequence: %s", path)
 	}
 	return filepath.ToSlash(cleanPath), nil
 }
 
 // extractTarEntries extracts the tar entries into destDir. destDir must exist.
 // It extracts only metadata.yaml and the entries under _template/, kustomize/, and terraform/.
-// It rejects an absolute path or a path outside destDir. Each file gets the mode from its tar header.
+// It rejects an absolute path or a path outside destDir.
 func (a *ArtifactBuilder) extractTarEntries(tarReader TarReader, destDir string) error {
 	for {
 		header, err := tarReader.Next()
-		if err == io.EOF {
-			break
+		if errors.Is(err, io.EOF) {
+			return nil
 		}
 		if err != nil {
 			return werror.Wrap(err, "failed to read tar header")
 		}
 
-		sanitizedPath, err := a.validateAndSanitizePath(header.Name)
+		path, err := a.validateAndSanitizePath(header.Name)
 		if err != nil {
 			return werror.Wrap(err, "invalid path in tar archive")
 		}
 
-		if !strings.HasPrefix(sanitizedPath, "_template/") &&
-			!strings.HasPrefix(sanitizedPath, "kustomize/") &&
-			!strings.HasPrefix(sanitizedPath, "terraform/") &&
-			sanitizedPath != "metadata.yaml" {
+		if !isArtifactPath(path) {
 			if header.Typeflag != tar.TypeDir {
 				if _, err := io.Copy(io.Discard, tarReader); err != nil {
 					return werror.Wrap(err, "failed to skip entry %s", header.Name)
@@ -295,131 +270,140 @@ func (a *ArtifactBuilder) extractTarEntries(tarReader TarReader, destDir string)
 			continue
 		}
 
-		destPath := filepath.Join(destDir, sanitizedPath)
-
-		relPath, err := filepath.Rel(destDir, destPath)
-		if err != nil {
-			return fmt.Errorf("path traversal attempt detected: %s", header.Name)
-		}
-		if strings.HasPrefix(relPath, "..") {
-			return fmt.Errorf("path traversal attempt detected: %s", header.Name)
-		}
-
-		if header.Typeflag == tar.TypeDir {
-			if err := a.shims.MkdirAll(destPath, 0755); err != nil {
-				return werror.Wrap(err, "failed to create directory %s", destPath)
-			}
-			continue
-		}
-
-		if err := a.shims.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
-			return werror.Wrap(err, "failed to create parent directory for %s", destPath)
-		}
-
-		fileWriter, err := a.shims.Create(destPath)
-		if err != nil {
-			return werror.Wrap(err, "failed to create file %s", destPath)
-		}
-
-		_, err = a.shims.Copy(fileWriter, tarReader)
-		closeErr := fileWriter.Close()
-		if err != nil {
-			return werror.Wrap(err, "failed to write file %s", destPath)
-		}
-		if closeErr != nil {
-			return werror.Wrap(closeErr, "failed to close file %s", destPath)
-		}
-
-		modeValue := header.Mode & 0777
-		if modeValue < 0 || modeValue > math.MaxUint32 {
-			return fmt.Errorf("invalid file mode value: %d", modeValue)
-		}
-		fileMode := os.FileMode(uint32(modeValue))
-
-		if err := a.shims.Chmod(destPath, fileMode); err != nil {
-			return werror.Wrap(err, "failed to set file permissions for %s", destPath)
+		if err := a.extractTarEntry(tarReader, header, destDir, path); err != nil {
+			return err
 		}
 	}
+}
 
+// extractTarEntry writes one tar entry to path under destDir. A file gets the mode from header.
+func (a *ArtifactBuilder) extractTarEntry(tarReader TarReader, header *tar.Header, destDir, path string) error {
+	destPath := filepath.Join(destDir, path)
+	relPath, err := filepath.Rel(destDir, destPath)
+	if err != nil || strings.HasPrefix(relPath, "..") {
+		return werror.Errorf("path traversal attempt detected: %s", header.Name)
+	}
+
+	if header.Typeflag == tar.TypeDir {
+		if err := a.shims.MkdirAll(destPath, 0755); err != nil {
+			return werror.Wrap(err, "failed to create directory %s", destPath)
+		}
+		return nil
+	}
+
+	if err := a.shims.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
+		return werror.Wrap(err, "failed to create parent directory for %s", destPath)
+	}
+	fileWriter, err := a.shims.Create(destPath)
+	if err != nil {
+		return werror.Wrap(err, "failed to create file %s", destPath)
+	}
+
+	_, err = a.shims.Copy(fileWriter, tarReader)
+	closeErr := fileWriter.Close()
+	if err != nil {
+		return werror.Wrap(err, "failed to write file %s", destPath)
+	}
+	if closeErr != nil {
+		return werror.Wrap(closeErr, "failed to close file %s", destPath)
+	}
+
+	if err := a.shims.Chmod(destPath, header.FileInfo().Mode().Perm()); err != nil {
+		return werror.Wrap(err, "failed to set file permissions for %s", destPath)
+	}
 	return nil
 }
 
-// extractArtifactToCache extracts the artifact into extractionDir, keeps a copy of the archive as artifact.tar,
-// and writes digest, when it is not empty, to the digest file.
-// It extracts into extractionDir.tmp first, then renames that directory to extractionDir.
-// The rename prevents a cache entry that is not complete. On an error, it removes the temporary directory.
-func (a *ArtifactBuilder) extractArtifactToCache(artifactData []byte, digest, extractionDir string) (err error) {
-	reader := a.shims.NewBytesReader(artifactData)
-	tarReader := a.shims.NewTarReader(reader)
+// extractArtifactToCache extracts the artifact into extractionDir and keeps the archive as artifact.tar.
+// It writes digest, when it is not empty, to the digest file.
+// It extracts into extractionDir.tmp and then renames that directory, so an entry is always complete.
+func (a *ArtifactBuilder) extractArtifactToCache(artifactData []byte, digest, extractionDir string) error {
+	tmpDir := extractionDir + ".tmp"
+	if err := a.removeIfExists(tmpDir); err != nil {
+		return werror.Wrap(err, "failed to clean up existing temporary extraction directory")
+	}
 
-	tmpExtractionDir := extractionDir + ".tmp"
-
-	defer func() {
-		if err != nil {
-			if _, statErr := a.shims.Stat(tmpExtractionDir); statErr == nil {
-				if removeErr := a.shims.RemoveAll(tmpExtractionDir); removeErr != nil {
-					fmt.Fprintf(os.Stderr, "warning: failed to clean up temporary extraction directory: %v\n", removeErr)
-				}
-			}
-		}
-	}()
-
-	if _, statErr := a.shims.Stat(tmpExtractionDir); statErr == nil {
-		if removeErr := a.shims.RemoveAll(tmpExtractionDir); removeErr != nil {
-			err = werror.Wrap(removeErr, "failed to clean up existing temporary extraction directory")
-			return
+	err := a.fillCacheDir(artifactData, digest, tmpDir)
+	if err == nil {
+		err = a.replaceCacheDir(tmpDir, extractionDir)
+	}
+	if err != nil {
+		if removeErr := a.removeIfExists(tmpDir); removeErr != nil {
+			presenter.Warn(presenter.Background(), fmt.Sprintf(
+				"Windsor cannot remove the temporary directory %s: %v", tmpDir, removeErr))
 		}
 	}
+	return err
+}
 
-	if mkdirErr := a.shims.MkdirAll(tmpExtractionDir, 0755); mkdirErr != nil {
-		err = werror.Wrap(mkdirErr, "failed to create temporary extraction directory")
-		return
-	}
-
-	if err = a.extractTarEntries(tarReader, tmpExtractionDir); err != nil {
-		return
-	}
-
-	artifactTarPath := filepath.Join(tmpExtractionDir, artifactTarFilename)
-	artifactTarFile, tarErr := a.shims.Create(artifactTarPath)
-	if tarErr != nil {
-		err = werror.Wrap(tarErr, "failed to create artifact.tar file")
-		return
-	}
-	if _, writeErr := artifactTarFile.Write(artifactData); writeErr != nil {
-		_ = artifactTarFile.Close()
-		err = werror.Wrap(writeErr, "failed to write artifact.tar file")
-		return
-	}
-	if closeErr := artifactTarFile.Close(); closeErr != nil {
-		err = werror.Wrap(closeErr, "failed to close artifact.tar file")
-		return
+// fillCacheDir creates dir and writes the artifact files, artifact.tar, and the digest file to it.
+func (a *ArtifactBuilder) fillCacheDir(artifactData []byte, digest, dir string) error {
+	if err := a.shims.MkdirAll(dir, 0755); err != nil {
+		return werror.Wrap(err, "failed to create temporary extraction directory")
 	}
 
-	if digest != "" {
-		if err = a.writeCachedDigest(tmpExtractionDir, digest); err != nil {
-			err = werror.Wrap(err, "failed to write the digest file")
-			return
-		}
+	tarReader := a.shims.NewTarReader(a.shims.NewBytesReader(artifactData))
+	if err := a.extractTarEntries(tarReader, dir); err != nil {
+		return err
 	}
-
-	parentDir := filepath.Dir(extractionDir)
-	if mkdirErr := a.shims.MkdirAll(parentDir, 0755); mkdirErr != nil {
-		err = werror.Wrap(mkdirErr, "failed to create parent directory")
-		return
+	if err := a.writeCacheFile(filepath.Join(dir, artifactTarFilename), artifactData); err != nil {
+		return err
 	}
-
-	if _, statErr := a.shims.Stat(extractionDir); statErr == nil {
-		if removeErr := a.shims.RemoveAll(extractionDir); removeErr != nil {
-			err = werror.Wrap(removeErr, "failed to remove existing extraction directory before rename")
-			return
-		}
+	if digest == "" {
+		return nil
 	}
-
-	if renameErr := a.shims.Rename(tmpExtractionDir, extractionDir); renameErr != nil {
-		err = werror.Wrap(renameErr, "failed to rename temporary extraction directory to final location")
-		return
+	if err := a.writeCacheFile(filepath.Join(dir, digestFilename), []byte(digest)); err != nil {
+		return werror.Wrap(err, "failed to write the digest file")
 	}
-
 	return nil
+}
+
+// writeCacheFile writes data to a new file at path.
+func (a *ArtifactBuilder) writeCacheFile(path string, data []byte) error {
+	file, err := a.shims.Create(path)
+	if err != nil {
+		return werror.Wrap(err, "failed to create %s file", filepath.Base(path))
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return werror.Wrap(err, "failed to write %s file", filepath.Base(path))
+	}
+	if err := file.Close(); err != nil {
+		return werror.Wrap(err, "failed to close %s file", filepath.Base(path))
+	}
+	return nil
+}
+
+// replaceCacheDir removes extractionDir, if it exists, and renames tmpDir to it.
+func (a *ArtifactBuilder) replaceCacheDir(tmpDir, extractionDir string) error {
+	if err := a.shims.MkdirAll(filepath.Dir(extractionDir), 0755); err != nil {
+		return werror.Wrap(err, "failed to create parent directory")
+	}
+	if err := a.removeIfExists(extractionDir); err != nil {
+		return werror.Wrap(err, "failed to remove existing extraction directory before rename")
+	}
+	if err := a.shims.Rename(tmpDir, extractionDir); err != nil {
+		return werror.Wrap(err, "failed to rename temporary extraction directory to final location")
+	}
+	return nil
+}
+
+// removeIfExists removes dir and its contents when dir exists.
+func (a *ArtifactBuilder) removeIfExists(dir string) error {
+	if _, err := a.shims.Stat(dir); err != nil {
+		return nil //nolint:nilerr // A directory that Stat cannot read has nothing to remove.
+	}
+	return a.shims.RemoveAll(dir)
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// isArtifactPath reports whether the CLI uses the tar entry at path. It ignores the other entries.
+func isArtifactPath(path string) bool {
+	return path == "metadata.yaml" ||
+		strings.HasPrefix(path, "_template/") ||
+		strings.HasPrefix(path, "kustomize/") ||
+		strings.HasPrefix(path, "terraform/")
 }

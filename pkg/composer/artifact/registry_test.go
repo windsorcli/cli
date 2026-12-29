@@ -1,4 +1,4 @@
-package artifact
+package artifact_test
 
 import (
 	"archive/tar"
@@ -18,10 +18,10 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
-	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
@@ -39,12 +39,8 @@ func setMirror(mocks *ArtifactMocks, host, endpoint string) {
 	mocks.Runtime.ConfigHandler = handler
 }
 
-// setTestCliVersion temporarily overrides constants.Version for the duration of the calling test,
-// restoring the original value via t.Cleanup. constants.Version is process-global, not per-test
-// state — any test using this helper, and any sibling subtest in this package that reads
-// constants.Version, MUST NOT run under t.Parallel(); a parallel subtest would race this mutation
-// against concurrent reads (or another parallel mutation). This package has no t.Parallel() calls
-// today; if one is ever added, audit for this helper's callers first.
+// setTestCliVersion sets constants.Version for one test and restores it at the end.
+// constants.Version is global to the process, so a caller MUST NOT run in parallel.
 func setTestCliVersion(t *testing.T, v string) {
 	t.Helper()
 	original := constants.Version
@@ -57,10 +53,10 @@ func setTestCliVersion(t *testing.T, v string) {
 // =============================================================================
 
 func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
@@ -107,7 +103,8 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 		}
 
 		// And the error should carry the OCI reference format hint
-		if we := werror.Find(err); we == nil || we.Remediation != ociRefFormatHint {
+		if we := werror.Find(err); we == nil || we.Remediation != "Use an OCI reference in the format "+
+			"oci://registry/repository:tag or oci://registry/repository@sha256:digest." {
 			t.Errorf("expected the OCI reference format hint, got %v", we)
 		}
 	})
@@ -227,7 +224,9 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 		builder, _ := setup(t)
 
 		// When ParseOCIRef is called with an "@sha256:" digest instead of a tag
-		registry, repository, tag, err := builder.ParseOCIRef("oci://ghcr.io/windsorcli/core@sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234")
+		registry, repository, tag, err := builder.ParseOCIRef(
+			"oci://ghcr.io/windsorcli/core@sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
+		)
 
 		// Then no error should occur
 		if err != nil {
@@ -248,11 +247,11 @@ func TestArtifactBuilder_ParseOCIRef(t *testing.T) {
 }
 
 func TestArtifactBuilder_ListTags(t *testing.T) {
-	setup := func(t *testing.T) *ArtifactBuilder {
+	setup := func(t *testing.T) *artifact.ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder
 	}
 
@@ -260,7 +259,7 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 		// Given a registry that lists two tags for the repository
 		builder := setup(t)
 		var listedRepo string
-		builder.shims.RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
+		builder.Shims().RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
 			listedRepo = repo.String()
 			return []string{"v0.5.0", "v0.6.0"}, nil
 		}
@@ -289,7 +288,7 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 
 	t.Run("PropagatesRegistryError", func(t *testing.T) {
 		builder := setup(t)
-		builder.shims.RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
+		builder.Shims().RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
 			return nil, fmt.Errorf("registry down")
 		}
 		if _, err := builder.ListTags("oci://ghcr.io/windsorcli/core:v0.6.0"); err == nil {
@@ -299,11 +298,11 @@ func TestArtifactBuilder_ListTags(t *testing.T) {
 }
 
 func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
-	setup := func(t *testing.T) *ArtifactBuilder {
+	setup := func(t *testing.T) *artifact.ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder
 	}
 
@@ -312,13 +311,13 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 		// deliberately left unset (nil) — a call to it panics, proving GetCliVersionConstraint
 		// never touches the layer blob the way a full Pull would.
 		builder := setup(t)
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
 		}
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return &mockImageWithManifest{
 				manifestFunc: func() (*v1.Manifest, error) {
-					return &v1.Manifest{Annotations: map[string]string{CliVersionAnnotationKey: ">=0.9.0"}}, nil
+					return &v1.Manifest{Annotations: map[string]string{artifact.CliVersionAnnotationKey: ">=0.9.0"}}, nil
 				},
 			}, nil
 		}
@@ -339,10 +338,10 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 		// Given a manifest with no cli-version annotation (an older tag published before this
 		// annotation existed, or an artifact that never declared cliVersion)
 		builder := setup(t)
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
 		}
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return &mockImageWithManifest{
 				manifestFunc: func() (*v1.Manifest, error) {
 					return &v1.Manifest{Annotations: map[string]string{}}, nil
@@ -372,7 +371,7 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 
 	t.Run("ErrorWhenParseReferenceFails", func(t *testing.T) {
 		builder := setup(t)
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, fmt.Errorf("parse error")
 		}
 
@@ -384,10 +383,10 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 
 	t.Run("ErrorWhenRemoteImageFails", func(t *testing.T) {
 		builder := setup(t)
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
 		}
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return nil, fmt.Errorf("remote error")
 		}
 
@@ -399,10 +398,10 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 
 	t.Run("ErrorWhenManifestReadFails", func(t *testing.T) {
 		builder := setup(t)
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
 		}
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			return &mockImageWithManifest{
 				manifestFunc: func() (*v1.Manifest, error) {
 					return nil, fmt.Errorf("manifest read error")
@@ -420,18 +419,21 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 		// Given a registry that rejects keychain credentials but accepts anonymous access,
 		// mirroring downloadOCIArtifact's identical fallback behavior
 		builder := setup(t)
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
 		}
 		callCount := 0
-		builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+		builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 			callCount++
 			if callCount == 1 {
-				return nil, &transport.Error{StatusCode: http.StatusForbidden, Errors: []transport.Diagnostic{{Code: transport.DeniedErrorCode}}}
+				return nil, &transport.Error{
+					StatusCode: http.StatusForbidden,
+					Errors:     []transport.Diagnostic{{Code: transport.DeniedErrorCode}},
+				}
 			}
 			return &mockImageWithManifest{
 				manifestFunc: func() (*v1.Manifest, error) {
-					return &v1.Manifest{Annotations: map[string]string{CliVersionAnnotationKey: ">=0.9.0"}}, nil
+					return &v1.Manifest{Annotations: map[string]string{artifact.CliVersionAnnotationKey: ">=0.9.0"}}, nil
 				},
 			}, nil
 		}
@@ -451,11 +453,11 @@ func TestArtifactBuilder_GetCliVersionConstraint(t *testing.T) {
 }
 
 func TestArtifactBuilder_VerifyCliVersionCompatibility(t *testing.T) {
-	setup := func(t *testing.T, metadataYAML []byte) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T, metadataYAML []byte) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 
 		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			return nil, nil
@@ -550,11 +552,11 @@ func TestArtifactBuilder_VerifyCliVersionCompatibility(t *testing.T) {
 }
 
 func TestArtifactBuilder_Push(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
@@ -567,12 +569,12 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return os.Create(name)
 		}
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
-			input := v.(*BlueprintMetadataInput)
+			input := v.(*artifact.BlueprintMetadataInput)
 			input.Name = "test"
 			input.Version = "1.0.0"
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 		tmpDir := t.TempDir()
 		outputFile := filepath.Join(tmpDir, "test.tar.gz")
 		_, err := builder.Write(outputFile, "")
@@ -604,7 +606,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			// Return empty metadata (no name or version)
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte(""), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte(""))
 
 		// When pushing with empty repoName (simulates Create method scenario)
 		err := builder.Push("registry.example.com", "", "")
@@ -619,12 +621,12 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up mocks for metadata parsing that returns only name
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
-			input := v.(*BlueprintMetadataInput)
+			input := v.(*artifact.BlueprintMetadataInput)
 			input.Name = "test"
 			// No version set
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte("name: test"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test"))
 
 		// When pushing without providing tag
 		err := builder.Push("registry.example.com", "test", "")
@@ -642,7 +644,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return nil, fmt.Errorf("mock implementation error")
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing
 		err := builder.Push("registry.example.com", "myapp", "2.0.0")
@@ -660,7 +662,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 		builder, mocks := setup(t)
 
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
-			input := v.(*BlueprintMetadataInput)
+			input := v.(*artifact.BlueprintMetadataInput)
 			input.Name = "test"
 			input.Version = "1.0.0"
 			input.CliVersion = ">=0.9.0"
@@ -688,7 +690,13 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			}
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0\ncliVersion: \">=0.9.0\""), 0644)
+		addProjectFile(
+			t,
+			builder,
+			mocks,
+			"contexts/_template/metadata.yaml",
+			[]byte("name: test\nversion: 1.0.0\ncliVersion: \">=0.9.0\""),
+		)
 
 		// When pushing
 		err := builder.Push("registry.example.com", "myapp", "2.0.0")
@@ -698,8 +706,13 @@ func TestArtifactBuilder_Push(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "stop after annotations captured") {
 			t.Fatalf("Expected to reach manifest step, got: %v", err)
 		}
-		if capturedAnnotations[CliVersionAnnotationKey] != ">=0.9.0" {
-			t.Errorf("Expected %s annotation %q, got %q", CliVersionAnnotationKey, ">=0.9.0", capturedAnnotations[CliVersionAnnotationKey])
+		if capturedAnnotations[artifact.CliVersionAnnotationKey] != ">=0.9.0" {
+			t.Errorf(
+				"Expected %s annotation %q, got %q",
+				artifact.CliVersionAnnotationKey,
+				">=0.9.0",
+				capturedAnnotations[artifact.CliVersionAnnotationKey],
+			)
 		}
 	})
 
@@ -722,8 +735,8 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return nil, fmt.Errorf("expected test termination")
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
-		builder.addFile("test.txt", []byte("test content"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
+		addProjectFile(t, builder, mocks, "kustomize/test.txt", []byte("test content"))
 
 		// When pushing (this should work entirely in-memory)
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -744,7 +757,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 		builder, mocks := setup(t)
 
 		// Mock tar writer to fail on WriteHeader
-		mocks.Shims.NewTarWriter = func(w io.Writer) TarWriter {
+		mocks.Shims.NewTarWriter = func(w io.Writer) artifact.TarWriter {
 			return &mockTarWriter{
 				writeHeaderFunc: func(*tar.Header) error {
 					return fmt.Errorf("tar writer header failed")
@@ -752,7 +765,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			}
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -768,12 +781,12 @@ func TestArtifactBuilder_Push(t *testing.T) {
 		builder, mocks := setup(t)
 
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
-			input := v.(*BlueprintMetadataInput)
+			input := v.(*artifact.BlueprintMetadataInput)
 			input.Name = "test"
 			input.Version = "1.0.0"
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing with invalid registry format (contains invalid characters)
 		err := builder.Push("invalid registry format with spaces", "test", "1.0.0")
@@ -789,7 +802,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 		builder, mocks := setup(t)
 
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
-			input := v.(*BlueprintMetadataInput)
+			input := v.(*artifact.BlueprintMetadataInput)
 			input.Name = "test"
 			input.Version = "1.0.0"
 			return nil
@@ -803,7 +816,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return nil, fmt.Errorf("config file mutation failed")
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -820,14 +833,14 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up standard mocks
 		mocks.Shims = setupDefaultShims()
-		builder.shims = mocks.Shims
+		builder.SetShims(mocks.Shims)
 
 		// Mock that terminates early to avoid nil pointer issues
 		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
 			return nil, fmt.Errorf("expected test termination")
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing with empty tag (should use version from metadata)
 		err := builder.Push("registry.example.com", "test", "")
@@ -844,7 +857,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up standard mocks with custom manifest behavior
 		mocks.Shims = setupDefaultShims()
-		builder.shims = mocks.Shims // Update builder to use new shims
+		builder.SetShims(mocks.Shims) // Update builder to use new shims
 
 		// Mock successful image creation but failing manifest
 		mockImg := &mockImageWithManifest{
@@ -868,7 +881,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return mockImg
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -885,7 +898,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up standard mocks with custom layer behavior
 		mocks.Shims = setupDefaultShims()
-		builder.shims = mocks.Shims // Update builder to use new shims
+		builder.SetShims(mocks.Shims) // Update builder to use new shims
 
 		// Mock image with manifest but failing layer access
 		mockImg := &mockImageWithManifest{
@@ -922,7 +935,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return mockImg
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -939,7 +952,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up standard mocks with custom config behavior
 		mocks.Shims = setupDefaultShims()
-		builder.shims = mocks.Shims // Update builder to use new shims
+		builder.SetShims(mocks.Shims) // Update builder to use new shims
 
 		// Mock image with empty manifest but failing config name
 		mockImg := &mockImageWithManifest{
@@ -968,7 +981,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return mockImg
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -985,7 +998,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up standard mocks with custom config file behavior
 		mocks.Shims = setupDefaultShims()
-		builder.shims = mocks.Shims // Update builder to use new shims
+		builder.SetShims(mocks.Shims) // Update builder to use new shims
 
 		// Mock image with successful config name but failing raw config
 		mockImg := &mockImageWithManifest{
@@ -1020,7 +1033,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return mockImg
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing (assuming remote.Get will fail for config, triggering upload path)
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -1041,7 +1054,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			// Return empty input so tag parsing is tested
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte(""), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte(""))
 
 		// When creating with tag containing multiple colons (should fail in Create method)
 		tmpDir := t.TempDir()
@@ -1062,7 +1075,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte(""), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte(""))
 
 		// When creating with tag having empty parts (should fail in Create method)
 		invalidTags := []string{":version", "name:", ":"}
@@ -1082,12 +1095,12 @@ func TestArtifactBuilder_Push(t *testing.T) {
 
 		// Set up YAML unmarshal to return metadata without name
 		mocks.Shims.YamlUnmarshal = func(data []byte, v any) error {
-			input := v.(*BlueprintMetadataInput)
+			input := v.(*artifact.BlueprintMetadataInput)
 			// No name set, should fall back to repoName
 			input.Version = "1.0.0"
 			return nil
 		}
-		builder.addFile("_template/metadata.yaml", []byte("version: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("version: 1.0.0"))
 
 		// Mock to terminate early after metadata resolution
 		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
@@ -1133,7 +1146,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return mockImg
 		}
 
-		builder.addFile("_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"), 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("name: test\nversion: 1.0.0"))
 
 		// When pushing with empty tag (should construct URL without tag)
 		err := builder.Push("registry.example.com", "test", "")
@@ -1153,7 +1166,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return fmt.Errorf("layer upload failed")
 		}
 
-		builder.addFile("file.txt", []byte("content"), 0644)
+		addProjectFile(t, builder, mocks, "kustomize/file.txt", []byte("content"))
 
 		// When calling Push
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -1176,7 +1189,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return fmt.Errorf("manifest upload failed")
 		}
 
-		builder.addFile("file.txt", []byte("content"), 0644)
+		addProjectFile(t, builder, mocks, "kustomize/file.txt", []byte("content"))
 
 		// When calling Push
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -1199,7 +1212,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return &remote.Descriptor{}, nil
 		}
 
-		builder.addFile("file.txt", []byte("content"), 0644)
+		addProjectFile(t, builder, mocks, "kustomize/file.txt", []byte("content"))
 
 		// When calling Push
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -1223,7 +1236,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return nil
 		}
 
-		builder.addFile("file.txt", []byte("content"), 0644)
+		addProjectFile(t, builder, mocks, "kustomize/file.txt", []byte("content"))
 
 		// When calling Push
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -1253,7 +1266,7 @@ func TestArtifactBuilder_Push(t *testing.T) {
 			return fmt.Errorf("config upload failed")
 		}
 
-		builder.addFile("file.txt", []byte("content"), 0644)
+		addProjectFile(t, builder, mocks, "kustomize/file.txt", []byte("content"))
 
 		// When calling Push
 		err := builder.Push("registry.example.com", "test", "1.0.0")
@@ -1268,625 +1281,261 @@ func TestArtifactBuilder_Push(t *testing.T) {
 	})
 }
 
-// =============================================================================
-// Test Private Methods
-// =============================================================================
+func TestArtifactBuilder_Pull_Registry(t *testing.T) {
+	const ref = "oci://registry.example.com/my-repo:v1.0.0"
+	denied := &transport.Error{
+		StatusCode: http.StatusForbidden,
+		Errors:     []transport.Diagnostic{{Code: transport.DeniedErrorCode, Message: "keychain refused"}},
+	}
 
-func TestArtifactBuilder_createOCIArtifactImage(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		useDiskShims(mocks.Shims)
+		serveArchive(t, mocks, []tarEntry{{name: "metadata.yaml", content: "name: test\n", mode: 0644}})
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
-	t.Run("SuccessWithValidLayer", func(t *testing.T) {
-		// Given a builder with successful shim operations
-		builder, mocks := setup(t)
-
-		// Mock git provenance to return test data
-		expectedCommitSHA := "abc123def456"
-		expectedRemoteURL := "https://github.com/user/repo.git"
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			if strings.Contains(cmd, "git rev-parse HEAD") {
-				return expectedCommitSHA, nil
-			}
-			if strings.Contains(cmd, "git config --get remote.origin.url") {
-				return expectedRemoteURL, nil
-			}
-			return "", nil
-		}
-
-		// Mock successful image creation
-		mockImage := &mockImage{}
-		mocks.Shims.EmptyImage = func() v1.Image { return mockImage }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.ConfigFile = func(img v1.Image, cfg *v1.ConfigFile) (v1.Image, error) {
-			if cfg.Architecture != "amd64" {
-				return nil, fmt.Errorf("expected amd64 architecture, got %s", cfg.Architecture)
-			}
-			if cfg.OS != "linux" {
-				return nil, fmt.Errorf("expected linux OS, got %s", cfg.OS)
-			}
-			if cfg.Config.Labels["org.opencontainers.image.title"] != "test-repo" {
-				return nil, fmt.Errorf("expected title label to be test-repo")
-			}
-			return mockImage, nil
-		}
-		mocks.Shims.MediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-		mocks.Shims.ConfigMediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-		mocks.Shims.Annotations = func(img v1.Image, anns map[string]string) v1.Image {
-			if anns["org.opencontainers.image.revision"] != expectedCommitSHA {
-				t.Errorf("Expected revision %s, got %s", expectedCommitSHA, anns["org.opencontainers.image.revision"])
-			}
-			if anns["org.opencontainers.image.source"] != expectedRemoteURL {
-				t.Errorf("Expected source %s, got %s", expectedRemoteURL, anns["org.opencontainers.image.source"])
-			}
-			return mockImage
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image
-		img, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", "")
-
-		// Then should succeed
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if img == nil {
-			t.Error("Expected non-nil image")
-		}
-	})
-
-	t.Run("SetsCliVersionAnnotationWhenDeclared", func(t *testing.T) {
-		// Given a builder pushing an artifact whose _template/metadata.yaml declares cliVersion
-		builder, mocks := setup(t)
-
-		mockImage := &mockImage{}
-		mocks.Shims.EmptyImage = func() v1.Image { return mockImage }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.ConfigFile = func(img v1.Image, cfg *v1.ConfigFile) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.MediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-		mocks.Shims.ConfigMediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-
-		var capturedAnnotations map[string]string
-		mocks.Shims.Annotations = func(img v1.Image, anns map[string]string) v1.Image {
-			capturedAnnotations = anns
-			return mockImage
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image with a declared constraint
-		if _, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", ">=0.9.0"); err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-
-		// Then the manifest annotation mirrors the same constraint metadata.yaml carries
-		if capturedAnnotations[CliVersionAnnotationKey] != ">=0.9.0" {
-			t.Errorf("Expected %s annotation %q, got %q", CliVersionAnnotationKey, ">=0.9.0", capturedAnnotations[CliVersionAnnotationKey])
-		}
-	})
-
-	t.Run("OmitsCliVersionAnnotationWhenNotDeclared", func(t *testing.T) {
-		// Given a builder pushing an artifact with no cliVersion declared
-		builder, mocks := setup(t)
-
-		mockImage := &mockImage{}
-		mocks.Shims.EmptyImage = func() v1.Image { return mockImage }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.ConfigFile = func(img v1.Image, cfg *v1.ConfigFile) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.MediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-		mocks.Shims.ConfigMediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-
-		var capturedAnnotations map[string]string
-		mocks.Shims.Annotations = func(img v1.Image, anns map[string]string) v1.Image {
-			capturedAnnotations = anns
-			return mockImage
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image with an empty constraint
-		if _, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", ""); err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-
-		// Then no cli-version annotation key is written at all
-		if _, ok := capturedAnnotations[CliVersionAnnotationKey]; ok {
-			t.Errorf("Expected no %s annotation when cliVersion is undeclared, got %q", CliVersionAnnotationKey, capturedAnnotations[CliVersionAnnotationKey])
-		}
-	})
-
-	t.Run("ErrorWhenAppendLayersFails", func(t *testing.T) {
-		// Given a builder with failing AppendLayers
-		builder, mocks := setup(t)
-
-		// Mock git provenance to succeed but AppendLayers to fail
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			if strings.Contains(cmd, "git rev-parse HEAD") {
-				return "abc123", nil
-			}
-			return "", nil
-		}
-
-		mocks.Shims.EmptyImage = func() v1.Image { return &mockImage{} }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return nil, fmt.Errorf("append layers failed")
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image
-		_, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", "")
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when AppendLayers fails")
-		}
-		if !strings.Contains(err.Error(), "failed to append layer to image") {
-			t.Errorf("Expected error to contain 'failed to append layer to image', got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenConfigFileFails", func(t *testing.T) {
-		// Given a builder with failing ConfigFile
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			return "", nil
-		}
-
-		mockImage := &mockImage{}
-		mocks.Shims.EmptyImage = func() v1.Image { return mockImage }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.ConfigFile = func(img v1.Image, cfg *v1.ConfigFile) (v1.Image, error) {
-			return nil, fmt.Errorf("config file failed")
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image
-		_, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", "")
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when ConfigFile fails")
-		}
-		if !strings.Contains(err.Error(), "failed to set config file") {
-			t.Errorf("Expected error to contain 'failed to set config file', got %v", err)
-		}
-	})
-
-	t.Run("SuccessWithGitProvenanceFallback", func(t *testing.T) {
-		// Given a builder where git provenance fails
-		builder, mocks := setup(t)
-
-		// Mock git provenance to fail
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			return "", fmt.Errorf("git command failed")
-		}
-
-		// Mock successful image creation
-		mockImage := &mockImage{}
-		mocks.Shims.EmptyImage = func() v1.Image { return mockImage }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.ConfigFile = func(img v1.Image, cfg *v1.ConfigFile) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.MediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-		mocks.Shims.ConfigMediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-
-		// Capture annotations to verify fallback revision and source
-		mocks.Shims.Annotations = func(img v1.Image, anns map[string]string) v1.Image {
-			if anns["org.opencontainers.image.revision"] != "unknown" {
-				t.Errorf("Expected revision 'unknown', got %s", anns["org.opencontainers.image.revision"])
-			}
-			if anns["org.opencontainers.image.source"] != "unknown" {
-				t.Errorf("Expected source 'unknown', got %s", anns["org.opencontainers.image.source"])
-			}
-			return mockImage
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image
-		img, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", "")
-
-		// Then should succeed with fallback values
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if img == nil {
-			t.Error("Expected non-nil image")
-		}
-	})
-
-	t.Run("SuccessWithEmptyCommitSHA", func(t *testing.T) {
-		// Given a builder where git returns empty commit SHA but valid remote URL
-		builder, mocks := setup(t)
-
-		expectedRemoteURL := "https://github.com/user/empty-sha-repo.git"
-		// Mock git provenance to return empty commit SHA but valid remote URL
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			if strings.Contains(cmd, "git rev-parse HEAD") {
-				return "   ", nil
-			}
-			if strings.Contains(cmd, "git config --get remote.origin.url") {
-				return expectedRemoteURL, nil
-			}
-			return "", nil
-		}
-
-		// Mock successful image creation
-		mockImage := &mockImage{}
-		mocks.Shims.EmptyImage = func() v1.Image { return mockImage }
-		mocks.Shims.AppendLayers = func(base v1.Image, layers ...v1.Layer) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.ConfigFile = func(img v1.Image, cfg *v1.ConfigFile) (v1.Image, error) {
-			return mockImage, nil
-		}
-		mocks.Shims.MediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-		mocks.Shims.ConfigMediaType = func(img v1.Image, mt types.MediaType) v1.Image { return mockImage }
-
-		// Capture annotations to verify fallback revision but valid source
-		mocks.Shims.Annotations = func(img v1.Image, anns map[string]string) v1.Image {
-			if anns["org.opencontainers.image.revision"] != "unknown" {
-				t.Errorf("Expected revision 'unknown' for empty SHA, got %s", anns["org.opencontainers.image.revision"])
-			}
-			if anns["org.opencontainers.image.source"] != expectedRemoteURL {
-				t.Errorf("Expected source %s, got %s", expectedRemoteURL, anns["org.opencontainers.image.source"])
-			}
-			return mockImage
-		}
-
-		layer := static.NewLayer([]byte("test"), types.DockerLayer)
-
-		// When creating OCI artifact image
-		img, err := builder.createOCIArtifactImage(layer, "test-repo", "v1.0.0", "")
-
-		// Then should succeed
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if img == nil {
-			t.Error("Expected non-nil image")
-		}
-	})
-}
-
-func TestArtifactBuilder_downloadOCIArtifact(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("ParseReferenceSuccess", func(t *testing.T) {
-		// Given an ArtifactBuilder with successful parse but failing remote
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil // Success
-		}
-
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			return nil, fmt.Errorf("remote image error") // Fail at next step
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then it should fail at remote image step
-		if err == nil {
-			t.Error("expected error for remote image failure")
-		}
-		if !strings.Contains(err.Error(), "failed to get image") {
-			t.Errorf("expected remote image error, got %v", err)
-		}
-	})
-
-	t.Run("PullsFromTheMirrorOfTheRegistry", func(t *testing.T) {
-		for _, tc := range []struct {
-			endpoint string
-			insecure bool
-		}{{"https://harbor.example.com/windsor", false}, {"http://harbor.example.com/windsor", true}} {
-			// Given a mirror for registry.example.com
+	for title, tc := range map[string]struct {
+		fault func(*ArtifactMocks)
+		want  string
+	}{
+		"ErrorWhenTheReferenceIsInvalid": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.ParseReference = func(string, ...name.Option) (name.Reference, error) {
+					return nil, fmt.Errorf("bad reference")
+				}
+			},
+			want: "failed to parse reference",
+		},
+		"ErrorWhenTheImageHasNoDigest": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.ImageDigest = func(v1.Image) (v1.Hash, error) { return v1.Hash{}, fmt.Errorf("no digest") }
+			},
+			want: "failed to get image digest",
+		},
+		"ErrorWhenTheLayersCannotBeListed": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.ImageLayers = func(v1.Image) ([]v1.Layer, error) { return nil, fmt.Errorf("no layers") }
+			},
+			want: "failed to get image layers",
+		},
+		"ErrorWhenTheImageHasNoLayer": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.ImageLayers = func(v1.Image) ([]v1.Layer, error) { return nil, nil }
+			},
+			want: "no layers found in image",
+		},
+		"ErrorWhenTheLayerCannotBeOpened": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.LayerUncompressed = func(v1.Layer) (io.ReadCloser, error) { return nil, fmt.Errorf("closed") }
+			},
+			want: "failed to get layer reader",
+		},
+		"ErrorWhenTheLayerCannotBeRead": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.ReadAll = func(io.Reader) ([]byte, error) { return nil, fmt.Errorf("cut off") }
+			},
+			want: "failed to read layer data",
+		},
+		"ErrorWhenOneHostHasTwoMirrors": {
+			fault: func(m *ArtifactMocks) {
+				local, first, second := "registry.example.com", "a.example.com", "b.example.com"
+				handler := config.NewMockConfigHandler()
+				handler.GetHeaderFunc = func() *cliconfig.Context {
+					return &cliconfig.Context{Registries: map[string]cliconfig.Registry{
+						"registry.example.com": {Endpoint: &first},
+						"other":                {Local: &local, Endpoint: &second},
+					}}
+				}
+				m.Runtime.ConfigHandler = handler
+			},
+			want: "two mirrors",
+		},
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given a registry with one operation that fails
 			builder, mocks := setup(t)
-			setMirror(mocks, "registry.example.com", tc.endpoint)
-			var parsed string
-			var options int
-			mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-				parsed, options = ref, len(opts)
-				return nil, fmt.Errorf("stop")
+			tc.fault(mocks)
+
+			// When Pull is called
+			_, err := builder.Pull([]string{ref})
+
+			// Then it fails
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
+
+	for title, tc := range map[string]struct {
+		responses []error
+		wantCalls int
+		wantErr   string
+	}{
+		"UsesTheKeychainFirst": {
+			responses: []error{nil},
+			wantCalls: 1,
+		},
+		"TriesAnonymouslyWhenTheRegistryRefusesTheKeychain": {
+			responses: []error{denied, nil},
+			wantCalls: 2,
+		},
+		"TriesAnonymouslyOnADeniedCodeWithAnotherStatus": {
+			responses: []error{&transport.Error{StatusCode: http.StatusOK, Errors: denied.Errors}, nil},
+			wantCalls: 2,
+		},
+		"ReturnsTheKeychainErrorWhenBothFail": {
+			responses: []error{denied, fmt.Errorf("anonymous refused")},
+			wantCalls: 2,
+			wantErr:   "keychain refused",
+		},
+		"DoesNotTryAgainAfterANetworkError": {
+			responses: []error{fmt.Errorf("connection refused")},
+			wantCalls: 1,
+			wantErr:   "connection refused",
+		},
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given a registry with one response for each call
+			builder, mocks := setup(t)
+			var options []int
+			mocks.Shims.RemoteImage = func(_ name.Reference, opts ...remote.Option) (v1.Image, error) {
+				options = append(options, len(opts))
+				if len(options) > len(tc.responses) {
+					return nil, fmt.Errorf("unexpected call")
+				}
+				return &mockImage{}, tc.responses[len(options)-1]
 			}
 
-			// When downloadOCIArtifact is called
-			_, _, _ = builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
+			// When Pull is called
+			_, err := builder.Pull([]string{ref})
 
-			// Then it reads the mirror, and an http mirror is insecure
-			if parsed != "harbor.example.com/windsor/modules:v1.0.0" {
-				t.Errorf("%s: expected the mirror reference, got %q", tc.endpoint, parsed)
+			// Then it makes the expected calls and does not return the anonymous error
+			if len(options) != tc.wantCalls {
+				t.Fatalf("expected %d calls, got %d", tc.wantCalls, len(options))
 			}
-			if (options == 1) != tc.insecure {
-				t.Errorf("%s: expected insecure %v, got %d options", tc.endpoint, tc.insecure, options)
+			for _, count := range options {
+				if count != 1 {
+					t.Errorf("expected one authentication option for each call, got %v", options)
+				}
 			}
-		}
-	})
-
-	t.Run("ErrorWhenTheRegistriesGiveOneHostTwoMirrors", func(t *testing.T) {
-		// Given two entries that give registry.example.com different mirrors
-		builder, mocks := setup(t)
-		handler := config.NewMockConfigHandler()
-		local, first, second := "registry.example.com", "a.example.com", "b.example.com"
-		handler.GetHeaderFunc = func() *cliconfig.Context {
-			return &cliconfig.Context{Registries: map[string]cliconfig.Registry{
-				"registry.example.com": {Endpoint: &first},
-				"other":                {Local: &local, Endpoint: &second},
-			}}
-		}
-		mocks.Runtime.ConfigHandler = handler
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then it returns the registries error
-		if err == nil || !strings.Contains(err.Error(), "two mirrors") {
-			t.Errorf("expected the two mirrors error, got %v", err)
-		}
-	})
-
-	t.Run("ParseReferenceError", func(t *testing.T) {
-		// Given an ArtifactBuilder with parse reference error
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, fmt.Errorf("parse error")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then it should return parse reference error
-		if err == nil {
-			t.Error("expected error for parse reference failure")
-		}
-		if !strings.Contains(err.Error(), "failed to parse reference") {
-			t.Errorf("expected parse reference error, got %v", err)
-		}
-	})
-
-	t.Run("RemoteImageError", func(t *testing.T) {
-		// Given an ArtifactBuilder with remote image error
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			return nil, fmt.Errorf("remote error")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then it should return remote image error
-		if err == nil {
-			t.Error("expected error for remote image failure")
-		}
-		if !strings.Contains(err.Error(), "failed to get image") {
-			t.Errorf("expected remote image error, got %v", err)
-		}
-	})
-
-	t.Run("ImageLayersError", func(t *testing.T) {
-		// Given an ArtifactBuilder with image layers error
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			return nil, nil
-		}
-
-		mocks.Shims.ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
-			return nil, fmt.Errorf("layers error")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then it should return image layers error
-		if err == nil {
-			t.Error("expected error for image layers failure")
-		}
-		if !strings.Contains(err.Error(), "failed to get image layers") {
-			t.Errorf("expected image layers error, got %v", err)
-		}
-	})
-
-	t.Run("PassesAuthKeychainOption", func(t *testing.T) {
-		// Given an ArtifactBuilder that captures the options passed to RemoteImage
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		var capturedOptions []remote.Option
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			capturedOptions = options
-			return nil, fmt.Errorf("stop here")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, _ = builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then exactly one option (the keychain auth option) should be forwarded so private registries authenticate
-		if len(capturedOptions) != 1 {
-			t.Fatalf("expected 1 remote option to be forwarded for keychain auth, got %d", len(capturedOptions))
-		}
-	})
-
-	t.Run("RetriesAnonymouslyWhenKeychainRejectedByRegistry", func(t *testing.T) {
-		// Given a registry that rejects keychain credentials but accepts anonymous access
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		callCount := 0
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			callCount++
-			if callCount == 1 {
-				return nil, &transport.Error{StatusCode: http.StatusForbidden, Errors: []transport.Diagnostic{{Code: transport.DeniedErrorCode}}}
+			if tc.wantErr == "" && err != nil {
+				t.Errorf("expected no error, got %v", err)
 			}
-			return nil, nil
-		}
-		mocks.Shims.ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
-			return nil, fmt.Errorf("stop after retry succeeded")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("ghcr.io", "windsorcli/core", "v0.7.0-rc.1")
-
-		// Then RemoteImage should be called twice (keychain then anonymous)
-		if callCount != 2 {
-			t.Fatalf("expected 2 RemoteImage calls (keychain + anonymous retry), got %d", callCount)
-		}
-		// And execution should proceed past the get-image step, reaching ImageLayers
-		if err == nil || !strings.Contains(err.Error(), "failed to get image layers") {
-			t.Fatalf("expected retry to succeed and execution to reach ImageLayers, got %v", err)
-		}
-	})
-
-	t.Run("RetriesAnonymouslyOnDeniedDiagnosticWithNonAuthStatus", func(t *testing.T) {
-		// Given a *transport.Error whose HTTP status is not 401/403 but whose Diagnostic.Code is
-		// DENIED — the ghcr.io token-endpoint shape that IsAuthenticationError catches and
-		// that the old inline status-only gate would have missed
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		callCount := 0
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			callCount++
-			if callCount == 1 {
-				return nil, &transport.Error{StatusCode: http.StatusOK, Errors: []transport.Diagnostic{{Code: transport.DeniedErrorCode}}}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("expected an error with %q, got %v", tc.wantErr, err)
 			}
-			return nil, nil
-		}
-		mocks.Shims.ImageLayers = func(img v1.Image) ([]v1.Layer, error) {
-			return nil, fmt.Errorf("stop after retry succeeded")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("ghcr.io", "windsorcli/core", "v0.7.0-rc.1")
-
-		// Then the anonymous retry should fire on the diagnostic-only auth refusal
-		if callCount != 2 {
-			t.Fatalf("expected 2 RemoteImage calls (keychain + anonymous retry on DENIED diagnostic), got %d", callCount)
-		}
-		if err == nil || !strings.Contains(err.Error(), "failed to get image layers") {
-			t.Fatalf("expected retry to succeed and execution to reach ImageLayers, got %v", err)
-		}
-	})
-
-	t.Run("PreservesOriginalErrorWhenAnonymousRetryAlsoFails", func(t *testing.T) {
-		// Given a registry that rejects both keychain and anonymous access with distinguishable errors
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		callCount := 0
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			callCount++
-			if callCount == 1 {
-				return nil, &transport.Error{StatusCode: http.StatusUnauthorized, Errors: []transport.Diagnostic{{Code: transport.DeniedErrorCode, Message: "keychain-denied-marker"}}}
+			if err != nil && strings.Contains(err.Error(), "anonymous refused") {
+				t.Errorf("expected no anonymous error, got %v", err)
 			}
-			return nil, &transport.Error{StatusCode: http.StatusNotFound, Errors: []transport.Diagnostic{{Code: transport.ManifestUnknownErrorCode, Message: "anon-not-found-marker"}}}
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("ghcr.io", "private/repo", "v1.0.0")
-
-		// Then the keychain error should be surfaced (it carries the real auth failure reason),
-		// not the anonymous-retry error
-		if err == nil {
-			t.Fatal("expected error when both attempts fail")
-		}
-		if !strings.Contains(err.Error(), "keychain-denied-marker") {
-			t.Errorf("expected original keychain error to be preserved, got %v", err)
-		}
-		if strings.Contains(err.Error(), "anon-not-found-marker") {
-			t.Errorf("expected anonymous-retry error to be suppressed, got %v", err)
-		}
-	})
-
-	t.Run("DoesNotRetryOnNonAuthError", func(t *testing.T) {
-		// Given a non-authentication failure on the first RemoteImage call
-		builder, mocks := setup(t)
-
-		mocks.Shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
-			return nil, nil
-		}
-
-		callCount := 0
-		mocks.Shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
-			callCount++
-			return nil, fmt.Errorf("connection refused")
-		}
-
-		// When downloadOCIArtifact is called
-		_, _, err := builder.downloadOCIArtifact("registry.example.com", "modules", "v1.0.0")
-
-		// Then no anonymous retry should happen
-		if callCount != 1 {
-			t.Fatalf("expected exactly 1 RemoteImage call for non-auth error, got %d", callCount)
-		}
-		if err == nil || !strings.Contains(err.Error(), "connection refused") {
-			t.Errorf("expected original error to be returned, got %v", err)
-		}
-	})
+		})
+	}
 }
 
-// =============================================================================
-// Test Helpers
-// =============================================================================
+func TestArtifactBuilder_Push_Image(t *testing.T) {
+	setup := func(t *testing.T, metadata string) (*artifact.ArtifactBuilder, *ArtifactMocks) {
+		t.Helper()
+		mocks := setupArtifactMocks(t)
+		useRealYAMLShims(mocks.Shims)
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte(metadata))
+		return builder, mocks
+	}
+
+	for title, tc := range map[string]struct {
+		fault func(*ArtifactMocks)
+		want  string
+	}{
+		"ErrorWhenTheLayerCannotBeAdded": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.AppendLayers = func(v1.Image, ...v1.Layer) (v1.Image, error) {
+					return nil, fmt.Errorf("layer error")
+				}
+			},
+			want: "layer error",
+		},
+		"ErrorWhenTheConfigCannotBeSet": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.ConfigFile = func(v1.Image, *v1.ConfigFile) (v1.Image, error) {
+					return nil, fmt.Errorf("config error")
+				}
+			},
+			want: "config error",
+		},
+		"ErrorWhenTheArchiveCannotBeWritten": {
+			fault: func(m *ArtifactMocks) {
+				m.Shims.NewTarWriter = func(io.Writer) artifact.TarWriter {
+					return &mockTarWriter{writeHeaderFunc: func(*tar.Header) error { return fmt.Errorf("tar error") }}
+				}
+			},
+			want: "tar error",
+		},
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given an image step that fails
+			builder, mocks := setup(t, "name: test\nversion: 1.0.0\n")
+			tc.fault(mocks)
+
+			// When the artifact is pushed
+			err := builder.Push("registry.example.com", "test", "v1.0.0")
+
+			// Then it fails
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
+
+	for title, tc := range map[string]struct {
+		gitErr       error
+		wantRevision string
+	}{
+		"RecordsTheCommitAsTheRevision":    {wantRevision: "abc123def456"},
+		"RecordsUnknownWhenGitHasNoCommit": {gitErr: fmt.Errorf("no repository"), wantRevision: "unknown"},
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given a project with no cliVersion constraint
+			builder, mocks := setup(t, "name: test\nversion: 1.0.0\n")
+			if tc.gitErr != nil {
+				mocks.Shell.ExecSilentFunc = func(string, ...string) (string, error) { return "", tc.gitErr }
+			}
+			mocks.Shims.AppendLayers = func(v1.Image, ...v1.Layer) (v1.Image, error) { return &mockImage{}, nil }
+			mocks.Shims.ConfigFile = func(img v1.Image, _ *v1.ConfigFile) (v1.Image, error) { return img, nil }
+			mocks.Shims.MediaType = func(img v1.Image, _ types.MediaType) v1.Image { return img }
+			mocks.Shims.ConfigMediaType = func(img v1.Image, _ types.MediaType) v1.Image { return img }
+			var annotations map[string]string
+			mocks.Shims.Annotations = func(_ v1.Image, anns map[string]string) v1.Image {
+				annotations = anns
+				return &mockImageWithManifest{
+					manifestFunc: func() (*v1.Manifest, error) { return nil, fmt.Errorf("stop here") },
+				}
+			}
+
+			// When the artifact is pushed
+			err := builder.Push("registry.example.com", "test", "v1.0.0")
+
+			// Then the image has the revision and no cliVersion annotation
+			if err == nil || !strings.Contains(err.Error(), "stop here") {
+				t.Fatalf("expected the push to reach the manifest, got %v", err)
+			}
+			if got := annotations["org.opencontainers.image.revision"]; got != tc.wantRevision {
+				t.Errorf("expected the revision %q, got %q", tc.wantRevision, got)
+			}
+			if got, ok := annotations[artifact.CliVersionAnnotationKey]; ok {
+				t.Errorf("expected no cliVersion annotation, got %q", got)
+			}
+		})
+	}
+}
 
 func TestFormatOCIRef(t *testing.T) {
 	t.Run("Tag", func(t *testing.T) {
 		// When FormatOCIRef is called with a plain tag
-		result := FormatOCIRef("ghcr.io", "windsorcli/core", "v1.0.0")
+		result := artifact.FormatOCIRef("ghcr.io", "windsorcli/core", "v1.0.0")
 
 		// Then it joins registry and repository with a colon
 		if result != "ghcr.io/windsorcli/core:v1.0.0" {
@@ -1896,7 +1545,7 @@ func TestFormatOCIRef(t *testing.T) {
 
 	t.Run("Digest", func(t *testing.T) {
 		// When FormatOCIRef is called with a "sha256:<hex>" digest
-		result := FormatOCIRef("ghcr.io", "windsorcli/core", "sha256:abcd1234")
+		result := artifact.FormatOCIRef("ghcr.io", "windsorcli/core", "sha256:abcd1234")
 
 		// Then it joins registry and repository with an "@", not a colon
 		if result != "ghcr.io/windsorcli/core@sha256:abcd1234" {
@@ -1908,7 +1557,7 @@ func TestFormatOCIRef(t *testing.T) {
 func TestResolveCompatibleTag(t *testing.T) {
 	t.Run("PicksHighestCompatibleSkippingIncompatibleNewest", func(t *testing.T) {
 		setTestCliVersion(t, "0.8.1")
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			if ociRef == "oci://ghcr.io/windsorcli/core:v0.7.0" {
 				return ">=99.0.0", nil
@@ -1916,7 +1565,11 @@ func TestResolveCompatibleTag(t *testing.T) {
 			return "", nil
 		}
 
-		tag, v, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0", "v0.7.0"})
+		tag, v, ok, err := artifact.ResolveCompatibleTag(
+			mock,
+			"oci://ghcr.io/windsorcli/core",
+			[]string{"v0.5.0", "v0.6.0", "v0.7.0"},
+		)
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -1931,9 +1584,13 @@ func TestResolveCompatibleTag(t *testing.T) {
 
 	t.Run("SkipsPrereleaseTagsEvenWhenCompatible", func(t *testing.T) {
 		setTestCliVersion(t, "0.8.1")
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 
-		tag, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0", "v0.7.0-rc.1"})
+		tag, _, ok, err := artifact.ResolveCompatibleTag(
+			mock,
+			"oci://ghcr.io/windsorcli/core",
+			[]string{"v0.6.0", "v0.7.0-rc.1"},
+		)
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -1947,14 +1604,14 @@ func TestResolveCompatibleTag(t *testing.T) {
 		// Given a candidate whose manifest carries no cliVersion annotation (an artifact
 		// published before that annotation existed) but whose in-tarball metadata.yaml, checked
 		// via the fallback, is actually compatible
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		var verifiedRef string
 		mock.VerifyCliVersionCompatibilityFunc = func(ociRef string) error {
 			verifiedRef = ociRef
 			return nil
 		}
 
-		tag, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0"})
+		tag, _, ok, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0"})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -1970,7 +1627,7 @@ func TestResolveCompatibleTag(t *testing.T) {
 	t.Run("FallsBackToVerifyWhenAnnotationAbsentAndRejectsThenTriesNext", func(t *testing.T) {
 		// Given the newest candidate has no annotation and fails verification, but an older
 		// candidate does carry a satisfied annotation
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			if ociRef == "oci://ghcr.io/windsorcli/core:v0.6.0" {
 				return "", nil // no annotation on the newest tag
@@ -1984,7 +1641,7 @@ func TestResolveCompatibleTag(t *testing.T) {
 			return nil
 		}
 
-		tag, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
+		tag, _, ok, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -1997,7 +1654,7 @@ func TestResolveCompatibleTag(t *testing.T) {
 	t.Run("SkipsVerifyFallbackWhenAnnotationIsPresent", func(t *testing.T) {
 		// Given a candidate whose manifest DOES carry an annotation — the cheap path must stay
 		// cheap and never fall back to a pull-based verification
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			return ">=0.1.0", nil
 		}
@@ -2008,7 +1665,7 @@ func TestResolveCompatibleTag(t *testing.T) {
 		}
 		setTestCliVersion(t, "1.0.0")
 
-		tag, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0"})
+		tag, _, ok, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0"})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -2022,12 +1679,12 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("FalseWhenAllCandidatesFailBothAnnotationAndVerifyFallback", func(t *testing.T) {
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.VerifyCliVersionCompatibilityFunc = func(ociRef string) error {
 			return fmt.Errorf("incompatible")
 		}
 
-		_, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
+		_, _, ok, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -2039,12 +1696,12 @@ func TestResolveCompatibleTag(t *testing.T) {
 
 	t.Run("FalseWhenNoTagIsCompatible", func(t *testing.T) {
 		setTestCliVersion(t, "0.1.0")
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			return ">=99.0.0", nil
 		}
 
-		_, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
+		_, _, ok, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -2055,12 +1712,12 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("PropagatesConstraintCheckError", func(t *testing.T) {
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			return "", fmt.Errorf("registry unreachable")
 		}
 
-		_, _, _, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0"})
+		_, _, _, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.6.0"})
 
 		if err == nil {
 			t.Error("Expected the registry error to propagate")
@@ -2070,7 +1727,7 @@ func TestResolveCompatibleTag(t *testing.T) {
 	t.Run("SkipsCandidateOnConstraintCheckErrorInsteadOfAbortingWalk", func(t *testing.T) {
 		// Given a transient manifest-fetch error on only the newest candidate, with an older
 		// candidate that checks out fine
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 		mock.GetCliVersionConstraintFunc = func(ociRef string) (string, error) {
 			if ociRef == "oci://ghcr.io/windsorcli/core:v0.6.0" {
 				return "", fmt.Errorf("registry hiccup")
@@ -2078,7 +1735,7 @@ func TestResolveCompatibleTag(t *testing.T) {
 			return "", nil
 		}
 
-		tag, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
+		tag, _, ok, err := artifact.ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v0.5.0", "v0.6.0"})
 
 		if err != nil {
 			t.Fatalf("Expected no error — an older candidate resolved fine, got %v", err)
@@ -2089,9 +1746,13 @@ func TestResolveCompatibleTag(t *testing.T) {
 	})
 
 	t.Run("FalseWhenNoStableSemverTagPresent", func(t *testing.T) {
-		mock := NewMockArtifact()
+		mock := artifact.NewMockArtifact()
 
-		_, _, ok, err := ResolveCompatibleTag(mock, "oci://ghcr.io/windsorcli/core", []string{"v1.0.0-rc.1", "garbage"})
+		_, _, ok, err := artifact.ResolveCompatibleTag(
+			mock,
+			"oci://ghcr.io/windsorcli/core",
+			[]string{"v1.0.0-rc.1", "garbage"},
+		)
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -2106,7 +1767,7 @@ func TestParseOCIReference(t *testing.T) {
 	testCases := []struct {
 		name        string
 		input       string
-		expected    *OCIArtifactInfo
+		expected    *artifact.OCIArtifactInfo
 		expectError bool
 	}{
 		{
@@ -2118,7 +1779,7 @@ func TestParseOCIReference(t *testing.T) {
 		{
 			name:  "FullOCIURL",
 			input: "oci://ghcr.io/windsorcli/core:v1.0.0",
-			expected: &OCIArtifactInfo{
+			expected: &artifact.OCIArtifactInfo{
 				Name: "core",
 				URL:  "oci://ghcr.io/windsorcli/core:v1.0.0",
 				Tag:  "v1.0.0",
@@ -2128,7 +1789,7 @@ func TestParseOCIReference(t *testing.T) {
 		{
 			name:  "ShortFormat",
 			input: "windsorcli/core:v1.0.0",
-			expected: &OCIArtifactInfo{
+			expected: &artifact.OCIArtifactInfo{
 				Name: "core",
 				URL:  "oci://ghcr.io/windsorcli/core:v1.0.0",
 				Tag:  "v1.0.0",
@@ -2156,7 +1817,7 @@ func TestParseOCIReference(t *testing.T) {
 		{
 			name:  "FullOCIURLWithDigest",
 			input: "oci://ghcr.io/windsorcli/core@sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
-			expected: &OCIArtifactInfo{
+			expected: &artifact.OCIArtifactInfo{
 				Name: "core",
 				URL:  "oci://ghcr.io/windsorcli/core@sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
 				Tag:  "sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
@@ -2166,7 +1827,7 @@ func TestParseOCIReference(t *testing.T) {
 		{
 			name:  "ShortFormatWithDigest",
 			input: "windsorcli/core@sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
-			expected: &OCIArtifactInfo{
+			expected: &artifact.OCIArtifactInfo{
 				Name: "core",
 				URL:  "oci://ghcr.io/windsorcli/core@sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
 				Tag:  "sha256:abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
@@ -2177,13 +1838,16 @@ func TestParseOCIReference(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := ParseOCIReference(tc.input)
+			result, err := artifact.ParseOCIReference(tc.input)
 
 			if tc.expectError {
 				if err == nil {
 					t.Errorf("Expected error but got none")
 				}
-				if we := werror.Find(err); we == nil || we.Remediation != blueprintVersionHint {
+				if we := werror.Find(
+					err,
+				); we == nil ||
+					we.Remediation != "Add a version to the blueprint reference, for example core:v1.0.0." {
 					t.Errorf("Expected the blueprint version hint, got %v", we)
 				}
 				return
@@ -2227,7 +1891,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := "ghcr.io/windsorcli/core:v1.0.0"
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then parsing should succeed
 		if err != nil {
@@ -2251,7 +1915,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := "docker.io/myuser/myblueprint"
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then parsing should succeed
 		if err != nil {
@@ -2275,7 +1939,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := "oci://registry.example.com/namespace/repo:latest"
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then parsing should succeed
 		if err != nil {
@@ -2299,7 +1963,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := "registry.com/org/project/subproject:v2.0"
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then parsing should succeed
 		if err != nil {
@@ -2323,7 +1987,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := "registry.example.com"
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then error should be returned
 		if err == nil {
@@ -2349,7 +2013,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := ""
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then error should be returned
 		if err == nil {
@@ -2368,7 +2032,7 @@ func TestParseRegistryURL(t *testing.T) {
 		url := "registry.com/repo:tag:with:colons"
 
 		// When parsing the URL
-		registryBase, repoName, tag, err := ParseRegistryURL(url)
+		registryBase, repoName, tag, err := artifact.ParseRegistryURL(url)
 
 		// Then parsing should succeed using last colon
 		if err != nil {
@@ -2395,7 +2059,7 @@ func TestIsAuthenticationError(t *testing.T) {
 		err := fmt.Errorf("failed to push artifact: %w", &transport.Error{StatusCode: http.StatusUnauthorized})
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then errors.As should reach through the wrap chain and classify as auth
 		if !result {
@@ -2408,7 +2072,7 @@ func TestIsAuthenticationError(t *testing.T) {
 		err := fmt.Errorf("failed to push artifact: %w", &transport.Error{StatusCode: http.StatusForbidden})
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then it should be classified as auth
 		if !result {
@@ -2420,10 +2084,13 @@ func TestIsAuthenticationError(t *testing.T) {
 		// Given a *transport.Error whose HTTP status is not 401/403 but whose diagnostic
 		// payload carries an UNAUTHORIZED code (some registries return 200 OK on the token
 		// endpoint with the auth refusal embedded in the body diagnostics)
-		err := &transport.Error{StatusCode: http.StatusOK, Errors: []transport.Diagnostic{{Code: transport.UnauthorizedErrorCode}}}
+		err := &transport.Error{
+			StatusCode: http.StatusOK,
+			Errors:     []transport.Diagnostic{{Code: transport.UnauthorizedErrorCode}},
+		}
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then the diagnostic code should be honored
 		if !result {
@@ -2437,7 +2104,7 @@ func TestIsAuthenticationError(t *testing.T) {
 		err := &transport.Error{StatusCode: http.StatusOK, Errors: []transport.Diagnostic{{Code: transport.DeniedErrorCode}}}
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then the diagnostic code should be honored
 		if !result {
@@ -2450,7 +2117,7 @@ func TestIsAuthenticationError(t *testing.T) {
 		err := &transport.Error{StatusCode: http.StatusNotFound}
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then it should NOT be classified as auth — the prior substring impl would falsely
 		// match "404" against any error containing that digit
@@ -2464,7 +2131,7 @@ func TestIsAuthenticationError(t *testing.T) {
 		var err error
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then it should return false
 		if result {
@@ -2478,7 +2145,7 @@ func TestIsAuthenticationError(t *testing.T) {
 		err := fmt.Errorf("network timeout: dial tcp: i/o timeout")
 
 		// When checking if it's an authentication error
-		result := IsAuthenticationError(err)
+		result := artifact.IsAuthenticationError(err)
 
 		// Then it should return false — only typed registry auth errors qualify
 		if result {
@@ -2491,7 +2158,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenConstraintIsEmpty", func(t *testing.T) {
 		// Given an empty constraint
 		// When validating
-		err := ValidateCliVersion("1.0.0", "")
+		err := artifact.ValidateCliVersion("1.0.0", "")
 
 		// Then should return nil
 		if err != nil {
@@ -2502,7 +2169,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenCliVersionIsEmpty", func(t *testing.T) {
 		// Given an empty CLI version
 		// When validating
-		err := ValidateCliVersion("", ">=1.0.0")
+		err := artifact.ValidateCliVersion("", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2513,7 +2180,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilForDevVersion", func(t *testing.T) {
 		// Given dev version
 		// When validating
-		err := ValidateCliVersion("dev", ">=1.0.0")
+		err := artifact.ValidateCliVersion("dev", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2524,7 +2191,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilForMainVersion", func(t *testing.T) {
 		// Given main version
 		// When validating
-		err := ValidateCliVersion("main", ">=1.0.0")
+		err := artifact.ValidateCliVersion("main", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2535,7 +2202,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilForLatestVersion", func(t *testing.T) {
 		// Given latest version
 		// When validating
-		err := ValidateCliVersion("latest", ">=1.0.0")
+		err := artifact.ValidateCliVersion("latest", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2546,7 +2213,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilForNightlyVersion", func(t *testing.T) {
 		// Given the nightly release's snapshot version string
 		// When validating
-		err := ValidateCliVersion("nightly-SNAPSHOT-c6a65a53", ">=1.0.0")
+		err := artifact.ValidateCliVersion("nightly-SNAPSHOT-c6a65a53", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2557,7 +2224,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorForInvalidCliVersionFormat", func(t *testing.T) {
 		// Given an invalid CLI version format
 		// When validating
-		err := ValidateCliVersion("invalid-version", ">=1.0.0")
+		err := artifact.ValidateCliVersion("invalid-version", ">=1.0.0")
 
 		// Then should return error
 		if err == nil {
@@ -2571,7 +2238,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorForInvalidConstraint", func(t *testing.T) {
 		// Given an invalid constraint
 		// When validating
-		err := ValidateCliVersion("1.0.0", "invalid-constraint")
+		err := artifact.ValidateCliVersion("1.0.0", "invalid-constraint")
 
 		// Then should return error
 		if err == nil {
@@ -2585,7 +2252,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorWhenVersionDoesNotSatisfyConstraint", func(t *testing.T) {
 		// Given a version that doesn't satisfy constraint
 		// When validating
-		err := ValidateCliVersion("1.0.0", ">=2.0.0")
+		err := artifact.ValidateCliVersion("1.0.0", ">=2.0.0")
 
 		// Then should return error with an install hint
 		if err == nil {
@@ -2602,7 +2269,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenVersionSatisfiesGreaterThanConstraint", func(t *testing.T) {
 		// Given a version that satisfies >= constraint
 		// When validating
-		err := ValidateCliVersion("2.0.0", ">=1.0.0")
+		err := artifact.ValidateCliVersion("2.0.0", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2613,7 +2280,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenVersionSatisfiesLessThanConstraint", func(t *testing.T) {
 		// Given a version that satisfies < constraint
 		// When validating
-		err := ValidateCliVersion("1.0.0", "<2.0.0")
+		err := artifact.ValidateCliVersion("1.0.0", "<2.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2624,7 +2291,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenVersionSatisfiesRangeConstraint", func(t *testing.T) {
 		// Given a version that satisfies range constraint
 		// When validating
-		err := ValidateCliVersion("1.5.0", ">=1.0.0 <2.0.0")
+		err := artifact.ValidateCliVersion("1.5.0", ">=1.0.0 <2.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2635,7 +2302,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorWhenVersionOutsideRange", func(t *testing.T) {
 		// Given a version outside range
 		// When validating
-		err := ValidateCliVersion("2.5.0", ">=1.0.0 <2.0.0")
+		err := artifact.ValidateCliVersion("2.5.0", ">=1.0.0 <2.0.0")
 
 		// Then should return error
 		if err == nil {
@@ -2649,7 +2316,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenVersionSatisfiesTildeConstraint", func(t *testing.T) {
 		// Given a version that satisfies ~ constraint
 		// When validating
-		err := ValidateCliVersion("1.2.3", "~1.2.0")
+		err := artifact.ValidateCliVersion("1.2.3", "~1.2.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2660,7 +2327,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorWhenVersionDoesNotSatisfyTildeConstraint", func(t *testing.T) {
 		// Given a version that doesn't satisfy ~ constraint
 		// When validating
-		err := ValidateCliVersion("1.3.0", "~1.2.0")
+		err := artifact.ValidateCliVersion("1.3.0", "~1.2.0")
 
 		// Then should return error
 		if err == nil {
@@ -2674,7 +2341,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenVersionWithVPrefixSatisfiesConstraint", func(t *testing.T) {
 		// Given a version with v prefix that satisfies constraint
 		// When validating
-		err := ValidateCliVersion("v1.0.0", ">=1.0.0")
+		err := artifact.ValidateCliVersion("v1.0.0", ">=1.0.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2685,7 +2352,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorWhenVersionWithVPrefixDoesNotSatisfyConstraint", func(t *testing.T) {
 		// Given a version with v prefix that doesn't satisfy constraint
 		// When validating
-		err := ValidateCliVersion("v0.5.0", ">=1.0.0")
+		err := artifact.ValidateCliVersion("v0.5.0", ">=1.0.0")
 
 		// Then should return error
 		if err == nil {
@@ -2699,7 +2366,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenReleaseCandidateSatisfiesGreaterThanEqualConstraint", func(t *testing.T) {
 		// Given a release-candidate CLI version whose release satisfies a >= constraint
 		// When validating
-		err := ValidateCliVersion("0.9.0-rc.1", ">=0.9.0")
+		err := artifact.ValidateCliVersion("0.9.0-rc.1", ">=0.9.0")
 
 		// Then should return nil — the RC is treated as its release version
 		if err != nil {
@@ -2710,7 +2377,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsNilWhenReleaseCandidateWithVPrefixSatisfiesConstraint", func(t *testing.T) {
 		// Given a v-prefixed release-candidate CLI version
 		// When validating
-		err := ValidateCliVersion("v0.9.0-rc.1", ">=0.9.0")
+		err := artifact.ValidateCliVersion("v0.9.0-rc.1", ">=0.9.0")
 
 		// Then should return nil
 		if err != nil {
@@ -2721,7 +2388,7 @@ func TestValidateCliVersion(t *testing.T) {
 	t.Run("ReturnsErrorWhenReleaseCandidateDoesNotSatisfyConstraint", func(t *testing.T) {
 		// Given a release-candidate CLI version whose release does not satisfy the constraint
 		// When validating
-		err := ValidateCliVersion("0.8.0-rc.1", ">=0.9.0")
+		err := artifact.ValidateCliVersion("0.8.0-rc.1", ">=0.9.0")
 
 		// Then should return error
 		if err == nil {
@@ -2737,35 +2404,39 @@ func TestValidateCliVersion(t *testing.T) {
 // registry.example.com to endpoint. The fake registry holds mirrorTags, each with a cliVersion
 // annotation of constraint, and answers only on the mirror host. It records the scheme of every
 // reference that the lookups use.
-func airGappedBuilder(t *testing.T, endpoint, constraint string, mirrorTags []string) (*ArtifactBuilder, *[]string) {
+func airGappedBuilder(
+	t *testing.T,
+	endpoint, constraint string,
+	mirrorTags []string,
+) (*artifact.ArtifactBuilder, *[]string) {
 	t.Helper()
 	mocks := setupArtifactMocks(t)
 	setMirror(mocks, "registry.example.com", endpoint)
-	builder := NewArtifactBuilder(mocks.Runtime)
-	builder.shims = mocks.Shims
+	builder := artifact.NewArtifactBuilder(mocks.Runtime)
+	builder.SetShims(mocks.Shims)
 	mirrorHost, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://"), "/")
 	var schemes []string
-	builder.shims.NewRepository = func(repo string, opts ...name.Option) (name.Repository, error) {
+	builder.Shims().NewRepository = func(repo string, opts ...name.Option) (name.Repository, error) {
 		return name.NewRepository(repo, opts...)
 	}
-	builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+	builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 		return name.ParseReference(ref, opts...)
 	}
-	builder.shims.RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
+	builder.Shims().RemoteList = func(repo name.Repository, options ...remote.Option) ([]string, error) {
 		schemes = append(schemes, repo.Scheme())
 		if repo.RegistryStr() != mirrorHost {
 			return nil, fmt.Errorf("no route to host %s", repo.RegistryStr())
 		}
 		return mirrorTags, nil
 	}
-	builder.shims.RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
+	builder.Shims().RemoteImage = func(ref name.Reference, options ...remote.Option) (v1.Image, error) {
 		schemes = append(schemes, ref.Context().Scheme())
 		if ref.Context().RegistryStr() != mirrorHost || !slices.Contains(mirrorTags, ref.Identifier()) {
 			return nil, fmt.Errorf("no route to %s", ref.Name())
 		}
 		return &mockImageWithManifest{
 			manifestFunc: func() (*v1.Manifest, error) {
-				return &v1.Manifest{Annotations: map[string]string{CliVersionAnnotationKey: constraint}}, nil
+				return &v1.Manifest{Annotations: map[string]string{artifact.CliVersionAnnotationKey: constraint}}, nil
 			},
 		}, nil
 	}
@@ -2785,7 +2456,7 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the mirror to list tags, got %v", err)
 		}
-		tag, _, ok, err := ResolveCompatibleTag(builder, upstream, tags)
+		tag, _, ok, err := artifact.ResolveCompatibleTag(builder, upstream, tags)
 
 		// Then the pinned tag is the highest compatible tag
 		if err != nil || !ok || tag != "v0.9.0" {
@@ -2803,7 +2474,7 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the mirror to list tags, got %v", err)
 		}
-		tag, _, ok, err := ResolveCompatibleTag(builder, upstream, tags)
+		tag, _, ok, err := artifact.ResolveCompatibleTag(builder, upstream, tags)
 
 		// Then the newer tag wins, and the caller keeps the upstream prefix for the URL it writes
 		if err != nil || !ok || tag != "v0.9.3" {
@@ -2821,7 +2492,7 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the mirror to list tags, got %v", err)
 		}
-		if _, _, ok, err := ResolveCompatibleTag(builder, upstream, tags); err != nil || !ok {
+		if _, _, ok, err := artifact.ResolveCompatibleTag(builder, upstream, tags); err != nil || !ok {
 			t.Fatalf("expected a compatible tag, got ok=%v err=%v", ok, err)
 		}
 
@@ -2859,11 +2530,11 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 		// Given a mirror and a pull that records the reference it parses
 		mocks := setupArtifactMocks(t)
 		setMirror(mocks, "registry.example.com", "http://harbor.example.com/windsor")
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		var parsed string
 		var options int
-		builder.shims.ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
+		builder.Shims().ParseReference = func(ref string, opts ...name.Option) (name.Reference, error) {
 			parsed, options = ref, len(opts)
 			return nil, fmt.Errorf("stop")
 		}
@@ -2879,11 +2550,11 @@ func TestArtifactBuilder_AirGappedTagLookups(t *testing.T) {
 }
 
 func TestArtifactBuilder_ResolveDigest(t *testing.T) {
-	setup := func(t *testing.T) *ArtifactBuilder {
+	setup := func(t *testing.T) *artifact.ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder
 	}
 	hash := v1.Hash{Algorithm: "sha256", Hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
@@ -2892,7 +2563,7 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 		// Given a registry that resolves the tag to a manifest descriptor
 		builder := setup(t)
 		var asked string
-		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
+		builder.Shims().RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
 			asked = ref.String()
 			return &remote.Descriptor{Descriptor: v1.Descriptor{Digest: hash}}, nil
 		}
@@ -2916,7 +2587,7 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 		// Given a registry that rejects the keychain credentials
 		builder := setup(t)
 		calls := 0
-		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
+		builder.Shims().RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
 			calls++
 			if calls == 1 {
 				return nil, &transport.Error{StatusCode: http.StatusUnauthorized}
@@ -2936,7 +2607,7 @@ func TestArtifactBuilder_ResolveDigest(t *testing.T) {
 	t.Run("ErrorsWhenTheTagDoesNotResolve", func(t *testing.T) {
 		// Given a registry that has no such tag
 		builder := setup(t)
-		builder.shims.RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
+		builder.Shims().RemoteGet = func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error) {
 			return nil, fmt.Errorf("manifest unknown")
 		}
 

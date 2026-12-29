@@ -1,8 +1,10 @@
-package artifact
+package artifact_test
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 )
 
 // =============================================================================
@@ -31,7 +33,7 @@ func FuzzParseOCIReference(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, input string) {
-		info, err := ParseOCIReference(input)
+		info, err := artifact.ParseOCIReference(input)
 		if err != nil {
 			if info != nil {
 				t.Fatalf("got both a result and an error for %q", input)
@@ -60,7 +62,7 @@ func FuzzParseOCIReference(f *testing.F) {
 			t.Fatalf("tag %q is not the end of %q", info.Tag, input)
 		}
 
-		again, err := ParseOCIReference(info.URL)
+		again, err := artifact.ParseOCIReference(info.URL)
 		if err != nil || again == nil {
 			t.Fatalf("normalized URL %q does not parse: %v", info.URL, err)
 		}
