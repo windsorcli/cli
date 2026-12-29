@@ -463,6 +463,54 @@ func TestInspect_HostileManifest(t *testing.T) {
 		}
 	})
 
+	t.Run("ExplainsTheFilesThatMacOSAdds", func(t *testing.T) {
+		for _, tc := range []struct {
+			added  []string
+			remedy []string
+			hint   bool
+		}{
+			{[]string{"._bundle.json", "bin/._windsor"}, []string{"dot_clean -m '"}, true},
+			{[]string{"._bundle.json", "context/.DS_Store"}, []string{"dot_clean -m '", "delete each .DS_Store file"}, true},
+			{[]string{".DS_Store"}, []string{"Delete each .DS_Store file"}, true},
+			{[]string{"._bundle.json", "extra"}, []string{"Do not use this bundle"}, false},
+			{[]string{"bundle._json"}, []string{"Do not use this bundle"}, false},
+		} {
+			// Given a bundle in a directory with a space and a quote in its name, and added files
+			s := newSite(t)
+			s.options.Output = filepath.Join(filepath.Dir(s.options.Output), "a site's bundle")
+			s.mustBuild(t)
+			for _, name := range tc.added {
+				writeFile(t, filepath.Join(s.options.Output, filepath.FromSlash(name)), "")
+			}
+
+			// When inspecting it
+			_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+			// Then the inspection still fails, and only the names of macOS get the hint
+			expectError(t, err, tc.added[0]+" is not in bundle.json")
+			for _, want := range tc.remedy {
+				expectRemedy(t, err, want)
+			}
+			if strings.Contains(werror.Find(err).Remediation, "macOS") != tc.hint {
+				t.Errorf("Expected a hint about macOS to be %v for %q, got %q", tc.hint, tc.added, werror.Find(err).Remediation)
+			}
+		}
+	})
+
+	t.Run("KeepsTheRefusalOfAChangedFileNextToAFileOfMacOS", func(t *testing.T) {
+		// Given a bundle with a file of macOS and a changed file
+		s := newSite(t)
+		s.mustBuild(t)
+		writeFile(t, filepath.Join(s.options.Output, "._bundle.json"), "")
+		writeFile(t, filepath.Join(s.options.Output, "context", "values.yaml"), "changed: true\n")
+
+		// When inspecting it
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+		// Then the remedy says not to use the bundle
+		expectRemedy(t, err, "Do not use this bundle")
+	})
+
 	t.Run("QuotesARunOfSpacesInAnError", func(t *testing.T) {
 		// Given a bundle with an unlisted file that has a run of spaces in its name
 		s := newSite(t)

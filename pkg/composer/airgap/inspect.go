@@ -1,6 +1,7 @@
 package airgap
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -40,6 +41,9 @@ const (
 
 // maxProblems is the number of bad files that an error names.
 const maxProblems = 20
+
+// notListed is the problem of a file that the manifest does not list.
+const notListed = "is not in " + ManifestName
 
 // maxPrintedLength is the number of characters of one text from the bundle that windsor prints.
 const maxPrintedLength = 200
@@ -380,9 +384,9 @@ func checkContent(ctx context.Context, root string, files []File, top []string) 
 		presenter.Progress(ctx, fmt.Sprintf("%d/%d", i+1, len(files)))
 	}
 	for name := range found {
-		problems[name] = "is not in " + ManifestName
+		problems[name] = notListed
 	}
-	return problemsError(problems)
+	return problemsError(root, problems)
 }
 
 // listBundle returns each regular file under root by slash-separated path, and a problem for each other thing that
@@ -444,8 +448,9 @@ func checkFile(ctx context.Context, root string, file File, info fs.FileInfo) (s
 	return "", nil
 }
 
-// problemsError returns the error for problems by path, or nil when there are none. It names maxProblems files.
-func problemsError(problems map[string]string) error {
+// problemsError returns the error for the problems by path of the bundle at root, or nil when there are none.
+// It names maxProblems files.
+func problemsError(root string, problems map[string]string) error {
 	if len(problems) == 0 {
 		return nil
 	}
@@ -462,7 +467,37 @@ func problemsError(problems map[string]string) error {
 		lines = append(lines, "and "+strconv.Itoa(more)+" more")
 	}
 	message := "the bundle is not the one that " + ManifestName + " describes:\n  " + strings.Join(lines, "\n  ")
-	return werror.New(message, "Do not use this bundle. Copy it again from its source, or get a new copy.", nil)
+	remedy := cmp.Or(macOSRemedy(root, problems), "Do not use this bundle. Copy it again from its source, or get a new copy.")
+	return werror.New(message, remedy, nil)
+}
+
+// macOSRemedy returns how to remove the files that macOS adds to the bundle at root, or an empty text when problems
+// has anything else. macOS adds a ._ file for each file with extended attributes on a disk such as exFAT, and
+// Finder adds .DS_Store files. dot_clean removes only the ._ files.
+func macOSRemedy(root string, problems map[string]string) string {
+	attributes, finder := false, false
+	for name, problem := range problems {
+		base := path.Base(name)
+		switch {
+		case problem != notListed:
+			return ""
+		case base == ".DS_Store":
+			finder = true
+		case strings.HasPrefix(base, "._"):
+			attributes = true
+		default:
+			return ""
+		}
+	}
+	command := "dot_clean -m '" + strings.ReplaceAll(root, "'", `'\''`) + "'"
+	switch {
+	case attributes && finder:
+		return "macOS added these files. Run " + command + " and delete each .DS_Store file, then check the bundle again."
+	case attributes:
+		return "macOS adds these files on a disk such as exFAT. Run " + command + ", then check the bundle again."
+	default:
+		return "macOS added these files. Delete each .DS_Store file, then check the bundle again."
+	}
 }
 
 // describeMode returns a name for mode, the mode of something that is not a regular file.
