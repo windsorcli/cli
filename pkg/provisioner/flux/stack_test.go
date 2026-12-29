@@ -538,6 +538,44 @@ func TestFluxStack_Plan(t *testing.T) {
 			t.Errorf("expected build path inside OCI cache %q, got %q", expectedCacheDir, capturedBuildPath)
 		}
 	})
+
+	t.Run("Success_FromScratch_DigestPinnedOCISource", func(t *testing.T) {
+		// Given a kustomization whose OCI source is pinned by digest
+		m := setupFluxMocks(t)
+		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) {
+			return false, nil
+		}
+		bp := &blueprintv1alpha1.Blueprint{
+			Metadata: blueprintv1alpha1.Metadata{Name: "test"},
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "upstream", Url: "oci://ghcr.io/windsorcli/core@sha256:0123abcd"},
+			},
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "dns", Source: "upstream"},
+			},
+		}
+		m.shims.ReadFile = func(name string) ([]byte, error) { return []byte(validKustomizationYAML), nil }
+		var capturedBuildPath string
+		m.shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if command == "kustomize" && len(args) >= 2 && args[0] == "build" {
+				capturedBuildPath = args[1]
+			}
+			return "rendered: yaml", nil
+		}
+		s := newTestFluxStack(m)
+
+		// When Plan is called for the OCI-sourced kustomization
+		err := s.Plan(bp, "dns")
+
+		// Then the build path is inside the directory that the artifact pull writes
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		expectedCacheDir := filepath.Join(m.runtime.ProjectRoot, ".windsor", "cache", "oci", "ghcr.io_windsorcli_core_sha256_0123abcd")
+		if !strings.HasPrefix(capturedBuildPath, expectedCacheDir+string(filepath.Separator)) {
+			t.Errorf("expected build path inside OCI cache %q, got %q", expectedCacheDir, capturedBuildPath)
+		}
+	})
 }
 
 func TestFluxStack_PlanAll(t *testing.T) {

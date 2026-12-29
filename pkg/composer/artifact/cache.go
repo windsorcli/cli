@@ -34,20 +34,28 @@ const digestFilename = "digest"
 // Public Methods
 // =============================================================================
 
+<<<<<<< HEAD
 // GetCacheDir returns the cache directory path for an OCI artifact identified by registry, repository, and tag.
 // The cache directory is located at <projectRoot>/.windsor/cache/oci/<extractionKey> where extractionKey
 // is the cacheKey with /, :, and @ replaced with _ for filesystem safety.
 // Returns an error if project root is empty.
+=======
+// GetCacheDir returns the cache directory of the OCI artifact at registry/repository:tag.
+// OCICacheDir gives the directory layout. It returns an error if the project root is empty.
+>>>>>>> cfb8c31a (fix(provisioner): Plan digest-pinned OCI sources (#4170))
 func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string, error) {
 	if a.runtime == nil || a.runtime.ProjectRoot == "" {
 		return "", fmt.Errorf("project root is not set")
 	}
 
-	cacheKey := FormatOCIRef(registry, repository, tag)
-	extractionKey := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(cacheKey)
-	cacheDir := filepath.Join(a.runtime.ProjectRoot, ".windsor", "cache", "oci", extractionKey)
+	return OCICacheDir(a.runtime.ProjectRoot, FormatOCIRef(registry, repository, tag)), nil
+}
 
-	return cacheDir, nil
+// OCICacheDir returns the cache directory under projectRoot for ref, an OCI reference without oci://.
+// The directory is under .windsor/cache/oci, and its name is ref with an underscore for each /, :, and @.
+func OCICacheDir(projectRoot, ref string) string {
+	name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(ref)
+	return filepath.Join(projectRoot, ".windsor", "cache", "oci", name)
 }
 
 // Pull puts each oci:// reference in the disk cache and returns the cache directories by registry/repository:tag.
