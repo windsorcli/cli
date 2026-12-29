@@ -147,6 +147,7 @@ func (r *contextReader) Read(data []byte) (int, error) {
 
 // String returns the key and how windsor trusted it, the digest, and then the contents of the bundle.
 // The texts from the bundle come last, so that none of them can look like the lines about the key.
+// The images that the builder did not verify are the last lines, each with the reason in the manifest.
 func (r *Report) String() string {
 	var text strings.Builder
 	switch {
@@ -179,6 +180,11 @@ func (r *Report) String() string {
 	if more := len(sources) - maxSources; more > 0 {
 		fmt.Fprintf(&text, "            and %d more\n", more)
 	}
+	if counts := r.Manifest.signatures(); len(counts) > 0 {
+		fmt.Fprintf(&text, "Images      %s\n", strings.Join(counts, ", "))
+	}
+	writeRows(&text, "Unverified", r.Manifest.unverified(maxPrintedLength))
+	writeRows(&text, "No signer", r.Manifest.unlisted())
 	return text.String()
 }
 

@@ -40,6 +40,7 @@ type bundleManifest struct {
 		Path      string   `json:"path"`
 		Signature struct {
 			Status string `json:"status"`
+			Reason string `json:"reason"`
 		} `json:"signature"`
 	} `json:"artifacts"`
 	Files []struct {
@@ -299,9 +300,33 @@ func TestBundleAirGap_ChecksTheSignatureOfEachImage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for an image that must have a signature")
 	}
-	for _, want := range []string{prefix, "has no signature", "release@example.com"} {
+	wanted := append([]string{"has no signature", "release@example.com", "--allow-unverified"}, images...)
+	for _, want := range wanted {
 		if !strings.Contains(string(stderr), want) {
 			t.Errorf("expected %q in the error, got: %s", want, stderr)
+		}
+	}
+
+	_, stderr, err = helpers.RunCLI(dir, append(args, "--allow-unverified"), env)
+	if err != nil {
+		t.Fatalf("bundle --air-gap --allow-unverified: %v\nstderr: %s", err, stderr)
+	}
+	report, _, err := helpers.RunCLI(dir, []string{"bundle", "inspect", out, "--allow-unsigned"}, env)
+	if err != nil {
+		t.Fatalf("bundle inspect: %v\nreport: %s", err, report)
+	}
+	for _, a := range readBundleManifest(t, out).Artifacts {
+		if a.Kind != "image" {
+			continue
+		}
+		if a.Signature.Status != "unverified" || a.Signature.Reason != "the image has no signature" {
+			t.Errorf("expected %s to be unverified with a reason, got %+v", a.Reference, a.Signature)
+		}
+		if !strings.Contains(string(stderr), "--allow-unverified accepted "+a.Reference) {
+			t.Errorf("expected a warning for %s, got: %s", a.Reference, stderr)
+		}
+		if !strings.Contains(string(report), a.Reference) {
+			t.Errorf("expected %s in the report, got: %s", a.Reference, report)
 		}
 	}
 }
@@ -399,6 +424,7 @@ func TestBundleAirGap_StopsBeforeItWritesABundle(t *testing.T) {
 		{"SplitWithoutAUnit", []string{"--air-gap", "--bin", bin, "--archive", "--split", "lots"}, "lots"},
 		{"KeyWithoutAirGap", []string{"--key", "cosign.key"}, "--key needs --air-gap"},
 		{"KeyThatIsNotThere", []string{"--air-gap", "--bin", bin, "--key", "missing.key"}, "missing.key"},
+		{"AllowUnverifiedWithoutAirGap", []string{"--allow-unverified"}, "--allow-unverified needs --air-gap"},
 		{"TagWithAirGap", []string{"--air-gap", "--bin", bin, "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
 	}
 	for _, tc := range cases {

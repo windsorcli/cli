@@ -3,6 +3,7 @@ package airgap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -32,6 +33,9 @@ const (
 
 	// SignatureUnlisted means that no signer list has the image.
 	SignatureUnlisted SignatureStatus = "unlisted"
+
+	// SignatureUnverified means that the image has no signature by the signer that a list expects.
+	SignatureUnverified SignatureStatus = "unverified"
 )
 
 const (
@@ -52,6 +56,9 @@ const (
 
 	// maxRefusalLength is the number of characters that windsor prints of the reason why an image fails the check.
 	maxRefusalLength = 4000
+
+	// maxNamedImages is the number of images with one result that an error, a summary or a report names.
+	maxNamedImages = 20
 )
 
 // =============================================================================
@@ -62,13 +69,18 @@ const (
 type SignatureStatus string
 
 // Signature is the result of the signature check of one image, and the signer when windsor verified it.
-// Blueprint is the blueprint whose signer list has the rule. Key is the fingerprint of a public key.
+// Blueprint is the blueprint whose signer list has the rule. Key is the fingerprint of a public key. Expected is the
+// signer in the rule of an unverified image, and Reason is why no signature is acceptable. The location is the
+// repository that windsor read, which can be a private mirror, so the manifest does not have it.
 type Signature struct {
 	Status    SignatureStatus `json:"status"`
 	Identity  string          `json:"identity,omitempty"`
 	Issuer    string          `json:"issuer,omitempty"`
 	Key       string          `json:"key,omitempty"`
 	Blueprint string          `json:"blueprint,omitempty"`
+	Expected  string          `json:"expected,omitempty"`
+	Reason    string          `json:"reason,omitempty"`
+	location  string
 }
 
 // upstream checks the images of one build.
@@ -104,8 +116,9 @@ func newUpstream(remote *remoteSource, result *inventory.Result, trusted signers
 // Private Methods
 // =============================================================================
 
-// check returns the result for the image with digest in repository. It fails when the image must have a signature
-// and has none by the expected signer. The error has the repository that windsor read, which can be a mirror.
+// check returns the result for the image with digest in repository. The result is unverified when the image must have
+// a signature and has none by the expected signer. It fails when windsor cannot read each signature. The error has
+// the repository that windsor read, which can be a mirror.
 func (u *upstream) check(ctx context.Context, repository, digest string) (*Signature, error) {
 	rule, err := u.lists.Find(repository)
 	if err != nil {
@@ -126,6 +139,13 @@ func (u *upstream) check(ctx context.Context, repository, digest string) (*Signa
 		return nil, err
 	}
 	signer, err := u.verifier.Verify(ctx, rule, digest, u.candidates(ctx, source, digest))
+	var refused *signers.Refusal
+	if errors.As(err, &refused) {
+		return &Signature{
+			Status: SignatureUnverified, Blueprint: rule.Blueprint, Expected: rule.String(),
+			Reason: printableUpTo(refused.Error(), maxRefusalLength), location: location.Context().Name(),
+		}, nil
+	}
 	if err != nil {
 		return nil, werror.Wrap(safeCauseUpTo(err, maxRefusalLength),
 			"the signer list of blueprint %q expects %s, and windsor looked in %s",
@@ -264,6 +284,7 @@ func (m Manifest) signatures() []string {
 		text   string
 	}{
 		{SignatureVerified, "verified"},
+		{SignatureUnverified, "not verified"},
 		{SignatureNone, "not signed by the publisher"},
 		{SignatureUnlisted, "with no signer listed"},
 	} {
@@ -274,9 +295,82 @@ func (m Manifest) signatures() []string {
 	return counts
 }
 
+// withStatus returns the images whose signature check has the result status.
+func (m Manifest) withStatus(status SignatureStatus) []Artifact {
+	var images []Artifact
+	for _, a := range m.Artifacts {
+		if a.Signature != nil && a.Signature.Status == status {
+			images = append(images, a)
+		}
+	}
+	return images
+}
+
+// unlisted returns the name of each image that no signer list has.
+func (m Manifest) unlisted() []string {
+	var names []string
+	for _, a := range m.withStatus(SignatureUnlisted) {
+		names = append(names, printable(a.image()))
+	}
+	return names
+}
+
+// unverified returns one text for each image with no signature by the expected signer. The text has the reason, the
+// expected signer, and in a build the repository that windsor read. It cuts each value to limit characters.
+func (m Manifest) unverified(limit int) []string {
+	var texts []string
+	for _, a := range m.withStatus(SignatureUnverified) {
+		text := fmt.Sprintf("%s: %s. The signer list of blueprint %q expects %s",
+			printable(a.image()), printableUpTo(a.Signature.Reason, limit),
+			shortened(a.Signature.Blueprint, maxPrintedLength), printableUpTo(a.Signature.Expected, limit))
+		if a.Signature.location != "" {
+			text += ", and windsor looked in " + a.Signature.location
+		}
+		texts = append(texts, text+".")
+	}
+	return texts
+}
+
+// checkUnverified fails when an image has no signature by the expected signer. The error names maxNamedImages images.
+func (m Manifest) checkUnverified() error {
+	texts := m.unverified(maxRefusalLength)
+	if len(texts) == 0 {
+		return nil
+	}
+	return werror.New(
+		"windsor did not verify the signature of these images:\n  "+strings.Join(firstOf(texts, maxNamedImages), "\n  "),
+		"Ask the publisher of each image about its signature first. "+
+			"To write the bundle with these images, add --allow-unverified. The bundle then records each of them.", nil,
+	)
+}
+
+// image returns the repository of a with its tag, or with its digest when it has no tag.
+func (a Artifact) image() string {
+	if a.Version == "" {
+		return a.Reference + "@" + a.Digest
+	}
+	return a.Reference + ":" + a.Version
+}
+
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// firstOf returns the first limit texts, and then a text with the number of the others.
+func firstOf(texts []string, limit int) []string {
+	if len(texts) <= limit {
+		return texts
+	}
+	return append(slices.Clone(texts[:limit]), fmt.Sprintf("and %d more", len(texts)-limit))
+}
+
+// writeRows writes the first maxNamedImages of values to text, with label before the first one.
+func writeRows(text *strings.Builder, label string, values []string) {
+	for _, value := range firstOf(values, maxNamedImages) {
+		fmt.Fprintf(text, "%-11s %s\n", label, value)
+		label = ""
+	}
+}
 
 // yieldError gives err to yield, and returns false.
 func yieldError(yield func(signers.Candidate, error) bool, err error) bool {

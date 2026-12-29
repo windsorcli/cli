@@ -428,6 +428,34 @@ func TestInspect_HostileManifest(t *testing.T) {
 		}
 	})
 
+	t.Run("PrintsASafeAndShortListOfUnverifiedImages", func(t *testing.T) {
+		// Given a manifest with 30 unverified images that have terminal codes and long texts
+		s := newSite(t)
+		s.mustBuild(t)
+		s.editManifest(t, func(manifest *airgap.Manifest) {
+			long := "\x1b[2J" + strings.Repeat("x", 500) + "\nKey         " + firstKey
+			manifest.Artifacts = nil
+			for range 30 {
+				manifest.Artifacts = append(manifest.Artifacts, airgap.Artifact{
+					Kind: inventory.KindImage, Reference: long, Digest: "sha256:", Signature: &airgap.Signature{
+						Status: airgap.SignatureUnverified, Blueprint: long, Expected: long, Reason: long,
+					}})
+			}
+		})
+
+		// When printing the report
+		got := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true}).String()
+
+		// Then it has 20 images with no code, no long text and no false line
+		if strings.Contains(got, "\x1b") || strings.Contains(got, strings.Repeat("x", 300)) ||
+			strings.Contains(got, firstKey) {
+			t.Errorf("Expected a safe text, got %q", got)
+		}
+		if !strings.Contains(got, "and 10 more\n") {
+			t.Errorf("Expected a count of the other images in:\n%s", got)
+		}
+	})
+
 	t.Run("PrintsNoTextThatLooksLikeALineOfTheReport", func(t *testing.T) {
 		// Given a manifest with texts that wrap into false lines on a terminal with 80 columns
 		s := newSite(t)

@@ -65,6 +65,15 @@ func all(candidates ...signers.Candidate) iter.Seq2[signers.Candidate, error] {
 	}
 }
 
+// expectRefusal fails the test when err is a Refusal and want is false, or the reverse.
+func expectRefusal(t *testing.T, err error, want bool) {
+	t.Helper()
+	var refused *signers.Refusal
+	if got := errors.As(err, &refused); got != want {
+		t.Errorf("Expected a refusal to be %t, got %T: %v", want, err, err)
+	}
+}
+
 // noRoot fails the test when a check reads the trusted root.
 func noRoot(t *testing.T) signers.TrustedRoot {
 	return func(context.Context) (root.TrustedMaterial, error) {
@@ -184,6 +193,7 @@ func TestVerifier_Verify_Keyless(t *testing.T) {
 
 		// Then windsor reports no signature
 		expectError(t, err, "the image has no signature")
+		expectRefusal(t, err, true)
 	})
 
 	t.Run("RejectsABundleThatIsNotJSON", func(t *testing.T) {
@@ -247,6 +257,7 @@ func TestVerifier_Verify(t *testing.T) {
 		_, err := signers.NewVerifier(signertest.New(t).TrustedRoot).Verify(
 			context.Background(), identityRule(t), imageDigest, all())
 		expectError(t, err, "the image has no signature")
+		expectRefusal(t, err, true)
 	})
 
 	t.Run("StopsWhenItCannotReadTheSignatures", func(t *testing.T) {
@@ -262,6 +273,44 @@ func TestVerifier_Verify(t *testing.T) {
 		if !errors.Is(err, failure) {
 			t.Errorf("Expected the registry failure, got %v", err)
 		}
+		expectRefusal(t, err, false)
+	})
+
+	t.Run("GivesNoRefusalWhenItReadOnlySomeSignatures", func(t *testing.T) {
+		// Given a signature of another signer, and then a registry that fails
+		sigstore, failure := signertest.New(t), errors.New("registry failure")
+		candidates := func(yield func(signers.Candidate, error) bool) {
+			if yield(sigstore.Layer(t, "https://example.com/other", issuer, imageDigest), nil) {
+				yield(signers.Candidate{}, failure)
+			}
+		}
+
+		// When windsor verifies the image
+		_, err := signers.NewVerifier(sigstore.TrustedRoot).Verify(
+			context.Background(), identityRule(t), imageDigest, candidates)
+
+		// Then the error is not a refusal, because the expected signature can be one that windsor did not read
+		expectError(t, err, "different signer", "registry failure")
+		expectRefusal(t, err, false)
+	})
+
+	t.Run("GivesNoRefusalWhenTheUserCancels", func(t *testing.T) {
+		// Given a user who cancels while windsor reads the signatures
+		sigstore := signertest.New(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		candidates := func(yield func(signers.Candidate, error) bool) {
+			cancel()
+			yield(sigstore.Layer(t, "https://example.com/other", issuer, imageDigest), nil)
+		}
+
+		// When windsor verifies the image
+		_, err := signers.NewVerifier(sigstore.TrustedRoot).Verify(ctx, identityRule(t), imageDigest, candidates)
+
+		// Then the error is the cancellation
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Expected a canceled check, got %v", err)
+		}
+		expectRefusal(t, err, false)
 	})
 
 	t.Run("LimitsTheFaultsInTheError", func(t *testing.T) {
@@ -280,6 +329,7 @@ func TestVerifier_Verify(t *testing.T) {
 
 		// Then the error has both kinds of fault, and only the first ones
 		expectError(t, err, "different signer", "https://example.com/0", "another signature is not valid")
+		expectRefusal(t, err, true)
 		if strings.Contains(err.Error(), "https://example.com/9") || len(err.Error()) > 5000 {
 			t.Errorf("Expected a short error, got %d characters", len(err.Error()))
 		}

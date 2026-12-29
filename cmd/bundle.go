@@ -35,7 +35,7 @@ The BOM has the license that each image and chart declares in its annotations or
 
 With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only the files that are missing or damaged. When an image, a chart or a blueprint has a new version, set --output to a new directory.
 
-With --air-gap, the command also verifies the signature of each image against signers.yaml of the blueprint and its sources, and records the result in bundle.json. It stops when an image has no signature or a different signer. An image that no list has does not stop the command, and its result is unlisted.
+With --air-gap, the command also verifies the signature of each image against signers.yaml of the blueprint and its sources, and records the result in bundle.json. It stops when an image has no signature or a different signer, and names each such image. Ask the publisher about the signature first. With --allow-unverified, the command prints a warning for each such image, records the reason in bundle.json, and writes the bundle. An image that no list has does not stop the command, and its result is unlisted.
 
 With --key, the command signs bundle.json and writes the signature to bundle.sigstore.json and the public key to cosign.pub. The key is a cosign private key file, or a KMS key with the prefix awskms://, gcpkms://, azurekms:// or hashivault://. COSIGN_PASSWORD has the password of a key file. When it is not set, the command asks for the password on a terminal. The command sends nothing to a public transparency log.
 
@@ -62,6 +62,9 @@ windsor bundle --air-gap -o ./bundle --archive --split 4GB
 
 # A signed bundle and its trust sheet
 windsor bundle --air-gap -o ./bundle --key cosign.key
+
+# A bundle with images whose signature windsor cannot verify
+windsor bundle --air-gap -o ./bundle --allow-unverified
 
 # Air-gapped bundle from a development build of windsor
 windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
@@ -119,7 +122,7 @@ windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
 func checkBundleFlags(cmd *cobra.Command) error {
 	flags := cmd.Flags()
 	if airGap, _ := flags.GetBool("air-gap"); !airGap {
-		for _, name := range []string{"archive", "split", "bin", "key"} {
+		for _, name := range []string{"archive", "split", "bin", "key", "allow-unverified"} {
 			if flags.Changed(name) {
 				return werror.New("--"+name+" needs --air-gap", "Add --air-gap, or remove --"+name+".", nil)
 			}
@@ -142,6 +145,7 @@ func bundleAirGap(cmd *cobra.Command) error {
 	options.Output, _ = cmd.Flags().GetString("output")
 	options.Binaries, _ = cmd.Flags().GetString("bin")
 	options.Archive, _ = cmd.Flags().GetBool("archive")
+	options.AllowUnverified, _ = cmd.Flags().GetBool("allow-unverified")
 	if split, _ := cmd.Flags().GetString("split"); split != "" {
 		size, err := airgap.ParseSize(split)
 		if err != nil {
@@ -199,5 +203,6 @@ func init() {
 	bundleCmd.Flags().Bool("archive", false, "Also write the air-gapped bundle to <output>.tar.")
 	bundleCmd.Flags().String("split", "", "Cut the archive into parts of this size, such as 4GB or 700MB.")
 	bundleCmd.Flags().String("bin", "", "Directory with the windsor binaries for the bundle, such as linux_amd64/windsor. A development build needs it.")
+	bundleCmd.Flags().Bool("allow-unverified", false, "Write the air-gapped bundle when an image has no signature or a different signer. The bundle records each such image.")
 	bundleCmd.Flags().String("key", "", "Sign the air-gapped bundle with this cosign private key file or KMS key, such as awskms:///alias/bundles.")
 }

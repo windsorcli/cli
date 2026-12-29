@@ -87,6 +87,12 @@ type Signer struct {
 	Key      string
 }
 
+// Refusal is the error for an image with no signature by the expected signer. Verify returns it only after it read
+// each signature of the image, so a registry or a trusted root that does not answer gives another error.
+type Refusal struct {
+	reason string
+}
+
 // TrustedRoot returns the certificate authorities and the logs that keyless signatures use.
 type TrustedRoot func(context.Context) (root.TrustedMaterial, error)
 
@@ -142,7 +148,8 @@ func NewVerifier(fetch TrustedRoot) *Verifier {
 
 // Verify returns the signer of the image with digest when one candidate is a valid signature by the signer of rule.
 // It reads no candidate after that one. An error of candidates or of the trusted root stops the check.
-// The error for an image has the signer or the fault of the signatures before it.
+// The error for an image has the signer or the fault of the signatures before it. It is a Refusal when windsor read
+// each candidate and none is acceptable.
 func (v *Verifier) Verify(
 	ctx context.Context, rule *Rule, digest string, candidates iter.Seq2[Candidate, error],
 ) (*Signer, error) {
@@ -168,12 +175,17 @@ func (v *Verifier) Verify(
 			others.add(signer.String())
 		}
 	}
-	return nil, refusal(others, failed, nil)
+	return nil, refusal(others, failed, ctx.Err())
 }
 
 // DownloadFile returns the content of the file at url, and fails when it has more than limit bytes.
 func (f *rootFetcher) DownloadFile(url string, limit int64, _ time.Duration) ([]byte, error) {
 	return f.download.DownloadFileContext(f.ctx, url, limit)
+}
+
+// Error returns the reason why the image has no acceptable signature.
+func (r *Refusal) Error() string {
+	return r.reason
 }
 
 // String describes the signer.
@@ -390,9 +402,9 @@ func refusal(others, failed causes, unread error) error {
 	case unread != nil:
 		return unread
 	case text != "":
-		return werror.Errorf("%s", text)
+		return &Refusal{reason: text}
 	}
-	return werror.Errorf("the image has no signature")
+	return &Refusal{reason: "the image has no signature"}
 }
 
 // verifyWithKey verifies entity with the key of rule. A key has no certificate that a log entry must date.

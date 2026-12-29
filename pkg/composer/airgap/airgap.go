@@ -57,17 +57,19 @@ type Builder struct {
 
 // Options sets where and how Build writes a bundle. Split is the largest size of one archive part in bytes,
 // and zero writes one archive file. Signer signs the bundle, and a bundle with no Signer has no signature.
+// AllowUnverified accepts images with no signature by the expected signer, and the manifest records them.
 type Options struct {
-	Output   string
-	Binaries string
-	Archive  bool
-	Split    int64
-	Signer   *Signer
+	Output          string
+	Binaries        string
+	Archive         bool
+	Split           int64
+	Signer          *Signer
+	AllowUnverified bool
 }
 
 // Summary describes a finished bundle. Key is the fingerprint of the key that signed it, and Sheet is the name of
-// its trust sheet. Both are empty when the bundle has no signature. Warnings has a text for the files of an older
-// build that are still next to the bundle.
+// its trust sheet. Both are empty when the bundle has no signature. Warnings has a text for each unverified image,
+// and one for the files of an older build that are still next to the bundle.
 type Summary struct {
 	Directory string
 	Digest    string
@@ -165,9 +167,15 @@ func (b *Builder) Build(ctx context.Context, result *inventory.Result, options O
 	summary, err := b.write(ctx, run, result, options)
 	if err != nil {
 		dropErr := run.files.dropCreated(SignatureName, PublicKeyName, ManifestName)
-		return nil, errors.Join(err, dropErr, run.files.restoreReplaced())
+		if undoErr := errors.Join(dropErr, run.files.restoreReplaced()); undoErr != nil {
+			return nil, errors.Join(err, undoErr)
+		}
+		return nil, err
 	}
-	summary.Warnings = olderFiles(root, options)
+	for _, text := range summary.Manifest.unverified(maxRefusalLength) {
+		summary.Warnings = append(summary.Warnings, "--allow-unverified accepted "+text)
+	}
+	summary.Warnings = append(summary.Warnings, olderFiles(root, options)...)
 	if err := run.files.discardReplaced(); err != nil || !options.Archive {
 		return summary, err
 	}
@@ -219,13 +227,15 @@ func (r *build) License(entry inventory.Entry) (string, error) {
 }
 
 // String returns the contents, the results of the image signature checks, the size, the digest and the key
-// of the bundle, and the name of each file that the build wrote outside of it.
+// of the bundle, and the name of each file that the build wrote outside of it. It names the images that no signer
+// list has, up to maxNamedImages.
 func (s *Summary) String() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(s.Manifest.contents(), ", "))
 	if counts := s.Manifest.signatures(); len(counts) > 0 {
 		fmt.Fprintf(&text, "Images      %s\n", strings.Join(counts, ", "))
 	}
+	writeRows(&text, "No signer", s.Manifest.unlisted())
 	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(s.Size, 0))))
 	fmt.Fprintf(&text, "Digest      %s\n", s.Digest)
 	if s.Key == "" {
@@ -278,6 +288,11 @@ func (b *Builder) write(
 	}
 	if err := b.checkUnlisted(run.files); err != nil {
 		return nil, err
+	}
+	if !options.AllowUnverified {
+		if err := (Manifest{Artifacts: artifacts}).checkUnverified(); err != nil {
+			return nil, err
+		}
 	}
 	if err := b.addBinaries(ctx, run.files, run.remote, options.Binaries); err != nil {
 		return nil, err

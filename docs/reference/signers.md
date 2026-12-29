@@ -52,17 +52,30 @@ signer, so a blueprint cannot turn off the check of a source.
 
 `windsor bundle --air-gap` verifies the signature of the image digest that it
 records in `bundle.json`. For a multi-platform image, that is the digest of the
-index. The command writes the result to the `signature` field of the image. For
-`verified` and `unsigned`, `blueprint` in that field names the list that has the
-entry.
+index. The command writes the result to the `signature` field of the image. When a
+list has an entry for the image, `blueprint` in that field names the list.
 
 | `status` | Description |
 |------|-------------|
 | `verified` | The expected signer signed the image. The entry also has the identity and issuer, or the key fingerprint. |
 | `unsigned` | The list has `signed: false` for the image. |
 | `unlisted` | No list has an entry for the image. |
+| `unverified` | The image has no signature by the expected signer, and the builder used `--allow-unverified`. `reason` has the fault, and `expected` has the signer in the list. |
 
-The command stops when an image has no signature or a different signer.
+When an image has no signature or a different signer, the command checks the
+other images and then stops. The error names each image that failed, with the
+reason and the expected signer. An SBOM or a provenance attestation is not an
+image signature.
+
+Ask the publisher about the signature first. To write the bundle with these
+images, add `--allow-unverified`. The flag applies to the full run, and the
+command prints a warning for each image. `windsor bundle inspect` also names
+the `unverified` and `unlisted` images, up to 20 of each.
+
+The flag does not apply to these faults:
+
+- Two signer lists conflict.
+- Windsor cannot read the signatures from the registry.
 
 Windsor does not compare the image name in the signature with the repository. If
 a blueprint sets only a tag, a registry mirror can serve another image that the

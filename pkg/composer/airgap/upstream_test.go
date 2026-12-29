@@ -25,6 +25,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
 	"github.com/windsorcli/cli/pkg/composer/signers"
@@ -316,6 +317,168 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 		if got := summary.String(); !strings.Contains(got, want) {
 			t.Errorf("Expected %q, got %q", want, got)
 		}
+	})
+
+	t.Run("NamesTheUnlistedImagesInTheSummary", func(t *testing.T) {
+		// Given 21 images that no list has
+		up := startUpstream(t)
+		s := newListedSite(t, "  - prefix: "+up.registry+"/example/\n    signed: false\n")
+		var images []inventory.Entry
+		for i := range 21 {
+			image, _ := up.pushImage(t, fmt.Sprintf("other/app-%02d", i), "1.0.0")
+			images = append(images, image)
+		}
+
+		// When building the bundle
+		summary, err := s.build(images...)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the summary names the first 20 images and counts the others
+		got := summary.String()
+		for _, want := range []string{
+			"No signer   " + up.registry + "/other/app-00:1.0.0\n", "/other/app-19:1.0.0\n            and 1 more\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("Expected %q in:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "app-20") {
+			t.Errorf("Expected 20 names, got:\n%s", got)
+		}
+	})
+
+	t.Run("NamesEachUnverifiedImageInOneError", func(t *testing.T) {
+		// Given an image with no signature, and an image with the signature of another identity
+		up := startUpstream(t)
+		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+		missing, _ := up.pushImage(t, "example/missing", "1.0.0")
+		wrong, digest := up.pushImage(t, "example/wrong", "2.0.0")
+		up.pushSignature(t, "example/wrong", digest, s.sigstore.Layer(t, "https://example.com/other", issuer, digest))
+
+		// When building the bundle
+		_, err := s.build(missing, wrong)
+
+		// Then the error has both images with their reasons, and the remedy starts with the publisher
+		expectError(t, err, missing.Reference+":1.0.0: the image has no signature", publisher,
+			wrong.Reference+":2.0.0: ", "https://example.com/other", "windsor looked in "+wrong.Reference)
+		found := werror.Find(err)
+		if found == nil || !strings.HasPrefix(found.Remediation, "Ask the publisher") ||
+			!strings.Contains(found.Remediation, "--allow-unverified") {
+			t.Errorf("Expected a remedy with the publisher and the flag, got %+v", found)
+		}
+		s.expectNoBundle(t)
+	})
+
+	t.Run("RecordsAnUnverifiedImageThatTheBuilderAllows", func(t *testing.T) {
+		// Given an image with no signature, an image of another signer, and a signed image
+		up := startUpstream(t)
+		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+		s.options.AllowUnverified = true
+		missing, _ := up.pushImage(t, "example/missing", "1.0.0")
+		wrong, digest := up.pushImage(t, "example/wrong", "2.0.0")
+		up.pushSignature(t, "example/wrong", digest, s.sigstore.Layer(t, "https://example.com/other", issuer, digest))
+		signed, digest := up.pushImage(t, "example/signed", "3.0.0")
+		up.pushSignature(t, "example/signed", digest, s.sigstore.Layer(t, publisher, issuer, digest))
+
+		// When building the bundle
+		summary, err := s.build(missing, wrong, signed)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the bundle has the reason and the expected signer of each exception
+		for reference, reason := range map[string]string{
+			missing.Reference: "the image has no signature", wrong.Reference: "https://example.com/other",
+		} {
+			got := s.recorded(t, reference)
+			if got == nil || got.Status != airgap.SignatureUnverified || got.Blueprint != "local" ||
+				!strings.Contains(got.Reason, reason) || !strings.Contains(got.Expected, publisher) || got.Identity != "" {
+				t.Errorf("Expected %s to be unverified because of %q, got %+v", reference, reason, got)
+			}
+		}
+		if got := s.recorded(t, signed.Reference); got == nil || got.Status != airgap.SignatureVerified || got.Reason != "" {
+			t.Errorf("Expected a verified image, got %+v", got)
+		}
+
+		// And the build warns about each one
+		if len(summary.Warnings) != 2 || !strings.Contains(summary.Warnings[0], missing.Reference+":1.0.0") ||
+			!strings.Contains(summary.Warnings[1], wrong.Reference+":2.0.0") {
+			t.Errorf("Expected a warning for each unverified image, got %q", summary.Warnings)
+		}
+		if want := "Images      1 verified, 2 not verified\n"; !strings.Contains(summary.String(), want) {
+			t.Errorf("Expected %q, got %q", want, summary)
+		}
+
+		// And the report of the site names each one
+		report := inspectBundle(t, s.site, airgap.InspectOptions{AllowUnsigned: true}).String()
+		for _, want := range []string{
+			"Images      1 verified, 2 not verified\n",
+			"Unverified  " + missing.Reference + ":1.0.0: the image has no signature. The signer list",
+			wrong.Reference + ":2.0.0: ", publisher,
+		} {
+			if !strings.Contains(report, want) {
+				t.Errorf("Expected %q in:\n%s", want, report)
+			}
+		}
+	})
+
+	t.Run("RefusesAnImageWithOnlyAttestations", func(t *testing.T) {
+		// Given an image with an SBOM and a provenance statement of its publisher, and no image signature
+		for _, annotated := range []bool{true, false} {
+			up := startUpstream(t)
+			s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+			image, digest := up.pushImage(t, "example/app", "1.0.0")
+			for _, predicate := range []string{"https://spdx.dev/Document", "https://slsa.dev/provenance/v1"} {
+				var annotations map[string]string
+				if annotated {
+					annotations = map[string]string{"dev.sigstore.bundle.predicateType": predicate}
+				}
+				bundle := s.sigstore.Bundle(t, publisher, issuer, digest, predicate).Bundle
+				up.pushManifest(t, "example/app", digest, annotations,
+					mutate.Addendum{Layer: static.NewLayer(bundle, signertest.BundleType)})
+			}
+
+			// When building the bundle
+			_, err := s.build(image)
+
+			// Then windsor finds no signature
+			expectError(t, err, "the image has no signature")
+			s.expectNoBundle(t)
+		}
+	})
+
+	t.Run("StopsForAFaultThatIsNotARefusalWithAllowUnverified", func(t *testing.T) {
+		// Given a builder that allows unverified images, and a registry that refuses to give the signatures
+		up := startUpstream(t)
+		up.refuseFirst(t, "NAME_UNKNOWN")
+		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+		s.options.AllowUnverified = true
+		image, _ := up.pushImage(t, "example/app", "1.0.0")
+
+		// When building the bundle
+		_, err := s.build(image)
+
+		// Then the build stops
+		expectError(t, err, "DENIED")
+		s.expectNoBundle(t)
+	})
+
+	t.Run("StopsForAConflictWithAllowUnverified", func(t *testing.T) {
+		// Given a builder that allows unverified images, and a list that loosens the rule of its source
+		up := startUpstream(t)
+		s := newListedSite(t, "  - prefix: "+up.registry+"/example/app\n    signed: false\n")
+		s.addList(t, "core", keyless(up.registry+"/example/", publisher))
+		s.options.AllowUnverified = true
+		image, _ := up.pushImage(t, "example/app", "1.0.0")
+
+		// When building the bundle
+		_, err := s.build(image)
+
+		// Then the build stops
+		expectError(t, err, "core", up.registry+"/example/app")
+		s.expectNoBundle(t)
 	})
 
 	t.Run("StopsForAnotherSigner", func(t *testing.T) {
