@@ -67,6 +67,8 @@ type KubernetesManager interface {
 	ApplyVersionMarker(namespace string, marker VersionMarker) error
 	GetVersionMarker(namespace string) (VersionMarker, bool, error)
 	GetComponentStatuses(kustomizations []blueprintv1alpha1.Kustomization) ([]ComponentStatus, error)
+	GetRun(name string) (Run, error)
+	CreateApproval(runName, planDigest string) (string, error)
 }
 
 // =============================================================================
