@@ -170,7 +170,7 @@ func TestBuilder_Build_TrustSheet(t *testing.T) {
 		wants := []string{
 			summary.Key, summary.Digest, "by a different path", "development build",
 			"shasum -a 256 bin/darwin_arm64/windsor", "sha256sum bin/linux_amd64/windsor",
-			`certutil -hashfile bin\windows_amd64\windsor.exe SHA256`,
+			`C:\Windows\System32\certutil.exe -hashfile bin\windows_amd64\windsor.exe SHA256`,
 			"./bin/linux_amd64/windsor bundle inspect . --trust-key " + summary.Key,
 		}
 		for _, program := range []string{"darwin_arm64/windsor", "linux_amd64/windsor", "windows_amd64/windsor.exe"} {
@@ -185,6 +185,21 @@ func TestBuilder_Build_TrustSheet(t *testing.T) {
 			if strings.Contains(text, unwanted) {
 				t.Errorf("Expected no %q in the sheet", unwanted)
 			}
+		}
+	})
+
+	t.Run("NeverRunsACertutilOfTheBundle", func(t *testing.T) {
+		// Given a signed build with a Windows program
+		s := newSignedSite(t)
+
+		// When building
+		s.mustBuild(t)
+
+		// Then each certutil on the sheet has its full path
+		text := s.readSheet(t)
+		all, full := strings.Count(text, "certutil"), strings.Count(text, `C:\Windows\System32\certutil.exe `)
+		if all == 0 || all != full {
+			t.Errorf("Expected a full path for each certutil, got %d of %d", full, all)
 		}
 	})
 
