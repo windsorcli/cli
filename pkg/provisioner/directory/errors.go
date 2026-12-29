@@ -80,7 +80,12 @@ func readFailure(err error, object outcomev1.Object) *failure {
 	name := objectText(object)
 	switch {
 	case apierrors.IsUnauthorized(err), apierrors.IsForbidden(err):
-		return fail(outcomev1.ClassClusterForbidden, "The API server does not permit windsor to read %s: %s", name, oneLine(err)).on(object)
+		return fail(
+			outcomev1.ClassClusterForbidden,
+			"The API server does not permit windsor to read %s: %s",
+			name,
+			oneLine(err),
+		).on(object)
 	case isUnavailable(err):
 		return fail(outcomev1.ClassClusterUnavailable, "The API server did not answer the read of %s: %s", name, oneLine(err))
 	}
@@ -96,9 +101,19 @@ func writeFailure(err error, object outcomev1.Object) *failure {
 	name := objectText(object)
 	switch {
 	case apierrors.IsUnauthorized(err), apierrors.IsForbidden(err) && strings.Contains(err.Error(), " cannot "):
-		return fail(outcomev1.ClassClusterForbidden, "The API server does not permit windsor to write %s: %s", name, oneLine(err)).on(object)
+		return fail(
+			outcomev1.ClassClusterForbidden,
+			"The API server does not permit windsor to write %s: %s",
+			name,
+			oneLine(err),
+		).on(object)
 	case isUnavailable(err):
-		return fail(outcomev1.ClassClusterUnavailable, "The API server did not answer the write of %s: %s", name, oneLine(err)).on(object)
+		return fail(
+			outcomev1.ClassClusterUnavailable,
+			"The API server did not answer the write of %s: %s",
+			name,
+			oneLine(err),
+		).on(object)
 	}
 	return fail(outcomev1.ClassWriteRefused, "The API server refused the write of %s: %s", name, oneLine(err)).on(object)
 }
@@ -111,9 +126,19 @@ func registryFailure(err error, source string) *failure {
 	if answer, ok := errors.AsType[*transport.Error](err); ok {
 		switch {
 		case answer.StatusCode == http.StatusUnauthorized, answer.StatusCode == http.StatusForbidden:
-			return fail(outcomev1.ClassRegistryDenied, "The registry refused the pull of the source %s: %s", source, oneLine(err))
+			return fail(
+				outcomev1.ClassRegistryDenied,
+				"The registry refused the pull of the source %s: %s",
+				source,
+				oneLine(err),
+			)
 		case answer.StatusCode == http.StatusNotFound:
-			return fail(outcomev1.ClassSourceNotFound, "The registry does not have the artifact of the source %s: %s", source, oneLine(err))
+			return fail(
+				outcomev1.ClassSourceNotFound,
+				"The registry does not have the artifact of the source %s: %s",
+				source,
+				oneLine(err),
+			)
 		}
 	}
 	return fail(outcomev1.ClassRegistryUnavailable, "The registry did not serve the source %s: %s", source, oneLine(err))
@@ -129,7 +154,8 @@ func isUnavailable(err error) bool {
 		if code := status.Status().Code; code >= http.StatusBadGateway && code <= http.StatusGatewayTimeout {
 			return true
 		}
-		return apierrors.IsServerTimeout(err) || apierrors.IsTimeout(err) || apierrors.IsServiceUnavailable(err) || apierrors.IsTooManyRequests(err)
+		return apierrors.IsServerTimeout(err) || apierrors.IsTimeout(err) || apierrors.IsServiceUnavailable(err) ||
+			apierrors.IsTooManyRequests(err)
 	}
 	return true
 }

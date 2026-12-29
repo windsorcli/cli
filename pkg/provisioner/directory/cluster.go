@@ -33,10 +33,30 @@ var (
 	configMapKind     = resourceKind{version: "v1", kind: "ConfigMap", resource: "configmaps"}
 	secretKind        = resourceKind{version: "v1", kind: "Secret", resource: "secrets"}
 	namespaceKind     = resourceKind{version: "v1", kind: "Namespace", resource: "namespaces"}
-	kustomizationKind = resourceKind{group: "kustomize.toolkit.fluxcd.io", version: "v1", kind: "Kustomization", resource: "kustomizations"}
-	ociKind           = resourceKind{group: "source.toolkit.fluxcd.io", version: "v1", kind: "OCIRepository", resource: "ocirepositories"}
-	gitKind           = resourceKind{group: "source.toolkit.fluxcd.io", version: "v1", kind: "GitRepository", resource: "gitrepositories"}
-	helmReleaseKind   = resourceKind{group: "helm.toolkit.fluxcd.io", version: "v2", kind: "HelmRelease", resource: "helmreleases"}
+	kustomizationKind = resourceKind{
+		group:    "kustomize.toolkit.fluxcd.io",
+		version:  "v1",
+		kind:     "Kustomization",
+		resource: "kustomizations",
+	}
+	ociKind = resourceKind{
+		group:    "source.toolkit.fluxcd.io",
+		version:  "v1",
+		kind:     "OCIRepository",
+		resource: "ocirepositories",
+	}
+	gitKind = resourceKind{
+		group:    "source.toolkit.fluxcd.io",
+		version:  "v1",
+		kind:     "GitRepository",
+		resource: "gitrepositories",
+	}
+	helmReleaseKind = resourceKind{
+		group:    "helm.toolkit.fluxcd.io",
+		version:  "v2",
+		kind:     "HelmRelease",
+		resource: "helmreleases",
+	}
 )
 
 // =============================================================================
@@ -80,19 +100,36 @@ func newCluster(c client.KubernetesClient) *cluster {
 // =============================================================================
 
 // ApplyResource records the write and applies the object.
-func (r *recorder) ApplyResource(gvr schema.GroupVersionResource, object *unstructured.Unstructured, options metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+func (r *recorder) ApplyResource(
+	gvr schema.GroupVersionResource,
+	object *unstructured.Unstructured,
+	options metav1.ApplyOptions,
+) (*unstructured.Unstructured, error) {
 	r.wrote.Store(true)
 	return r.KubernetesClient.ApplyResource(gvr, object, options)
 }
 
 // PatchResource records the write and patches the object.
-func (r *recorder) PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, data []byte, options metav1.PatchOptions) (*unstructured.Unstructured, error) {
+//
+//nolint:revive // The KubernetesClient interface sets these arguments.
+func (r *recorder) PatchResource(
+	ctx context.Context,
+	gvr schema.GroupVersionResource,
+	namespace, name string,
+	patchType types.PatchType,
+	data []byte,
+	options metav1.PatchOptions,
+) (*unstructured.Unstructured, error) {
 	r.wrote.Store(true)
 	return r.KubernetesClient.PatchResource(ctx, gvr, namespace, name, patchType, data, options)
 }
 
 // DeleteResource records the write and deletes the object.
-func (r *recorder) DeleteResource(gvr schema.GroupVersionResource, namespace, name string, options metav1.DeleteOptions) error {
+func (r *recorder) DeleteResource(
+	gvr schema.GroupVersionResource,
+	namespace, name string,
+	options metav1.DeleteOptions,
+) error {
 	r.wrote.Store(true)
 	return r.KubernetesClient.DeleteResource(gvr, namespace, name, options)
 }
@@ -102,7 +139,11 @@ func (r *recorder) DeleteResource(gvr schema.GroupVersionResource, namespace, na
 // =============================================================================
 
 // get reads one object. It returns nil when the object or its kind is not in the cluster.
-func (c *cluster) get(ctx context.Context, kind resourceKind, namespace, name string) (*unstructured.Unstructured, error) {
+func (c *cluster) get(
+	ctx context.Context,
+	kind resourceKind,
+	namespace, name string,
+) (*unstructured.Unstructured, error) {
 	object, err := await(ctx, 0, func() (*unstructured.Unstructured, error) {
 		return c.client.GetResource(kind.gvr(), namespace, name)
 	})
@@ -114,7 +155,11 @@ func (c *cluster) get(ctx context.Context, kind resourceKind, namespace, name st
 
 // list reads the objects with a label selector. An empty namespace reads all namespaces.
 // It returns none when the kind is not in the cluster.
-func (c *cluster) list(ctx context.Context, kind resourceKind, namespace, selector string) ([]unstructured.Unstructured, error) {
+func (c *cluster) list(
+	ctx context.Context,
+	kind resourceKind,
+	namespace, selector string,
+) ([]unstructured.Unstructured, error) {
 	list, err := await(ctx, 0, func() (*unstructured.UnstructuredList, error) {
 		return c.client.ListResourcesByLabel(kind.gvr(), namespace, selector)
 	})
@@ -128,7 +173,11 @@ func (c *cluster) list(ctx context.Context, kind resourceKind, namespace, select
 }
 
 // apply writes one object with server-side apply.
-func (c *cluster) apply(ctx context.Context, kind resourceKind, object *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func (c *cluster) apply(
+	ctx context.Context,
+	kind resourceKind,
+	object *unstructured.Unstructured,
+) (*unstructured.Unstructured, error) {
 	return write(ctx, c.grace, func(context.Context) (*unstructured.Unstructured, error) {
 		return c.client.ApplyResource(kind.gvr(), object, metav1.ApplyOptions{FieldManager: fieldManager, Force: true})
 	})
@@ -141,7 +190,15 @@ func (c *cluster) patch(ctx context.Context, kind resourceKind, namespace, name 
 		return err
 	}
 	_, err = write(ctx, c.grace, func(ctx context.Context) (*unstructured.Unstructured, error) {
-		return c.client.PatchResource(ctx, kind.gvr(), namespace, name, types.MergePatchType, data, metav1.PatchOptions{FieldManager: fieldManager})
+		return c.client.PatchResource(
+			ctx,
+			kind.gvr(),
+			namespace,
+			name,
+			types.MergePatchType,
+			data,
+			metav1.PatchOptions{FieldManager: fieldManager},
+		)
 	})
 	return err
 }
@@ -150,7 +207,12 @@ func (c *cluster) patch(ctx context.Context, kind resourceKind, namespace, name 
 func (c *cluster) delete(ctx context.Context, kind resourceKind, namespace, name string) error {
 	policy := metav1.DeletePropagationBackground
 	_, err := write(ctx, c.grace, func(context.Context) (struct{}, error) {
-		return struct{}{}, c.client.DeleteResource(kind.gvr(), namespace, name, metav1.DeleteOptions{PropagationPolicy: &policy})
+		return struct{}{}, c.client.DeleteResource(
+			kind.gvr(),
+			namespace,
+			name,
+			metav1.DeleteOptions{PropagationPolicy: &policy},
+		)
 	})
 	if apierrors.IsNotFound(err) {
 		return nil

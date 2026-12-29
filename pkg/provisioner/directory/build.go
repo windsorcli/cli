@@ -5,7 +5,6 @@ package directory
 
 import (
 	"context"
-	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/kustomize/api/resmap"
 
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 )
 
@@ -67,7 +67,12 @@ func removeIgnored(dir string) error {
 
 // buildObjects builds a Kustomization from an extracted artifact, and returns its objects. It puts back
 // each file that it changes, so another Kustomization can use the same path.
-func buildObjects(ctx context.Context, root string, flux *kustomizev1.Kustomization, variables map[string]string) (built []kubernetes.InventoryEntry, err error) {
+func buildObjects(
+	ctx context.Context,
+	root string,
+	flux *kustomizev1.Kustomization,
+	variables map[string]string,
+) (built []kubernetes.InventoryEntry, err error) {
 	content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(flux)
 	if err != nil {
 		return nil, err
@@ -78,7 +83,7 @@ func buildObjects(ctx context.Context, root string, flux *kustomizev1.Kustomizat
 		return nil, err
 	}
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("the artifact does not have the directory %s", flux.Spec.Path)
+		return nil, werror.Errorf("the artifact does not have the directory %s", flux.Spec.Path)
 	}
 
 	action, err := kustomize.NewGenerator(root, object).WriteFile(path)
@@ -101,26 +106,44 @@ func buildObjects(ctx context.Context, root string, flux *kustomizev1.Kustomizat
 	}
 	for _, resource := range resources.Resources() {
 		id := resource.CurId()
-		built = append(built, kubernetes.InventoryEntry{Group: id.Group, Kind: id.Kind, Namespace: resource.GetNamespace(), Name: resource.GetName()})
+		built = append(
+			built,
+			kubernetes.InventoryEntry{
+				Group:     id.Group,
+				Kind:      id.Kind,
+				Namespace: resource.GetNamespace(),
+				Name:      resource.GetName(),
+			},
+		)
 	}
 	return built, nil
 }
 
 // substitute replaces the variables in each built object. It gives the variables inline, so it reads
 // nothing from the cluster.
-func substitute(ctx context.Context, resources resmap.ResMap, object unstructured.Unstructured, variables map[string]string) error {
+func substitute(
+	ctx context.Context,
+	resources resmap.ResMap,
+	object unstructured.Unstructured,
+	variables map[string]string,
+) error {
 	inline := make(map[string]any, len(variables))
 	for name, value := range variables {
 		inline[name] = value
 	}
 	object = *object.DeepCopy()
-	if err := unstructured.SetNestedMap(object.Object, map[string]any{"substitute": inline}, "spec", "postBuild"); err != nil {
+	if err := unstructured.SetNestedMap(
+		object.Object,
+		map[string]any{"substitute": inline},
+		"spec",
+		"postBuild",
+	); err != nil {
 		return err
 	}
 	for _, resource := range resources.Resources() {
 		replaced, err := kustomize.SubstituteVariables(ctx, nil, object, resource, kustomize.SubstituteWithDryRun(true))
 		if err != nil {
-			return fmt.Errorf("the substitution in %s %s failed: %w", resource.GetKind(), resource.GetName(), err)
+			return werror.Errorf("the substitution in %s %s failed: %w", resource.GetKind(), resource.GetName(), err)
 		}
 		if replaced == nil {
 			continue

@@ -60,10 +60,22 @@ func (e *engine) wait(ctx context.Context, s *survey, pending []*target) *failur
 				return failed
 			}
 			if l := s.notReady(); l != nil {
-				return fail(outcomev1.ClassNotReady, "Kustomization %s is not ready after %s", l.entry.Name, limit).on(kustomizationKind.object(l.entry.Namespace, l.entry.Name))
+				return fail(
+					outcomev1.ClassNotReady,
+					"Kustomization %s is not ready after %s",
+					l.entry.Name,
+					limit,
+				).on(kustomizationKind.object(l.entry.Namespace, l.entry.Name))
 			}
 			t := pending[0]
-			return fail(outcomev1.ClassNotReady, "The namespace %s of the %s %s does not exist after %s", t.namespace, t.kind.kind, t.name, limit).on(t.kind.object(t.namespace, t.name))
+			return fail(
+				outcomev1.ClassNotReady,
+				"The namespace %s of the %s %s does not exist after %s",
+				t.namespace,
+				t.kind.kind,
+				t.name,
+				limit,
+			).on(t.kind.object(t.namespace, t.name))
 		}
 		if err := pause(ctx, e.poll); err != nil {
 			return asFailure(err)
@@ -131,7 +143,11 @@ func (e *engine) showHealth(s *survey, shown map[string]string) {
 		if health.Ready == readyTrue {
 			e.progress("The Kustomization %s is ready.", l.entry.Name)
 		} else {
-			e.progress("The Kustomization %s is not ready: %s", l.entry.Name, strings.TrimSpace(health.Reason+" "+strings.Join(strings.Fields(health.Message), " ")))
+			e.progress(
+				"The Kustomization %s is not ready: %s",
+				l.entry.Name,
+				strings.TrimSpace(health.Reason+" "+strings.Join(strings.Fields(health.Message), " ")),
+			)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 // The digest tests pin the digests of the documents in testdata.
 // A reader in another repository computes the same values, so a change here breaks that reader.
 
-package outcomev1
+package outcomev1_test
 
 import (
 	"encoding/json"
@@ -9,11 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	outcomev1 "github.com/windsorcli/cli/api/outcome/v1"
 )
 
 // =============================================================================
 // Test Setup
 // =============================================================================
+
+// documentFiles are the outcome documents in testdata.
+var documentFiles = []string{
+	"plan-no-deletes.json", "plan-one-delete.json", "plan-build-failed.json",
+	"apply-succeeded.json", "apply-not-ready.json",
+}
 
 func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
@@ -24,9 +32,9 @@ func readTestdata(t *testing.T, name string) []byte {
 	return data
 }
 
-func readDocument(t *testing.T, name string) *Document {
+func readDocument(t *testing.T, name string) *outcomev1.Document {
 	t.Helper()
-	var doc Document
+	var doc outcomev1.Document
 	if err := json.Unmarshal(readTestdata(t, name), &doc); err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +53,8 @@ func TestDigest(t *testing.T) {
 		_ = json.Unmarshal([]byte(`{"\ufb33":2,"\ud83d\ude00":1,"a":[1,2.5,1e21,true,null],"b":"<&>"}`), &b)
 
 		// When each is hashed
-		first, errA := Digest(a)
-		second, errB := Digest(b)
+		first, errA := outcomev1.Digest(a)
+		second, errB := outcomev1.Digest(b)
 
 		// Then the digests are equal
 		if errA != nil || errB != nil || first != second {
@@ -55,7 +63,7 @@ func TestDigest(t *testing.T) {
 	})
 
 	t.Run("ReturnsErrorForAValueWithoutJSON", func(t *testing.T) {
-		if _, err := Digest(func() {}); err == nil {
+		if _, err := outcomev1.Digest(func() {}); err == nil {
 			t.Error("Expected an error for a function value")
 		}
 	})
@@ -63,7 +71,7 @@ func TestDigest(t *testing.T) {
 
 func TestInputDigest(t *testing.T) {
 	t.Run("MatchesTheDigestOfTheExample", func(t *testing.T) {
-		got, err := InputDigest(readTestdata(t, "input.json"), readTestdata(t, "secrets.json"))
+		got, err := outcomev1.InputDigest(readTestdata(t, "input.json"), readTestdata(t, "secrets.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,9 +87,9 @@ func TestInputDigest(t *testing.T) {
 		secrets := func(value string) []byte {
 			return []byte(`{"salt":"c2FsdA==","secrets":[{"name":"a","data":{"k":"` + value + `"}}]}`)
 		}
-		base, _ := InputDigest(input, secrets("one"))
-		value, _ := InputDigest(input, secrets("two"))
-		field, _ := InputDigest([]byte(`{"schemaVersion":1,"later":true}`), secrets("one"))
+		base, _ := outcomev1.InputDigest(input, secrets("one"))
+		value, _ := outcomev1.InputDigest(input, secrets("two"))
+		field, _ := outcomev1.InputDigest([]byte(`{"schemaVersion":1,"later":true}`), secrets("one"))
 
 		// Then each has its own digest
 		if base == "" || base == value || base == field || value == field {
@@ -101,7 +109,7 @@ func TestInputDigest(t *testing.T) {
 			"ValueType":     {good, []byte(`{"salt":"","secrets":[{"data":{"k":["hunter2-value"]}}]}`)},
 		}
 		for name, files := range cases {
-			_, err := InputDigest(files[0], files[1])
+			_, err := outcomev1.InputDigest(files[0], files[1])
 			if err == nil {
 				t.Errorf("%s: expected an error", name)
 				continue
@@ -114,10 +122,10 @@ func TestInputDigest(t *testing.T) {
 }
 
 func TestPlanDigest(t *testing.T) {
-	for _, name := range []string{"plan-no-deletes.json", "plan-one-delete.json", "plan-build-failed.json", "apply-succeeded.json", "apply-not-ready.json"} {
+	for _, name := range documentFiles {
 		t.Run("MatchesTheDigestIn/"+name, func(t *testing.T) {
 			doc := readDocument(t, name)
-			got, err := PlanDigest(doc)
+			got, err := outcomev1.PlanDigest(doc)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,8 +139,8 @@ func TestPlanDigest(t *testing.T) {
 func TestInventoryDigest(t *testing.T) {
 	t.Run("IgnoresTheOrder", func(t *testing.T) {
 		ids := []string{"b_x__Service", "a_x_apps_Deployment"}
-		first, _ := InventoryDigest(ids)
-		second, _ := InventoryDigest([]string{ids[1], ids[0]})
+		first, _ := outcomev1.InventoryDigest(ids)
+		second, _ := outcomev1.InventoryDigest([]string{ids[1], ids[0]})
 		if first == "" || first != second {
 			t.Errorf("Expected equal digests, got %q and %q", first, second)
 		}

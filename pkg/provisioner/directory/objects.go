@@ -116,12 +116,30 @@ func (r *request) fluxConfigMaps() map[string]map[string]string {
 func (r *request) placements() []placement {
 	var placed []placement
 	for _, secret := range r.secrets {
-		placed = append(placed, placement{kind: secretKind, name: secret.Name, owner: secret.Kustomization, namespaces: secret.Namespaces, data: secret.Data})
+		placed = append(
+			placed,
+			placement{
+				kind:       secretKind,
+				name:       secret.Name,
+				owner:      secret.Kustomization,
+				namespaces: secret.Namespaces,
+				data:       secret.Data,
+			},
+		)
 	}
 	for _, kustomization := range r.input.Blueprint.Kustomize {
 		for _, name := range sortedKeys(kustomization.ConfigMaps) {
 			configMap := kustomization.ConfigMaps[name]
-			placed = append(placed, placement{kind: configMapKind, name: name, owner: kustomization.Name, namespaces: configMap.Namespaces, data: configMap.Data})
+			placed = append(
+				placed,
+				placement{
+					kind:       configMapKind,
+					name:       name,
+					owner:      kustomization.Name,
+					namespaces: configMap.Namespaces,
+					data:       configMap.Data,
+				},
+			)
 		}
 	}
 	return placed
@@ -133,13 +151,24 @@ func (r *request) flux(k *blueprintv1alpha1.Kustomization) *kustomizev1.Kustomiz
 	for name, configMap := range r.input.Blueprint.ConfigMaps {
 		shared[name] = configMap.Data
 	}
-	flux := kubernetes.FluxKustomization(k, "", r.input.Context.GitopsNamespace, "", r.sources, constants.GitopsModePull, shared)
+	flux := kubernetes.FluxKustomization(
+		k,
+		"",
+		r.input.Context.GitopsNamespace,
+		"",
+		r.sources,
+		constants.GitopsModePull,
+		shared,
+	)
 	if post := flux.Spec.PostBuild; post != nil {
 		first := 0
 		if len(k.Substitutions) > 0 {
 			first = min(1, len(post.SubstituteFrom))
 		}
-		slices.SortFunc(post.SubstituteFrom[first:], func(a, b kustomizev1.SubstituteReference) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(
+			post.SubstituteFrom[first:],
+			func(a, b kustomizev1.SubstituteReference) int { return strings.Compare(a.Name, b.Name) },
+		)
 	}
 	flux.Labels = r.labels()
 	if timeout, found := r.deleteTimeouts[k.Name]; found {
@@ -157,12 +186,23 @@ func (r *request) baseTargets() ([]*target, error) {
 		if err != nil {
 			return nil, err
 		}
-		targets = append(targets, &target{kind: kind, namespace: object.GetNamespace(), name: object.GetName(), desired: object})
+		targets = append(
+			targets,
+			&target{kind: kind, namespace: object.GetNamespace(), name: object.GetName(), desired: object},
+		)
 	}
 	sets := r.fluxConfigMaps()
 	for _, name := range sortedKeys(sets) {
 		namespace := r.input.Context.GitopsNamespace
-		targets = append(targets, &target{kind: configMapKind, namespace: namespace, name: name, desired: configMapObject(namespace, name, sets[name], r.markedLabels())})
+		targets = append(
+			targets,
+			&target{
+				kind:      configMapKind,
+				namespace: namespace,
+				name:      name,
+				desired:   configMapObject(namespace, name, sets[name], r.markedLabels()),
+			},
+		)
 	}
 	for i := range r.kustomizations {
 		flux := r.flux(&r.kustomizations[i])
@@ -173,7 +213,10 @@ func (r *request) baseTargets() ([]*target, error) {
 		if err := unstructured.SetNestedField(object.Object, false, "spec", "suspend"); err != nil {
 			return nil, err
 		}
-		targets = append(targets, &target{kind: kustomizationKind, namespace: flux.Namespace, name: flux.Name, desired: object})
+		targets = append(
+			targets,
+			&target{kind: kustomizationKind, namespace: flux.Namespace, name: flux.Name, desired: object},
+		)
 	}
 	return targets, nil
 }
@@ -201,7 +244,13 @@ func (r *request) sourceObject(source blueprintv1alpha1.Source) (resourceKind, *
 			URL: runtimegit.NormalizeRemoteURL(source.Url), Interval: interval, Timeout: timeout, SecretRef: secret,
 		}}
 		if source.Ref != (blueprintv1alpha1.Reference{}) {
-			git.Spec.Reference = &sourcev1.GitRepositoryRef{Branch: source.Ref.Branch, Tag: source.Ref.Tag, SemVer: source.Ref.SemVer, Name: source.Ref.Name, Commit: source.Ref.Commit}
+			git.Spec.Reference = &sourcev1.GitRepositoryRef{
+				Branch: source.Ref.Branch,
+				Tag:    source.Ref.Tag,
+				SemVer: source.Ref.SemVer,
+				Name:   source.Ref.Name,
+				Commit: source.Ref.Commit,
+			}
 		}
 		typed = git
 	}
@@ -389,7 +438,9 @@ func contains(live, desired any) bool {
 // server-side apply removes such a field.
 func ownsMore(live *unstructured.Unstructured, desired map[string]any) bool {
 	for _, entry := range live.GetManagedFields() {
-		if entry.Manager != fieldManager || entry.Operation != metav1.ManagedFieldsOperationApply || entry.Subresource != "" || entry.FieldsV1 == nil {
+		if entry.Manager != fieldManager || entry.Operation != metav1.ManagedFieldsOperationApply ||
+			entry.Subresource != "" ||
+			entry.FieldsV1 == nil {
 			continue
 		}
 		var fields map[string]any

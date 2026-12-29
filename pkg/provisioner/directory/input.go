@@ -46,6 +46,14 @@ var namePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 // Types
 // =============================================================================
 
+// claim is one object that windsor places in a namespace.
+type claim struct {
+	kind, namespace, name string
+}
+
+// claims are the objects that the input places.
+type claims map[claim]bool
+
 // request is the checked input of one run.
 type request struct {
 	input          outcomev1.Input
@@ -86,7 +94,12 @@ func readRequest(dir string, mask *masker) (*request, *failure) {
 		return nil, invalid("%s is not valid JSON for this schema: %s", outcomev1.InputFile, oneLine(err))
 	}
 	if r.input.SchemaVersion != outcomev1.SchemaVersion {
-		return nil, invalid("%s has the schema version %d, but this version of windsor reads the schema version %d.", outcomev1.InputFile, r.input.SchemaVersion, outcomev1.SchemaVersion)
+		return nil, invalid(
+			"%s has the schema version %d, but this version of windsor reads the schema version %d.",
+			outcomev1.InputFile,
+			r.input.SchemaVersion,
+			outcomev1.SchemaVersion,
+		)
 	}
 	if r.input.Context.Name == "" || r.input.Context.ID == "" {
 		return nil, invalid("%s has no context name or no context ID.", outcomev1.InputFile)
@@ -101,7 +114,12 @@ func readRequest(dir string, mask *masker) (*request, *failure) {
 	}
 	if rawSecrets != nil {
 		if secrets.SchemaVersion != outcomev1.SchemaVersion {
-			return nil, invalid("%s has the schema version %d, but this version of windsor reads the schema version %d.", outcomev1.SecretsFile, secrets.SchemaVersion, outcomev1.SchemaVersion)
+			return nil, invalid(
+				"%s has the schema version %d, but this version of windsor reads the schema version %d.",
+				outcomev1.SecretsFile,
+				secrets.SchemaVersion,
+				outcomev1.SchemaVersion,
+			)
 		}
 		if len(secrets.Salt) != outcomev1.SaltSize {
 			return nil, invalid("The salt in %s does not have %d bytes.", outcomev1.SecretsFile, outcomev1.SaltSize)
@@ -150,7 +168,10 @@ func (r *request) checkSources() *failure {
 			return invalid("The URL of the source %s is not valid.", source.Name)
 		}
 		if hasPassword(source.URL) {
-			return invalid("The URL of the source %s has a user and a password, which must be in the Secret that secretName names.", source.Name)
+			return invalid(
+				"The URL of the source %s has a user and a password, which must be in the Secret that secretName names.",
+				source.Name,
+			)
 		}
 		if strings.HasPrefix(source.URL, ociScheme) {
 			if source.Digest == "" {
@@ -163,9 +184,21 @@ func (r *request) checkSources() *failure {
 				return invalid("The OCI source %s has another digest in its URL than in its digest field.", source.Name)
 			}
 		}
-		converted := blueprintv1alpha1.Source{Name: source.Name, Url: source.URL, Digest: source.Digest, SecretName: source.SecretName, PathPrefix: source.PathPrefix}
+		converted := blueprintv1alpha1.Source{
+			Name:       source.Name,
+			Url:        source.URL,
+			Digest:     source.Digest,
+			SecretName: source.SecretName,
+			PathPrefix: source.PathPrefix,
+		}
 		if source.Ref != nil {
-			converted.Ref = blueprintv1alpha1.Reference{Branch: source.Ref.Branch, Tag: source.Ref.Tag, SemVer: source.Ref.SemVer, Name: source.Ref.Name, Commit: source.Ref.Commit}
+			converted.Ref = blueprintv1alpha1.Reference{
+				Branch: source.Ref.Branch,
+				Tag:    source.Ref.Tag,
+				SemVer: source.Ref.SemVer,
+				Name:   source.Ref.Name,
+				Commit: source.Ref.Commit,
+			}
 		}
 		r.sources = append(r.sources, converted)
 	}
@@ -188,7 +221,11 @@ func (r *request) checkKustomizations() *failure {
 		}
 		seen[kustomization.Name] = true
 		if !sources[kustomization.Source] {
-			return invalid("The Kustomization %s has the source %q, which the blueprint does not have.", kustomization.Name, kustomization.Source)
+			return invalid(
+				"The Kustomization %s has the source %q, which the blueprint does not have.",
+				kustomization.Name,
+				kustomization.Source,
+			)
 		}
 		converted, failed := r.convert(kustomization)
 		if failed != nil {
@@ -205,45 +242,38 @@ func (r *request) checkPlaced() *failure {
 	for _, kustomization := range r.kustomizations {
 		names[kustomization.Name] = true
 	}
-	type key struct{ kind, namespace, name string }
-	seen := map[key]bool{}
-	claim := func(kind, name, owner string, namespaces []string) *failure {
-		if name == "" {
-			return invalid("The Kustomization %s has a %s without a name.", owner, kind)
-		}
-		if len(namespaces) == 0 {
-			namespaces = []string{""}
-		}
-		for _, namespace := range slices.Compact(slices.Sorted(slices.Values(namespaces))) {
-			at := key{kind, namespace, name}
-			if seen[at] {
-				if namespace == "" {
-					return invalid("Two Kustomizations have the %s %s, and one of them does not set its namespaces.", kind, name)
-				}
-				return invalid("Two Kustomizations have the %s %s in the namespace %s.", kind, name, namespace)
-			}
-			seen[at] = true
-		}
-		return nil
-	}
+	claimed := claims{}
 	gitops := r.input.Context.GitopsNamespace
 	for name := range r.input.Blueprint.ConfigMaps {
-		seen[key{"ConfigMap", gitops, name}] = true
+		claimed[claim{"ConfigMap", gitops, name}] = true
 	}
 	for _, secret := range r.secrets {
 		if !names[secret.Kustomization] {
-			return invalid("The Secret %s is for the Kustomization %q, which the blueprint does not have.", secret.Name, secret.Kustomization)
+			return invalid(
+				"The Secret %s is for the Kustomization %q, which the blueprint does not have.",
+				secret.Name,
+				secret.Kustomization,
+			)
 		}
-		if failed := claim("Secret", secret.Name, secret.Kustomization, secret.Namespaces); failed != nil {
+		if failed := claimed.add("Secret", secret.Name, secret.Kustomization, secret.Namespaces); failed != nil {
 			return failed
 		}
 		if _, _, err := kubernetes.SecretTypeAndData(secret.Data); err != nil {
-			return invalid("The data of the Secret %s for the Kustomization %s is not valid for its type.", secret.Name, secret.Kustomization)
+			return invalid(
+				"The data of the Secret %s for the Kustomization %s is not valid for its type.",
+				secret.Name,
+				secret.Kustomization,
+			)
 		}
 	}
 	for _, kustomization := range r.input.Blueprint.Kustomize {
 		for _, name := range sortedKeys(kustomization.ConfigMaps) {
-			if failed := claim("ConfigMap", name, kustomization.Name, kustomization.ConfigMaps[name].Namespaces); failed != nil {
+			if failed := claimed.add(
+				"ConfigMap",
+				name,
+				kustomization.Name,
+				kustomization.ConfigMaps[name].Namespaces,
+			); failed != nil {
 				return failed
 			}
 		}
@@ -252,6 +282,31 @@ func (r *request) checkPlaced() *failure {
 		if previous.Name == "" || previous.Namespace == "" {
 			return invalid("previousSecrets has an entry without a name or a namespace.")
 		}
+	}
+	return nil
+}
+
+// add records the namespaces of a placed object. Two Kustomizations cannot have the same object.
+func (c claims) add(kind, name, owner string, namespaces []string) *failure {
+	if name == "" {
+		return invalid("The Kustomization %s has a %s without a name.", owner, kind)
+	}
+	if len(namespaces) == 0 {
+		namespaces = []string{""}
+	}
+	for _, namespace := range slices.Compact(slices.Sorted(slices.Values(namespaces))) {
+		at := claim{kind, namespace, name}
+		if c[at] && namespace == "" {
+			return invalid(
+				"Two Kustomizations have the %s %s, and one of them does not set its namespaces.",
+				kind,
+				name,
+			)
+		}
+		if c[at] {
+			return invalid("Two Kustomizations have the %s %s in the namespace %s.", kind, name, namespace)
+		}
+		c[at] = true
 	}
 	return nil
 }
@@ -274,7 +329,13 @@ func (r *request) convert(k outcomev1.BlueprintKustomization) (*blueprintv1alpha
 	if k.Destroy != nil {
 		converted.Destroy = &blueprintv1alpha1.BoolExpression{Value: k.Destroy}
 	}
-	for field, text := range map[string]string{"interval": k.Interval, "retryInterval": k.RetryInterval, "timeout": k.Timeout, "deleteTimeout": k.DeleteTimeout} {
+	for _, setting := range [][2]string{
+		{"interval", k.Interval},
+		{"retryInterval", k.RetryInterval},
+		{"timeout", k.Timeout},
+		{"deleteTimeout", k.DeleteTimeout},
+	} {
+		field, text := setting[0], setting[1]
 		if text == "" {
 			continue
 		}
@@ -300,7 +361,11 @@ func (r *request) convert(k outcomev1.BlueprintKustomization) (*blueprintv1alpha
 		}
 		next := blueprintv1alpha1.BlueprintPatch{Patch: patch.Patch}
 		if patch.Target != nil {
-			next.Target = &kustomize.Selector{Kind: patch.Target.Kind, Name: patch.Target.Name, Namespace: patch.Target.Namespace}
+			next.Target = &kustomize.Selector{
+				Kind:      patch.Target.Kind,
+				Name:      patch.Target.Name,
+				Namespace: patch.Target.Namespace,
+			}
 		}
 		converted.Patches = append(converted.Patches, next)
 	}

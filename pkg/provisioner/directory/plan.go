@@ -103,7 +103,12 @@ func (e *engine) readLayers(ctx context.Context, s *survey) *failure {
 		if err != nil {
 			return readFailure(err, kustomizationKind.object(flux.Namespace, flux.Name))
 		}
-		l := &layer{wanted: k, flux: flux, live: live, entry: outcomev1.Kustomization{Name: flux.Name, Namespace: flux.Namespace}}
+		l := &layer{
+			wanted: k,
+			flux:   flux,
+			live:   live,
+			entry:  outcomev1.Kustomization{Name: flux.Name, Namespace: flux.Namespace},
+		}
 		l.entry.Deletes.Status = outcomev1.DeletesKnown
 		if live != nil {
 			ids, found := inventory(live)
@@ -134,7 +139,8 @@ func (e *engine) readLayers(ctx context.Context, s *survey) *failure {
 	})
 	for i := range found {
 		live := &found[i]
-		if wanted[objectKey{kustomizationKind.group, kustomizationKind.kind, live.GetNamespace(), live.GetName()}] || live.GetLabels()[fluxOwnerLabel] != "" {
+		if wanted[objectKey{kustomizationKind.group, kustomizationKind.kind, live.GetNamespace(), live.GetName()}] ||
+			live.GetLabels()[fluxOwnerLabel] != "" {
 			continue
 		}
 		if !e.request.input.Prune {
@@ -216,11 +222,24 @@ func (e *engine) pull(ctx context.Context, source blueprintv1alpha1.Source, dir 
 			return readFailure(err, object)
 		}
 		if secret == nil {
-			return fail(outcomev1.ClassRegistryDenied, "The source %s uses the Secret %s/%s, which is not in the cluster.", source.Name, namespace, source.SecretName).on(object)
+			return fail(
+				outcomev1.ClassRegistryDenied,
+				"The source %s uses the Secret %s/%s, which is not in the cluster.",
+				source.Name,
+				namespace,
+				source.SecretName,
+			).on(object)
 		}
 		config, err := readDockerConfig(secretValue(secret, dockerConfigKey), e.mask)
 		if err != nil {
-			return fail(outcomev1.ClassRegistryDenied, "The Secret %s/%s of the source %s is not valid: %s", namespace, source.SecretName, source.Name, oneLine(err)).on(object)
+			return fail(
+				outcomev1.ClassRegistryDenied,
+				"The Secret %s/%s of the source %s is not valid: %s",
+				namespace,
+				source.SecretName,
+				source.Name,
+				oneLine(err),
+			).on(object)
 		}
 		auth = config.authFor(reference.Repository)
 	}
@@ -329,7 +348,8 @@ func (e *engine) readRemoved(ctx context.Context, s *survey, wanted map[objectKe
 		}
 		for i := range found {
 			labels := found[i].GetLabels()
-			if labels[writtenByLabel] == writtenByValue || (kind == configMapKind && labels[kubernetes.ConfigMapOwnerLabel] != "") {
+			if labels[writtenByLabel] == writtenByValue ||
+				(kind == configMapKind && labels[kubernetes.ConfigMapOwnerLabel] != "") {
 				add(kind, &found[i])
 			}
 		}
@@ -412,9 +432,14 @@ func (s *survey) markForce() []string {
 // change returns the entry of the target, without the result of the write.
 func (t *target) change() outcomev1.Change {
 	return outcomev1.Change{
-		Action: t.action, By: outcomev1.ByWindsor, Group: t.kind.group, Kind: t.kind.kind, Namespace: t.namespace, Name: t.name,
-		Recreate: t.recreate,
-		Cascades: t.action == actionDelete && outcomev1.CascadesOnDelete(outcomev1.ByWindsor, t.kind.group, t.kind.kind),
+		Action:    t.action,
+		By:        outcomev1.ByWindsor,
+		Group:     t.kind.group,
+		Kind:      t.kind.kind,
+		Namespace: t.namespace,
+		Name:      t.name,
+		Recreate:  t.recreate,
+		Cascades:  t.action == actionDelete && outcomev1.CascadesOnDelete(outcomev1.ByWindsor, t.kind.group, t.kind.kind),
 	}
 }
 
@@ -438,7 +463,12 @@ func (l *layer) fluxDeletes() []outcomev1.Change {
 			continue
 		}
 		changes = append(changes, outcomev1.Change{
-			Action: actionDelete, By: outcomev1.ByFlux, Group: entry.Group, Kind: entry.Kind, Namespace: entry.Namespace, Name: entry.Name,
+			Action:        actionDelete,
+			By:            outcomev1.ByFlux,
+			Group:         entry.Group,
+			Kind:          entry.Kind,
+			Namespace:     entry.Namespace,
+			Name:          entry.Name,
 			Kustomization: l.entry.Name,
 			Cascades:      outcomev1.CascadesOnDelete(outcomev1.ByFlux, entry.Group, entry.Kind),
 		})
@@ -520,9 +550,19 @@ func placeFromBuild(p placement, owner *layer) ([]string, *failure) {
 	case 1:
 		return namespaces, nil
 	case 0:
-		return nil, invalid("windsor cannot find the namespace of the %s %s for the Kustomization %s because the input does not set it.", p.kind.kind, p.name, p.owner).on(object)
+		return nil, invalid(
+			"windsor cannot find the namespace of the %s %s for the Kustomization %s because the input does not set it.",
+			p.kind.kind,
+			p.name,
+			p.owner,
+		).on(object)
 	}
-	return nil, invalid("The Kustomization %s has more than one namespace, and the input does not set the namespaces of the %s %s.", p.owner, p.kind.kind, p.name).on(object)
+	return nil, invalid(
+		"The Kustomization %s has more than one namespace, and the input does not set the namespaces of the %s %s.",
+		p.owner,
+		p.kind.kind,
+		p.name,
+	).on(object)
 }
 
 // inventoryEntries returns the objects that Flux recorded for the layer.

@@ -49,9 +49,14 @@ func (e *engine) readPlan() (*outcomev1.Document, *failure) {
 		return nil, invalid("The plan file is not valid JSON for this schema.")
 	}
 	if approved.SchemaVersion != outcomev1.SchemaVersion {
-		return nil, invalid("The plan file has the schema version %d, but this version of windsor reads the schema version %d.", approved.SchemaVersion, outcomev1.SchemaVersion)
+		return nil, invalid(
+			"The plan file has the schema version %d, but this version of windsor reads the schema version %d.",
+			approved.SchemaVersion,
+			outcomev1.SchemaVersion,
+		)
 	}
-	if approved.Command != outcomev1.CommandPlan || approved.Result != outcomev1.ResultSucceeded || approved.Context == nil {
+	if approved.Command != outcomev1.CommandPlan || approved.Result != outcomev1.ResultSucceeded ||
+		approved.Context == nil {
 		return nil, invalid("The plan file is not the outcome of a plan that succeeded.")
 	}
 	if approved.InputDigest != e.request.digest {
@@ -90,7 +95,10 @@ func (e *engine) check(ctx context.Context, approved *outcomev1.Document) (*surv
 			return k.Name == l.entry.Name && k.Namespace == l.entry.Namespace
 		})
 		if at < 0 || approved.Kustomizations[at].InventoryDigest != l.entry.InventoryDigest {
-			return nil, differs("The objects of the Kustomization %s changed after the plan.", l.entry.Name).on(kustomizationKind.object(l.entry.Namespace, l.entry.Name))
+			return nil, differs(
+				"The objects of the Kustomization %s changed after the plan.",
+				l.entry.Name,
+			).on(kustomizationKind.object(l.entry.Namespace, l.entry.Name))
 		}
 		deletes := approved.Kustomizations[at].Deletes
 		if deletes.Reason == outcomev1.ReasonBuildFailed && l.entry.Deletes.Status == outcomev1.DeletesKnown {
@@ -113,7 +121,11 @@ func (e *engine) check(ctx context.Context, approved *outcomev1.Document) (*surv
 	}
 	forced := s.markForce()
 
-	again := &outcomev1.Document{SchemaVersion: outcomev1.SchemaVersion, Command: outcomev1.CommandPlan, InputDigest: e.request.digest}
+	again := &outcomev1.Document{
+		SchemaVersion: outcomev1.SchemaVersion,
+		Command:       outcomev1.CommandPlan,
+		InputDigest:   e.request.digest,
+	}
 	if err := s.fill(again); err != nil {
 		return nil, asFailure(err)
 	}
@@ -155,7 +167,12 @@ func (s *survey) takeDeletes(approved *outcomev1.Document) *failure {
 // placeFromPlan finds the namespace of a placement that has none in the input. The plan has it when
 // windsor writes the object. When the plan has no change for it, the cluster has the object with the
 // wanted data.
-func (e *engine) placeFromPlan(ctx context.Context, p placement, owner *layer, approved *outcomev1.Document) ([]string, *failure) {
+func (e *engine) placeFromPlan(
+	ctx context.Context,
+	p placement,
+	owner *layer,
+	approved *outcomev1.Document,
+) ([]string, *failure) {
 	taken := map[string]bool{}
 	if p.kind == configMapKind {
 		if _, found := e.request.fluxConfigMaps()[p.name]; found {
@@ -170,13 +187,15 @@ func (e *engine) placeFromPlan(ctx context.Context, p placement, owner *layer, a
 		}
 	}
 	for _, change := range approved.Changes {
-		if change.By == outcomev1.ByFlux && change.Group == "" && change.Kind == namespaceKind.kind && change.Action == actionDelete {
+		if change.By == outcomev1.ByFlux && change.Group == "" && change.Kind == namespaceKind.kind &&
+			change.Action == actionDelete {
 			taken[change.Name] = true
 		}
 	}
 	var found []string
 	for _, change := range approved.Changes {
-		if change.By != outcomev1.ByWindsor || change.Group != "" || change.Kind != p.kind.kind || change.Name != p.name || taken[change.Namespace] {
+		if change.By != outcomev1.ByWindsor || change.Group != "" || change.Kind != p.kind.kind || change.Name != p.name ||
+			taken[change.Namespace] {
 			continue
 		}
 		if change.Action == actionDelete && !change.Recreate {
@@ -203,7 +222,12 @@ func (e *engine) placeFromPlan(ctx context.Context, p placement, owner *layer, a
 		found = found[:min(1, len(found))]
 	}
 	if len(found) != 1 {
-		return nil, differs("The namespace of the %s %s for the Kustomization %s changed after the plan.", p.kind.kind, p.name, p.owner).on(p.kind.object("", p.name))
+		return nil, differs(
+			"The namespace of the %s %s for the Kustomization %s changed after the plan.",
+			p.kind.kind,
+			p.name,
+			p.owner,
+		).on(p.kind.object("", p.name))
 	}
 	return found, nil
 }
@@ -303,7 +327,14 @@ func (e *engine) writeTarget(ctx context.Context, t *target) *failure {
 			return readFailure(err, object)
 		}
 		if !gone {
-			return fail(outcomev1.ClassWriteRefused, "The API server did not remove the %s %s/%s in %s, so windsor cannot create it again.", t.kind.kind, t.namespace, t.name, goneLimit).on(object)
+			return fail(
+				outcomev1.ClassWriteRefused,
+				"The API server did not remove the %s %s/%s in %s, so windsor cannot create it again.",
+				t.kind.kind,
+				t.namespace,
+				t.name,
+				goneLimit,
+			).on(object)
 		}
 	}
 	written, err := e.cluster.apply(ctx, t.kind, t.ready())
@@ -346,7 +377,13 @@ func (e *engine) requestReconcile(ctx context.Context, s *survey) *failure {
 	changed := slices.ContainsFunc(s.targets, func(t *target) bool { return t.action != "" })
 	stamp := e.now().UTC().Format(time.RFC3339Nano)
 	annotate := func(kind resourceKind, namespace, name string, annotations map[string]any) error {
-		return e.cluster.patch(ctx, kind, namespace, name, map[string]any{"metadata": map[string]any{"annotations": annotations}})
+		return e.cluster.patch(
+			ctx,
+			kind,
+			namespace,
+			name,
+			map[string]any{"metadata": map[string]any{"annotations": annotations}},
+		)
 	}
 	var layers []*layer
 	sources := map[string]bool{}
@@ -366,7 +403,12 @@ func (e *engine) requestReconcile(ctx context.Context, s *survey) *failure {
 		}
 	}
 	for _, l := range layers {
-		if err := annotate(kustomizationKind, l.flux.Namespace, l.flux.Name, map[string]any{requestedAnnotation: stamp}); err != nil {
+		if err := annotate(
+			kustomizationKind,
+			l.flux.Namespace,
+			l.flux.Name,
+			map[string]any{requestedAnnotation: stamp},
+		); err != nil {
 			return writeFailure(err, kustomizationKind.object(l.flux.Namespace, l.flux.Name))
 		}
 		l.requested = stamp
@@ -380,7 +422,12 @@ func (e *engine) requestReconcile(ctx context.Context, s *survey) *failure {
 			if err != nil || release == nil || readyCondition(release).Ready != readyFalse {
 				continue
 			}
-			if err := annotate(helmReleaseKind, entry.Namespace, entry.Name, map[string]any{requestedAnnotation: stamp, forcedAnnotation: stamp}); err != nil {
+			if err := annotate(
+				helmReleaseKind,
+				entry.Namespace,
+				entry.Name,
+				map[string]any{requestedAnnotation: stamp, forcedAnnotation: stamp},
+			); err != nil {
 				e.warn("windsor cannot start the HelmRelease %s/%s again: %s", entry.Namespace, entry.Name, oneLine(err))
 			}
 		}
@@ -410,7 +457,11 @@ func (e *engine) deleteAll(ctx context.Context, s *survey) *failure {
 			return readFailure(err, kustomizationKind.object(l.target.namespace, l.target.name))
 		}
 		if !gone {
-			e.warn("Flux did not finish the delete of the Kustomization %s in %s. The delete continues in the cluster.", l.target.name, limit)
+			e.warn(
+				"Flux did not finish the delete of the Kustomization %s in %s. The delete continues in the cluster.",
+				l.target.name,
+				limit,
+			)
 		}
 	}
 	for _, t := range s.targets {
@@ -509,7 +560,8 @@ func deleteOrder(layers []*layer) []*layer {
 		return slices.ContainsFunc(dependencies, func(item any) bool {
 			fields, _ := item.(map[string]any)
 			namespace, _ := fields["namespace"].(string)
-			return fields["name"] == other.live.GetName() && firstText(namespace, l.live.GetNamespace()) == other.live.GetNamespace()
+			return fields["name"] == other.live.GetName() &&
+				firstText(namespace, l.live.GetNamespace()) == other.live.GetNamespace()
 		})
 	}
 	rest := slices.Clone(layers)

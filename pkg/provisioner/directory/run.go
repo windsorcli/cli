@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	outcomev1 "github.com/windsorcli/cli/api/outcome/v1"
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes/client"
 	"k8s.io/klog/v2"
@@ -131,12 +132,12 @@ func (e *engine) run(ctx context.Context, command string) error {
 	}
 	_ = e.out.Flush()
 	if err := writeDocument(e.options.OutcomeFile, document); err != nil {
-		err = fmt.Errorf("windsor cannot write the outcome file: %w", err)
+		err = werror.Errorf("windsor cannot write the outcome file: %w", err)
 		_, _ = fmt.Fprintf(e.out, "windsor: %s\n", err)
 		return err
 	}
 	if failed != nil {
-		return errors.New(document.Error.Message)
+		return werror.Errorf("%s", document.Error.Message)
 	}
 	return nil
 }
@@ -194,7 +195,10 @@ func (e *engine) finish(document *outcomev1.Document, failed *failure) {
 	if failed != nil {
 		document.Result = outcomev1.ResultFailed
 		document.Error = &outcomev1.Error{
-			Class: failed.class, Message: e.message(failed.message), Retryable: outcomev1.Retryable(failed.class), Object: failed.object,
+			Class:     failed.class,
+			Message:   e.message(failed.message),
+			Retryable: outcomev1.Retryable(failed.class),
+			Object:    failed.object,
 		}
 	}
 	for i := range document.Kustomizations {
@@ -231,7 +235,10 @@ func (e *engine) warn(format string, args ...any) {
 // warnForce names the Kustomizations that Flux applies with force.
 func (e *engine) warnForce(names []string) {
 	if len(names) > 0 {
-		e.warn("Flux can delete and create the objects of these Kustomizations again, because they use force: %s", strings.Join(names, ", "))
+		e.warn(
+			"Flux can delete and create the objects of these Kustomizations again, because they use force: %s",
+			strings.Join(names, ", "),
+		)
 	}
 }
 
@@ -243,10 +250,10 @@ func (e *engine) removeOldOutcome() error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("windsor cannot use the outcome file: %w", err)
+		return werror.Errorf("windsor cannot use the outcome file: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("the outcome path %s is not a file", e.options.OutcomeFile)
+		return werror.Errorf("the outcome path %s is not a file", e.options.OutcomeFile)
 	}
 	inputs := []string{
 		filepath.Join(e.options.Dir, outcomev1.InputFile),
@@ -258,11 +265,11 @@ func (e *engine) removeOldOutcome() error {
 	}
 	for _, input := range inputs {
 		if other, err := os.Stat(input); err == nil && os.SameFile(info, other) {
-			return fmt.Errorf("the outcome file %s is also an input of the run", e.options.OutcomeFile)
+			return werror.Errorf("the outcome file %s is also an input of the run", e.options.OutcomeFile)
 		}
 	}
 	if err := os.Remove(e.options.OutcomeFile); err != nil {
-		return fmt.Errorf("windsor cannot delete the old outcome file: %w", err)
+		return werror.Errorf("windsor cannot delete the old outcome file: %w", err)
 	}
 	return nil
 }
@@ -273,7 +280,10 @@ func (e *engine) removeOldOutcome() error {
 
 // stopExplains reports whether a stop signal can be the cause of a failure of the class.
 func stopExplains(class string) bool {
-	return slices.Contains([]string{outcomev1.ClassInternal, outcomev1.ClassClusterUnavailable, outcomev1.ClassRegistryUnavailable}, class)
+	return slices.Contains(
+		[]string{outcomev1.ClassInternal, outcomev1.ClassClusterUnavailable, outcomev1.ClassRegistryUnavailable},
+		class,
+	)
 }
 
 // writeDocument writes the document to a temporary file in the same folder and renames it, so a reader

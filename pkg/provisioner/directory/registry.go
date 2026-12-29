@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/windsorcli/cli/internal/werror"
 )
 
 // =============================================================================
@@ -73,13 +73,13 @@ func readDockerConfig(data []byte, mask *masker) (*dockerConfig, error) {
 	mask.add(string(data))
 	var config dockerConfig
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, errors.New("the credentials are not valid JSON")
+		return nil, werror.New("the credentials are not valid JSON", "", nil)
 	}
 	for key, auth := range config.Auths {
 		if auth.Auth != "" && auth.Username == "" {
 			decoded, err := base64.StdEncoding.DecodeString(auth.Auth)
 			if err != nil {
-				return nil, errors.New("the auth field of the credentials is not valid base64")
+				return nil, werror.New("the auth field of the credentials is not valid base64", "", nil)
 			}
 			mask.add(string(decoded))
 			auth.Username, auth.Password, _ = strings.Cut(string(decoded), ":")
@@ -136,7 +136,7 @@ func pullArtifact(ctx context.Context, reference name.Digest, auth *authn.AuthCo
 		return err
 	}
 	if len(layers) == 0 {
-		return fmt.Errorf("%w: it has no layer", errArtifact)
+		return werror.Errorf("%w: it has no layer", errArtifact)
 	}
 	content, err := layers[0].Uncompressed()
 	if err != nil {
@@ -162,7 +162,7 @@ func extract(content io.Reader, dir string) error {
 			return nil
 		}
 		if errors.Is(err, tar.ErrHeader) {
-			return fmt.Errorf("%w: its first layer is not a tar archive", errArtifact)
+			return werror.Errorf("%w: its first layer is not a tar archive", errArtifact)
 		}
 		if err != nil {
 			return err
@@ -172,7 +172,7 @@ func extract(content io.Reader, dir string) error {
 			continue
 		}
 		if !filepath.IsLocal(path) {
-			return fmt.Errorf("%w: it has a path that leaves its directory", errArtifact)
+			return werror.Errorf("%w: it has a path that leaves its directory", errArtifact)
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
@@ -181,7 +181,7 @@ func extract(content io.Reader, dir string) error {
 			}
 		case tar.TypeReg:
 			if total += header.Size; total > maxArtifactSize {
-				return fmt.Errorf("%w: it has more than %d bytes", errArtifact, maxArtifactSize)
+				return werror.Errorf("%w: it has more than %d bytes", errArtifact, maxArtifactSize)
 			}
 			if err := extractFile(root, path, reader); err != nil {
 				return err

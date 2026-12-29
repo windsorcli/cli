@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/windsorcli/cli/internal/werror"
 )
 
 // =============================================================================
@@ -49,7 +51,7 @@ func Digest(value any) (string, error) {
 func InputDigest(input, secrets []byte) (string, error) {
 	var in any
 	if err := decodeOne(input, &in); err != nil {
-		return "", fmt.Errorf("input.json %w", err)
+		return "", werror.Errorf("input.json %w", err)
 	}
 	entries := []any{}
 	if secrets != nil {
@@ -58,15 +60,15 @@ func InputDigest(input, secrets []byte) (string, error) {
 			Secrets []any  `json:"secrets"`
 		}
 		if err := decodeOne(secrets, &file); err != nil {
-			return "", fmt.Errorf("secrets.json %w", err)
+			return "", werror.Errorf("secrets.json %w", err)
 		}
 		salt, err := base64.StdEncoding.DecodeString(file.Salt)
 		if err != nil {
-			return "", errors.New("secrets.json has a salt that is not base64")
+			return "", werror.New("secrets.json has a salt that is not base64", "", nil)
 		}
 		for i, item := range file.Secrets {
 			if err := hashValues(item, salt); err != nil {
-				return "", fmt.Errorf("secrets.json entry %d %w", i, err)
+				return "", werror.Errorf("secrets.json entry %d %w", i, err)
 			}
 			entries = append(entries, item)
 		}
@@ -108,10 +110,10 @@ func InventoryDigest(ids []string) (string, error) {
 func decodeOne(data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(target); err != nil {
-		return errors.New("is not valid JSON")
+		return werror.New("is not valid JSON", "", nil)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("has more than one JSON value")
+		return werror.New("has more than one JSON value", "", nil)
 	}
 	return nil
 }
@@ -120,7 +122,7 @@ func decodeOne(data []byte, target any) error {
 func hashValues(entry any, salt []byte) error {
 	secret, ok := entry.(map[string]any)
 	if !ok {
-		return errors.New("is not an object")
+		return werror.New("is not an object", "", nil)
 	}
 	raw, found := secret["data"]
 	if !found {
@@ -128,12 +130,12 @@ func hashValues(entry any, salt []byte) error {
 	}
 	data, ok := raw.(map[string]any)
 	if !ok {
-		return errors.New("has data that is not an object")
+		return werror.New("has data that is not an object", "", nil)
 	}
 	for name, value := range data {
 		text, ok := value.(string)
 		if !ok {
-			return errors.New("has a value that is not a string")
+			return werror.New("has a value that is not a string", "", nil)
 		}
 		mac := hmac.New(sha256.New, salt)
 		mac.Write([]byte(text))
@@ -183,7 +185,7 @@ func writeCanonical(out *bytes.Buffer, value any) error {
 		}
 		out.WriteByte('}')
 	default:
-		return fmt.Errorf("canonical JSON does not support %T", value)
+		return werror.Errorf("canonical JSON does not support %T", value)
 	}
 	return nil
 }
