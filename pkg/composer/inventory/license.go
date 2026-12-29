@@ -25,6 +25,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
@@ -185,12 +186,16 @@ func ociLicense(ref string) (string, error) {
 }
 
 // ociDocuments returns the index or manifest that ref names, then the manifest and the config of its image.
+// It returns only the first document when that one declares a license.
 func ociDocuments(ref name.Reference, options ...remote.Option) ([][]byte, error) {
 	desc, err := remote.Get(ref, options...)
 	if err != nil {
 		return nil, err
 	}
-	image, err := desc.Image()
+	if DeclaredLicense(desc.Manifest) != "" {
+		return [][]byte{desc.Manifest}, nil
+	}
+	image, err := licensedImage(desc)
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +208,32 @@ func ociDocuments(ref name.Reference, options ...remote.Option) ([][]byte, error
 		return nil, err
 	}
 	return [][]byte{desc.Manifest, manifest, config}, nil
+}
+
+// licensedImage returns the image that desc names. For an index, it returns the linux/amd64 image, or the first
+// image with a known platform when the index has no linux/amd64. An attestation has the platform unknown.
+func licensedImage(desc *remote.Descriptor) (v1.Image, error) {
+	if !desc.MediaType.IsIndex() {
+		return desc.Image()
+	}
+	index, err := desc.ImageIndex()
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := index.IndexManifest()
+	if err != nil {
+		return nil, err
+	}
+	images := slices.DeleteFunc(slices.Clone(manifest.Manifests), func(d v1.Descriptor) bool {
+		return !d.MediaType.IsImage() || (d.Platform != nil && d.Platform.OS == "unknown")
+	})
+	if len(images) == 0 {
+		return nil, errors.New("the index has no image")
+	}
+	preferred := slices.IndexFunc(images, func(d v1.Descriptor) bool {
+		return d.Platform != nil && d.Platform.OS == "linux" && d.Platform.Architecture == "amd64"
+	})
+	return index.Image(images[max(preferred, 0)].Digest)
 }
 
 // annotatedLicense returns the license in values, which are annotations or labels.
