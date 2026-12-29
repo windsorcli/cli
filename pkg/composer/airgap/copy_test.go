@@ -20,6 +20,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
+	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
 	"github.com/windsorcli/cli/pkg/runtime"
@@ -101,6 +102,14 @@ func (s *site) copyToContext(registries map[string]string) (*airgap.CopySummary,
 		return nil, err
 	}
 	return copier.Copy(context.Background(), s.options.Output)
+}
+
+// expectRemedy fails the test when the remedy of err does not have text.
+func expectRemedy(t *testing.T, err error, text string) {
+	t.Helper()
+	if found := werror.Find(err); found == nil || !strings.Contains(found.Remediation, text) {
+		t.Errorf("Expected the remedy %q, got %v", text, err)
+	}
 }
 
 // =============================================================================
@@ -325,6 +334,111 @@ func TestCopier_Copy(t *testing.T) {
 		if got := r.digest(t, "library/nginx:1.0.0"); got != "" {
 			t.Errorf("Expected no image in the registry, got %s", got)
 		}
+	})
+
+	for _, test := range []struct {
+		name   string
+		change func(path string, data []byte) error
+	}{
+		{"ALongerLayer", func(path string, data []byte) error { return os.WriteFile(path, append(data, 'x'), 0600) }},
+		{"AShorterLayer", func(path string, data []byte) error { return os.WriteFile(path, data[:len(data)/2], 0600) }},
+		{"AMissingLayer", func(path string, _ []byte) error { return os.Remove(path) }},
+	} {
+		t.Run("Refuses"+test.name, func(t *testing.T) {
+			// Given a bundle with one bad layer file
+			u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+			image, digest := u.pushImage(t, "library/nginx", "1.0.0")
+			s.mustBuild(t, image)
+			var manifest struct{ Layers []struct{ Digest string } }
+			path := "oci/blobs/sha256/" + strings.TrimPrefix(digest, "sha256:")
+			if err := json.Unmarshal(s.read(t, path), &manifest); err != nil {
+				t.Fatal(err)
+			}
+			layer := "oci/blobs/sha256/" + strings.TrimPrefix(manifest.Layers[0].Digest, "sha256:")
+			if err := test.change(filepath.Join(s.options.Output, layer), s.read(t, layer)); err != nil {
+				t.Fatal(err)
+			}
+
+			// When the copy runs
+			_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+			// Then the error names the file
+			expectError(t, err, layer, "damaged")
+		})
+	}
+
+	t.Run("RefusesARegistryWithNoHost", func(t *testing.T) {
+		// Given a chart registry with no domain, which a client reads as a path on Docker Hub
+		t.Setenv("DOCKER_CONFIG", t.TempDir())
+		t.Setenv("HOME", t.TempDir())
+		u, s := startUpstream(t), newSite(t)
+		chart, _ := u.addChart(t, "cert-manager", "v1.17.0")
+		s.mustBuild(t, chart)
+		s.values["charts.registry"] = "harbor/charts"
+		copier, err := airgap.NewCopier(&runtime.Runtime{ConfigHandler: s.handler})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		// When the copy runs
+		_, err = copier.Copy(ctx, s.options.Output)
+
+		// Then it stops before it connects
+		expectError(t, err, "harbor/charts", "invalid destination")
+	})
+
+	t.Run("RefusesAPathThatLeavesTheRegistryPath", func(t *testing.T) {
+		// Given a bundle manifest with a reference that goes up from its path
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, _ := u.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, image)
+		changed := strings.ReplaceAll(string(s.read(t, "bundle.json")), "library/nginx", "../nginx")
+		writeFile(t, filepath.Join(s.options.Output, "bundle.json"), changed)
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host+"/windsor")
+
+		// Then it stops before it sends a blob
+		expectError(t, err, "invalid destination")
+		if len(r.blobs) != 0 {
+			t.Errorf("Expected no sent blob, got %v", r.blobs)
+		}
+	})
+
+	t.Run("TellsHowToSeparateTwoImagesWithTo", func(t *testing.T) {
+		// Given two upstream registries with a different image under one name
+		one, two, s, r := startUpstream(t), startUpstream(t), newSite(t), startSiteRegistry(t)
+		first, _ := one.pushImage(t, "library/nginx", "1.0.0")
+		second, _ := two.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, first, second)
+
+		// When the copy runs with one registry
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the remedy does not send the user to the context only
+		expectRemedy(t, err, "Remove --to")
+	})
+
+	t.Run("TellsHowToSeparateTwoCharts", func(t *testing.T) {
+		// Given two chart repositories with a different chart under one name
+		one, two, s, r := startUpstream(t), startUpstream(t), newSite(t), startSiteRegistry(t)
+		first, _ := one.addChart(t, "web", "1.0.0")
+		second, _ := two.pushImage(t, "charts/web", "1.0.0")
+		second.Kind, second.Name = inventory.KindChart, "web"
+		s.mustBuild(t, first, second)
+		s.values["charts.registry"] = "http://" + r.host
+		copier, err := airgap.NewCopier(&runtime.Runtime{ConfigHandler: s.handler})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// When the copy runs
+		_, err = copier.Copy(context.Background(), s.options.Output)
+
+		// Then the remedy does not name the registries entries
+		expectRemedy(t, err, "Remove one of the two charts")
 	})
 
 	t.Run("RefusesADamagedManifest", func(t *testing.T) {
