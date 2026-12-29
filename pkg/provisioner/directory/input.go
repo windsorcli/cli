@@ -287,22 +287,13 @@ func (r *request) checkPlaced() *failure {
 }
 
 // add records the namespaces of a placed object. Two Kustomizations cannot have the same object.
+// readTargets does this check for an object whose namespaces the input does not set.
 func (c claims) add(kind, name, owner string, namespaces []string) *failure {
 	if name == "" {
 		return invalid("The Kustomization %s has a %s without a name.", owner, kind)
 	}
-	if len(namespaces) == 0 {
-		namespaces = []string{""}
-	}
 	for _, namespace := range slices.Compact(slices.Sorted(slices.Values(namespaces))) {
 		at := claim{kind, namespace, name}
-		if c[at] && namespace == "" {
-			return invalid(
-				"Two Kustomizations have the %s %s, and one of them does not set its namespaces.",
-				kind,
-				name,
-			)
-		}
 		if c[at] {
 			return invalid("Two Kustomizations have the %s %s in the namespace %s.", kind, name, namespace)
 		}

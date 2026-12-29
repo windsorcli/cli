@@ -33,16 +33,22 @@ const outageLimit = 2 * time.Minute
 // Private Methods
 // =============================================================================
 
-// wait polls until each Kustomization of the input is ready and windsor placed each pending object.
+// wait asks Flux to reconcile, and polls until each Kustomization of the input is ready and windsor placed
+// each pending object. It tries again when the API server does not answer for a short time.
 // A Kustomization that is not ready can recover, so only the time limit ends the wait.
 func (e *engine) wait(ctx context.Context, s *survey, pending []*target) *failure {
 	limit := waitLimit(e.request.kustomizations)
 	end := e.now().Add(limit)
 	answered := e.now()
 	shown := map[string]string{}
+	requested := false
 	for {
 		var failed *failure
-		if pending, failed = e.place(ctx, pending); failed == nil {
+		if pending, failed = e.place(ctx, pending); failed == nil && !requested {
+			failed = e.requestReconcile(ctx, s)
+			requested = failed == nil
+		}
+		if failed == nil {
 			failed = e.observe(ctx, s)
 		}
 		e.showHealth(s, shown)

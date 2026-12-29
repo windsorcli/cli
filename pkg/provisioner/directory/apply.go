@@ -276,7 +276,7 @@ func (e *engine) writeAll(ctx context.Context, s *survey) ([]*target, *failure) 
 			return nil, failed
 		}
 	}
-	return pending, e.requestReconcile(ctx, s)
+	return pending, nil
 }
 
 // place writes each placed object in a namespace that exists, and restarts the workloads that use the

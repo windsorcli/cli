@@ -164,6 +164,9 @@ func (e *engine) buildLayers(ctx context.Context, s *survey) *failure {
 		return asFailure(err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
+	if work, err = filepath.EvalSymlinks(work); err != nil {
+		return asFailure(err)
+	}
 
 	roots, broken := map[string]string{}, map[string]error{}
 	for _, source := range e.request.sources {

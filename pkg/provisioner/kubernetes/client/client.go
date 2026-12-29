@@ -40,6 +40,13 @@ const requestTimeout = 30 * time.Second
 // applyTimeout is the per-request timeout for server-side apply, which runs admission webhooks.
 const applyTimeout = 5 * time.Minute
 
+// The rate limits of a client for one kubeconfig, which reads each object of a blueprint. The defaults of
+// the library permit 5 requests each second.
+const (
+	fileClientQPS   = 50
+	fileClientBurst = 100
+)
+
 // =============================================================================
 // Interfaces
 // =============================================================================
@@ -411,6 +418,7 @@ func (c *DynamicKubernetesClient) restConfig() (*rest.Config, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
+		config.QPS, config.Burst = fileClientQPS, fileClientBurst
 		return config, c.kubeconfigFile, nil
 	}
 

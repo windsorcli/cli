@@ -6,7 +6,6 @@ package directory
 import (
 	"archive/tar"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -73,18 +72,9 @@ func readDockerConfig(data []byte, mask *masker) (*dockerConfig, error) {
 	mask.add(string(data))
 	var config dockerConfig
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, werror.New("the credentials are not valid JSON", "", nil)
+		return nil, werror.New("its registry login does not have the format that Docker uses", "", nil)
 	}
-	for key, auth := range config.Auths {
-		if auth.Auth != "" && auth.Username == "" {
-			decoded, err := base64.StdEncoding.DecodeString(auth.Auth)
-			if err != nil {
-				return nil, werror.New("the auth field of the credentials is not valid base64", "", nil)
-			}
-			mask.add(string(decoded))
-			auth.Username, auth.Password, _ = strings.Cut(string(decoded), ":")
-			config.Auths[key] = auth
-		}
+	for _, auth := range config.Auths {
 		for _, value := range []string{auth.Password, auth.Auth, auth.IdentityToken, auth.RegistryToken} {
 			mask.add(value)
 		}
