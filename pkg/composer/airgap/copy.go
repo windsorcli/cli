@@ -52,6 +52,7 @@ type Copier struct {
 	mirrors  config.Mirrors
 	charts   string
 	insecure map[string]bool
+	single   bool
 }
 
 // CopySummary has the results of a copy. A blob is a layer or a config.
@@ -110,7 +111,9 @@ func NewCopierTo(registry string) (*Copier, error) {
 			"Set --to to a host with an optional path, such as registry.example.com/windsor.", nil)
 	}
 	mirrors := config.Mirrors{config.AllRegistriesKey: {Location: location, Insecure: insecure}}
-	return newCopier(mirrors, registry), nil
+	copier := newCopier(mirrors, registry)
+	copier.single = true
+	return copier, nil
 }
 
 // newCopier returns a Copier that sends images and blueprints to mirrors, and charts to charts.
@@ -213,7 +216,7 @@ func (c *Copier) targets(artifacts []Artifact) ([]target, error) {
 		place := t.repository.Name() + ":" + t.tag
 		if other, ok := tags[place]; ok && t.tag != "" && other.Digest != a.Digest {
 			return nil, werror.New(fmt.Sprintf("%s and %s have the same destination %s", other.Reference, a.Reference, place),
-				"In the context, give one upstream registry a registries entry with another path.", nil)
+				c.conflictRemedy(other, a), nil)
 		}
 		tags[place] = a
 		targets = append(targets, *t)
@@ -224,8 +227,20 @@ func (c *Copier) targets(artifacts []Artifact) ([]target, error) {
 	return targets, nil
 }
 
+// conflictRemedy returns the action that separates the destinations of two artifacts.
+func (c *Copier) conflictRemedy(first, second Artifact) string {
+	if first.Kind == inventory.KindChart || second.Kind == inventory.KindChart {
+		return "Remove one of the two charts from the blueprint, then build the bundle again."
+	}
+	if c.single {
+		return "Remove --to. In the context, give each upstream registry a registries entry with its own path."
+	}
+	return "In the context, give one upstream registry a registries entry with another path."
+}
+
 // targetOf returns the place of a, or nil when the site has no registry for it.
-// An artifact whose own registry is the mirror keeps its name.
+// An artifact whose own registry is the mirror keeps its name. The destination must name its host,
+// because a client reads a name with no domain or port as a path on Docker Hub.
 func (c *Copier) targetOf(a Artifact) (*target, error) {
 	entry := inventory.Entry{Kind: a.Kind, Reference: a.Reference, Name: a.Name, Version: a.Version}
 	destination := inventory.DestinationFor(entry, c.charts, c.mirrors)
@@ -242,13 +257,15 @@ func (c *Copier) targetOf(a Artifact) (*target, error) {
 	if colon := strings.LastIndex(destination, ":"); colon > strings.LastIndex(destination, "/") {
 		path, tag = destination[:colon], chartTag(destination[colon+1:])
 	}
-	var options []name.Option
+	options := []name.Option{name.StrictValidation}
 	if c.insecure[registryHost(path)] {
 		options = append(options, name.Insecure)
 	}
 	repository, err := name.NewRepository(path, options...)
-	if err != nil {
-		return nil, werror.Wrap(err, "%s has an invalid destination", a.Reference)
+	parts := strings.Split(path, "/")
+	if err != nil || slices.Contains(parts, ".") || slices.Contains(parts, "..") {
+		return nil, werror.New(fmt.Sprintf("%s has an invalid destination %s", a.Reference, path),
+			"Use a registry host with a domain or a port, such as registry.example.com.", err)
 	}
 	return &target{artifact: a, repository: repository, tag: tag}, nil
 }
