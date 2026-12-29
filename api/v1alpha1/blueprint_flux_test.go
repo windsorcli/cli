@@ -1027,33 +1027,6 @@ func TestFluxSystem_TierNameMethods(t *testing.T) {
 	})
 }
 
-func TestFluxSystem_OwnerTierName(t *testing.T) {
-	disabled := false
-	off := &v1alpha1.BoolExpression{Value: &disabled}
-
-	t.Run("ReturnsFirstEnabledTier", func(t *testing.T) {
-		sys := v1alpha1.FluxSystem{Name: "grafana", Install: &v1alpha1.Kustomization{Enabled: off}, Resources: []v1alpha1.FluxVariant{{}}}
-
-		if name, ok := sys.OwnerTierName(); !ok || name != "grafana-resources" {
-			t.Errorf("Expected grafana-resources, got %q, %v", name, ok)
-		}
-	})
-
-	t.Run("ReturnsFirstTierWhenAllAreDisabled", func(t *testing.T) {
-		sys := v1alpha1.FluxSystem{Name: "grafana", Enabled: off, Install: &v1alpha1.Kustomization{}, Resources: []v1alpha1.FluxVariant{{}}}
-
-		if name, ok := sys.OwnerTierName(); !ok || name != "grafana-install" {
-			t.Errorf("Expected grafana-install, got %q, %v", name, ok)
-		}
-	})
-
-	t.Run("ReturnsFalseWithoutTiers", func(t *testing.T) {
-		if name, ok := (v1alpha1.FluxSystem{Name: "grafana"}).OwnerTierName(); ok {
-			t.Errorf("Expected no owner tier, got %q", name)
-		}
-	})
-}
-
 func TestFluxSystem_TierNames(t *testing.T) {
 	t.Run("ReturnsInstallThenResourcesVariantNames", func(t *testing.T) {
 		sys := v1alpha1.FluxSystem{

@@ -190,27 +190,6 @@ func (h *BaseBlueprintHandler) deriveConfigMapDeferredPaths() {
 	}
 }
 
-<<<<<<< HEAD
-=======
-// fluxConfigMapScopeName returns the name of the tier that applies the ConfigMaps of the flux system in
-// rest, when rest is a "<system>.configmaps.<name>.<key>" path.
-func (h *BaseBlueprintHandler) fluxConfigMapScopeName(rest string) (string, bool) {
-	system, _, ok := strings.Cut(rest, ".configmaps.")
-	if !ok || h.composedBlueprint == nil {
-		return "", false
-	}
-	for _, sys := range h.composedBlueprint.FluxSystems {
-		if sys.Name != system {
-			continue
-		}
-		if name, ok := sys.OwnerTierName(); ok {
-			return name, true
-		}
-	}
-	return "", false
-}
-
->>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))
 // =============================================================================
 // Helpers
 // =============================================================================
