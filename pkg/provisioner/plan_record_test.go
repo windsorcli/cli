@@ -251,6 +251,7 @@ func TestProvisioner_RecordPlan(t *testing.T) {
 func TestProvisioner_CheckPlanRecord(t *testing.T) {
 	terraform := planrecord.Scope{Kind: planrecord.ScopeTerraform}
 	network := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: "network"}
+	all := planrecord.Scope{Kind: planrecord.ScopeAll}
 
 	t.Run("HasNoDifferencesWhenThePlanIsTheSame", func(t *testing.T) {
 		// Given a record that is five minutes old
@@ -306,6 +307,25 @@ func TestProvisioner_CheckPlanRecord(t *testing.T) {
 		}
 		if check.Err() != nil {
 			t.Errorf("expected no differences, got %v", check.Differences)
+		}
+	})
+
+	t.Run("NamesAGeneratedCrdKustomizationWithDifferentCrds", func(t *testing.T) {
+		// Given a record of a blueprint that vendors a CRD, and a later version of that CRD
+		h := setupPlanRecord(t)
+		h.blueprint.Crds = []string{"cert-manager-1.16.2"}
+		h.save(t, all)
+		h.blueprint.Crds = []string{"cert-manager-1.17.0"}
+
+		// When an apply run compares the blueprint with the record
+		check, err := h.prov.CheckPlanRecord(context.Background(), h.blueprint, all, false)
+
+		// Then the difference names the CRD kustomization
+		if err != nil || check == nil {
+			t.Fatalf("expected a check, got %v and %v", check, err)
+		}
+		if len(check.Differences) != 1 || !strings.Contains(check.Differences[0], `"crds"`) {
+			t.Errorf("expected one difference that names crds, got %v", check.Differences)
 		}
 	})
 

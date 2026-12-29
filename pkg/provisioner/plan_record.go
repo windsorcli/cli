@@ -172,7 +172,7 @@ func (i *Provisioner) savePlanRecord(
 	return i.planStore().Save(record)
 }
 
-// buildPlanRecord returns the record of a finished plan.
+// buildPlanRecord returns the record of a finished plan, with the CRD kustomizations that Windsor generates.
 // The record has no Terraform components when Terraform is off for the context.
 // It registers the secrets of the terraform directory first, so each scope hides the same values.
 func (i *Provisioner) buildPlanRecord(
@@ -196,7 +196,7 @@ func (i *Provisioner) buildPlanRecord(
 		Scope:      scope,
 		Time:       i.Shims.Now().UTC(),
 		CLIVersion: constants.Version,
-	}, blueprint)
+	}, withCrdLayer(blueprint))
 }
 
 // summarizeScope returns the summary plan of the part of the blueprint that the scope includes.

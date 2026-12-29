@@ -190,3 +190,38 @@ func TestCompare(t *testing.T) {
 		}
 	})
 }
+
+func TestCompare_RepeatedKustomizationName(t *testing.T) {
+	repeated := func(digests ...string) *planrecord.Record {
+		record := wholeStack()
+		record.Kustomizations = nil
+		for _, digest := range digests {
+			record.Kustomizations = append(record.Kustomizations, planrecord.Kustomization{Name: "dns", Digest: digest})
+		}
+		return record
+	}
+	tests := []struct {
+		name    string
+		current *planrecord.Record
+		want    []string
+	}{
+		{"SameSpecs", repeated("sha256:1", "sha256:2"), nil},
+		{"AnotherFirstSpec", repeated("sha256:z", "sha256:2"), []string{`Kustomization "dns" has a different spec.`}},
+		{"AnotherLastSpec", repeated("sha256:1", "sha256:z"), []string{`Kustomization "dns" has a different spec.`}},
+		{"OneSpecLess", repeated("sha256:2"), []string{`Kustomization "dns" has a different spec.`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a saved record with two kustomizations that have the same name
+			saved := repeated("sha256:1", "sha256:2")
+
+			// When the current record is compared with it
+			got := planrecord.Compare(saved, tt.current)
+
+			// Then the kustomization is compared as one item
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("expected %v, got %v", tt.want, got)
+			}
+		})
+	}
+}

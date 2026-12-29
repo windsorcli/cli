@@ -145,10 +145,11 @@ func compareComponent(saved, current Component) []string {
 }
 
 // compareKustomizations returns the differences between the kustomization specs.
+// Kustomizations with the same name are compared as one item.
 func compareKustomizations(saved, current *Record) []string {
 	var differences []string
-	previous := indexBy(saved.Kustomizations, func(item Kustomization) string { return item.Name })
-	for _, item := range current.Kustomizations {
+	previous := indexBy(mergeByName(saved.Kustomizations), func(item Kustomization) string { return item.Name })
+	for _, item := range mergeByName(current.Kustomizations) {
 		before, ok := previous[item.Name]
 		delete(previous, item.Name)
 		switch {
@@ -164,6 +165,20 @@ func compareKustomizations(saved, current *Record) []string {
 		differences = append(differences, "The substitutions or ConfigMaps that all kustomizations use are different.")
 	}
 	return differences
+}
+
+// mergeByName returns one item for each name, with the digests of all the kustomizations that have that name.
+func mergeByName(items []Kustomization) []Kustomization {
+	merged := make([]Kustomization, 0, len(items))
+	for _, item := range items {
+		index := slices.IndexFunc(merged, func(other Kustomization) bool { return other.Name == item.Name })
+		if index < 0 {
+			merged = append(merged, item)
+			continue
+		}
+		merged[index].Digest += " " + item.Digest
+	}
+	return merged
 }
 
 // indexBy maps each item to its name.
