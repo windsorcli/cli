@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/dustin/go-humanize/english"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/windsorcli/cli/internal/presenter"
@@ -55,21 +54,25 @@ type Builder struct {
 }
 
 // Options sets where and how Build writes a bundle. Split is the largest size of one archive part in bytes,
-// and zero writes one archive file.
+// and zero writes one archive file. Signer signs the bundle, and a bundle with no Signer has no signature.
 type Options struct {
 	Output   string
 	Binaries string
 	Archive  bool
 	Split    int64
+	Signer   *Signer
 }
 
-// Summary describes a finished bundle.
+// Summary describes a finished bundle. Key is the fingerprint of the key that signed it, and Sheet is the name of
+// its trust sheet. Both are empty when the bundle has no signature.
 type Summary struct {
 	Directory string
 	Digest    string
 	Size      int64
 	Manifest  Manifest
 	Archives  []string
+	Key       string
+	Sheet     string
 }
 
 // build holds the parts that one run of Build shares. The recorded map has the artifact of each entry, by key.
@@ -114,13 +117,22 @@ func (b *Builder) Check(options Options) error {
 		return err
 	}
 	if options.Archive {
-		return checkArchive(filepath.Clean(options.Output))
+		if err := checkArchive(filepath.Clean(options.Output)); err != nil {
+			return err
+		}
 	}
-	return nil
+	if options.Signer == nil {
+		return nil
+	}
+	root, err := filepath.Abs(options.Output)
+	if err != nil {
+		return werror.Wrap(err, "failed to find %s", options.Output)
+	}
+	return checkTrustSheet(root)
 }
 
-// Build writes the bundle for the artifacts of result to the output directory.
-// A file that is already in the directory with the correct digest stays, so a second build copies only changes.
+// Build writes the bundle for the artifacts of result to the output directory, and signs it when options has a signer.
+// A file that is already there with the correct digest stays, so a second build copies only changes.
 // Build fails when result lacks the artifacts of a source, because the bundle would be incomplete.
 // When a build fails, the files of an older bundle in the directory stay as they were.
 func (b *Builder) Build(ctx context.Context, result *inventory.Result, options Options) (*Summary, error) {
@@ -144,7 +156,8 @@ func (b *Builder) Build(ctx context.Context, result *inventory.Result, options O
 	}
 	summary, err := b.write(ctx, run, result, options)
 	if err != nil {
-		return nil, errors.Join(err, run.files.restoreReplaced())
+		dropErr := run.files.dropCreated(SignatureName, PublicKeyName, ManifestName)
+		return nil, errors.Join(err, dropErr, run.files.restoreReplaced())
 	}
 	if err := run.files.discardReplaced(); err != nil || !options.Archive {
 		return summary, err
@@ -196,24 +209,19 @@ func (r *build) License(entry inventory.Entry) (string, error) {
 	return inventory.DeclaredLicense(documents...), nil
 }
 
-// String returns the contents, the size and the digest of the bundle, and the name of each archive file.
+// String returns the contents, the size, the digest and the key of the bundle, and the name of each file
+// that the build wrote outside of it.
 func (s *Summary) String() string {
 	var text strings.Builder
-	versions := s.Manifest.Versions
-	contents := []string{}
-	for _, name := range slices.Sorted(maps.Keys(versions)) {
-		if name != "windsor" {
-			contents = append(contents, name+" "+versions[name])
-		}
-	}
-	for _, kind := range []inventory.Kind{inventory.KindImage, inventory.KindChart, inventory.KindFile} {
-		if count := s.count(kind); count > 0 {
-			contents = append(contents, english.Plural(count, string(kind), ""))
-		}
-	}
-	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(contents, ", "))
+	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(s.Manifest.contents(), ", "))
 	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(s.Size, 0))))
 	fmt.Fprintf(&text, "Digest      %s\n", s.Digest)
+	if s.Key == "" {
+		fmt.Fprintln(&text, "Signature   none, because --key is not set")
+	} else {
+		fmt.Fprintf(&text, "Key         %s\n", s.Key)
+		fmt.Fprintf(&text, "Trust sheet %s\n", s.Sheet)
+	}
 	fmt.Fprintf(&text, "Directory   %s\n", s.Directory)
 	for _, name := range s.Archives {
 		fmt.Fprintf(&text, "Archive     %s\n", name)
@@ -224,17 +232,6 @@ func (s *Summary) String() string {
 // =============================================================================
 // Private Methods
 // =============================================================================
-
-// count returns the number of artifacts of one kind.
-func (s *Summary) count(kind inventory.Kind) int {
-	count := 0
-	for _, artifact := range s.Manifest.Artifacts {
-		if artifact.Kind == kind {
-			count++
-		}
-	}
-	return count
-}
 
 // start prepares the parts of a build that writes to root.
 func (b *Builder) start(root string) (*build, error) {
@@ -283,7 +280,7 @@ func (b *Builder) write(
 		Development: options.Binaries != "", Versions: componentVersions(b.Version, artifacts),
 		Platforms: []string{"linux/" + run.layout.architecture}, Artifacts: artifacts, Files: files,
 	}
-	return finish(ctx, run.files, manifest)
+	return finish(ctx, run.files, manifest, options.Signer)
 }
 
 // architecture returns the CPU architecture of the nodes of the context.
@@ -312,7 +309,9 @@ func (b *Builder) checkUnlisted(files *store) error {
 	if err != nil {
 		return err
 	}
-	listed := map[string]bool{ManifestName: true, bomName: true, layoutIndex: true, layoutVersion: true}
+	listed := map[string]bool{
+		ManifestName: true, SignatureName: true, PublicKeyName: true, bomName: true, layoutIndex: true, layoutVersion: true,
+	}
 	for _, name := range names {
 		listed["context/"+name] = true
 	}
@@ -428,21 +427,46 @@ func (r *build) addBOM(ctx context.Context, tree inventory.SourceTree) error {
 // Helpers
 // =============================================================================
 
-// finish writes the manifest and returns the summary of the bundle.
-func finish(ctx context.Context, files *store, manifest Manifest) (*Summary, error) {
+// finish writes the manifest, and its signature when signer is set, and returns the summary of the bundle.
+// It signs before it changes a file, so a signer that fails leaves an older bundle as it was. It takes the older
+// signature away before it writes the manifest, so the directory never has a signature of another manifest.
+func finish(ctx context.Context, files *store, manifest Manifest, signer *Signer) (*Summary, error) {
 	data, err := marshalManifest(manifest)
 	if err != nil {
 		return nil, err
+	}
+	var signed []byte
+	if signer != nil {
+		if signed, err = signer.signFile(ctx, data); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range []string{SignatureName, PublicKeyName} {
+		if err := files.retire(name); err != nil {
+			return nil, err
+		}
 	}
 	file, err := files.addBytes(ctx, ManifestName, data, 0o644)
 	if err != nil {
 		return nil, err
 	}
-	size := file.Size
-	for _, listed := range manifest.Files {
-		size += listed.Size
+	summary := &Summary{Directory: files.root, Digest: file.Digest, Manifest: manifest}
+	if signer != nil {
+		if _, err := files.addBytes(ctx, PublicKeyName, signer.key.pem, 0o644); err != nil {
+			return nil, err
+		}
+		if _, err := files.addBytes(ctx, SignatureName, signed, 0o644); err != nil {
+			return nil, err
+		}
+		summary.Key = signer.Fingerprint()
+		if summary.Sheet, err = writeTrustSheet(summary); err != nil {
+			return nil, err
+		}
 	}
-	return &Summary{Directory: files.root, Digest: file.Digest, Size: size, Manifest: manifest}, nil
+	for _, added := range files.list() {
+		summary.Size += added.Size
+	}
+	return summary, nil
 }
 
 // checkDirectory fails when the output directory has a file or a directory that a bundle does not have.
@@ -457,7 +481,7 @@ func checkDirectory(output string) error {
 	if err != nil {
 		return werror.Wrap(err, "failed to read %s", output)
 	}
-	known := []string{"bin", "boot", "context", layoutDir, bomName, ManifestName}
+	known := []string{"bin", "boot", "context", layoutDir, bomName, ManifestName, SignatureName, PublicKeyName}
 	for _, entry := range entries {
 		if !slices.Contains(known, strings.TrimSuffix(entry.Name(), replacedSuffix)) {
 			return unlistedError(output, entry.Name(), 1)

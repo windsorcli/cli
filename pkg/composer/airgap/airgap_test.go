@@ -1176,9 +1176,24 @@ func TestSummary_String(t *testing.T) {
 
 		// Then each line has one fact
 		want := "Contents    core v0.10.0, 2 images, 1 chart\nSize        4.1 GB\nDigest      sha256:abc\n" +
-			"Directory   /bundle\nArchive     /bundle.tar.001\n"
+			"Signature   none, because --key is not set\nDirectory   /bundle\nArchive     /bundle.tar.001\n"
 		if got != want {
 			t.Errorf("Expected %q, got %q", want, got)
+		}
+	})
+
+	t.Run("ShowsTheKeyAndTheTrustSheetOfASignedBundle", func(t *testing.T) {
+		// Given a signed bundle
+		summary := &airgap.Summary{Directory: "/bundle", Digest: "sha256:abc", Key: "SHA256:key", Sheet: "/trust-sheet.html"}
+
+		// When printing it
+		got := summary.String()
+
+		// Then the summary has the key and the sheet
+		for _, want := range []string{"Key         SHA256:key\n", "Trust sheet /trust-sheet.html\n"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("Expected %q in %q", want, got)
+			}
 		}
 	})
 }
