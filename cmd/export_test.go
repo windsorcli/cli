@@ -27,6 +27,7 @@ var (
 	BootstrapYes              = &bootstrapYes
 	BuildIdCmd                = buildIdCmd
 	BundleCmd                 = bundleCmd
+	BundleCopyCmd             = bundleCopyCmd
 	ConfigureCmd              = configureCmd
 	ConfigureNetworkCmd       = configureNetworkCmd
 	ConfigureNetworkPreflight = &configureNetworkPreflight

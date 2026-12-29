@@ -2,8 +2,12 @@ package cmd_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +15,16 @@ import (
 
 	cliCmd "github.com/windsorcli/cli/cmd"
 
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/spf13/cobra"
 	"github.com/windsorcli/cli/pkg/composer"
+	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
+	"github.com/windsorcli/cli/pkg/project"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
@@ -239,4 +249,116 @@ func TestBundleCmd_AirGap(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBundleCopyCmd(t *testing.T) {
+	suppressProcessStdout(t)
+	suppressProcessStderr(t)
+	run := func(t *testing.T, args ...string) error {
+		t.Helper()
+		mocks := setupBundleTest(t)
+		mocks.Shell.CheckTrustedDirectoryFunc = func() error { return errors.New("untrusted directory") }
+		cmd := &cobra.Command{Use: "copy", RunE: cliCmd.BundleCopyCmd.RunE, Args: cliCmd.BundleCopyCmd.Args,
+			SilenceUsage: true, SilenceErrors: true}
+		cmd.Flags().String("to", "", "")
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		project := &project.Project{Runtime: mocks.Runtime.Runtime, Composer: mocks.Composer}
+		cmd.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, project))
+		cmd.SetArgs(args)
+		return cmd.Execute()
+	}
+
+	t.Run("CopiesToOneRegistryWithNoProject", func(t *testing.T) {
+		// Given a bundle with one image, an empty registry, and a directory that is not trusted
+		server := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
+		t.Cleanup(server.Close)
+		directory, digest := writeImageBundle(t)
+
+		// When the command runs with --to
+		err := run(t, directory, "--to", server.URL)
+
+		// Then the registry has the image with its digest
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		ref, err := name.ParseReference(strings.TrimPrefix(server.URL, "http://") + "/library/nginx:1.0.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := remote.Head(ref)
+		if err != nil || got.Digest.String() != digest {
+			t.Errorf("expected the digest %s, got %v %v", digest, got, err)
+		}
+	})
+
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"RefusesADirectoryThatIsNotABundle", []string{".", "--to", "registry.example.com"}, "bundle.json"},
+		{"RefusesAValueThatIsNotARegistry", []string{".", "--to", "harbor"}, "is not a registry"},
+		{"NeedsAProjectWithoutTo", []string{"."}, "trusted directory"},
+		{"NeedsADirectory", nil, "accepts 1 arg"},
+		{"RefusesTwoDirectories", []string{"one", "two"}, "accepts 1 arg"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a directory with no bundle that is not trusted
+
+			// When the command runs with the arguments
+			err := run(t, tc.args...)
+
+			// Then the error names the cause
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+// writeImageBundle writes a bundle with one image and returns its directory and the image digest.
+func writeImageBundle(t *testing.T) (string, string) {
+	t.Helper()
+	img, err := random.Image(128, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	blobs := filepath.Join(directory, "oci", "blobs", "sha256")
+	if err := os.MkdirAll(blobs, 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(data []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(blobs, fmt.Sprintf("%x", sha256.Sum256(data)))
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(img.RawManifest())
+	write(img.RawConfigFile())
+	layers, err := img.Layers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := layers[0].Compressed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(io.ReadAll(reader))
+	digest, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := fmt.Sprintf(`{"version":%q,"artifacts":[{"kind":"image",`+
+		`"reference":"docker.io/library/nginx","version":"1.0.0","digest":%q}]}`, airgap.ManifestVersion, digest)
+	if err := os.WriteFile(filepath.Join(directory, airgap.ManifestName), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return directory, digest.String()
 }
