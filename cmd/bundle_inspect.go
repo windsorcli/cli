@@ -25,7 +25,7 @@ var bundleInspectCmd = &cobra.Command{
 		"It needs no project and no network, and it writes nothing.\n\n" +
 		"--trust-key gives the key fingerprint from the trust sheet. " +
 		"Without it, the command uses the key that the context recorded in " + airgap.TrustedKeyName + ". " +
-		"It reads that file only in a trusted project. " +
+		"It reads that file only when the project directory itself is trusted, and is not inside the bundle. " +
 		"The command fails when another key signed the bundle. " +
 		"When there is no trusted key, compare the fingerprint in the report with the trust sheet.\n\n" +
 		"The command refuses a bundle with no signature. --allow-unsigned accepts one for this run. " +
@@ -54,7 +54,7 @@ windsor bundle inspect ./bundle --allow-unsigned`,
 				return werror.New("--trust-key has no value", "Copy the key fingerprint from the trust sheet.", nil)
 			}
 		} else {
-			recorded, err := recordedKey(cmd)
+			recorded, err := recordedKey(cmd, args[0])
 			if err != nil {
 				return err
 			}
@@ -90,18 +90,22 @@ func inspectPreflight(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// recordedKey returns the trusted key of the current context, or an empty text when there is no project or no key.
-// It ignores a project that is not trusted, because the disk with the bundle can also have a project
-// and a key that an attacker chose.
-func recordedKey(cmd *cobra.Command) (string, error) {
+// recordedKey returns the trusted key of the current context for a check of bundle, or an empty text when there is
+// no project or no key. It ignores a project that the user did not trust by its own directory, and a project inside
+// the bundle, because an attacker can put a project and a key on the disk with the bundle.
+func recordedKey(cmd *cobra.Command, bundle string) (string, error) {
 	sh := shell.NewDefaultShell()
 	if !sh.HasProjectRoot() {
 		return "", nil
 	}
-	if err := sh.CheckTrustedDirectory(); err != nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "warning: windsor did not look for a trusted key in this project, "+
-			"because you did not trust its directory")
+	if err := sh.CheckTrustedRoot(); err != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning: windsor did not use a trusted key from this project, "+
+			"because the project directory is not in the list of trusted directories")
 		return "", nil
+	}
+	root, err := sh.GetProjectRoot()
+	if err != nil {
+		return "", werror.Wrap(err, "failed to find the project")
 	}
 	handler := config.NewConfigHandler(sh)
 	name := contextFlag
@@ -115,7 +119,12 @@ func recordedKey(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", werror.Wrap(err, "failed to find the directory of the context")
 	}
-	return airgap.ReadTrustedKey(directory)
+	recorded, ignored, err := airgap.RecordedKey(bundle, root, directory)
+	if ignored {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning: windsor did not use a trusted key from this project, "+
+			"because the project or its key file is inside the bundle")
+	}
+	return recorded, err
 }
 
 func init() {

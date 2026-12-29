@@ -1,6 +1,7 @@
 package airgap_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -51,6 +52,67 @@ func TestReadTrustedKey(t *testing.T) {
 			// Then the error names the file
 			expectError(t, err, airgap.TrustedKeyName, "is not the fingerprint of a key")
 		}
+	})
+}
+
+func TestRecordedKey(t *testing.T) {
+	t.Run("ReturnsTheKeyOfAProjectOutsideOfTheBundle", func(t *testing.T) {
+		// Given a bundle inside a project that recorded a key
+		root := t.TempDir()
+		bundle, directory := filepath.Join(root, "bundle"), filepath.Join(root, "contexts", "site")
+		writeFile(t, filepath.Join(bundle, airgap.ManifestName), "{}")
+		writeFile(t, filepath.Join(directory, airgap.TrustedKeyName), firstKey+"\n")
+
+		// When reading the recorded key for the bundle
+		got, ignored, err := airgap.RecordedKey(bundle, root, directory)
+
+		// Then it is the key of the context
+		if got != firstKey || ignored || err != nil {
+			t.Errorf("Expected %s, got %q, %v and %v", firstKey, got, ignored, err)
+		}
+	})
+
+	t.Run("IgnoresAKeyInsideTheBundle", func(t *testing.T) {
+		// Given a bundle with a key file, and a project with a symlink to each part of it
+		bundle, root := t.TempDir(), t.TempDir()
+		key := filepath.Join(bundle, "contexts", "site", airgap.TrustedKeyName)
+		writeFile(t, filepath.Join(bundle, airgap.ManifestName), "{}")
+		writeFile(t, key, firstKey+"\n")
+		writeFile(t, filepath.Join(root, "own", airgap.TrustedKeyName), firstKey+"\n")
+		writeFile(t, filepath.Join(root, "file", "values.yaml"), "")
+		links := map[string]string{
+			filepath.Join(root, "project"): bundle, filepath.Join(root, "directory"): filepath.Dir(key),
+			filepath.Join(root, "file", airgap.TrustedKeyName): key,
+		}
+		for link, target := range links {
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("this computer cannot make a symlink: %v", err)
+			}
+		}
+		for _, places := range [][2]string{
+			{bundle, filepath.Dir(key)}, {bundle, filepath.Join(root, "own")}, {filepath.Join(root, "project"), root},
+			{filepath.Join(bundle, "contexts"), root}, {root, filepath.Join(root, "directory")},
+			{root, filepath.Join(root, "file")},
+		} {
+			// When reading the recorded key for the bundle
+			got, ignored, err := airgap.RecordedKey(bundle, places[0], places[1])
+
+			// Then there is no key
+			if got != "" || !ignored || err != nil {
+				t.Errorf("Expected no key for %v, got %q, %v and %v", places, got, ignored, err)
+			}
+		}
+	})
+
+	t.Run("FailsForADirectoryThatIsNotABundle", func(t *testing.T) {
+		// Given an empty directory
+		dir := t.TempDir()
+
+		// When reading the recorded key for it
+		_, _, err := airgap.RecordedKey(dir, dir, dir)
+
+		// Then the error says what is wrong
+		expectError(t, err, "is not a complete air-gapped bundle")
 	})
 }
 

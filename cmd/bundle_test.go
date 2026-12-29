@@ -289,11 +289,11 @@ func TestBundleInspectCmd(t *testing.T) {
 		var stderr strings.Builder
 		err := run(&stderr, "missing")
 
-		// Then a warning says that windsor did not look for a key
+		// Then a warning says that windsor did not use a key
 		if err == nil || !strings.Contains(err.Error(), "there is no directory missing") {
 			t.Errorf("expected an error about the directory, got %v", err)
 		}
-		if !strings.Contains(stderr.String(), "did not look for a trusted key") {
+		if !strings.Contains(stderr.String(), "did not use a trusted key") {
 			t.Errorf("expected a warning, got %q", stderr.String())
 		}
 	})
