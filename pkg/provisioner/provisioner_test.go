@@ -1453,16 +1453,107 @@ func TestProvisioner_moveBackendState(t *testing.T) {
 			_, err = prov.Up(ctx, bp)
 		})
 
-		// Then the disabled component is not probed or reported as orphaned
+		// Then the warning calls the component disabled, not orphaned
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-
-		if probeLocalCalled {
-			t.Error("HasLocalStateWithResources must not be called for a disabled component")
+		if !probeLocalCalled {
+			t.Error("Expected the local state of the disabled component to be inspected")
 		}
-		if strings.Contains(warnings, "network") {
-			t.Errorf("Expected no warning about a still-declared component, got: %q", warnings)
+		if !strings.Contains(warnings, `"network" is disabled but its local terraform state has resources`) {
+			t.Errorf("Expected a warning about the disabled component, got: %q", warnings)
+		}
+		if !strings.Contains(warnings, "windsor destroy terraform network") {
+			t.Errorf("Expected the warning to tell how to destroy it, got: %q", warnings)
+		}
+		if strings.Contains(warnings, "no longer in the blueprint") {
+			t.Errorf("Expected no orphan warning for a declared component, got: %q", warnings)
+		}
+	})
+}
+
+func TestProvisioner_WarnDisabledComponentState(t *testing.T) {
+	enabled, disabled := true, false
+	newBlueprint := func() *blueprintv1alpha1.Blueprint {
+		return &blueprintv1alpha1.Blueprint{
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
+				{Path: "network", Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+				{Path: "empty", Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+				{Path: "cluster", Enabled: &blueprintv1alpha1.BoolExpression{Value: &enabled}},
+			},
+		}
+	}
+
+	t.Run("WarnsOnlyForDisabledComponentsWithState", func(t *testing.T) {
+		// Given local state with resources for a disabled, an enabled, and a removed component
+		mocks := setupProvisionerMocks(t)
+		mockStack := terraforminfra.NewMockStack()
+		mockStack.ListLocalStateComponentIDsFunc = func() ([]string, error) {
+			return []string{"cluster", "empty", "network", "removed"}, nil
+		}
+		mockStack.HasLocalStateWithResourcesFunc = func(componentID string) (bool, error) {
+			return componentID != "empty", nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+
+		// When the disabled components are checked
+		var err error
+		warnings := captureWarnings(t, func(ctx context.Context) {
+			err = prov.WarnDisabledComponentState(ctx, newBlueprint())
+		})
+
+		// Then only the disabled component with state is named
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !strings.Contains(warnings, "network") {
+			t.Errorf("Expected a warning naming network, got: %q", warnings)
+		}
+		for _, id := range []string{"empty", "cluster", "removed"} {
+			if strings.Contains(warnings, id) {
+				t.Errorf("Expected no warning about %s, got: %q", id, warnings)
+			}
+		}
+	})
+
+	t.Run("WarnsWhenStateCannotBeInspected", func(t *testing.T) {
+		// Given a disabled component whose state file does not parse
+		mocks := setupProvisionerMocks(t)
+		mockStack := terraforminfra.NewMockStack()
+		mockStack.ListLocalStateComponentIDsFunc = func() ([]string, error) {
+			return []string{"network"}, nil
+		}
+		mockStack.HasLocalStateWithResourcesFunc = func(string) (bool, error) {
+			return false, fmt.Errorf("bad state")
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{TerraformStack: mockStack})
+
+		// When the disabled components are checked
+		var err error
+		warnings := captureWarnings(t, func(ctx context.Context) {
+			err = prov.WarnDisabledComponentState(ctx, newBlueprint())
+		})
+
+		// Then the failure is a warning, not an error
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if !strings.Contains(warnings, "bad state") {
+			t.Errorf("Expected a warning with the read error, got: %q", warnings)
+		}
+	})
+
+	t.Run("ErrorNilBlueprint", func(t *testing.T) {
+		// Given a provisioner
+		mocks := setupProvisionerMocks(t)
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler)
+
+		// When the blueprint is nil
+		err := prov.WarnDisabledComponentState(context.Background(), nil)
+
+		// Then it returns an error
+		if err == nil {
+			t.Error("Expected an error for a nil blueprint")
 		}
 	})
 }

@@ -190,10 +190,15 @@ func (p *DefaultTerraformProvider) IsInTerraformProject() bool {
 }
 
 // GetTerraformComponent finds a terraform component by its path or name from the loaded blueprint components.
-// It searches through all Terraform components and matches against both the Path and Name fields.
+// A component whose ID equals componentID wins over a component that only matches by path.
 // Returns the component if found, or nil if not found.
 func (p *DefaultTerraformProvider) GetTerraformComponent(componentID string) *blueprintv1alpha1.TerraformComponent {
 	components := p.GetTerraformComponents()
+	for i := range components {
+		if components[i].GetID() == componentID {
+			return &components[i]
+		}
+	}
 	for i := range components {
 		if components[i].Path == componentID || (components[i].Name != "" && components[i].Name == componentID) {
 			return &components[i]
