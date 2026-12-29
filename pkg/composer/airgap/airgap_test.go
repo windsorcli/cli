@@ -1216,9 +1216,12 @@ func TestSummary_String(t *testing.T) {
 		// When printing it
 		got := summary.String()
 
-		// Then each line has one fact
+		// Then it has each fact, and says how the site can check a bundle with no signature
 		want := "Contents    core v0.10.0, 2 images, 1 chart\nSize        4.1 GB\nDigest      sha256:abc\n" +
-			"Signature   none, because --key is not set\nDirectory   /bundle\nArchive     /bundle.tar.001\n"
+			"Signature   none, because --key is not set. The bundle does not prove who built it.\n" +
+			"            To check its files at the site, run windsor bundle inspect with --allow-unsigned.\n" +
+			"            Send the digest to the site by a different path than the disk.\n" +
+			"Directory   /bundle\nArchive     /bundle.tar.001\n"
 		if got != want {
 			t.Errorf("Expected %q, got %q", want, got)
 		}
@@ -1231,11 +1234,14 @@ func TestSummary_String(t *testing.T) {
 		// When printing it
 		got := summary.String()
 
-		// Then the summary has the key and the sheet
+		// Then the summary has the key and the sheet, and does not mention a missing signature
 		for _, want := range []string{"Key         SHA256:key\n", "Trust sheet /trust-sheet.html\n"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("Expected %q in %q", want, got)
 			}
+		}
+		if strings.Contains(got, "--allow-unsigned") {
+			t.Errorf("Expected no text about --allow-unsigned in %q", got)
 		}
 	})
 }

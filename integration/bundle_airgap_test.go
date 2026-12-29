@@ -201,6 +201,9 @@ func TestBundleAirGap_HasEveryArtifactOfShowArtifacts(t *testing.T) {
 	if !strings.Contains(string(stdout), "3 images, 1 chart, 1 file") {
 		t.Errorf("the output does not count the artifacts:\n%s", stdout)
 	}
+	if !strings.Contains(string(stdout), "run windsor bundle inspect with --allow-unsigned") {
+		t.Errorf("the output does not say how to check a bundle with no signature:\n%s", stdout)
+	}
 
 	shown, stderr, err := helpers.RunCLI(dir, []string{"show", "artifacts", "-o", "yaml"}, env)
 	if err != nil {
