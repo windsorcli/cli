@@ -73,10 +73,13 @@ type DigestLookup interface {
 // Constructor
 // =============================================================================
 
-// NewRegistryDigests creates a RegistryDigests.
+// NewRegistryDigests creates a RegistryDigests. Its client does not decompress a chart that a server sends with
+// gzip encoding, because the digest is for the chart as published.
 func NewRegistryDigests() *RegistryDigests {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableCompression = true
 	return &RegistryDigests{
-		client:  &http.Client{Timeout: httpTimeout},
+		client:  &http.Client{Timeout: httpTimeout, Transport: transport},
 		indexes: make(map[string]*chartIndex),
 	}
 }
@@ -97,6 +100,27 @@ func (d *RegistryDigests) Digest(e Entry) (string, error) {
 	default:
 		return "", fmt.Errorf("artifact %s has no registry to read a digest from", e.Upstream())
 	}
+}
+
+// ChartArchive returns the absolute URL of the archive of the HTTP chart e, and its digest from the index
+// of the repository. The digest is empty when the index has none.
+func (d *RegistryDigests) ChartArchive(e Entry) (string, string, error) {
+	v, err := d.chartVersion(e.Reference, e.Name, e.Version)
+	if err != nil {
+		return "", "", err
+	}
+	if len(v.URLs) == 0 {
+		return "", "", werror.Errorf("chart %s %s in %s has no URL", e.Name, e.Version, e.Reference)
+	}
+	target, err := resolveArchiveURL(e.Reference, v.URLs[0])
+	if err != nil {
+		return "", "", err
+	}
+	digest := strings.TrimPrefix(v.Digest, "sha256:")
+	if digest != "" {
+		digest = "sha256:" + digest
+	}
+	return target, digest, nil
 }
 
 // =============================================================================
@@ -126,25 +150,33 @@ func (d *RegistryDigests) ociDigest(ref string) (string, error) {
 }
 
 // chartDigest returns the digest of the archive of chart chartName at version in the Helm repository repo.
-// A version with a leading v matches an index version without it, and the other way around.
 func (d *RegistryDigests) chartDigest(repo, chartName, version string) (string, error) {
+	v, err := d.chartVersion(repo, chartName, version)
+	if err != nil {
+		return "", err
+	}
+	if v.Digest != "" {
+		return "sha256:" + strings.TrimPrefix(v.Digest, "sha256:"), nil
+	}
+	if len(v.URLs) == 0 {
+		return "", fmt.Errorf("chart %s %s in %s has no digest and no URL", chartName, version, repo)
+	}
+	return d.archiveDigest(repo, v.URLs[0])
+}
+
+// chartVersion returns the index entry of chart chartName at version in the Helm repository repo.
+// A version with a leading v matches an index version without it, and the other way around.
+func (d *RegistryDigests) chartVersion(repo, chartName, version string) (chartVersion, error) {
 	index := d.index(repo)
 	if index.err != nil {
-		return "", index.err
+		return chartVersion{}, index.err
 	}
 	for _, v := range index.entries[chartName] {
-		if strings.TrimPrefix(v.Version, "v") != strings.TrimPrefix(version, "v") {
-			continue
+		if strings.TrimPrefix(v.Version, "v") == strings.TrimPrefix(version, "v") {
+			return v, nil
 		}
-		if v.Digest != "" {
-			return "sha256:" + strings.TrimPrefix(v.Digest, "sha256:"), nil
-		}
-		if len(v.URLs) == 0 {
-			return "", fmt.Errorf("chart %s %s in %s has no digest and no URL", chartName, version, repo)
-		}
-		return d.archiveDigest(repo, v.URLs[0])
 	}
-	return "", fmt.Errorf("chart %s %s is not in the index of %s", chartName, version, repo)
+	return chartVersion{}, fmt.Errorf("chart %s %s is not in the index of %s", chartName, version, repo)
 }
 
 // index returns the index of the Helm repository repo. It downloads each index once.
@@ -176,15 +208,11 @@ func (d *RegistryDigests) index(repo string) *chartIndex {
 
 // archiveDigest returns the sha256 of the chart archive at archiveURL. A relative URL is relative to repo.
 func (d *RegistryDigests) archiveDigest(repo, archiveURL string) (string, error) {
-	base, err := url.Parse(repo + "/")
+	target, err := resolveArchiveURL(repo, archiveURL)
 	if err != nil {
-		return "", werror.Wrap(err, "invalid chart repository %s", repo)
+		return "", err
 	}
-	ref, err := url.Parse(archiveURL)
-	if err != nil {
-		return "", werror.Wrap(err, "invalid chart URL %s", archiveURL)
-	}
-	data, err := d.download(base.ResolveReference(ref).String())
+	data, err := d.download(target)
 	if err != nil {
 		return "", err
 	}
@@ -213,11 +241,24 @@ func (d *RegistryDigests) download(target string) ([]byte, error) {
 // Helpers
 // =============================================================================
 
-// resolveDigests returns a copy of tree in which each chart and image with an exact version and no digest
+// resolveArchiveURL returns the absolute URL of the chart archive at archiveURL in the Helm repository repo.
+func resolveArchiveURL(repo, archiveURL string) (string, error) {
+	base, err := url.Parse(repo + "/")
+	if err != nil {
+		return "", werror.Wrap(err, "invalid chart repository %s", repo)
+	}
+	ref, err := url.Parse(archiveURL)
+	if err != nil {
+		return "", werror.Wrap(err, "invalid chart URL %s", archiveURL)
+	}
+	return base.ResolveReference(ref).String(), nil
+}
+
+// ResolveDigests returns a copy of tree in which each chart and image with an exact version and no digest
 // has the digest that lookup gives. It reads each artifact once, at most maxDigestLookups at a time. It
 // leaves out the components of a source BOM, a blueprint source, and a Git chart. It returns the error of
 // the first artifact in tree order that lookup cannot read.
-func resolveDigests(tree SourceTree, lookup DigestLookup) (SourceTree, error) {
+func ResolveDigests(tree SourceTree, lookup DigestLookup) (SourceTree, error) {
 	var keys []string
 	pending := make(map[string]Entry)
 	collectPending(tree, pending, &keys)
@@ -289,7 +330,7 @@ func needsDigest(e Entry) bool {
 	if e.Digest != "" || e.Kind == KindBlueprint || e.Transport == TransportGit {
 		return false
 	}
-	return isExactVersion(e.Version)
+	return IsExactVersion(e.Version)
 }
 
 // digestKey returns the key of the artifact that e names, the same for each tag of one artifact.

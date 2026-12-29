@@ -2620,6 +2620,35 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 		}
 	})
 
+	t.Run("DescendsListItemsWithWildcard", func(t *testing.T) {
+		// Given a list whose items have a sensitive property
+		validator := config.NewSchemaValidator(shell.NewMockShell())
+		validator.Schema = map[string]any{
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type":    "object",
+			"properties": map[string]any{
+				"users": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"name":     map[string]any{"type": "string"},
+							"password": map[string]any{"type": "string", "sensitive": true},
+						},
+					},
+				},
+			},
+		}
+
+		// When collecting sensitive paths
+		got := strings.Join(validator.GetSensitivePaths(), ",")
+
+		// Then the path has a wildcard for the list index
+		if want := "users.*.password"; got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+	})
+
 	t.Run("DescendsAdditionalPropertiesWithWildcard", func(t *testing.T) {
 		// Given a sensitive leaf under a free-form map region (additionalProperties)
 		validator := config.NewSchemaValidator(shell.NewMockShell())

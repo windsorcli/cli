@@ -326,3 +326,70 @@ func TestSensitiveValues(t *testing.T) {
 		}
 	})
 }
+
+func TestPlainSensitivePaths(t *testing.T) {
+	t.Run("ReturnsThePathOfEachPlainScalar", func(t *testing.T) {
+		// Given plain values under an exact path, a wildcard path and a structured value
+		values := map[string]any{
+			"cdn":    map[string]any{"key": "plain", "zone": "example.com"},
+			"stores": map[string]any{"b": map[string]any{"token": 42}, "a": map[string]any{"token": "atok"}},
+			"creds":  map[string]any{"keys": []any{"k1", map[string]any{"value": "k2"}}},
+		}
+
+		// When reading the plain paths
+		got := config.PlainSensitivePaths(values, []string{"cdn.key", "stores.*.token", "creds"})
+
+		// Then each path names one scalar, in sorted order
+		want := []string{"cdn.key", "creds.keys[0]", "creds.keys[1].value", "stores.a.token", "stores.b.token"}
+		if !slices.Equal(got, want) {
+			t.Errorf("Expected %v, got %v", want, got)
+		}
+	})
+
+	t.Run("ReturnsAPlainValueInAListItem", func(t *testing.T) {
+		// Given a list with one plain password and one expression
+		values := map[string]any{"users": []any{
+			map[string]any{"name": "a", "password": "plain"},
+			map[string]any{"name": "b", "password": "${secret(\"b\")}"},
+		}}
+
+		// When reading the plain paths
+		got := config.PlainSensitivePaths(values, []string{"users.*.password"})
+
+		// Then the path has the index of the plain item
+		if want := []string{"users[0].password"}; !slices.Equal(got, want) {
+			t.Errorf("Expected %v, got %v", want, got)
+		}
+	})
+
+	t.Run("ReturnsAValueThatIsOnlyPartlyAnExpression", func(t *testing.T) {
+		// Given values that mix text with expressions, and values that are one expression
+		values := map[string]any{
+			"suffix": "plain${env}", "prefix": "${env}plain", "two": "${a}${b}",
+			"braces": `${secret({"a": "}"})}`, "spaces": " ${env} ",
+		}
+
+		// When reading the plain paths
+		got := config.PlainSensitivePaths(values, []string{"suffix", "prefix", "two", "braces", "spaces"})
+
+		// Then the values that are one expression are not in the result
+		if want := []string{"prefix", "suffix", "two"}; !slices.Equal(got, want) {
+			t.Errorf("Expected %v, got %v", want, got)
+		}
+	})
+
+	t.Run("IgnoresExpressionsAndEmptyValues", func(t *testing.T) {
+		// Given sensitive keys with an expression, an empty string, nil and no value
+		values := map[string]any{"cdn": map[string]any{
+			"key": `${secret("vault", "item", "field")}`, "token": "", "password": nil,
+		}}
+
+		// When reading the plain paths
+		got := config.PlainSensitivePaths(values, []string{"cdn.key", "cdn.token", "cdn.password", "missing.path"})
+
+		// Then there are none
+		if len(got) != 0 {
+			t.Errorf("Expected no paths, got %v", got)
+		}
+	})
+}

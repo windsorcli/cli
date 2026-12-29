@@ -6,6 +6,7 @@
 package inventory
 
 import (
+	"slices"
 	"fmt"
 	"sort"
 	"strings"
@@ -98,10 +99,12 @@ type Options struct {
 }
 
 // Result is the inventory, its source tree, and the notes that List writes for the operator.
+// Unread has the name of each source whose artifact tags List did not read, so the inventory lacks them.
 type Result struct {
 	Inventory Inventory
 	Tree      SourceTree
 	Notes     []string
+	Unread    []string
 }
 
 // BaseLister is the default Lister.
@@ -173,6 +176,7 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 	}
 	entries = append(entries, tagEntries...)
 	result.Notes = append(result.Notes, notes...)
+	result.Unread = unreadSources(blueprint.Sources, roots)
 
 	mirrors, err := config.NewMirrors(l.runtime.ConfigHandler.GetHeader().Registries)
 	if err != nil {
@@ -195,6 +199,18 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// unreadSources returns the name of each source that has no root. The local template source is the project itself.
+func unreadSources(sources []blueprintv1alpha1.Source, roots []sourceRoot) []string {
+	var names []string
+	for _, source := range sources {
+		isRead := func(root sourceRoot) bool { return root.name == source.Name }
+		if !blueprintv1alpha1.IsLocalTemplateSource(source) && !slices.ContainsFunc(roots[1:], isRead) {
+			names = append(names, source.Name)
+		}
+	}
+	return names
+}
 
 // blueprintEntries returns one blueprint entry for each oci:// source of blueprint.
 func blueprintEntries(blueprint *blueprintv1alpha1.Blueprint) []Entry {
@@ -265,8 +281,8 @@ func parseImageReference(ref string) imageReference {
 	return out
 }
 
-// isExactVersion reports whether version names one chart version and not a semver range.
-func isExactVersion(version string) bool {
+// IsExactVersion reports whether version names one chart version and not a semver range.
+func IsExactVersion(version string) bool {
 	if version == "" || strings.ContainsAny(version, "<>=~^*|, ") {
 		return false
 	}

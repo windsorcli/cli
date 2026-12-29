@@ -1,8 +1,11 @@
 package inventory_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -227,6 +230,41 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		}
 	})
 
+	t.Run("HashesTheStoredBytesOfACompressedResponse", func(t *testing.T) {
+		// Given a server that labels a gzip archive as a compressed response when the client accepts gzip
+		var archive bytes.Buffer
+		zip := gzip.NewWriter(&archive)
+		if _, err := zip.Write([]byte("chart")); err != nil {
+			t.Fatal(err)
+		}
+		if err := zip.Close(); err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/index.yaml" {
+				_, _ = w.Write([]byte("entries:\n  app:\n  - version: 1.0.0\n    urls: [app.tgz]\n"))
+				return
+			}
+			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+			}
+			_, _ = w.Write(archive.Bytes())
+		}))
+		t.Cleanup(server.Close)
+		sum := sha256.Sum256(archive.Bytes())
+
+		// When the digest of the chart is read
+		got, err := inventory.NewRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: server.URL, Name: "app", Version: "1.0.0"})
+
+		// Then it is the sha256 of the gzip archive
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if want := "sha256:" + hex.EncodeToString(sum[:]); got != want {
+			t.Errorf("expected %s, got %s", want, got)
+		}
+	})
+
 	t.Run("ReturnsErrorWhenTheChartVersionIsNotInTheIndex", func(t *testing.T) {
 		// Given a Helm repository whose index has no app 2.0.0
 		repo, _ := startChartRepo(t, map[string]string{"/index.yaml": "entries:\n  app:\n  - version: 1.0.0\n    digest: abc\n"})
@@ -263,6 +301,104 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		// Then it returns an error
 		if err == nil {
 			t.Error("expected an error")
+		}
+	})
+}
+
+func TestRegistryDigests_ChartArchive(t *testing.T) {
+	const index = `apiVersion: v1
+entries:
+  relative:
+    - {version: 1.0.0, digest: abc123, urls: [charts/relative-1.0.0.tgz]}
+  absolute:
+    - {version: 1.0.0, urls: ["https://files.example.com/absolute-1.0.0.tgz"]}
+  empty:
+    - {version: 1.0.0}
+`
+	repo, _ := startChartRepo(t, map[string]string{"/index.yaml": index})
+	chart := func(name string) inventory.Entry {
+		return inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP,
+			Reference: repo, Name: name, Version: "1.0.0"}
+	}
+
+	t.Run("ResolvesARelativeURLAndReturnsTheDigest", func(t *testing.T) {
+		// Given a chart whose index entry has a relative URL and a digest
+		// When reading its archive
+		url, digest, err := inventory.NewRegistryDigests().ChartArchive(chart("relative"))
+
+		// Then the URL is absolute and the digest names its algorithm
+		if err != nil || url != repo+"/charts/relative-1.0.0.tgz" || digest != "sha256:abc123" {
+			t.Errorf("Expected the archive in %s, got %q %q %v", repo, url, digest, err)
+		}
+	})
+
+	t.Run("ReturnsNoDigestWhenTheIndexHasNone", func(t *testing.T) {
+		// Given a chart whose index entry has an absolute URL and no digest
+		// When reading its archive
+		url, digest, err := inventory.NewRegistryDigests().ChartArchive(chart("absolute"))
+
+		// Then the URL stays and the digest is empty
+		if err != nil || url != "https://files.example.com/absolute-1.0.0.tgz" || digest != "" {
+			t.Errorf("Expected the absolute URL, got %q %q %v", url, digest, err)
+		}
+	})
+
+	t.Run("FailsWhenTheIndexHasNoArchive", func(t *testing.T) {
+		// Given a chart with no URL and a chart that the index does not have
+		for _, name := range []string{"empty", "missing"} {
+			// When reading its archive
+			_, _, err := inventory.NewRegistryDigests().ChartArchive(chart(name))
+
+			// Then the error names the chart
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("Expected an error that names %s, got %v", name, err)
+			}
+		}
+	})
+}
+
+func TestResolveDigests(t *testing.T) {
+	t.Run("AddsOnlyMissingDigests", func(t *testing.T) {
+		// Given a tree with two uses of one image, a pinned image and a blueprint
+		image := inventory.Entry{Kind: inventory.KindImage, Transport: inventory.TransportOCI,
+			Reference: "registry.example.com/app", Version: "1.0.0"}
+		pinned := image
+		pinned.Reference, pinned.Digest = "registry.example.com/pinned", "sha256:pinned"
+		blueprint := inventory.Entry{Kind: inventory.KindBlueprint, Transport: inventory.TransportOCI,
+			Reference: "registry.example.com/core", Version: "v1.0.0"}
+		tree := inventory.SourceTree{Artifacts: []inventory.Entry{image, pinned, blueprint},
+			Sources: []inventory.SourceTree{{Name: "core", Artifacts: []inventory.Entry{image}}}}
+		lookup := &fakeDigests{digests: map[string]string{"registry.example.com/app:1.0.0": "sha256:app"}}
+
+		// When resolving the digests
+		got, err := inventory.ResolveDigests(tree, lookup)
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the lookup runs once, both uses get the digest, and the input keeps its value
+		if calls := lookup.sortedCalls(); len(calls) != 1 {
+			t.Errorf("Expected one lookup, got %v", calls)
+		}
+		if got.Artifacts[0].Digest != "sha256:app" || got.Sources[0].Artifacts[0].Digest != "sha256:app" {
+			t.Errorf("Expected the digest on both uses, got %+v", got)
+		}
+		if got.Artifacts[1].Digest != "sha256:pinned" || got.Artifacts[2].Digest != "" || tree.Artifacts[0].Digest != "" {
+			t.Errorf("Expected the other entries unchanged, got %+v", got.Artifacts)
+		}
+	})
+
+	t.Run("NamesTheArtifactThatFails", func(t *testing.T) {
+		// Given a lookup that fails
+		tree := inventory.SourceTree{Artifacts: []inventory.Entry{{Kind: inventory.KindImage,
+			Transport: inventory.TransportOCI, Reference: "registry.example.com/app", Version: "1.0.0"}}}
+
+		// When resolving the digests
+		_, err := inventory.ResolveDigests(tree, &fakeDigests{err: errors.New("offline")})
+
+		// Then the error names the artifact
+		if err == nil || !strings.Contains(err.Error(), "registry.example.com/app") {
+			t.Errorf("Expected an error that names the artifact, got %v", err)
 		}
 	})
 }

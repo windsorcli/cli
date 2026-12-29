@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -54,6 +56,18 @@ func SensitiveValues(values map[string]any, sensitivePaths []string) []string {
 	return out
 }
 
+// PlainSensitivePaths returns the sorted paths of the sensitive scalars that values holds in plain text.
+// A nil value, an empty string, and a string that is one ${} expression are not plain text.
+// A string with other text next to an expression is plain text, because that text can be a secret.
+// Each path names the scalar itself, so a "*" segment gives the real key.
+func PlainSensitivePaths(values map[string]any, sensitivePaths []string) []string {
+	found := make(map[string]struct{})
+	for _, path := range sensitivePaths {
+		collectPlainPaths(values, parsePath(path), "", found)
+	}
+	return slices.Sorted(maps.Keys(found))
+}
+
 // =============================================================================
 // Private Functions
 // =============================================================================
@@ -78,6 +92,67 @@ func collectValuesAtPath(node any, segments []string, out *[]string) {
 	if child, exists := current[segments[0]]; exists {
 		collectValuesAtPath(child, segments[1:], out)
 	}
+}
+
+// collectPlainPaths adds to found the path of each plain-text scalar under the node that segments address.
+// prefix is the path of node.
+func collectPlainPaths(node any, segments []string, prefix string, found map[string]struct{}) {
+	switch v := node.(type) {
+	case nil:
+	case map[string]any:
+		for key, child := range v {
+			path := strings.TrimPrefix(prefix+"."+key, ".")
+			if len(segments) == 0 {
+				collectPlainPaths(child, nil, path, found)
+			} else if segments[0] == "*" || segments[0] == key {
+				collectPlainPaths(child, segments[1:], path, found)
+			}
+		}
+	case []any:
+		for i, child := range v {
+			path := fmt.Sprintf("%s[%d]", prefix, i)
+			if len(segments) == 0 {
+				collectPlainPaths(child, nil, path, found)
+			} else if segments[0] == "*" {
+				collectPlainPaths(child, segments[1:], path, found)
+			}
+		}
+	default:
+		text, isString := v.(string)
+		if len(segments) == 0 && (!isString || text != "" && !isExpression(text)) {
+			found[prefix] = struct{}{}
+		}
+	}
+}
+
+// isExpression reports whether text is one ${} expression with no other text around it.
+// A brace inside a quoted string of the expression does not end the expression.
+func isExpression(text string) bool {
+	body, found := strings.CutPrefix(strings.TrimSpace(text), "${")
+	if !found {
+		return false
+	}
+	depth, quote, escaped := 1, rune(0), false
+	for i, char := range body {
+		switch {
+		case escaped:
+			escaped = false
+		case quote != 0:
+			escaped = char == '\\' && quote != '`'
+			if char == quote {
+				quote = 0
+			}
+		case char == '"' || char == '\'' || char == '`':
+			quote = char
+		case char == '{':
+			depth++
+		case char == '}':
+			if depth--; depth == 0 {
+				return i == len(body)-1
+			}
+		}
+	}
+	return false
 }
 
 // collectScalars appends every non-nil scalar in node to out, and walks into maps and lists.

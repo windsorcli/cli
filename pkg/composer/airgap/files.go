@@ -1,0 +1,135 @@
+package airgap
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/goccy/go-yaml"
+
+	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/runtime/config"
+)
+
+// The files code adds the boot files and the context files to a bundle.
+// It provides the hash check of each boot file, and it refuses a context whose values have a secret in plain text.
+
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// addBootFile downloads the file of entry to boot/ under name and checks it against the digest of the entry.
+func addBootFile(
+	ctx context.Context, files *store, remote *remoteSource, entry inventory.Entry, name string,
+) (Artifact, error) {
+	file, err := files.add(ctx, source{path: "boot/" + name, digest: entry.Digest, mode: 0o644,
+		open: func(ctx context.Context) (io.ReadCloser, error) { return remote.file(ctx, entry.Reference) }})
+	return Artifact{Digest: file.Digest, Path: file.Path}, err
+}
+
+// addContextFiles copies the blueprint and the values of the context to context/. A context may have neither file.
+func (b *Builder) addContextFiles(ctx context.Context, files *store) error {
+	root, err := b.runtime.ConfigHandler.GetConfigRoot()
+	if err != nil {
+		return werror.Wrap(err, "failed to find the context")
+	}
+	names, err := b.contextFiles()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if _, err := files.addLocal(ctx, "context/"+name, filepath.Join(root, name), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// contextFiles returns the names of the files that a bundle copies from the context.
+func (b *Builder) contextFiles() ([]string, error) {
+	root, err := b.runtime.ConfigHandler.GetConfigRoot()
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to find the context")
+	}
+	var names []string
+	for _, name := range []string{"blueprint.yaml", "values.yaml"} {
+		_, err := os.Stat(filepath.Join(root, name))
+		if err == nil {
+			names = append(names, name)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, werror.Wrap(err, "failed to read %s", name)
+		}
+	}
+	return names, nil
+}
+
+// checkSecrets fails when a value that the schema marks as sensitive is in plain text in values.yaml.
+func (b *Builder) checkSecrets() error {
+	root, err := b.runtime.ConfigHandler.GetConfigRoot()
+	if err != nil {
+		return werror.Wrap(err, "failed to find the context")
+	}
+	data, err := os.ReadFile(filepath.Join(root, "values.yaml")) // #nosec G304 -- a file of the context
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return werror.Wrap(err, "failed to read values.yaml")
+	}
+	var values map[string]any
+	if err := yaml.Unmarshal(data, &values); err != nil {
+		return werror.Errorf("failed to parse values.yaml of the context %s", b.runtime.ConfigHandler.GetContext())
+	}
+	plain := config.PlainSensitivePaths(values, b.runtime.ConfigHandler.GetSensitivePaths())
+	if len(plain) > 0 {
+		return werror.New("values.yaml has a secret in plain text at "+strings.Join(plain, ", "),
+			"Replace the value with a secret() expression. A bundle must not have a secret.", nil)
+	}
+	return nil
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// unsafeNameCharacters matches each character that a file name in boot/ cannot have.
+var unsafeNameCharacters = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
+// bootNames returns the name in boot/ for each file of entries, and an empty name for each other entry.
+// It puts the start of the digest before a name that a file with other content has. It ignores the case of names.
+func bootNames(entries []inventory.Entry) []string {
+	names, taken := make([]string, len(entries)), make(map[string]string)
+	for i, entry := range entries {
+		if entry.Kind != inventory.KindFile {
+			continue
+		}
+		name := bootName(entry.Reference)
+		if owner, ok := taken[strings.ToLower(name)]; ok && owner != entry.Digest {
+			name = strings.TrimPrefix(entry.Digest, "sha256:")[:12] + "-" + name
+		}
+		taken[strings.ToLower(name)] = entry.Digest
+		names[i] = name
+	}
+	return names
+}
+
+// bootName returns the last segment of the path of address as a file name that every file system accepts.
+func bootName(address string) string {
+	segment := address
+	if parsed, err := url.Parse(address); err == nil {
+		segment = parsed.Path
+	}
+	base := strings.TrimLeft(unsafeNameCharacters.ReplaceAllString(path.Base(segment), "_"), ".")
+	if base == "" || base == "_" {
+		return "file"
+	}
+	return base
+}

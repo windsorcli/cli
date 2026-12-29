@@ -306,7 +306,7 @@ func extractDefaults(schema map[string]any) map[string]any {
 // collectSensitivePaths appends the dotted path of each property with a truthy sensitive keyword.
 // It recurses over properties as extractDefaults does. Map regions in additionalProperties
 // and patternProperties use the segment "*", because their keys are dynamic. Each pattern
-// subschema of patternProperties uses the same "*" segment.
+// subschema of patternProperties uses the same "*" segment, and so do the items of a list.
 // It follows allOf, anyOf, and oneOf at the same prefix. It does not resolve $ref.
 // The caller removes duplicate paths.
 func collectSensitivePaths(schema map[string]any, prefix string, out *[]string) {
@@ -331,13 +331,13 @@ func collectSensitivePaths(schema map[string]any, prefix string, out *[]string) 
 		}
 	}
 
-	for _, mapKeyword := range []string{"additionalProperties", "patternProperties"} {
+	for _, mapKeyword := range []string{"additionalProperties", "items", "patternProperties"} {
 		region, ok := schema[mapKeyword].(map[string]any)
 		if !ok {
 			continue
 		}
 		path := joinPath("*")
-		if mapKeyword == "additionalProperties" {
+		if mapKeyword != "patternProperties" {
 			if region["sensitive"] == true {
 				*out = append(*out, path)
 			}

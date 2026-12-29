@@ -48,7 +48,7 @@ func destinationFor(e Entry, chartsTo string, mirrors config.Mirrors) string {
 	switch e.Kind {
 	case KindChart:
 		registry := normalizeRegistry(chartsTo)
-		if registry == "" || e.Transport == TransportGit || !isExactVersion(e.Version) {
+		if registry == "" || e.Transport == TransportGit || !IsExactVersion(e.Version) {
 			return ""
 		}
 		return registry + "/" + e.Name + ":" + e.Version
