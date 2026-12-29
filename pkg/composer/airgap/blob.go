@@ -34,12 +34,13 @@ type rawManifest struct {
 	mediaType types.MediaType
 }
 
-// checkedReader fails at the end of the file when the content does not have the digest.
+// checkedReader fails when the content does not have the digest. It holds back the last bytes of such content.
 type checkedReader struct {
 	file   *os.File
 	path   string
 	digest string
 	hash   hash.Hash
+	left   int64
 }
 
 // =============================================================================
@@ -68,7 +69,7 @@ func (b *blobFile) Compressed() (io.ReadCloser, error) {
 		return nil, damagedError(blobPath(b.descriptor.Digest.String()), err)
 	}
 	return &checkedReader{file: file, path: blobPath(b.descriptor.Digest.String()),
-		digest: b.descriptor.Digest.Hex, hash: sha256.New()}, nil
+		digest: b.descriptor.Digest.Hex, hash: sha256.New(), left: b.descriptor.Size}, nil
 }
 
 // Uncompressed opens the blob as the bundle has it.
@@ -86,12 +87,14 @@ func (m *rawManifest) RawManifest() ([]byte, error) { return m.data, nil }
 // MediaType returns the media type of the manifest.
 func (m *rawManifest) MediaType() (types.MediaType, error) { return m.mediaType, nil }
 
-// Read reads the file and checks the digest at the end.
+// Read reads the file and checks the digest as soon as it has all the bytes. The client does not read past
+// the size in the manifest, so Read returns no last bytes with a wrong digest and the upload cannot finish.
 func (r *checkedReader) Read(p []byte) (int, error) {
 	n, err := r.file.Read(p)
 	r.hash.Write(p[:n])
-	if err == io.EOF && hex.EncodeToString(r.hash.Sum(nil)) != r.digest {
-		return n, damagedError(r.path, nil)
+	r.left -= int64(n)
+	if (r.left <= 0 || err == io.EOF) && hex.EncodeToString(r.hash.Sum(nil)) != r.digest {
+		return 0, damagedError(r.path, nil)
 	}
 	return n, err
 }
