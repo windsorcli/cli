@@ -2,6 +2,7 @@ package planrecord_test
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
+	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
 // =============================================================================
@@ -23,15 +25,20 @@ var allHeader = planrecord.Header{
 	FormatVersion: planrecord.FormatVersion, Context: "local", Scope: planrecord.Scope{Kind: planrecord.ScopeAll},
 }
 
-// scrubSecret replaces the registered secret, as the shell does.
-func scrubSecret(text string) string {
-	return strings.ReplaceAll(text, registeredSecret, "********")
+// newSecretFinder returns a shell that knows the registered secret and some sensitive values.
+func newSecretFinder(sensitive ...string) *shell.DefaultShell {
+	finder := shell.NewDefaultShell()
+	finder.RegisterSecret(registeredSecret)
+	for _, value := range sensitive {
+		finder.RegisterSensitiveValue(value)
+	}
+	return finder
 }
 
 // newRecorder returns a recorder that knows the registered secret.
 func newRecorder(t *testing.T) *planrecord.Recorder {
 	t.Helper()
-	recorder, err := planrecord.NewRecorder(scrubSecret)
+	recorder, err := planrecord.NewRecorder(newSecretFinder())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -41,7 +48,7 @@ func newRecorder(t *testing.T) *planrecord.Recorder {
 // newRecorderLike returns a recorder that uses the salt of a record.
 func newRecorderLike(t *testing.T, saved *planrecord.Record) *planrecord.Recorder {
 	t.Helper()
-	recorder, err := planrecord.NewRecorderFor(saved, scrubSecret)
+	recorder, err := planrecord.NewRecorderFor(saved, newSecretFinder())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -149,7 +156,7 @@ func TestNewRecorderFor(t *testing.T) {
 			saved := &planrecord.Record{Salt: salt}
 
 			// When a recorder uses it
-			_, err := planrecord.NewRecorderFor(saved, scrubSecret)
+			_, err := planrecord.NewRecorderFor(saved, newSecretFinder())
 
 			// Then the constructor returns an error
 			if err == nil {
@@ -284,6 +291,30 @@ func TestRecorder_SensitiveValues(t *testing.T) {
 			[2]string{encoded, base64.StdEncoding.EncodeToString([]byte(registeredSecret + "x"))},
 			[]string{"data"},
 		},
+		{
+			"RegisteredSecretInBase64InsideText",
+			func(value string) []byte {
+				return planDocument(resourceChange("t.a", "create", `{"doc":"auth: `+value+` end"}`, ""), "")
+			},
+			[2]string{encoded, base64.StdEncoding.EncodeToString([]byte("user:" + registeredSecret))},
+			[]string{"doc"},
+		},
+		{
+			"RegisteredSecretInHexadecimal",
+			func(value string) []byte {
+				return planDocument(resourceChange("t.a", "create", `{"doc":"key=`+value+`"}`, ""), "")
+			},
+			[2]string{hex.EncodeToString([]byte(registeredSecret)), hex.EncodeToString([]byte("x" + registeredSecret))},
+			[]string{"doc"},
+		},
+		{
+			"RegisteredSecretInAMapKey",
+			func(value string) []byte {
+				return planDocument(resourceChange("t.a", "create", `{"keys":{"`+value+`":{"v":"`+value+`"}}}`, ""), "")
+			},
+			[2]string{encoded, base64.StdEncoding.EncodeToString([]byte(registeredSecret + "x"))},
+			[]string{"keys.(sensitive).v"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -305,6 +336,70 @@ func TestRecorder_SensitiveValues(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("LeavesOutTheValueOfASensitiveOutput", func(t *testing.T) {
+		// Given a plan that reads the value of a sensitive output in a plain attribute
+		const output = "upstream-token"
+		recorder, err := planrecord.NewRecorder(newSecretFinder(output))
+		if err != nil {
+			t.Fatal(err)
+		}
+		addPlan(t, recorder, "app", planDocument(resourceChange("t.a", "create", `{"token":"`+output+`"}`, ""), ""))
+
+		// When the recorder builds the record
+		record := build(t, recorder, terraformBlueprint("app"))
+
+		// Then the record names the attribute only
+		if got := record.Terraform[0].Changes[0].Sensitive; !slices.Equal(got, []string{"token"}) {
+			t.Errorf("expected the sensitive name token, got %q", got)
+		}
+	})
+
+	t.Run("KeepsEachAddressUniqueWithoutItsSecret", func(t *testing.T) {
+		// Given two instances whose keys hold an encoded secret, and one other instance
+		other := base64.StdEncoding.EncodeToString([]byte("user:" + registeredSecret))
+		document := planDocument(strings.Join([]string{
+			resourceChange(`t.a[\"`+encoded+`\"]`, "create", `{}`, ""),
+			resourceChange(`t.a[\"`+other+`\"]`, "create", `{}`, ""),
+			resourceChange(`t.a[\"plain\"]`, "create", `{}`, ""),
+		}, ","), "")
+
+		// When the recorder builds the record
+		record := recordChanges(t, nil, document)
+
+		// Then each address is unique and has no encoded secret
+		var got []string
+		for _, change := range record.Terraform[0].Changes {
+			got = append(got, change.Address)
+		}
+		if want := []string{`t.a["plain"]`, "t.a[(sensitive)]", "t.a[(sensitive)] (2)"}; !slices.Equal(got, want) {
+			t.Errorf("expected the addresses %q, got %q", want, got)
+		}
+	})
+
+	t.Run("ComparesTheReplaceCausesWithoutTheirSecrets", func(t *testing.T) {
+		// Given a replacement of a resource with a sensitive map and a plain attribute
+		document := func(path string) []byte {
+			return planDocument(resourceChange("t.a", "create", `{"env":{"k":"v"},"zone":"z","size":1}`,
+				`,"after_sensitive":{"env":true},"replace_paths":[[`+path+`]]`), "")
+		}
+		digest := func(saved *planrecord.Record, path string) string {
+			return recordChanges(t, saved, document(path)).Terraform[0].Changes[0].Digest
+		}
+		saved := recordChanges(t, nil, document(`"env","k"`))
+
+		// When a sensitive key and when a plain attribute causes the replacement
+		first, otherKey := saved.Terraform[0].Changes[0].Digest, digest(saved, `"env","other"`)
+		zone, size := digest(saved, `"zone"`), digest(saved, `"size"`)
+
+		// Then only the plain attributes change the digest
+		if first != otherKey {
+			t.Error("expected a digest that does not depend on the sensitive key")
+		}
+		if zone == first || zone == size {
+			t.Error("expected another digest for another plain attribute")
+		}
+	})
 
 	t.Run("OtherValuesChangeTheDigest", func(t *testing.T) {
 		// Given a plan with a sensitive and a plain attribute
@@ -354,7 +449,7 @@ func TestRecorder_Build(t *testing.T) {
 			}
 		}
 		if unknown := record.Terraform[3]; !slices.Equal(unknown.Unresolved, []string{"network.zone"}) ||
-			len(unknown.Changes) != 0 || !recorder.IsUnknown("dns") || recorder.IsUnknown("free") {
+			len(unknown.Changes) != 0 {
 			t.Errorf("expected an unknown component with no changes, got %+v", unknown)
 		}
 	})
@@ -372,6 +467,44 @@ func TestRecorder_Build(t *testing.T) {
 		// Then the component is provisional
 		if got := record.Terraform[1].Result; got != planrecord.ResultProvisional {
 			t.Errorf("expected provisional, got %s", got)
+		}
+	})
+
+	t.Run("MakesAComponentUnknownOnlyWhenItsPlanFails", func(t *testing.T) {
+		// Given two components that miss an output, and only one of them has a plan
+		recorder := newRecorder(t)
+		recorder.AddReferences("network", nil, []string{"base.id"})
+		recorder.AddFailure("network", errors.New("no value for a required variable"))
+		recorder.AddReferences("app", nil, []string{"base.id"})
+		addPlan(t, recorder, "app", created)
+
+		// When the recorder builds the record
+		record := build(t, recorder, terraformBlueprint("network", "app"))
+
+		// Then only the component with no plan is unknown
+		network, app := record.Terraform[0], record.Terraform[1]
+		if network.Result != planrecord.ResultUnknown || !slices.Equal(network.Unresolved, []string{"base.id"}) {
+			t.Errorf("expected an unknown component, got %+v", network)
+		}
+		if app.Result != planrecord.ResultFinal || len(app.Changes) != 1 || len(app.Unresolved) != 0 {
+			t.Errorf("expected a final component with its change, got %+v", app)
+		}
+	})
+
+	t.Run("RejectsAnUnreadablePlanAlsoWhenAnOutputIsMissing", func(t *testing.T) {
+		// Given a component that misses an output and has a plan that Windsor cannot read
+		recorder := newRecorder(t)
+		broken := errors.New("show failed")
+		recorder.AddReferences("app", nil, []string{"base.id"})
+		recorder.AddUnreadablePlan("app", broken)
+
+		// When the recorder builds the record
+		_, err := recorder.Build(allHeader, terraformBlueprint("app"))
+
+		// Then the error holds the cause
+		var incomplete *planrecord.IncompleteError
+		if !errors.As(err, &incomplete) || !errors.Is(err, broken) {
+			t.Errorf("expected an incomplete record with its cause, got %v", err)
 		}
 	})
 
@@ -440,6 +573,40 @@ func TestRecorder_Build(t *testing.T) {
 			t.Errorf("expected %+v, got %+v", want, record.Sources)
 		}
 	})
+
+	for name, tt := range map[string]struct {
+		address string
+		want    string
+	}{
+		"KeepsAForcedGetter":          {"git::https://user:pass@example.com/r.git//m?ref=v1", "git::https://example.com/r.git//m?ref=v1"},
+		"KeepsOnlyTheRefOfAQuery":     {"https://example.com/r.zip?token=abc&ref=v1&sig=x", "https://example.com/r.zip?ref=v1"},
+		"RemovesAFragment":            {"https://example.com/r.git#pass", "https://example.com/r.git"},
+		"RemovesTheUserOfAnSCPURL":    {"user:pass@example.com:org/r.git?ref=v1&token=abc", "example.com:org/r.git?ref=v1"},
+		"KeepsTheDigestOfAPlainURL":   {"user:pass@example.com/r@sha256:aaa", "example.com/r@sha256:aaa"},
+		"LabelsAnUnreadableURL":       {"https://user:pa%ss@example.com/r.git", "(sensitive)"},
+		"LabelsAnUnreadableGetterURL": {"git::https://user:pa%ss@example.com/r.git", "git::(sensitive)"},
+		"KeepsALocalPath":             {"./modules/app@v1", "./modules/app@v1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a source and a component with the same address
+			bp := terraformBlueprint("app")
+			bp.TerraformComponents[0].Source = tt.address
+			bp.Sources = []blueprintv1alpha1.Source{{Name: "source", Url: tt.address}}
+			recorder := newRecorder(t)
+			addPlan(t, recorder, "app", created)
+
+			// When the recorder builds the record
+			record := build(t, recorder, bp)
+
+			// Then the record has the address without its credentials
+			if got := record.Sources[0].Reference; got != tt.want {
+				t.Errorf("expected the reference %q, got %q", tt.want, got)
+			}
+			if got := record.Terraform[0].Source; got != tt.want {
+				t.Errorf("expected the component source %q, got %q", tt.want, got)
+			}
+		})
+	}
 
 	t.Run("DigestsKustomizationSpecsWithoutRegisteredSecrets", func(t *testing.T) {
 		// Given a kustomization and shared substitutions that hold a registered secret

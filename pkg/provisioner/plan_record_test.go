@@ -15,6 +15,7 @@ import (
 	"github.com/windsorcli/cli/pkg/provisioner"
 	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
+	terraformruntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -29,6 +30,7 @@ type planRecordHarness struct {
 	blueprint *blueprintv1alpha1.Blueprint
 	value     string
 	planErr   error
+	missing   []string
 	summaries int
 	now       time.Time
 }
@@ -69,7 +71,7 @@ func setupPlanRecord(t *testing.T) *planRecordHarness {
 
 // plan gives the recorder the plan of one component, or its failure.
 func (h *planRecordHarness) plan(componentID string) {
-	h.recorder.AddReferences(componentID, nil, nil)
+	h.recorder.AddReferences(componentID, nil, h.missing)
 	if h.planErr != nil {
 		h.recorder.AddFailure(componentID, h.planErr)
 		return
@@ -94,6 +96,11 @@ func (h *planRecordHarness) save(t *testing.T, scope planrecord.Scope) {
 	if err != nil {
 		t.Fatalf("expected no error from RecordPlan, got %v", err)
 	}
+}
+
+// provider returns the mock Terraform provider of the runtime.
+func (h *planRecordHarness) provider() *terraformruntime.MockTerraformProvider {
+	return h.mocks.Runtime.TerraformProvider.(*terraformruntime.MockTerraformProvider)
 }
 
 // path returns the path of the plan record.
@@ -181,6 +188,49 @@ func TestProvisioner_RecordPlan(t *testing.T) {
 		}
 		if h.exists() {
 			t.Error("expected no record")
+		}
+	})
+
+	t.Run("HidesASecretInTheWarning", func(t *testing.T) {
+		// Given a component whose plan fails with a secret in the error
+		h := setupPlanRecord(t)
+		h.planErr = errors.New("token s3cret is not valid")
+		h.mocks.Shell.ScrubSecretsFunc = func(text string) string {
+			return strings.ReplaceAll(text, "s3cret", "********")
+		}
+
+		// When the plan is recorded
+		_, warn := captureMessages(t, func(ctx context.Context) {
+			_ = h.prov.RecordPlan(ctx, h.blueprint, terraform, func() error {
+				h.plan("network")
+				h.plan("cluster")
+				return nil
+			})
+		})
+
+		// Then the warning gives the reason without the secret
+		if strings.Contains(warn, "s3cret") || !strings.Contains(warn, "is not valid") {
+			t.Errorf("unexpected warning: %q", warn)
+		}
+	})
+
+	t.Run("RegistersTheScopedSecretsBeforeItSaves", func(t *testing.T) {
+		// Given a Terraform provider that cannot read the secrets
+		h := setupPlanRecord(t)
+		h.provider().RegisterScopedSecretsFunc = func() error { return errors.New("no secret store") }
+
+		// When the plan is recorded
+		_, warn := captureMessages(t, func(ctx context.Context) {
+			_ = h.prov.RecordPlan(ctx, h.blueprint, terraform, func() error {
+				h.plan("network")
+				h.plan("cluster")
+				return nil
+			})
+		})
+
+		// Then a warning gives the reason and no record is saved
+		if !strings.Contains(warn, "no secret store") || h.exists() {
+			t.Errorf("expected a warning and no record, got %q and exists=%v", warn, h.exists())
 		}
 	})
 
@@ -274,6 +324,41 @@ func TestProvisioner_CheckPlanRecord(t *testing.T) {
 		}
 	})
 
+	t.Run("NamesAComponentThatNeedsAMissingOutput", func(t *testing.T) {
+		// Given components that Terraform cannot plan because an output does not exist
+		h := setupPlanRecord(t)
+		h.missing = []string{"vpc.id"}
+		h.planErr = errors.New("no value for a required variable")
+		h.save(t, terraform)
+
+		// When the apply run compares its plan
+		check, err := h.prov.CheckPlanRecord(context.Background(), h.blueprint, terraform, false)
+
+		// Then the check matches and names the components that it did not compare
+		if err != nil || check == nil {
+			t.Fatalf("expected a check, got %v and %v", check, err)
+		}
+		if check.Err() != nil || strings.Join(check.Unknown, ",") != "network,cluster" {
+			t.Errorf("unexpected check: %+v", check)
+		}
+	})
+
+	t.Run("DropsTheCachedOutputsAfterItPlans", func(t *testing.T) {
+		// Given a record and a Terraform provider that counts how often its outputs are cleared
+		h := setupPlanRecord(t)
+		h.save(t, terraform)
+		cleared, plansBefore := 0, -1
+		h.provider().ClearOutputsFunc = func() { cleared, plansBefore = cleared+1, h.summaries }
+
+		// When the apply run compares its plan
+		_, err := h.prov.CheckPlanRecord(context.Background(), h.blueprint, terraform, false)
+
+		// Then the outputs are cleared one time, after the plan
+		if err != nil || cleared != 1 || plansBefore != 1 {
+			t.Errorf("expected one clear after one plan, got %d after %d plans and %v", cleared, plansBefore, err)
+		}
+	})
+
 	t.Run("ReturnsAnErrorWhenTheRecordIsDamaged", func(t *testing.T) {
 		// Given a record that is not JSON
 		h := setupPlanRecord(t)
@@ -348,6 +433,61 @@ func TestProvisioner_CheckPlanRecord(t *testing.T) {
 		// Then the record counts
 		if err != nil || check == nil {
 			t.Errorf("expected a check, got %v and %v", check, err)
+		}
+	})
+}
+
+func TestProvisioner_HasPlanRecord(t *testing.T) {
+	terraform := planrecord.Scope{Kind: planrecord.ScopeTerraform}
+	network := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: "network"}
+
+	tests := []struct {
+		name       string
+		saved      planrecord.Scope
+		run        planrecord.Scope
+		age        time.Duration
+		onTerminal bool
+		damaged    bool
+		want       bool
+	}{
+		{name: "TrueForARecordThatCoversTheRun", saved: terraform, run: network, onTerminal: true, want: true},
+		{name: "TrueForAnOldRecordWithNoTerminal", saved: terraform, run: terraform, age: 48 * time.Hour, want: true},
+		{name: "FalseForAnOldRecordOnATerminal", saved: terraform, run: terraform, age: 2 * time.Hour, onTerminal: true},
+		{name: "FalseForARecordOfASmallerScope", saved: network, run: terraform},
+		{name: "FalseForADamagedRecord", saved: terraform, run: terraform, damaged: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a saved record
+			h := setupPlanRecord(t)
+			h.save(t, tt.saved)
+			h.now = h.now.Add(tt.age)
+			if tt.damaged {
+				if err := os.WriteFile(h.path(), []byte("not json"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// When a run asks for a record
+			got := h.prov.HasPlanRecord(tt.run, tt.onTerminal)
+
+			// Then the answer agrees with the rules of the check
+			if got != tt.want {
+				t.Errorf("expected %v, got %v", tt.want, got)
+			}
+		})
+	}
+
+	t.Run("FalseWithNoRecord", func(t *testing.T) {
+		// Given no saved record
+		h := setupPlanRecord(t)
+
+		// When a run asks for a record
+		got := h.prov.HasPlanRecord(terraform, false)
+
+		// Then there is none
+		if got {
+			t.Error("expected no record")
 		}
 	})
 }
