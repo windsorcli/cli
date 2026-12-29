@@ -253,7 +253,8 @@ func (b *Blueprint) RemoveFluxSystem(removal FluxSystem) error {
 // UpsertFluxSystem merges sys into the FluxSystem with the same Name, or appends sys when none exists.
 // On a match, DependsOn is the union of both lists, and Secrets and ConfigMaps merge per data key.
 // Install and Resources deep-merge through MergeFluxInstall and MergeFluxVariants.
-// Enabled and Destroy take the value of sys when sys sets them.
+// Enabled and Destroy take the value of sys when sys sets them. The merge ignores an unevaluated
+// expression in sys, so that it cannot replace a boolean that a facet already evaluated.
 // The merge keeps the Source and Path of the existing entry.
 // StrategicMerge uses this to combine FluxSystems from different sources without losing either side.
 func (b *Blueprint) UpsertFluxSystem(sys FluxSystem) error {
@@ -269,10 +270,10 @@ func (b *Blueprint) UpsertFluxSystem(sys FluxSystem) error {
 			merged.Resources = MergeFluxVariants(existing.Resources, sys.Resources)
 			merged.Secrets = mergeSecretData(existing.Secrets, sys.Secrets)
 			merged.ConfigMaps = MergeConfigMapEntries(existing.ConfigMaps, sys.ConfigMaps)
-			if sys.Enabled != nil {
+			if sys.Enabled != nil && !sys.Enabled.IsExpr {
 				merged.Enabled = sys.Enabled
 			}
-			if sys.Destroy != nil {
+			if sys.Destroy != nil && !sys.Destroy.IsExpr {
 				merged.Destroy = sys.Destroy
 			}
 			b.FluxSystems[i] = merged

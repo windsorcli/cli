@@ -548,7 +548,7 @@ type FluxSystem struct {
 	// Source is the blueprint source that provides the tier bases.
 	Source string `yaml:"source,omitempty"`
 
-	// Enabled includes or excludes the whole system. False overrides the Enabled of each tier. Defaults to true.
+	// Enabled includes or excludes the whole system. False overrides the Enabled of each tier, but the provisioner does not yet skip a disabled tier. Defaults to true.
 	Enabled *BoolExpression `yaml:"enabled,omitempty"`
 
 	// Destroy governs whether the system's kustomizations are removed on teardown. Defaults to true.

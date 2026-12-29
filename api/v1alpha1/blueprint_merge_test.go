@@ -2513,6 +2513,7 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 		ptrBool := func(v bool) *bool { return &v }
 		off := v1alpha1.BoolExpression{Value: ptrBool(false)}
 		on := v1alpha1.BoolExpression{Value: ptrBool(true)}
+		unevaluated := v1alpha1.BoolExpression{Expr: "${feature.on}", IsExpr: true}
 		cases := []struct {
 			name    string
 			base    *v1alpha1.BoolExpression
@@ -2522,6 +2523,7 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 			{"OverlayTurnsOff", nil, &off, &off},
 			{"OverlayTurnsOn", &off, &on, &on},
 			{"UnsetOverlayKeepsBase", &off, nil, &off},
+			{"UnevaluatedOverlayKeepsBase", &off, &unevaluated, &off},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
