@@ -6,8 +6,8 @@
 package inventory
 
 import (
-	"slices"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 

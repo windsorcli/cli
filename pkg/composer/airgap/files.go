@@ -3,6 +3,7 @@ package airgap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/url"
@@ -20,7 +21,7 @@ import (
 )
 
 // The files code adds the boot files and the context files to a bundle.
-// It provides the hash check of each boot file, and it refuses a context whose values have a secret in plain text.
+// It provides the hash check of each boot file, and it refuses context files with a secret that it can find.
 
 // =============================================================================
 // Private Methods
@@ -30,7 +31,7 @@ import (
 func addBootFile(
 	ctx context.Context, files *store, remote *remoteSource, entry inventory.Entry, name string,
 ) (Artifact, error) {
-	file, err := files.add(ctx, source{path: "boot/" + name, digest: entry.Digest, mode: 0o644,
+	file, err := files.add(ctx, source{path: bootPath(name), digest: entry.Digest, mode: 0o644,
 		open: func(ctx context.Context) (io.ReadCloser, error) { return remote.file(ctx, entry.Reference) }})
 	return Artifact{Digest: file.Digest, Path: file.Path}, err
 }
@@ -71,11 +72,21 @@ func (b *Builder) contextFiles() ([]string, error) {
 	return names, nil
 }
 
-// checkSecrets fails when a value that the schema marks as sensitive is in plain text in values.yaml.
+// checkSecrets fails when values.yaml has a sensitive value in plain text, or when a context file has a URL with a
+// password. It cannot find another secret in blueprint.yaml, because no schema marks the inputs of a blueprint.
 func (b *Builder) checkSecrets() error {
 	root, err := b.runtime.ConfigHandler.GetConfigRoot()
 	if err != nil {
 		return werror.Wrap(err, "failed to find the context")
+	}
+	names, err := b.contextFiles()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := checkURLs(root, name); err != nil {
+			return err
+		}
 	}
 	data, err := os.ReadFile(filepath.Join(root, "values.yaml")) // #nosec G304 -- a file of the context
 	if errors.Is(err, fs.ErrNotExist) {
@@ -100,8 +111,36 @@ func (b *Builder) checkSecrets() error {
 // Helpers
 // =============================================================================
 
+// inlineExpression matches one ${} expression in a context file.
+var inlineExpression = regexp.MustCompile(`\$\{[^}]*\}`)
+
+// urlPassword matches a URL with a password, or an http URL with a user name, which can be a token.
+// It does not match a URL such as ssh://git@example.com, whose user name is not a secret.
+var urlPassword = regexp.MustCompile(`://[^/\s:@]*:[^/\s@]+@|(?i:https?)://[^/\s:@]+@`)
+
 // unsafeNameCharacters matches each character that a file name in boot/ cannot have.
 var unsafeNameCharacters = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
+// checkURLs fails when the file at name in root has a URL with a password in plain text, also in a comment.
+// The error gives the line and does not repeat the URL.
+func checkURLs(root, name string) error {
+	data, err := os.ReadFile(filepath.Join(root, name)) // #nosec G304 -- a file of the context
+	if err != nil {
+		return werror.Wrap(err, "failed to read %s", name)
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		if urlPassword.MatchString(inlineExpression.ReplaceAllString(line, "")) {
+			return werror.New(fmt.Sprintf("%s has a URL with a user name or a password on line %d", name, i+1),
+				"Remove the user name and the password from the URL. A bundle must not have a secret.", nil)
+		}
+	}
+	return nil
+}
+
+// bootPath returns the path in a bundle of the boot file with name.
+func bootPath(name string) string {
+	return "boot/" + name
+}
 
 // bootNames returns the name in boot/ for each file of entries, and an empty name for each other entry.
 // It puts the start of the digest before a name that a file with other content has. It ignores the case of names.

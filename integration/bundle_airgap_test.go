@@ -368,3 +368,28 @@ func TestBundleAirGap_StopsBeforeItWritesABundle(t *testing.T) {
 		})
 	}
 }
+
+func TestBundleAirGap_RefusesABlueprintURLWithAPassword(t *testing.T) {
+	t.Parallel()
+	dir, env, bin := prepareAirGapProject(t)
+	blueprint := filepath.Join(dir, "contexts", "local", "blueprint.yaml")
+	data, err := os.ReadFile(blueprint)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	comment := "\n# https://bob:invented-password@git.example.com/core.git\n"
+	writeProjectFile(t, dir, "contexts/local/blueprint.yaml", string(data)+comment)
+	out := filepath.Join(t.TempDir(), "site")
+
+	_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "--air-gap", "--bin", bin, "-o", out}, env)
+
+	if err == nil || !strings.Contains(string(stderr), "blueprint.yaml has a URL") {
+		t.Errorf("expected an error about blueprint.yaml, got %v\nstderr: %s", err, stderr)
+	}
+	if strings.Contains(string(stderr), "invented-password") {
+		t.Errorf("the error repeats the password: %s", stderr)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Errorf("the command wrote %s", out)
+	}
+}

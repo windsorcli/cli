@@ -696,38 +696,125 @@ func TestBuilder_Build(t *testing.T) {
 		}
 	})
 
-	t.Run("KeepsAnOlderBundleCompleteWhenABuildFails", func(t *testing.T) {
-		// Given a finished bundle, and a context whose image has a new version
+	t.Run("ReplacesABootFileWithNewContent", func(t *testing.T) {
+		// Given a finished bundle, and a boot file that has new content at the same URL
 		up, s := startUpstream(t), newSite(t)
-		old, _ := up.pushImage(t, "example/app", "1.0.0")
-		s.mustBuild(t, old)
+		s.mustBuild(t, up.addFile("/talos.ova", []byte("first image")))
 		before := s.bundleFiles(t)
-		current, _ := up.pushImage(t, "example/app", "2.0.0")
+		current := up.addFile("/talos.ova", []byte("second image"))
 
-		// When a build in the same directory fails
-		_, err := s.build(current)
+		// When building in the same directory
+		s.mustBuild(t, current)
 
-		// Then the directory has the files of the older bundle, unchanged
-		expectError(t, err, "do not belong")
-		if after := s.bundleFiles(t); !maps.Equal(before, after) {
-			t.Errorf("Expected %d unchanged files, got %d files", len(before), len(after))
+		// Then the bundle has the new content and no other new file
+		if got := string(s.read(t, "boot/talos.ova")); got != "second image" {
+			t.Errorf("Expected the new content, got %q", got)
+		}
+		if after := s.bundleFiles(t); len(after) != len(before) {
+			t.Errorf("Expected %d files, got %v", len(before), after)
 		}
 	})
 
-	t.Run("FailsWhenTheDirectoryHasALayerOfAnOlderBuild", func(t *testing.T) {
-		// Given a finished bundle, and a context whose image has a new version
+	t.Run("RefusesANewVersionBeforeADownload", func(t *testing.T) {
+		// Given a finished bundle, and a context whose image and boot file have new versions
 		up, s := startUpstream(t), newSite(t)
 		old, _ := up.pushImage(t, "example/app", "1.0.0")
-		s.mustBuild(t, old)
+		s.mustBuild(t, old, up.addFile("/talos.ova", []byte("first image")))
+		before := s.bundleFiles(t)
 		current, _ := up.pushImage(t, "example/app", "2.0.0")
+		boot := up.addFile("/talos.ova", []byte("second image"))
+		requests := up.requests["/talos.ova"]
 
 		// When building in the same directory
-		_, err := s.build(current)
+		_, err := s.build(current, boot)
 
-		// Then the error names a file that does not belong to the bundle, and bundle.json is the old one
-		expectError(t, err, "oci/blobs/sha256/")
-		if !strings.Contains(string(s.read(t, airgap.ManifestName)), "1.0.0") {
-			t.Error("Expected the old bundle.json")
+		// Then the error names the older image, and the build downloads and changes nothing
+		expectError(t, err, "example/app 1.0.0")
+		if up.requests["/talos.ova"] != requests {
+			t.Error("Expected no download")
+		}
+		if after := s.bundleFiles(t); !maps.Equal(before, after) {
+			t.Errorf("Expected the files %v, got %v", before, after)
+		}
+	})
+
+	t.Run("NamesAFileThatNoArtifactUses", func(t *testing.T) {
+		// Given a directory with a layer of an older build and no bundle.json
+		up, s := startUpstream(t), newSite(t)
+		stale := "oci/blobs/sha256/" + strings.Repeat("a", 64)
+		writeFile(t, filepath.Join(s.options.Output, filepath.FromSlash(stale)), "older layer")
+		before := s.bundleFiles(t)
+		entry, _ := up.pushImage(t, "example/app", "1.0.0")
+
+		// When building in that directory
+		_, err := s.build(entry)
+
+		// Then the error names the layer, and the directory has the same files as before
+		expectError(t, err, stale)
+		if after := s.bundleFiles(t); !maps.Equal(before, after) {
+			t.Errorf("Expected the files %v, got %v", before, after)
+		}
+	})
+}
+
+func TestBuilder_Build_Restore(t *testing.T) {
+	for name, fail := range map[string]func(up *upstream, s *site) []inventory.Entry{
+		"WhenAnotherBootFileFails": func(up *upstream, _ *site) []inventory.Entry {
+			missing := up.addFile("/other.ova", []byte("other image"))
+			delete(up.files, "/other.ova")
+			return []inventory.Entry{missing}
+		},
+		"WhenTheReleaseDoesNotExist": func(_ *upstream, s *site) []inventory.Entry {
+			s.builder.Version = "9.9.9"
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a finished bundle, a boot file with new content, and a later step that fails
+			up, s := startUpstream(t), newSite(t)
+			up.addRelease(t, "1.2.3")
+			s.options.Binaries, s.builder.Version, s.builder.ReleaseURL = "", "1.2.3", up.web+"/releases"
+			s.mustBuild(t, up.addFile("/talos.ova", []byte("first image")))
+			before := s.bundleFiles(t)
+			current := up.addFile("/talos.ova", []byte("second image"))
+			extra := fail(up, s)
+
+			// When building in the same directory
+			_, err := s.build(append(extra, current)...)
+
+			// Then the build fails and the older bundle has its own files
+			if err == nil {
+				t.Fatal("Expected an error")
+			}
+			if got := string(s.read(t, "boot/talos.ova")); got != "first image" {
+				t.Errorf("Expected the older content, got %q", got)
+			}
+			if after := s.bundleFiles(t); !maps.Equal(before, after) {
+				t.Errorf("Expected the files %v, got %v", before, after)
+			}
+		})
+	}
+
+	t.Run("DeletesTheOlderContentThatAStoppedBuildLeft", func(t *testing.T) {
+		// Given a bundle, and a build that stopped after it replaced one file and moved another one
+		up, s := startUpstream(t), newSite(t)
+		entries := []inventory.Entry{
+			up.addFile("/talos.ova", []byte("image")), up.addFile("/other.ova", []byte("other image")),
+		}
+		s.mustBuild(t, entries...)
+		before := s.bundleFiles(t)
+		boot := filepath.Join(s.options.Output, "boot")
+		writeFile(t, filepath.Join(boot, "talos.ova.old"), "older image")
+		if err := os.Rename(filepath.Join(boot, "other.ova"), filepath.Join(boot, "other.ova.old")); err != nil {
+			t.Fatal(err)
+		}
+
+		// When building again
+		s.mustBuild(t, entries...)
+
+		// Then the bundle has the same files as before the stopped build
+		if after := s.bundleFiles(t); len(after) != len(before) {
+			t.Errorf("Expected %d files, got %v", len(before), after)
 		}
 	})
 }
@@ -946,6 +1033,19 @@ func TestBuilder_Check(t *testing.T) {
 			},
 			want: []string{"dns.token"},
 		},
+		"RefusesABlueprintURLWithAPassword": {
+			change: func(t *testing.T, s *site) {
+				writeFile(t, filepath.Join(s.context, "blueprint.yaml"),
+					"sources:\n  - url: https://bob:invented-token@git.example.com/core.git\n")
+			},
+			want: []string{"blueprint.yaml", "2"},
+		},
+		"RefusesABlueprintURLWithATokenAsUserName": {
+			change: func(t *testing.T, s *site) {
+				writeFile(t, filepath.Join(s.context, "blueprint.yaml"), "url: https://invented-token@git.example.com/core\n")
+			},
+			want: []string{"blueprint.yaml"},
+		},
 		"RefusesInvalidValues": {
 			change: func(t *testing.T, s *site) {
 				writeFile(t, filepath.Join(s.context, "values.yaml"), "dns: [")
@@ -982,6 +1082,21 @@ func TestBuilder_Check(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("AcceptsAURLWithNoPassword", func(t *testing.T) {
+		// Given a blueprint with an SSH URL, and with a URL that reads its password from a secret
+		s := newSite(t)
+		writeFile(t, filepath.Join(s.context, "blueprint.yaml"), "a: ssh://git@git.example.com/core.git\n"+
+			"b: https://bob:${secret(\"git\")}@git.example.com/core.git\nc: https://git.example.com/a@b\n")
+
+		// When checking the options
+		err := s.builder.Check(s.options)
+
+		// Then there is no error
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+	})
 
 	t.Run("AcceptsAContextWithNoValues", func(t *testing.T) {
 		// Given a context with no values.yaml
