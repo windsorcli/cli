@@ -6,6 +6,7 @@
 package blueprint
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/expr-lang/expr/ast"
@@ -22,6 +23,32 @@ var booleanBinaryOperators = map[string]bool{
 	"==": true, "!=": true, "<": true, ">": true, "<=": true, ">=": true,
 	"and": true, "&&": true, "or": true, "||": true,
 	"in": true, "matches": true, "contains": true, "startsWith": true, "endsWith": true,
+}
+
+// =============================================================================
+// Types
+// =============================================================================
+
+// indexedRefVisitor collects the member paths of an expression that contain an index.
+type indexedRefVisitor struct {
+	refs *[]string
+	seen map[string]bool
+}
+
+// =============================================================================
+// Public Methods
+// =============================================================================
+
+// Visit adds the path of a member node that buildMemberPath cannot give because it has an index.
+func (v *indexedRefVisitor) Visit(node *ast.Node) {
+	member, ok := (*node).(*ast.MemberNode)
+	if !ok || buildMemberPath(member) != "" {
+		return
+	}
+	if path := buildIndexedPath(member); path != "" && !v.seen[path] {
+		v.seen[path] = true
+		*v.refs = append(*v.refs, path)
+	}
 }
 
 // =============================================================================
@@ -115,16 +142,43 @@ func findExprEnd(s string, start int) int {
 // buildMemberPath follows a chain of MemberNode -> IdentifierNode to produce a dotted path like
 // "cluster.endpoint". Returns "" if the chain contains computed property access or non-identifier root.
 func buildMemberPath(n *ast.MemberNode) string {
+	return joinMemberPath(n, func(property ast.Node) string {
+		if name, ok := property.(*ast.StringNode); ok {
+			return name.Value
+		}
+		return ""
+	})
+}
+
+// buildIndexedPath returns the dotted path of n as buildMemberPath does, and also accepts an index.
+// A fixed index gives its number, as in "users.0.password". A computed or negative index gives "*".
+// It returns "" if the root is not an identifier.
+func buildIndexedPath(n *ast.MemberNode) string {
+	return joinMemberPath(n, func(property ast.Node) string {
+		switch p := property.(type) {
+		case *ast.StringNode:
+			return p.Value
+		case *ast.IntegerNode:
+			return strconv.Itoa(p.Value)
+		default:
+			return "*"
+		}
+	})
+}
+
+// joinMemberPath follows a chain of MemberNode -> IdentifierNode and joins the segment of each property
+// with dots. It returns "" if a segment is empty or the root is not an identifier.
+func joinMemberPath(n *ast.MemberNode, segment func(property ast.Node) string) string {
 	var parts []string
 	var node ast.Node = n
 	for {
 		switch m := node.(type) {
 		case *ast.MemberNode:
-			prop, ok := m.Property.(*ast.StringNode)
-			if !ok {
+			part := segment(m.Property)
+			if part == "" {
 				return ""
 			}
-			parts = append([]string{prop.Value}, parts...)
+			parts = append([]string{part}, parts...)
 			node = m.Node
 		case *ast.ChainNode:
 			node = m.Node
@@ -188,8 +242,8 @@ func exprScopeRefs(s string) ([]string, bool) {
 
 // extractValueRefs returns the scope reference paths whose values can reach the result of the ${...}
 // expressions in s. It skips a reference that only feeds a boolean: the condition of a ternary, an
-// operand of a comparison or logical operator, or the operand of a not. Each expression that does not
-// parse is skipped. Paths are deduplicated in discovery order.
+// operand of a comparison or logical operator, or the operand of a not. A list index is a segment of
+// the path, as in buildIndexedPath. It skips an expression that does not parse, and a repeated path.
 func extractValueRefs(s string) []string {
 	var refs []string
 	seen := make(map[string]bool)
@@ -203,7 +257,7 @@ func extractValueRefs(s string) []string {
 
 // walkASTForValueRefs collects the reference paths of node whose values can reach its result. A
 // ternary gives only its branches, and a boolean operator gives nothing. Every other node gives all
-// of its references through walkASTForRefs.
+// of its references through walkASTForRefs, and its indexed paths through an indexedRefVisitor.
 func walkASTForValueRefs(node ast.Node, refs *[]string, seen map[string]bool) {
 	switch n := node.(type) {
 	case *ast.ConditionalNode:
@@ -222,6 +276,7 @@ func walkASTForValueRefs(node ast.Node, refs *[]string, seen map[string]bool) {
 		walkASTForValueRefs(n.Node, refs, seen)
 	default:
 		walkASTForRefs(node, refs, seen)
+		ast.Walk(&node, &indexedRefVisitor{refs: refs, seen: seen})
 	}
 }
 

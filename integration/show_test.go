@@ -99,6 +99,40 @@ func TestShowValues_HidesSensitiveListItems(t *testing.T) {
 	}
 }
 
+func TestShowBlueprint_RejectsIndexedSensitiveListItem(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ value, path string }{
+		"Property": {"${users[0].password}", "users.0.password"},
+		"Item":     {"${recovery_codes[0]}", "recovery_codes.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a facet that copies a sensitive list item to a substitution
+			dir, env := helpers.PrepareFixture(t, "show-values-sensitive")
+			env = append(env, "WINDSOR_CONTEXT=default")
+			facets := filepath.Join(dir, "contexts", "_template", "facets")
+			if err := os.MkdirAll(facets, 0o750); err != nil {
+				t.Fatalf("create facets directory: %v", err)
+			}
+			facet := "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: app\nkustomize:\n- name: app\n  path: app\n  substitutions:\n    value: " + tc.value + "\n"
+			if err := os.WriteFile(filepath.Join(facets, "app.yaml"), []byte(facet), 0o600); err != nil {
+				t.Fatalf("write facet: %v", err)
+			}
+
+			// When the blueprint is shown
+			stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+
+			// Then the command fails, names the item, and prints no sensitive value
+			if err == nil || !strings.Contains(string(stderr), `references sensitive property "`+tc.path+`"`) {
+				t.Errorf("expected a sensitive-property error for %q, got %v\nstderr: %s", tc.path, err, stderr)
+			}
+			if strings.Contains(string(stdout)+string(stderr), "invented-") {
+				t.Errorf("a sensitive value leaked:\n%s%s", stdout, stderr)
+			}
+		})
+	}
+}
+
 func TestShowBlueprint_DefaultFixture(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.PrepareFixture(t, "default")

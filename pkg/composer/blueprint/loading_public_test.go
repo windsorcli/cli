@@ -2,6 +2,7 @@ package blueprint_test
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -312,6 +313,62 @@ func TestLoadBlueprint(t *testing.T) {
 		// Then the load fails and names the sensitive property
 		if err == nil || !strings.Contains(err.Error(), `references sensitive property "hetzner.token"`) {
 			t.Errorf("expected a sensitive-property error, got %v", err)
+		}
+	})
+
+	t.Run("RejectsASensitiveListItemInASubstitution", func(t *testing.T) {
+		for name, tc := range map[string]struct{ value, want string }{
+			"Property":      {"${users[0].password}", "users.0.password"},
+			"Item":          {"${codes[0]}", "codes.0"},
+			"NestedList":    {"${users[0].keys[1].secret}", "users.0.keys.1.secret"},
+			"Embedded":      {"https://api.example.com/${users[0].password}", "users.0.password"},
+			"Concatenated":  {"${'Bearer ' + users[0].password}", "users.0.password"},
+			"FunctionArg":   {"${upper(users[0].password)}", "users.0.password"},
+			"Optional":      {"${users[0]?.password ?? ''}", "users.0.password"},
+			"NegativeIndex": {"${codes[-1]}", "codes.*"},
+			"ComputedIndex": {"${users[selected].password}", "users.*.password"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a schema with sensitive list items and a substitution that reads one by index
+				f := newFixture(t)
+				f.project(t)
+				f.write(t, "contexts/_template/schema.yaml", sensitiveListSchema)
+				f.write(t, "contexts/local/values.yaml", sensitiveListValues)
+				f.facet(t, "leak", "kustomize:\n- name: leak\n  path: leak\n  substitutions:\n    t: \""+tc.value+"\"\n")
+
+				// When the blueprint is loaded
+				_, err := f.load(t)
+
+				// Then the load fails and names the sensitive list item
+				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("references sensitive property %q", tc.want)) {
+					t.Errorf("expected a sensitive-property error for %q, got %v", tc.want, err)
+				}
+			})
+		}
+	})
+
+	t.Run("AllowsAListItemThatIsNotExposed", func(t *testing.T) {
+		for name, tc := range map[string]struct{ value, want string }{
+			"PublicProperty": {"${users[0].name}", "ada"},
+			"Condition":      {"${users[0].password != '' ? 'supplied' : 'generated'}", "supplied"},
+			"PublicItem":     {"${zones[1]}", "zone-b"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a schema with sensitive list items and a substitution that exposes none of them
+				f := newFixture(t)
+				f.project(t)
+				f.write(t, "contexts/_template/schema.yaml", sensitiveListSchema)
+				f.write(t, "contexts/local/values.yaml", sensitiveListValues)
+				f.facet(t, "k", "kustomize:\n- name: k\n  path: k\n  substitutions:\n    t: \""+tc.value+"\"\n")
+
+				// When the blueprint is loaded
+				got := kustomization(f.mustLoad(t).Generate(), "k").Substitutions["t"]
+
+				// Then the substitution resolves
+				if got != tc.want {
+					t.Errorf("expected %q, got %q", tc.want, got)
+				}
+			})
 		}
 	})
 
