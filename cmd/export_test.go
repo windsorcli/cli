@@ -75,6 +75,7 @@ var (
 	PushCmd                   = pushCmd
 	ShowArtifactsChartsTo     = &showArtifactsChartsTo
 	ShowArtifactsCmd          = showArtifactsCmd
+	CheckSignersCmd           = checkSignersCmd
 	ShowArtifactsOutput       = &showArtifactsOutput
 	ShowBlueprintCmd          = showBlueprintCmd
 	ShowBlueprintJSON         = &showBlueprintJSON

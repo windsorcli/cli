@@ -3,15 +3,19 @@ package airgap
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
@@ -82,15 +86,44 @@ func (r *remoteSource) manifest(ctx context.Context, ref string) ([]byte, error)
 	return data, nil
 }
 
-// blob opens the blob with digest in repository.
-func (r *remoteSource) blob(ctx context.Context, repository, digest string) (io.ReadCloser, error) {
-	parsed, err := r.parse(repository + "@" + digest)
+// optionalManifest returns the content of the manifest that ref names, or nil when the registry does not have it.
+func (r *remoteSource) optionalManifest(ctx context.Context, ref string) ([]byte, error) {
+	data, err := r.manifest(ctx, ref)
+	if isNotFound(err) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// referrers returns the manifests in repository that refer to digest.
+func (r *remoteSource) referrers(ctx context.Context, repository, digest string) ([]v1.Descriptor, error) {
+	reference, err := r.parseDigest(repository, digest)
 	if err != nil {
 		return nil, err
 	}
-	reference, ok := parsed.(name.Digest)
-	if !ok {
-		return nil, werror.Errorf("%s is not a digest", digest)
+	var manifests []v1.Descriptor
+	err = r.withRetry(func(puller *remote.Puller) error {
+		index, err := remote.Referrers(reference, remote.WithContext(ctx), remote.Reuse(puller))
+		if err != nil {
+			return err
+		}
+		content, err := index.IndexManifest()
+		if err == nil {
+			manifests = content.Manifests
+		}
+		return err
+	})
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to list the signatures of %s in %s", digest, repository)
+	}
+	return manifests, nil
+}
+
+// blob opens the blob with digest in repository.
+func (r *remoteSource) blob(ctx context.Context, repository, digest string) (io.ReadCloser, error) {
+	reference, err := r.parseDigest(repository, digest)
+	if err != nil {
+		return nil, err
 	}
 	var reader io.ReadCloser
 	err = r.withRetry(func(puller *remote.Puller) error {
@@ -130,11 +163,11 @@ func (r *remoteSource) fileBytes(ctx context.Context, url string, limit int64) (
 		return nil, err
 	}
 	defer reader.Close()
-	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	data, tooLarge, err := readAtMost(reader, limit)
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to download %s", url)
 	}
-	if int64(len(data)) > limit {
+	if tooLarge {
 		return nil, werror.Errorf("%s is larger than %d bytes", url, limit)
 	}
 	return data, nil
@@ -154,21 +187,36 @@ func (r *remoteSource) parse(ref string) (name.Reference, error) {
 	return parsed, nil
 }
 
+// parseDigest returns the reference that the mirrors of the context give for digest in repository.
+func (r *remoteSource) parseDigest(repository, digest string) (name.Digest, error) {
+	parsed, err := r.parse(repository + "@" + digest)
+	if err != nil {
+		return name.Digest{}, err
+	}
+	reference, ok := parsed.(name.Digest)
+	if !ok {
+		return name.Digest{}, werror.Errorf("%s is not a digest", digest)
+	}
+	return reference, nil
+}
+
 // withRetry runs read with the credentials of the user, and again with none when the registry refuses them.
-// When both fail, it returns the first error.
+// When both fail, it returns the first error, because a registry can hide a private repository with status 404.
+// It returns the second error when that error says that the repository has no such manifest.
 func (r *remoteSource) withRetry(read func(*remote.Puller) error) error {
 	err := r.withPuller(false, read)
 	if err == nil || !artifact.IsAuthenticationError(err) {
 		return err
 	}
-	if r.withPuller(true, read) == nil {
-		return nil
+	anonymous := r.withPuller(true, read)
+	if anonymous == nil || isUnknownManifest(anonymous) {
+		return anonymous
 	}
 	return err
 }
 
 // withPuller runs read with the shared client for the kind of access. It drops the client after an error,
-// because a client keeps the result of a failed handshake.
+// because a client keeps the result of a failed handshake. It keeps the client after a not-found answer.
 func (r *remoteSource) withPuller(anonymous bool, read func(*remote.Puller) error) error {
 	r.mu.Lock()
 	puller := r.pullers[anonymous]
@@ -186,7 +234,7 @@ func (r *remoteSource) withPuller(anonymous bool, read func(*remote.Puller) erro
 	}
 	r.mu.Unlock()
 	err := read(puller)
-	if err != nil {
+	if err != nil && !isNotFound(err) {
 		r.mu.Lock()
 		if r.pullers[anonymous] == puller {
 			delete(r.pullers, anonymous)
@@ -199,6 +247,33 @@ func (r *remoteSource) withPuller(anonymous bool, read func(*remote.Puller) erro
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// isNotFound reports whether err is the answer of a registry that does not have a manifest.
+func isNotFound(err error) bool {
+	var response *transport.Error
+	return errors.As(err, &response) && response.StatusCode == http.StatusNotFound
+}
+
+// isUnknownManifest reports whether err says that the repository exists and does not have a manifest.
+func isUnknownManifest(err error) bool {
+	var response *transport.Error
+	return isNotFound(err) && errors.As(err, &response) &&
+		slices.ContainsFunc(response.Errors, func(d transport.Diagnostic) bool {
+			return d.Code == transport.ManifestUnknownErrorCode
+		})
+}
+
+// readAtMost returns the content of reader. It returns true and no content when reader has more than limit bytes.
+func readAtMost(reader io.Reader, limit int64) ([]byte, bool, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(data)) > limit {
+		return nil, true, nil
+	}
+	return data, false, nil
+}
 
 // openBytes returns an open function for data.
 func openBytes(data []byte) func(context.Context) (io.ReadCloser, error) {

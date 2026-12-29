@@ -49,7 +49,7 @@ func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Opt
 		notes = append(notes, addScopes(blueprint, roots)...)
 	}
 	var entries []Entry
-	for _, root := range roots {
+	for i, root := range roots {
 		tags, rootNotes, err := scanRoot(root, opts.All)
 		if err != nil {
 			return nil, nil, nil, werror.Wrap(err, "failed to read the artifact tags of source %q", root.name)
@@ -63,7 +63,9 @@ func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Opt
 			notes = appendNewNotes(notes, traceNotes)
 		}
 		for _, tag := range tags {
-			entries = append(entries, tagEntry(root.name, tag))
+			entry := tagEntry(root.name, tag)
+			entry.Local = i == 0
+			entries = append(entries, entry)
 		}
 	}
 	return entries, roots, notes, nil

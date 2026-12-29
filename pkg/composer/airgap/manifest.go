@@ -57,7 +57,7 @@ type Manifest struct {
 }
 
 // Artifact is one entry of the inventory of the context and its place in the bundle.
-// Digest names an OCI manifest in oci/, or the content of the file at Path.
+// Digest names an OCI manifest in oci/, or the content of the file at Path. Only an image has a Signature.
 type Artifact struct {
 	Kind          inventory.Kind `json:"kind"`
 	Reference     string         `json:"reference"`
@@ -69,6 +69,7 @@ type Artifact struct {
 	ArchiveDigest string         `json:"archiveDigest,omitempty"`
 	Destination   string         `json:"destination,omitempty"`
 	Path          string         `json:"path,omitempty"`
+	Signature     *Signature     `json:"signature,omitempty"`
 }
 
 // File is one file of a bundle, by slash-separated path.
@@ -167,6 +168,9 @@ func checkEntries(m *Manifest) error {
 	for _, a := range m.Artifacts {
 		if a.Kind == "" || a.Reference == "" || a.Digest == "" {
 			return signatureError(ManifestName+" lists an artifact with no kind, no reference or no digest", nil)
+		}
+		if a.Signature != nil && a.Signature.Status == "" {
+			return signatureError(ManifestName+" lists an image signature with no status", nil)
 		}
 	}
 	for _, file := range m.Files {

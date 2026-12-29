@@ -405,6 +405,48 @@ terraform:
 		}
 	})
 
+	t.Run("IgnoresTheSignerListOfTheTemplate", func(t *testing.T) {
+		// Given a template with a signer list, and a source artifact with the same content
+		mocks := setupLoaderMocks(t)
+		cacheDir := t.TempDir()
+		mocks.ArtifactBuilder.PullFunc = func([]string) (map[string]string, error) {
+			return map[string]string{"ghcr.io/test/repo:v1.0.0": cacheDir}, nil
+		}
+		mocks.ArtifactBuilder.ParseOCIRefFunc = func(string) (string, string, string, error) {
+			return "ghcr.io", "test/repo", "v1.0.0", nil
+		}
+		for _, dir := range []string{mocks.Runtime.TemplateRoot, filepath.Join(cacheDir, "_template")} {
+			for name, content := range map[string]string{
+				"blueprint.yaml": "kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: test\n",
+				"signers.yaml":   "signers:\n  - prefix: ghcr.io/example/\n    signed: false\n",
+			} {
+				if err := os.MkdirAll(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		for name, url := range map[string]string{"primary": "", "core": "oci://ghcr.io/test/repo:v1.0.0"} {
+			// When loading each
+			loader := blueprint.NewBlueprintLoader(mocks.Runtime, mocks.ArtifactBuilder)
+			err := loader.Load(name, url)
+
+			// Then the blueprint has only the content of blueprint.yaml
+			if err != nil {
+				t.Fatalf("Expected no error for %s, got %v", name, err)
+			}
+			if got := loader.GetBlueprint(); got == nil || got.Metadata.Name != "test" {
+				t.Errorf("Expected the blueprint of %s, got %+v", name, got)
+			}
+			if got := loader.GetFacets(); len(got) != 0 {
+				t.Errorf("Expected no facets for %s, got %d", name, len(got))
+			}
+		}
+	})
+
 	t.Run("SetsOrdinalFromFacetPathWhenNotInYAML", func(t *testing.T) {
 		mocks := setupLoaderMocks(t)
 		templateDir := mocks.Runtime.TemplateRoot

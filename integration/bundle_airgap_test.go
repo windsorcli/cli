@@ -38,6 +38,9 @@ type bundleManifest struct {
 		Digest    string   `json:"digest"`
 		Manifests []string `json:"manifests"`
 		Path      string   `json:"path"`
+		Signature struct {
+			Status string `json:"status"`
+		} `json:"signature"`
 	} `json:"artifacts"`
 	Files []struct {
 		Path   string `json:"path"`
@@ -255,6 +258,50 @@ func TestBundleAirGap_ListsEveryFileInTheManifest(t *testing.T) {
 	for _, path := range []string{"bom.cdx.json", "context/blueprint.yaml", "context/values.yaml", "bin/linux_amd64/windsor"} {
 		if !slices.Contains(written, path) {
 			t.Errorf("the bundle has no %s", path)
+		}
+	}
+}
+
+func TestBundleAirGap_ChecksTheSignatureOfEachImage(t *testing.T) {
+	t.Parallel()
+	dir, env, bin := prepareAirGapProject(t)
+	out := filepath.Join(t.TempDir(), "site")
+	args := []string{"bundle", "--air-gap", "-o", out, "--bin", bin}
+	var images []string
+	statuses := func() map[string]int {
+		if _, stderr, err := helpers.RunCLI(dir, args, env); err != nil {
+			t.Fatalf("bundle --air-gap: %v\nstderr: %s", err, stderr)
+		}
+		counts := make(map[string]int)
+		images = nil
+		for _, a := range readBundleManifest(t, out).Artifacts {
+			if a.Kind == "image" {
+				counts[a.Signature.Status]++
+				images = append(images, a.Reference)
+			}
+		}
+		return counts
+	}
+
+	if got := statuses(); got["unlisted"] != 3 {
+		t.Errorf("expected 3 unlisted images with no list, got %v", got)
+	}
+	prefix := images[0][:strings.LastIndex(images[0], "/")+1]
+
+	writeProjectFile(t, dir, "contexts/_template/signers.yaml", "signers:\n  - prefix: "+prefix+"\n    signed: false\n")
+	if got := statuses(); got["unsigned"] != 3 {
+		t.Errorf("expected 3 unsigned images, got %v", got)
+	}
+
+	writeProjectFile(t, dir, "contexts/_template/signers.yaml", "signers:\n  - prefix: "+prefix+
+		"\n    identity: release@example.com\n    issuer: https://issuer.example.com\n")
+	_, stderr, err := helpers.RunCLI(dir, args, env)
+	if err == nil {
+		t.Fatal("expected an error for an image that must have a signature")
+	}
+	for _, want := range []string{prefix, "has no signature", "release@example.com"} {
+		if !strings.Contains(string(stderr), want) {
+			t.Errorf("expected %q in the error, got: %s", want, stderr)
 		}
 	}
 }

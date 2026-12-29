@@ -621,8 +621,10 @@ func TestInspect_HostileManifest(t *testing.T) {
 			"bundle.json has too many entries":               list("artifacts", "{}", 1<<20),
 			"bundle.json lists an artifact with no kind":     list("artifacts", "{}", 1),
 			"bundle.json lists an artifact with no kind, no": list("artifacts", `{"kind":"image","digest":"sha256:"}`, 1),
-			"bundle.json lists a file with no path":          list("files", "{}", 1),
-			"bundle.json lists a file with no path or":       list("files", `{"path":"a"}`, 1),
+			"bundle.json lists an image signature with no status": list("artifacts",
+				`{"kind":"image","reference":"a","digest":"sha256:`+strings.Repeat("0a", 32)+`","signature":{}}`, 1),
+			"bundle.json lists a file with no path":    list("files", "{}", 1),
+			"bundle.json lists a file with no path or": list("files", `{"path":"a"}`, 1),
 		} {
 			// Given a directory with a hostile manifest
 			dir := t.TempDir()

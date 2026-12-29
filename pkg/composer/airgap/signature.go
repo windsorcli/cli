@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/signers"
 )
 
 // The signature code reads and writes the signature of a bundle and the public key that checks it.
@@ -38,9 +39,6 @@ const PublicKeyName = "cosign.pub"
 
 // signatureMediaType is the media type of a Sigstore bundle.
 const signatureMediaType = "application/vnd.dev.sigstore.bundle.v0.3+json"
-
-// fingerprintPrefix is the start of each key fingerprint.
-const fingerprintPrefix = "SHA256:"
 
 // =============================================================================
 // Types
@@ -90,7 +88,7 @@ func newPublicKey(key crypto.PublicKey) (*publicKey, error) {
 
 // fingerprint returns SHA256: and the unpadded base64 SHA-256 digest of the DER form of the key.
 func (k *publicKey) fingerprint() string {
-	return fingerprintPrefix + base64.RawStdEncoding.EncodeToString(k.sum[:])
+	return signers.FingerprintOf(k.sum)
 }
 
 // hint returns the name of the key in a Sigstore bundle, in the form that cosign writes.
@@ -183,12 +181,12 @@ func parsePublicKey(data []byte) (*publicKey, error) {
 
 // checkFingerprint fails when text is not a key fingerprint.
 func checkFingerprint(text string) error {
-	encoded, found := strings.CutPrefix(text, fingerprintPrefix)
+	encoded, found := strings.CutPrefix(text, signers.FingerprintPrefix)
 	sum, err := base64.RawStdEncoding.Strict().DecodeString(encoded)
 	if !found || err != nil || len(sum) != sha256.Size {
 		return werror.New(strconv.Quote(text)+" is not the fingerprint of a key",
 			fmt.Sprintf("Copy the fingerprint from the trust sheet. It starts with %s and has %d more characters.",
-				fingerprintPrefix, base64.RawStdEncoding.EncodedLen(sha256.Size)), nil)
+				signers.FingerprintPrefix, base64.RawStdEncoding.EncodedLen(sha256.Size)), nil)
 	}
 	return nil
 }

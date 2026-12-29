@@ -1,5 +1,6 @@
 // The check command verifies that the required tools are installed.
-// It provides the check node-health subcommand for the nodes of the cluster.
+// It provides the check node-health subcommand for the nodes of the cluster, and the check signers subcommand for
+// the signer lists of the blueprints.
 
 package cmd
 
@@ -123,6 +124,42 @@ windsor check node-health --nodes=10.0.0.5,10.0.0.6 --version=v1.13.3`,
 	},
 }
 
+// checkSignersCmd compares the signer lists with the inventory of whole sources, as show artifacts --all lists it.
+var checkSignersCmd = &cobra.Command{
+	Use:   "signers",
+	Short: "Compare the signer lists with the images of the blueprint.",
+	Long: `Read contexts/_template/signers.yaml, and the signer list in each oci:// source. Compare the lists with the images of 'windsor show artifacts --all'.
+
+The command fails when no list has an image of the local blueprint, or when two lists expect different signers for an image. It also fails for a malformed or duplicate entry in a list, and for an unused entry in the local list.
+
+The command verifies no signature. 'windsor bundle --air-gap' verifies the signature of each image.`,
+	Example: `# Check the signer list of the blueprint
+windsor check signers`,
+	Annotations: map[string]string{
+		"docs.seealso": "[Signers reference](../signers.md)\n" +
+			"[`bundle`](bundle.md), [`show artifacts`](show-artifacts.md)",
+		"docs.source": "cmd/check.go",
+	},
+	Args:         cobra.NoArgs,
+	SilenceUsage: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		proj, err := configureProject(cmd)
+		if err != nil {
+			return err
+		}
+		result, err := listArtifacts(proj, "", true)
+		if err != nil {
+			return err
+		}
+		images, covered, err := result.CheckSigners()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "The signer lists have %d of the %d image repositories in the inventory.\n", covered, images)
+		return nil
+	},
+}
+
 // checkRuntime builds the runtime for a check command and loads the environment of the selected context.
 // The cluster clients and cloud CLIs read KUBECONFIG, TALOSCONFIG and credentials from the process environment.
 // It does not decrypt secrets.
@@ -157,6 +194,7 @@ func checkRuntime(cmd *cobra.Command) (*runtime.Runtime, error) {
 func init() {
 	rootCmd.AddCommand(checkCmd)
 	checkCmd.AddCommand(checkNodeHealthCmd)
+	checkCmd.AddCommand(checkSignersCmd)
 
 	checkNodeHealthCmd.Flags().DurationVar(&nodeHealthTimeout, "timeout", 0, "Maximum time to wait for each check to pass. Default 5m.")
 	checkNodeHealthCmd.Flags().StringSliceVar(&nodeHealthNodes, "nodes", []string{}, "Talos node addresses to check. Windsor reaches them through the TALOSCONFIG endpoints.")

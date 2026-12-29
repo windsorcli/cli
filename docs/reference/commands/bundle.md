@@ -21,6 +21,8 @@ The BOM has the license that each image and chart declares in its annotations or
 
 With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only the files that are missing or damaged. When an image, a chart or a blueprint has a new version, set --output to a new directory.
 
+With --air-gap, the command also verifies the signature of each image against signers.yaml of the blueprint and its sources, and records the result in bundle.json. It stops when an image has no signature or a different signer. An image that no list has does not stop the command, and its result is unlisted.
+
 With --key, the command signs bundle.json and writes the signature to bundle.sigstore.json and the public key to cosign.pub. The key is a cosign private key file, or a KMS key with the prefix awskms://, gcpkms://, azurekms:// or hashivault://. COSIGN_PASSWORD has the password of a key file. When it is not set, the command asks for the password on a terminal. The command sends nothing to a public transparency log.
 
 A signed build also writes trust-sheet.html next to the output directory. The sheet has the key fingerprint, the digest of bundle.json, and the digest of windsor for each platform. Send the sheet to the site by a different path than the disk.
@@ -74,6 +76,6 @@ windsor bundle --air-gap -o ./bundle --bin ./dist/bin
 
 ## See also
 
-- [Metadata reference](../metadata.md)
-- [`bundle copy`](bundle-copy.md), [`bundle inspect`](bundle-inspect.md), [`push`](push.md), [`show artifacts`](show-artifacts.md)
+- [Metadata reference](../metadata.md), [Signers reference](../signers.md)
+- [`bundle copy`](bundle-copy.md), [`bundle inspect`](bundle-inspect.md), [`check signers`](check-signers.md), [`push`](push.md), [`show artifacts`](show-artifacts.md)
 - Source: [cmd/bundle.go](https://github.com/windsorcli/cli/blob/main/cmd/bundle.go)
