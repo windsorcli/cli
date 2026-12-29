@@ -1,7 +1,10 @@
 package airgap
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"path"
 	"slices"
@@ -28,6 +31,14 @@ const ManifestName = "bundle.json"
 
 // ManifestVersion is the schema version of a Manifest.
 const ManifestVersion = "v1alpha1"
+
+// maxManifestSize and maxManifestTokens are the size and the number of JSON tokens of the largest manifest that windsor
+// reads. The manifest of a site with 80 artifacts has 150 kB and 6,000 tokens. The tokens limit the memory, because
+// an entry of two bytes takes more than 200 bytes in memory.
+const (
+	maxManifestSize   = 8 << 20
+	maxManifestTokens = 400_000
+)
 
 // =============================================================================
 // Types
@@ -113,6 +124,46 @@ func marshalManifest(m Manifest) ([]byte, error) {
 		return nil, werror.Wrap(err, "failed to encode %s", ManifestName)
 	}
 	return append(data, '\n'), nil
+}
+
+// decodeManifest returns the manifest in data. It counts the JSON tokens before it makes an entry.
+func decodeManifest(data []byte) (*Manifest, error) {
+	if len(data) > maxManifestSize {
+		return nil, signatureError(ManifestName+" is too large", nil)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for count := 0; ; count++ {
+		_, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+		}
+		if count == maxManifestTokens {
+			return nil, signatureError(ManifestName+" has too many entries", nil)
+		}
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+	}
+	return &manifest, nil
+}
+
+// checkEntries fails when an entry of m lacks a value that a build always writes.
+func checkEntries(m *Manifest) error {
+	for _, a := range m.Artifacts {
+		if a.Kind == "" || a.Reference == "" || a.Digest == "" {
+			return signatureError(ManifestName+" lists an artifact with no kind, no reference or no digest", nil)
+		}
+	}
+	for _, file := range m.Files {
+		if file.Path == "" || file.Digest == "" {
+			return signatureError(ManifestName+" lists a file with no path or no digest", nil)
+		}
+	}
+	return nil
 }
 
 // artifactKey returns the sort key of a.

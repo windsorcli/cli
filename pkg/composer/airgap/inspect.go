@@ -32,9 +32,8 @@ import (
 // Constants
 // =============================================================================
 
-// maxManifestSize, maxSignatureSize and maxPublicKeySize are the largest files that the inspection reads to memory.
+// maxSignatureSize and maxPublicKeySize are the largest files that the inspection reads to memory with the manifest.
 const (
-	maxManifestSize  = 64 << 20
 	maxSignatureSize = 64 << 10
 	maxPublicKeySize = 16 << 10
 )
