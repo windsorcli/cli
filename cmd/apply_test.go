@@ -1227,3 +1227,76 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyCmd_PlanRecord(t *testing.T) {
+	suppressProcessStdout(t)
+	suppressProcessStderr(t)
+
+	setup := func(t *testing.T) (*ApplyMocks, func(source *cobra.Command, args ...string) error, string) {
+		t.Helper()
+		mocks := setupApplyTest(t)
+		mocks.Runtime.WindsorScratchPath = t.TempDir()
+		proj := newApplyAllProject(mocks)
+		run := func(source *cobra.Command, args ...string) error {
+			cmd := makeApplyTestCmd(source)
+			cmd.SetArgs(args)
+			cmd.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
+			return cmd.Execute()
+		}
+		return mocks, run, filepath.Join(mocks.Runtime.WindsorScratchPath, "plan.json")
+	}
+
+	t.Run("AppliesAMatchingPlanAndDeletesTheRecord", func(t *testing.T) {
+		// Given a saved plan
+		mocks, run, record := setup(t)
+		applied := false
+		mocks.TerraformStack.ApplyFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+			applied = true
+			_, err := os.Stat(record)
+			if !os.IsNotExist(err) {
+				t.Errorf("expected no record when the work starts, got %v", err)
+			}
+			return nil
+		}
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		if _, err := os.Stat(record); err != nil {
+			t.Fatalf("expected a record, got %v", err)
+		}
+
+		// When a component is applied with no change to the blueprint
+		err := run(cliCmd.ApplyTerraformCmd, "cluster")
+
+		// Then the work runs
+		if err != nil || !applied {
+			t.Errorf("expected the component to apply, got applied=%v and %v", applied, err)
+		}
+	})
+
+	t.Run("StopsWhenThePlanIsDifferent", func(t *testing.T) {
+		// Given a saved plan and a kustomization that the blueprint gets after it
+		mocks, run, record := setup(t)
+		mocks.TerraformStack.ApplyFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+			t.Error("expected no apply")
+			return nil
+		}
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "dns", Path: "dns"}}}
+		}
+
+		// When the blueprint is applied
+		err := run(cliCmd.ApplyCmd)
+
+		// Then the run names the kustomization and keeps the record
+		if err == nil || !strings.Contains(err.Error(), "dns") {
+			t.Errorf("expected an error about dns, got %v", err)
+		}
+		if _, statErr := os.Stat(record); statErr != nil {
+			t.Errorf("expected the record to stay, got %v", statErr)
+		}
+	})
+}
