@@ -127,9 +127,9 @@ Secret that Windsor writes. `by: flux` marks an object that Flux deletes
 because it left the build of its Kustomization. The list has no creates
 or changes by Flux.
 
-The action `unknown` means that Windsor has no permission to read an
-object. The apply writes the object if it is in the blueprint. If the
-object is in `previousSecrets`, the apply keeps it.
+The action `unknown` means that the plan had no permission to read an
+object. If the object is in the blueprint, the apply reads it and then
+writes it. If the object is in `previousSecrets`, the apply keeps it.
 
 `recreate: true` marks a delete after which Windsor creates the object
 again. Windsor does this for a Secret with a new type and for an
@@ -174,14 +174,22 @@ created:
 - Windsor deletes a Secret in `previousSecrets` only when its labels name
   Windsor and this context.
 - Windsor keeps a Kustomization that left the blueprint when Flux added
-  objects to it after the plan.
+  objects to it after the plan, or when Flux deploys it now. The apply
+  then also keeps the sources, ConfigMaps, and Secrets that left the
+  blueprint, because the Kustomization can use them. Each of these
+  deletes has `applied: false` in the outcome.
+- When Flux deploys the Kustomization before the plan, the plan does not
+  list it. The plan also leaves out the source, ConfigMaps, and Secrets
+  that the Kustomization uses.
 
 After a `Stopped` or `ClusterUnavailable` failure with
 `clusterChanged: true`, run a new plan before the next apply.
 
 A plan reads each Secret by its name, and needs no permission to list
-Secrets. An apply lists Secrets. Neither command needs permission to
-watch objects.
+Secrets. An apply lists Secrets. It also needs permission to read each
+object that it writes. Without this permission, it fails with the class
+`ClusterForbidden` before its first write. Neither command needs
+permission to watch objects.
 
 ## Errors and exit codes
 

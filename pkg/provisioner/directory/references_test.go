@@ -50,7 +50,7 @@ func TestPlan_RemoteReferences(t *testing.T) {
 	t.Run("RunsNoCommandOfTheArtifact", func(t *testing.T) {
 		// Given a resource whose git options run a command
 		s := newInstalled(t)
-		marker := filepath.Join(t.TempDir(), "marker")
+		marker := filepath.ToSlash(filepath.Join(t.TempDir(), "marker"))
 		s.pushKustomization(t, "resources: [\"file:///missing//sub?ref=--upload-pack=touch%20"+marker+"%3B\"]\n", "")
 
 		// When a plan runs

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -58,14 +59,18 @@ type layer struct {
 	entry outcomev1.Kustomization
 }
 
-// survey is the comparison of the input with the cluster.
+// survey is the comparison of the input with the cluster. An apply sets mustRead, because it compares
+// each object before it writes. The kept objects left the input, but a Flux Kustomization deploys or
+// uses them.
 type survey struct {
-	request *request
-	targets []*target
-	layers  []*layer
-	removed []*layer
-	flux    []outcomev1.Change
-	orphans []outcomev1.ObjectName
+	request  *request
+	mustRead bool
+	kept     []*unstructured.Unstructured
+	targets  []*target
+	layers   []*layer
+	removed  []*layer
+	flux     []outcomev1.Change
+	orphans  []outcomev1.ObjectName
 }
 
 // placer returns the namespaces of a placement that has none in the input.
@@ -143,8 +148,11 @@ func (e *engine) readLayers(ctx context.Context, s *survey) *failure {
 	})
 	for i := range found {
 		live := &found[i]
-		if wanted[objectKey{kustomizationKind.group, kustomizationKind.kind, live.GetNamespace(), live.GetName()}] ||
-			live.GetLabels()[fluxOwnerLabel] != "" {
+		if wanted[objectKey{kustomizationKind.group, kustomizationKind.kind, live.GetNamespace(), live.GetName()}] {
+			continue
+		}
+		if live.GetLabels()[fluxOwnerLabel] != "" {
+			s.kept = append(s.kept, live)
 			continue
 		}
 		if !e.request.input.Prune {
@@ -323,11 +331,12 @@ func (e *engine) readTargets(ctx context.Context, s *survey, place placer, unkno
 	return nil
 }
 
-// compareTarget reads one wanted object and sets its action.
+// compareTarget reads one wanted object and sets its action. A plan sets the action unknown when it has no
+// right to read the object. An apply fails, because the object can belong to another writer.
 func (e *engine) compareTarget(ctx context.Context, s *survey, t *target, unknown bool) *failure {
 	object := t.kind.object(t.namespace, t.name)
 	live, err := e.cluster.get(ctx, t.kind, t.namespace, t.name)
-	if apierrors.IsForbidden(err) && t.kind != kustomizationKind {
+	if apierrors.IsForbidden(err) && t.kind != kustomizationKind && !s.mustRead {
 		live, err, unknown = nil, nil, true
 	}
 	if err != nil {
@@ -354,11 +363,16 @@ func (e *engine) compareTarget(ctx context.Context, s *survey, t *target, unknow
 }
 
 // readRemoved finds the objects of windsor that left the input. It finds a Secret only by its name in
-// previousSecrets. It leaves out each object that a Flux Kustomization deploys now.
+// previousSecrets. It leaves out each object that a Flux Kustomization deploys now, and each object that
+// such a Kustomization or its source uses.
 func (e *engine) readRemoved(ctx context.Context, s *survey, wanted, unknown map[objectKey]bool) *failure {
 	add := func(kind resourceKind, live *unstructured.Unstructured) *target {
 		t := &target{kind: kind, namespace: live.GetNamespace(), name: live.GetName(), live: live, action: actionDelete}
 		if wanted[t.key()] || live.GetLabels()[fluxOwnerLabel] != "" {
+			return nil
+		}
+		if slices.ContainsFunc(s.kept, func(user *unstructured.Unstructured) bool { return uses(user, t) }) {
+			s.kept = append(s.kept, live)
 			return nil
 		}
 		wanted[t.key()] = true
@@ -524,6 +538,39 @@ func removedLayer(live *unstructured.Unstructured) (*layer, error) {
 	digest, err := outcomev1.InventoryDigest(ids)
 	l.entry.Deletes.Status, l.entry.InventoryDigest = outcomev1.DeletesKnown, digest
 	return l, err
+}
+
+// uses reports whether a Kustomization or a source reads the object of the target. Flux gives each
+// reference to a Secret a name that ends in secretRef.
+func uses(user *unstructured.Unstructured, t *target) bool {
+	matches := func(kind string, reference any) bool {
+		fields, _ := reference.(map[string]any)
+		name, _ := fields["name"].(string)
+		namespace, _ := fields["namespace"].(string)
+		return kind == t.kind.kind && name == t.name && firstText(namespace, user.GetNamespace()) == t.namespace
+	}
+	spec, _, _ := unstructured.NestedMap(user.Object, "spec")
+	source, _, _ := unstructured.NestedMap(spec, "sourceRef")
+	kind, _ := source["kind"].(string)
+	if matches(kind, source) {
+		return true
+	}
+	values, _, _ := unstructured.NestedSlice(spec, "postBuild", "substituteFrom")
+	for _, value := range values {
+		fields, _ := value.(map[string]any)
+		if kind, _ := fields["kind"].(string); matches(kind, value) {
+			return true
+		}
+	}
+	for _, fields := range []any{spec, spec["decryption"], spec["kubeConfig"]} {
+		references, _ := fields.(map[string]any)
+		for key, reference := range references {
+			if strings.HasSuffix(strings.ToLower(key), "secretref") && matches(secretKind.kind, reference) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // inventory returns the object IDs that Flux recorded, and whether Flux recorded an inventory.

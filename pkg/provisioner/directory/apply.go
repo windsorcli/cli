@@ -90,7 +90,7 @@ func (e *engine) apply(ctx context.Context, approved *outcomev1.Document) *failu
 // check makes the plan again from the cluster. It takes the deletes of Flux from the approved plan,
 // because it pulls no artifact. It writes nothing.
 func (e *engine) check(ctx context.Context, approved *outcomev1.Document) (*survey, *failure) {
-	s := &survey{request: e.request}
+	s := &survey{request: e.request, mustRead: true}
 	if failed := e.readLayers(ctx, s); failed != nil {
 		return nil, failed
 	}
@@ -474,8 +474,10 @@ func (e *engine) requestReconcile(ctx context.Context, s *survey) *failure {
 }
 
 // deleteAll deletes the objects that left the input. It deletes the Kustomizations first, each one before
-// the Kustomizations that it depends on, so Flux can delete their objects.
+// the Kustomizations that it depends on, so Flux can delete their objects. When it keeps a Kustomization,
+// it also keeps the other objects, because that Kustomization or its workloads can use them.
 func (e *engine) deleteAll(ctx context.Context, s *survey) *failure {
+	kept := ""
 	for _, l := range deleteOrder(s.removed) {
 		if l.target == nil {
 			continue
@@ -484,6 +486,7 @@ func (e *engine) deleteAll(ctx context.Context, s *survey) *failure {
 			return failed
 		}
 		if !l.target.applied {
+			kept = l.target.name
 			continue
 		}
 		limit := deleteLimit(l.live)
@@ -505,6 +508,16 @@ func (e *engine) deleteAll(ctx context.Context, s *survey) *failure {
 			continue
 		}
 		if t.removed() && t.kind != kustomizationKind {
+			if kept != "" {
+				e.warn(
+					"windsor keeps the %s %s/%s, because the Kustomization %s stays and can use it.",
+					t.kind.kind,
+					t.namespace,
+					t.name,
+					kept,
+				)
+				continue
+			}
 			if failed := e.deleteTarget(ctx, t); failed != nil {
 				return failed
 			}

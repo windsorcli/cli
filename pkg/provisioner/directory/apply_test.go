@@ -58,6 +58,31 @@ func (s *setup) removeSecrets(t *testing.T) {
 	}
 }
 
+// addOldLayer adds the Kustomization old, with a source that has a login, and a ConfigMap.
+func addOldLayer(s *setup) {
+	s.input.Blueprint.ConfigMaps = sharedConfigMap()
+	s.input.Blueprint.Sources = append(s.input.Blueprint.Sources, outcomev1.BlueprintSource{
+		Name: "extra", URL: "https://git.example.test/extra", SecretName: "extra-login",
+		Ref: &outcomev1.BlueprintReference{Branch: "main"},
+	})
+	s.input.Blueprint.Kustomize = append(s.input.Blueprint.Kustomize,
+		outcomev1.BlueprintKustomization{Name: "old", Source: "extra"})
+	login := dbSecret()
+	login.Name, login.Namespaces = "extra-login", []string{fluxNamespace}
+	s.secrets = []outcomev1.Secret{login}
+	s.cluster.Build("old", "apps_config__ConfigMap")
+}
+
+// removeOldLayer removes what addOldLayer added.
+func (s *setup) removeOldLayer(t *testing.T) {
+	t.Helper()
+	s.input.Blueprint.ConfigMaps = nil
+	s.input.Blueprint.Sources = s.input.Blueprint.Sources[:1]
+	s.input.Blueprint.Kustomize = s.input.Blueprint.Kustomize[:1]
+	s.removeSecrets(t)
+	s.input.PreviousSecrets = []outcomev1.ObjectName{{Namespace: fluxNamespace, Name: "extra-login"}}
+}
+
 // expectChanged fails the test when a document has another value of clusterChanged.
 func expectChanged(t *testing.T, document *outcomev1.Document, expected bool) {
 	t.Helper()
@@ -163,6 +188,26 @@ func TestApply(t *testing.T) {
 		// Then it writes the Secret and keeps the action of the plan
 		expectChanges(t, document, "unknown windsor Secret apps/db")
 		expectChanged(t, document, true)
+	})
+
+	t.Run("RefusesToWriteASecretThatItCannotRead", func(t *testing.T) {
+		// Given a Secret of a person, and a plan and an apply without the right to read it
+		s := newInstalled(t)
+		s.secrets = []outcomev1.Secret{dbSecret()}
+		s.cluster.Put(t, "v1", "Secret", "apps", "db", map[string]any{"data": map[string]any{"mine": "eA=="}})
+		refuse(s, "get", "secrets", forbidden)
+		s.plan(t)
+		s.cluster.Forget()
+
+		// When the apply runs
+		document, err := s.tryApply(t)
+
+		// Then it writes nothing
+		expectFailure(t, document, err, outcomev1.ClassClusterForbidden, "does not permit windsor to read")
+		expectChanged(t, document, false)
+		if writes := s.cluster.Writes(); len(writes) != 0 {
+			t.Errorf("expected no write, got %v", writes)
+		}
 	})
 
 	t.Run("RefusesToReplaceASecretThatThePlanCouldNotRead", func(t *testing.T) {
@@ -335,6 +380,78 @@ func TestApply_Deletes(t *testing.T) {
 		}
 		if !strings.Contains(s.out.String(), "windsor keeps the Secret apps/db, because the plan could not read it.") {
 			t.Errorf("expected a warning, got %s", s.out.String())
+		}
+	})
+
+	t.Run("KeepsTheObjectsThatAKeptKustomizationCanUse", func(t *testing.T) {
+		for name, change := range map[string]func(*unstructured.Unstructured){
+			"NewObject": func(object *unstructured.Unstructured) {
+				status, _ := object.Object["status"].(map[string]any)
+				status["inventory"] = map[string]any{"entries": []any{
+					map[string]any{"id": "apps_data__PersistentVolumeClaim", "v": "v1"},
+				}}
+			},
+			"FluxDeploysIt": func(object *unstructured.Unstructured) {
+				object.SetLabels(map[string]string{"kustomize.toolkit.fluxcd.io/name": "parent"})
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a Kustomization that leaves with its objects, and that changes while the apply waits
+				s := newInstalled(t, addOldLayer)
+				s.removeOldLayer(t)
+				s.layer().Interval = "7m"
+				s.plan(t)
+				afterWrite(s, "kustomizations", func() {
+					s.cluster.Change(t, "Kustomization", fluxNamespace, "old", change)
+				})
+
+				// When the apply runs
+				document := s.apply(t)
+
+				// Then the Kustomization, its source, its ConfigMap, and its Secret stay
+				expectChanges(t, document,
+					"delete flux ConfigMap apps/config",
+					"delete windsor ConfigMap system-gitops/shared pending",
+					"delete windsor GitRepository system-gitops/extra pending",
+					"change windsor Kustomization system-gitops/apps",
+					"delete windsor Kustomization system-gitops/old pending",
+					"delete windsor Secret system-gitops/extra-login pending")
+				if actual := deletes(s); len(actual) != 0 {
+					t.Errorf("expected no delete, got %v", actual)
+				}
+				text := "windsor keeps the GitRepository system-gitops/extra, because the Kustomization old stays"
+				if !strings.Contains(s.out.String(), text) {
+					t.Errorf("expected the warning %q, got %s", text, s.out.String())
+				}
+			})
+		}
+	})
+
+	t.Run("KeepsTheObjectsOfAKustomizationThatFluxDeploys", func(t *testing.T) {
+		// Given a Kustomization that left the input after Flux took it, and a source that it does not use
+		s := newInstalled(t, addOldLayer, func(s *setup) {
+			s.input.Blueprint.Sources = append(s.input.Blueprint.Sources, outcomev1.BlueprintSource{
+				Name: "spare", URL: "https://git.example.test/spare", Ref: &outcomev1.BlueprintReference{Branch: "main"},
+			})
+		})
+		s.cluster.Change(t, "Kustomization", fluxNamespace, "old", func(object *unstructured.Unstructured) {
+			labels := object.GetLabels()
+			labels["kustomize.toolkit.fluxcd.io/name"] = "parent"
+			object.SetLabels(labels)
+		})
+		s.removeOldLayer(t)
+		s.plan(t)
+		s.cluster.Forget()
+
+		// When the apply runs
+		document := s.apply(t)
+
+		// Then it deletes only the source that the Kustomization does not use
+		expectChanges(t, document,
+			"delete windsor GitRepository system-gitops/spare",
+			"change windsor Kustomization system-gitops/apps")
+		if actual := deletes(s); !slices.Equal(actual, []string{"gitrepositories/spare"}) {
+			t.Errorf("expected one delete, got %v", actual)
 		}
 	})
 
