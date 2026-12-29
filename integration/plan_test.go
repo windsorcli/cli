@@ -4,7 +4,9 @@
 package integration
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -346,5 +348,47 @@ func TestPlan_FooterHintAppearsForNewComponents(t *testing.T) {
 	}
 	if !strings.Contains(out, "for full diffs") {
 		t.Errorf("expected 'for full diffs' phrase in footer, got:\n%s", out)
+	}
+}
+
+func TestPlanTerraform_WarnsAboutDisabledComponentWithState(t *testing.T) {
+	t.Parallel()
+	// Given a disabled component that has resources in its local state
+	dir, env := helpers.CopyFixtureOnly(t, "plan")
+	helpers.MarkAsGitRepo(t, dir)
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env)
+	if err != nil {
+		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
+	}
+	env = append(env, "WINDSOR_CONTEXT=local")
+	blueprint := `kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: local
+terraform:
+- path: "null"
+  enabled: false
+`
+	if err := os.WriteFile(filepath.Join(dir, "contexts", "local", "blueprint.yaml"), []byte(blueprint), 0o600); err != nil {
+		t.Fatalf("write blueprint: %v", err)
+	}
+	stateDir := filepath.Join(dir, ".windsor", "contexts", "local", ".tfstate", "null")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatalf("create state dir: %v", err)
+	}
+	state := `{"version":4,"resources":[{"type":"null_resource","name":"a"}]}`
+	if err := os.WriteFile(filepath.Join(stateDir, "terraform.tfstate"), []byte(state), 0o600); err != nil {
+		t.Fatalf("write state: %v", err)
+	}
+
+	// When the terraform plan runs
+	_, stderr, err = helpers.RunCLI(dir, []string{"plan", "terraform"}, env)
+
+	// Then stderr names the component and the destroy command
+	if err != nil {
+		t.Fatalf("plan terraform: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(string(stderr), "windsor destroy terraform null") {
+		t.Errorf("expected a warning about the disabled component, got: %s", stderr)
 	}
 }
