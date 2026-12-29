@@ -30,9 +30,10 @@ import (
 // Test Setup
 // =============================================================================
 
-// siteRegistry is the registry of a site. It records each blob that it receives.
+// siteRegistry is the registry of a site. It records each blob that it stores.
 type siteRegistry struct {
 	host   string
+	active sync.RWMutex
 	mu     sync.Mutex
 	blobs  []string
 	onBlob func(count int)
@@ -45,6 +46,8 @@ func startSiteRegistry(t *testing.T) *siteRegistry {
 	s := &siteRegistry{}
 	content := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.active.RLock()
+		defer s.active.RUnlock()
 		if s.answer != nil {
 			if status, body := s.answer(r); status != 0 {
 				w.WriteHeader(status)
@@ -52,8 +55,10 @@ func startSiteRegistry(t *testing.T) *siteRegistry {
 				return
 			}
 		}
-		content.ServeHTTP(w, r)
-		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/blobs/uploads/") {
+		response := &statusRecorder{ResponseWriter: w}
+		content.ServeHTTP(response, r)
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/blobs/uploads/") &&
+			response.status == http.StatusCreated {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.blobs = append(s.blobs, r.URL.Query().Get("digest"))
@@ -65,6 +70,23 @@ func startSiteRegistry(t *testing.T) *siteRegistry {
 	t.Cleanup(server.Close)
 	s.host = strings.TrimPrefix(server.URL, "http://")
 	return s
+}
+
+// statusRecorder keeps the status of a response.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+// settle waits for the requests in progress. A request that the client cancels can continue in the registry.
+func (s *siteRegistry) settle() {
+	s.active.Lock()
+	defer s.active.Unlock()
 }
 
 // digest returns the digest that the registry has for reference, or an empty string.
@@ -198,6 +220,7 @@ func TestCopier_Copy(t *testing.T) {
 		if _, err := s.copyTo(ctx, "http://"+r.host); err == nil {
 			t.Fatal("Expected the first copy to stop")
 		}
+		r.settle()
 		first := len(r.blobs)
 		r.onBlob = nil
 
