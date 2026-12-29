@@ -343,8 +343,8 @@ func TestInspect_HostileManifest(t *testing.T) {
 			s := newSite(t)
 			s.mustBuild(t)
 			s.editManifest(t, func(manifest *airgap.Manifest) {
-				manifest.Files = append(manifest.Files, airgap.File{Path: path},
-					airgap.File{Path: "bom.cdx.json"})
+				manifest.Files = append(manifest.Files, airgap.File{Path: path, Digest: "sha256:"},
+					airgap.File{Path: "bom.cdx.json", Digest: "sha256:"})
 			})
 
 			// When inspecting it
@@ -361,7 +361,8 @@ func TestInspect_HostileManifest(t *testing.T) {
 			s := newSite(t)
 			s.mustBuild(t)
 			s.editManifest(t, func(manifest *airgap.Manifest) {
-				manifest.Files = append(manifest.Files, airgap.File{Path: pair[0]}, airgap.File{Path: pair[1]})
+				manifest.Files = append(manifest.Files, airgap.File{Path: pair[0], Digest: "sha256:"},
+					airgap.File{Path: pair[1], Digest: "sha256:"})
 			})
 
 			// When inspecting it
@@ -379,7 +380,7 @@ func TestInspect_HostileManifest(t *testing.T) {
 		s.editManifest(t, func(manifest *airgap.Manifest) {
 			manifest.Context = "\x1b[2Jsite\u202e"
 			manifest.Versions["core"] = "\x1b]0;title\a" + strings.Repeat("x", 500)
-			manifest.Artifacts = []airgap.Artifact{{Kind: inventory.KindImage}}
+			manifest.Artifacts = []airgap.Artifact{{Kind: inventory.KindImage, Reference: "app", Digest: "sha256:"}}
 		})
 
 		// When printing the report
@@ -388,6 +389,36 @@ func TestInspect_HostileManifest(t *testing.T) {
 		// Then it has no code and no long text
 		if strings.ContainsAny(got, "\x1b\a\u202e") || strings.Contains(got, strings.Repeat("x", 300)) {
 			t.Errorf("Expected a safe text, got %q", got)
+		}
+	})
+
+	t.Run("RefusesAManifestThatNoBuildWrites", func(t *testing.T) {
+		copier, err := airgap.NewCopierTo("registry.example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := func(name, entry string, count int) string {
+			return `{"version":"v1alpha1","` + name + `":[` + strings.Repeat(entry+",", count-1) + entry + `]}`
+		}
+		for want, text := range map[string]string{
+			"bundle.json is too large":                       strings.Repeat(" ", 9<<20) + "{}",
+			"bundle.json has too many entries":               list("artifacts", "{}", 1<<20),
+			"bundle.json lists an artifact with no kind":     list("artifacts", "{}", 1),
+			"bundle.json lists an artifact with no kind, no": list("artifacts", `{"kind":"image","digest":"sha256:"}`, 1),
+			"bundle.json lists a file with no path":          list("files", "{}", 1),
+			"bundle.json lists a file with no path or":       list("files", `{"path":"a"}`, 1),
+		} {
+			// Given a directory with a hostile manifest
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, airgap.ManifestName), text)
+
+			// When inspecting it and copying it
+			_, inspectErr := airgap.Inspect(context.Background(), dir, airgap.InspectOptions{AllowUnsigned: true})
+			_, copyErr := copier.Copy(context.Background(), dir)
+
+			// Then both errors say what is wrong
+			expectError(t, inspectErr, want)
+			expectError(t, copyErr, want)
 		}
 	})
 

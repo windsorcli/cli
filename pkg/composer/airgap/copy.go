@@ -2,7 +2,6 @@ package airgap
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -402,7 +401,7 @@ func (r *transfer) path(digest string) string {
 
 // readManifestFile returns the contents of bundle.json in directory.
 func readManifestFile(directory string) (*Manifest, error) {
-	data, err := os.ReadFile(filepath.Join(directory, ManifestName)) // #nosec G304 -- the bundle that the caller names
+	data, err := readStart(filepath.Join(directory, ManifestName), maxManifestSize+1)
 	if err != nil {
 		if info, statErr := os.Stat(directory); statErr == nil && !info.IsDir() {
 			return nil, werror.New(directory+" is a file", "Unpack the archive, and give the directory.", nil)
@@ -418,9 +417,9 @@ func readManifestFile(directory string) (*Manifest, error) {
 
 // parseBundleManifest returns the manifest in data. It refuses a schema version that this windsor cannot read.
 func parseBundleManifest(data []byte) (*Manifest, error) {
-	var manifest Manifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+	manifest, err := decodeManifest(data)
+	if err != nil {
+		return nil, err
 	}
 	if manifest.Version != ManifestVersion {
 		return nil, werror.New(
@@ -429,7 +428,7 @@ func parseBundleManifest(data []byte) (*Manifest, error) {
 			nil,
 		)
 	}
-	return &manifest, nil
+	return manifest, checkEntries(manifest)
 }
 
 // missingRegistryError returns the error for artifacts that have no registry.

@@ -2,7 +2,6 @@ package airgap
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -494,15 +493,15 @@ func checkDirectory(output string) error {
 // the directory. It uses no network. A boot file with the same path is not an error, because the build replaces it.
 // It accepts a damaged bundle.json, because the build writes that file again.
 func checkOlderBundle(root string, entries []inventory.Entry) error {
-	data, err := os.ReadFile(filepath.Join(root, ManifestName)) // #nosec G304 -- the output directory of the caller
+	data, err := readStart(filepath.Join(root, ManifestName), maxManifestSize+1)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return werror.Wrap(err, "failed to read %s", ManifestName)
 	}
-	var older Manifest
-	if json.Unmarshal(data, &older) != nil {
+	older, err := decodeManifest(data)
+	if err != nil {
 		return nil
 	}
 	names := bootNames(entries)
