@@ -230,7 +230,7 @@ func (t *ArtifactTag) checkSource() error {
 		return nil
 	case ArtifactTagFile:
 		if !isHTTPURL(t.URL) {
-			return werror.Errorf("the artifact tag for a file has url %q, and the url must start with https://", t.URL)
+			return werror.Errorf("the artifact tag for a file has url %q, and it must start with https:// or http://", t.URL)
 		}
 		if !sha256Pattern.MatchString(strings.TrimPrefix(t.Digest, "sha256:")) {
 			return werror.Errorf("the artifact tag for file %q needs a sha256 of 64 lowercase hex characters", t.URL)
