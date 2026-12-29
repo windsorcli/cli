@@ -48,7 +48,7 @@ shared across them.
 | `configMaps` | `map<object>` | Kubernetes ConfigMaps for this system, keyed by ConfigMap name. The CLI applies each ConfigMap before the owning kustomization. Removing an entry prunes the cluster ConfigMap on the next apply. A change to the data rolls the workloads that read the ConfigMap. |
 | `dependsOn` | `array<string>` | Cross-layer edges to other systems (a bare '<other>' resolves to '<other>-install'). Attached to the install tier when present (resources reach them transitively), otherwise to each variant. |
 | `destroy` | `boolean / string` | Whether the system's kustomizations are removed on teardown. Defaults to true. |
-| `enabled` | `boolean / string` | Include or exclude the whole system. Defaults to true. |
+| `enabled` | `boolean / string` | Include or exclude the whole system. If false, every tier is off, even a tier that sets enabled to true. Defaults to true. |
 | `globalDependency` | `boolean` | When true, every kustomization and system outside this system's own dependency closure is wired to depend on its terminal tier (resources if present, else install). Declares a cluster-wide precondition (e.g. admission policies that must be enforcing before any workload lands) once, instead of repeating it as dependsOn on every consumer. |
 | `install` | `object` | Controller/operator tier. Reuses the Kustomization shape — its components/substitute and operational properties (interval, timeout, wait, prune, patches, namespace, …) flow to '<name>-install'; its name/path/dependsOn are derived. When every component prunes to empty, no install Kustomization is emitted. |
 | `ordinal` | `integer` | Overrides the facet ordinal for this system's merge precedence. |

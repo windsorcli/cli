@@ -300,14 +300,14 @@ func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 	return out
 }
 
-// applySystemTierDefaults fills a compiled tier Kustomization's Source/Enabled/Destroy from the
-// owning FluxSystem when the tier didn't set its own, and clears Substitute (already merged into
-// Substitutions during collection, so it carries no further meaning on the compiled tier).
+// applySystemTierDefaults fills a compiled tier Kustomization's Source, Enabled, and Destroy from the
+// owning FluxSystem when the tier does not set its own. A disabled system overrides the Enabled of
+// each tier. The function also clears Substitute, because collection already merged it into Substitutions.
 func applySystemTierDefaults(k *Kustomization, sys FluxSystem) {
 	if k.Source == "" {
 		k.Source = sys.Source
 	}
-	if k.Enabled == nil {
+	if k.Enabled == nil || !sys.Enabled.IsEnabled() {
 		k.Enabled = sys.Enabled
 	}
 	if k.Destroy == nil {

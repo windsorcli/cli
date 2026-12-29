@@ -825,6 +825,43 @@ func TestProcessor_updateFluxSystemEntry(t *testing.T) {
 		}
 	})
 
+	t.Run("MergesEnabledAndDestroyByOrdinal", func(t *testing.T) {
+		off, on := false, true
+		disabled := &blueprintv1alpha1.BoolExpression{Value: &off}
+		kept := &blueprintv1alpha1.BoolExpression{Value: &on}
+		cases := []struct {
+			name     string
+			existing *blueprintv1alpha1.BoolExpression
+			new      *blueprintv1alpha1.BoolExpression
+			ordinal  int
+			want     *blueprintv1alpha1.BoolExpression
+		}{
+			{"HigherOrdinalTurnsOff", nil, disabled, 200, disabled},
+			{"UnsetKeepsExisting", disabled, nil, 200, disabled},
+			{"LowerOrdinalDoesNotOverride", disabled, kept, 50, disabled},
+			{"LowerOrdinalFillsUnset", nil, disabled, 50, disabled},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given an existing system at ordinal 100
+				entries := map[string]*blueprintv1alpha1.FluxSystem{
+					"cni": {Name: "cni", Ordinal: intPtr(100), Enabled: tc.existing, Destroy: tc.existing},
+				}
+
+				// When a second contribution merges in
+				new := &blueprintv1alpha1.FluxSystem{Name: "cni", Ordinal: intPtr(tc.ordinal), Enabled: tc.new, Destroy: tc.new}
+				if err := processor.updateFluxSystemEntry("cni", new, "merge", entries); err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+
+				// Then the higher ordinal wins for each field that it sets
+				if entries["cni"].Enabled != tc.want || entries["cni"].Destroy != tc.want {
+					t.Errorf("Expected %+v, got enabled %+v destroy %+v", tc.want, entries["cni"].Enabled, entries["cni"].Destroy)
+				}
+			})
+		}
+	})
+
 	t.Run("MergesAdditivelyWhenNewHasLowerOrdinal", func(t *testing.T) {
 		// Given existing entry at ordinal 200 with an install component and a scalar field set
 		existingTimeout := &blueprintv1alpha1.DurationString{Duration: 5 * time.Minute}

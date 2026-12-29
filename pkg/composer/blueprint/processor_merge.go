@@ -90,6 +90,12 @@ func (p *BaseBlueprintProcessor) applyFluxSystemEntryByStrategy(name string, new
 		merged.Resources = blueprintv1alpha1.MergeFluxVariants(existing.Resources, new.Resources)
 		merged.Secrets = mergeSecretData(existing.Secrets, new.Secrets)
 		merged.ConfigMaps = blueprintv1alpha1.MergeConfigMapEntries(existing.ConfigMaps, new.ConfigMaps)
+		if new.Enabled != nil {
+			merged.Enabled = new.Enabled
+		}
+		if new.Destroy != nil {
+			merged.Destroy = new.Destroy
+		}
 		merged.Ordinal = new.Ordinal
 		merged.GlobalDependency = existing.GlobalDependency || new.GlobalDependency
 		entries[name] = &merged

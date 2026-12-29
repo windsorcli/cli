@@ -390,7 +390,7 @@ properties:
           description: Name of the source that provides the tier bases.
         enabled:
           type: [boolean, string]
-          description: Include or exclude the whole system. Defaults to true.
+          description: Include or exclude the whole system. If false, every tier is off, even a tier that sets enabled to true. Defaults to true.
         destroy:
           type: [boolean, string]
           description: Whether the system's kustomizations are removed on teardown. Defaults to true.

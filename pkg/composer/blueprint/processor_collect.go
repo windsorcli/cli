@@ -637,6 +637,19 @@ func (p *BaseBlueprintProcessor) collectFluxSystem(facet blueprintv1alpha1.Facet
 	if system.Source == "" {
 		system.Source = resolveSourceName(sourceName)
 	}
+	for _, field := range []struct {
+		name  string
+		value **blueprintv1alpha1.BoolExpression
+	}{{"enabled", &system.Enabled}, {"destroy", &system.Destroy}} {
+		if *field.value == nil || !(*field.value).IsExpr {
+			continue
+		}
+		evaluated, err := p.evaluateBooleanExpression((*field.value).Expr, facet.Path, facetScope)
+		if err != nil {
+			return werror.Wrap(err, "error evaluating %s for flux system '%s'", field.name, system.Name)
+		}
+		*field.value = &blueprintv1alpha1.BoolExpression{Value: evaluated}
+	}
 
 	if err := p.expandSystemSecrets(facet.Path, &system, facetScope); err != nil {
 		return err

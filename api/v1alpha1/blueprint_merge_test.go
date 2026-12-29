@@ -2,6 +2,7 @@ package v1alpha1_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -2505,6 +2506,69 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 		}
 		if len(merged.Resources) != 2 {
 			t.Fatalf("expected the original unnamed variant and the new named variant to both survive, got %+v", merged.Resources)
+		}
+	})
+
+	t.Run("MergesEnabledAndDestroyWhenTheOverlaySetsThem", func(t *testing.T) {
+		ptrBool := func(v bool) *bool { return &v }
+		off := v1alpha1.BoolExpression{Value: ptrBool(false)}
+		on := v1alpha1.BoolExpression{Value: ptrBool(true)}
+		cases := []struct {
+			name    string
+			base    *v1alpha1.BoolExpression
+			overlay *v1alpha1.BoolExpression
+			want    *v1alpha1.BoolExpression
+		}{
+			{"OverlayTurnsOff", nil, &off, &off},
+			{"OverlayTurnsOn", &off, &on, &on},
+			{"UnsetOverlayKeepsBase", &off, nil, &off},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a base system
+				b := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{
+					{Name: "telemetry", Enabled: tc.base, Destroy: tc.base},
+				}}
+
+				// When an overlay with the same name is upserted
+				err := b.UpsertFluxSystem(v1alpha1.FluxSystem{Name: "telemetry", Enabled: tc.overlay, Destroy: tc.overlay})
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				// Then the overlay wins only when it sets the field
+				got := b.FluxSystems[0]
+				if !reflect.DeepEqual(got.Enabled, tc.want) {
+					t.Errorf("expected enabled %+v, got %+v", tc.want, got.Enabled)
+				}
+				if !reflect.DeepEqual(got.Destroy, tc.want) {
+					t.Errorf("expected destroy %+v, got %+v", tc.want, got.Destroy)
+				}
+			})
+		}
+	})
+
+	t.Run("DisabledSystemTurnsOffEveryLayer", func(t *testing.T) {
+		ptrBool := func(v bool) *bool { return &v }
+		// Given a disabled system whose install layer sets enabled: true
+		b := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
+			Name:      "telemetry",
+			Enabled:   &v1alpha1.BoolExpression{Value: ptrBool(false)},
+			Install:   &v1alpha1.Kustomization{Enabled: &v1alpha1.BoolExpression{Value: ptrBool(true)}},
+			Resources: []v1alpha1.FluxVariant{{Kustomization: v1alpha1.Kustomization{Name: "extra"}}},
+		}}}
+
+		// When the layers are compiled
+		layers := b.AllKustomizations()
+
+		// Then every layer is off
+		if len(layers) != 2 {
+			t.Fatalf("expected two layers, got %+v", layers)
+		}
+		for _, k := range layers {
+			if k.Enabled.IsEnabled() {
+				t.Errorf("expected %s to be off", k.Name)
+			}
 		}
 	})
 
