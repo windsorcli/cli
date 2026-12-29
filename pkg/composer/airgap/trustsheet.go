@@ -185,6 +185,8 @@ func writeTrustSheet(summary *Summary) (string, error) {
 }
 
 // sheetPrograms returns the windsor programs in files, with the command for each platform.
+// The Windows command has the full path of certutil, because cmd.exe looks in the current directory
+// first. The current directory is the bundle, which can have a false certutil.
 func sheetPrograms(files []File) []sheetProgram {
 	var programs []sheetProgram
 	for _, target := range binaryTargets() {
@@ -198,7 +200,7 @@ func sheetPrograms(files []File) []sheetProgram {
 			command = "shasum -a 256 " + target.path()
 		case "windows":
 			program = strings.ReplaceAll(target.path(), "/", `\`)
-			command = "certutil -hashfile " + program + " SHA256"
+			command = `C:\Windows\System32\certutil.exe -hashfile ` + program + " SHA256"
 		}
 		programs = append(programs, sheetProgram{
 			Platform: strings.ReplaceAll(target.platform, "_", "/"), Program: program, Command: command,
