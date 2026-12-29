@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,17 +34,17 @@ import (
 // secretChecksumAnnotationPrefix starts the pod-template annotation that holds the keyed checksum of one consumed Secret.
 const secretChecksumAnnotationPrefix = "checksum.windsorcli.dev/"
 
-// secretChecksumKeyAnnotation holds the random checksum key of a Secret that the CLI placed. Only ApplySecret sets it.
-const secretChecksumKeyAnnotation = "windsorcli.dev/checksum-key" // #nosec G101 -- annotation key, not a credential
+// SecretChecksumKeyAnnotation holds the random checksum key of a Secret that the CLI placed. Only ApplySecret sets it.
+const SecretChecksumKeyAnnotation = "windsorcli.dev/checksum-key" // #nosec G101 -- annotation key, not a credential
 
-// secretOwnerLabel names the Kustomization of a Secret that the CLI placed. Only ApplySecret sets it.
-const secretOwnerLabel = "windsorcli.dev/secret-owner" // #nosec G101 -- label key, not a credential
+// SecretOwnerLabel names the Kustomization of a Secret that the CLI placed. Only ApplySecret sets it.
+const SecretOwnerLabel = "windsorcli.dev/secret-owner" // #nosec G101 -- label key, not a credential
 
 // configMapChecksumAnnotationPrefix starts the pod-template annotation that holds the digest of one placed ConfigMap.
 const configMapChecksumAnnotationPrefix = "configmap.checksum.windsorcli.dev/"
 
-// configMapOwnerLabel names the Kustomization of a ConfigMap that the CLI placed. Only ApplyOwnedConfigMap sets it.
-const configMapOwnerLabel = "windsorcli.dev/configmap-owner"
+// ConfigMapOwnerLabel names the Kustomization of a ConfigMap that the CLI placed. Only ApplyOwnedConfigMap sets it.
+const ConfigMapOwnerLabel = "windsorcli.dev/configmap-owner"
 
 // configMapRollAnnotation on a workload set to "false" stops the roll for a placed ConfigMap.
 const configMapRollAnnotation = "windsorcli.dev/configmap-roll"
@@ -51,7 +52,7 @@ const configMapRollAnnotation = "windsorcli.dev/configmap-roll"
 // dockerConfigSecretKey is the stringData key of the registry auth in a dockerconfigjson Secret.
 const dockerConfigSecretKey = ".dockerconfigjson" // #nosec G101 -- well-known stringData key, not a credential
 
-// defaultDockerConfigServer is the registry that secretTypeAndData uses when docker-server is not set.
+// defaultDockerConfigServer is the registry that SecretTypeAndData uses when docker-server is not set.
 const defaultDockerConfigServer = "ghcr.io"
 
 // =============================================================================
@@ -103,7 +104,7 @@ func (k *BaseKubernetesManager) ApplyOwnedConfigMap(name, namespace string, data
 	}
 	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 	if existing, err := k.client.GetResource(gvr, namespace, name); err == nil && existing != nil {
-		if _, owned := existing.GetLabels()[configMapOwnerLabel]; !owned {
+		if _, owned := existing.GetLabels()[ConfigMapOwnerLabel]; !owned {
 			return werror.New(fmt.Sprintf("ConfigMap %s/%s exists, and windsor did not create it.", namespace, name),
 				"Rename the configMaps entry, or delete the ConfigMap from the cluster.", nil)
 		}
@@ -113,7 +114,7 @@ func (k *BaseKubernetesManager) ApplyOwnedConfigMap(name, namespace string, data
 	}
 	obj := configMapObject(name, namespace, data)
 	labels := k.ownershipLabels()
-	labels[configMapOwnerLabel] = owner
+	labels[ConfigMapOwnerLabel] = owner
 	obj.SetLabels(labels)
 	return k.applyConfigMap(obj)
 }
@@ -128,14 +129,14 @@ func (k *BaseKubernetesManager) ApplySecret(name, namespace, secretType string, 
 	resolvedData := stringData
 	if secretType == "" {
 		var err error
-		secretType, resolvedData, err = secretTypeAndData(stringData)
+		secretType, resolvedData, err = SecretTypeAndData(stringData)
 		if err != nil {
 			return werror.Wrap(err, "failed to resolve secret type for %q", name)
 		}
 	}
 
 	labels := k.ownershipLabels()
-	labels[secretOwnerLabel] = owner
+	labels[SecretOwnerLabel] = owner
 	obj := &unstructured.Unstructured{
 		Object: map[string]any{
 			"apiVersion": "v1",
@@ -168,7 +169,7 @@ func (k *BaseKubernetesManager) ApplySecret(name, namespace, secretType string, 
 	if checksumKey == "" {
 		checksumKey = rand.Text()
 	}
-	obj.SetAnnotations(map[string]string{secretChecksumKeyAnnotation: checksumKey})
+	obj.SetAnnotations(map[string]string{SecretChecksumKeyAnnotation: checksumKey})
 
 	if err == nil && secretTypeChanged(existing, secretType) {
 		if err := k.client.DeleteResource(gvr, namespace, name, metav1.DeleteOptions{}); err != nil {
@@ -191,7 +192,7 @@ func (k *BaseKubernetesManager) ApplySecret(name, namespace, secretType string, 
 // Thus it never deletes a Flux secret that has the context labels from CommonMetadata.
 // It returns a WindsorError when the context id is empty or is not a valid label value.
 func (k *BaseKubernetesManager) PruneSecrets(desired map[string]map[string]bool) error {
-	return k.prunePlaced("secrets", "secret", secretOwnerLabel, desired)
+	return k.prunePlaced("secrets", "secret", SecretOwnerLabel, desired)
 }
 
 // PruneConfigMaps deletes each ConfigMap that the CLI placed for this context and that desired does not hold.
@@ -199,7 +200,7 @@ func (k *BaseKubernetesManager) PruneSecrets(desired map[string]map[string]bool)
 // and the configmap-owner label, so it never deletes a ConfigMap without that label. It returns a
 // WindsorError when the context id is empty or is not a valid label value.
 func (k *BaseKubernetesManager) PruneConfigMaps(desired map[string]map[string]bool) error {
-	return k.prunePlaced("configmaps", "ConfigMap", configMapOwnerLabel, desired)
+	return k.prunePlaced("configmaps", "ConfigMap", ConfigMapOwnerLabel, desired)
 }
 
 // RollWorkloadsForSecret rolls each Deployment, StatefulSet, and DaemonSet in namespace that consumes
@@ -215,7 +216,7 @@ func (k *BaseKubernetesManager) RollWorkloadsForSecret(ctx context.Context, name
 	}
 	key := secretChecksumKey(secret)
 	if key == "" {
-		return werror.New(fmt.Sprintf("Secret %s/%s has no %s annotation.", namespace, secretName, secretChecksumKeyAnnotation),
+		return werror.New(fmt.Sprintf("Secret %s/%s has no %s annotation.", namespace, secretName, SecretChecksumKeyAnnotation),
 			"Run the command again to place the secret.", nil)
 	}
 	return k.rollWorkloads(ctx, namespace, secretName, secretRefs, checksumAnnotationKey(secretChecksumAnnotationPrefix, secretName), keyedChecksum(key, digest), "")
@@ -264,6 +265,75 @@ func (k *BaseKubernetesManager) GetVersionMarker(namespace string) (VersionMarke
 		return VersionMarker{}, false, nil
 	}
 	return ParseVersionMarker(data)
+}
+
+// SecretTypeAndData resolves the Secret type and stringData ApplySecret should apply. stringData
+// already carrying dockerConfigSecretKey passes through unchanged as kubernetes.io/dockerconfigjson.
+// Otherwise, docker-username plus docker-password (docker-server optional, defaulting to
+// defaultDockerConfigServer) synthesizes a dockerConfigSecretKey entry and drops the docker-* keys,
+// also as kubernetes.io/dockerconfigjson. Anything else stays Opaque, unchanged. stringData is never
+// mutated; a new map is returned whenever synthesis applies.
+func SecretTypeAndData(stringData map[string]string) (string, map[string]string, error) {
+	if stringData[dockerConfigSecretKey] != "" {
+		return "kubernetes.io/dockerconfigjson", stringData, nil
+	}
+
+	username := stringData["docker-username"]
+	password := stringData["docker-password"]
+	if username == "" || password == "" {
+		return "Opaque", stringData, nil
+	}
+
+	server := stringData["docker-server"]
+	if server == "" {
+		server = defaultDockerConfigServer
+	}
+
+	auth := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
+	dockerConfig := map[string]any{
+		"auths": map[string]any{
+			server: map[string]any{
+				"username": username,
+				"password": password,
+				"auth":     auth,
+			},
+		},
+	}
+	encoded, err := json.Marshal(dockerConfig)
+	if err != nil {
+		return "", nil, werror.Wrap(err, "failed to encode docker config json")
+	}
+
+	resolved := make(map[string]string, len(stringData))
+	for k, v := range stringData {
+		if k == "docker-username" || k == "docker-password" || k == "docker-server" {
+			continue
+		}
+		resolved[k] = v
+	}
+	resolved[dockerConfigSecretKey] = string(encoded)
+
+	return "kubernetes.io/dockerconfigjson", resolved, nil
+}
+
+// DataDigest returns a stable content digest for the resolved data of a secret or a ConfigMap. Consumers
+// use it to roll workloads only when the content changes. Keys are sorted, and each key and value is
+// NUL-delimited so distinct maps cannot collide, then hashed with SHA-256. For a secret, the digest stays
+// in memory, and RollWorkloadsForSecret writes only a keyed checksum of it.
+func DataDigest(stringData map[string]string) string {
+	keys := make([]string, 0, len(stringData))
+	for k := range stringData {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		h.Write([]byte(k))
+		h.Write([]byte{0})
+		h.Write([]byte(stringData[k]))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // =============================================================================
@@ -420,7 +490,7 @@ func secretChecksumKey(secret *unstructured.Unstructured) string {
 	if secret == nil {
 		return ""
 	}
-	return secret.GetAnnotations()[secretChecksumKeyAnnotation]
+	return secret.GetAnnotations()[SecretChecksumKeyAnnotation]
 }
 
 // keyedChecksum returns the hex HMAC-SHA-256 of digest with key.
@@ -477,55 +547,6 @@ func podSpecReferences(podSpec map[string]any, refs podSpecRefs, name string) bo
 		}
 	}
 	return false
-}
-
-// secretTypeAndData resolves the Secret type and stringData ApplySecret should apply. stringData
-// already carrying dockerConfigSecretKey passes through unchanged as kubernetes.io/dockerconfigjson.
-// Otherwise, docker-username plus docker-password (docker-server optional, defaulting to
-// defaultDockerConfigServer) synthesizes a dockerConfigSecretKey entry and drops the docker-* keys,
-// also as kubernetes.io/dockerconfigjson. Anything else stays Opaque, unchanged. stringData is never
-// mutated; a new map is returned whenever synthesis applies.
-func secretTypeAndData(stringData map[string]string) (string, map[string]string, error) {
-	if stringData[dockerConfigSecretKey] != "" {
-		return "kubernetes.io/dockerconfigjson", stringData, nil
-	}
-
-	username := stringData["docker-username"]
-	password := stringData["docker-password"]
-	if username == "" || password == "" {
-		return "Opaque", stringData, nil
-	}
-
-	server := stringData["docker-server"]
-	if server == "" {
-		server = defaultDockerConfigServer
-	}
-
-	auth := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
-	dockerConfig := map[string]any{
-		"auths": map[string]any{
-			server: map[string]any{
-				"username": username,
-				"password": password,
-				"auth":     auth,
-			},
-		},
-	}
-	encoded, err := json.Marshal(dockerConfig)
-	if err != nil {
-		return "", nil, werror.Wrap(err, "failed to encode docker config json")
-	}
-
-	resolved := make(map[string]string, len(stringData))
-	for k, v := range stringData {
-		if k == "docker-username" || k == "docker-password" || k == "docker-server" {
-			continue
-		}
-		resolved[k] = v
-	}
-	resolved[dockerConfigSecretKey] = string(encoded)
-
-	return "kubernetes.io/dockerconfigjson", resolved, nil
 }
 
 // secretTypeChanged reports whether an existing Secret's type differs from newType. Kubernetes

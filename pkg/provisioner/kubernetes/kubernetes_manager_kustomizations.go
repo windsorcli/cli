@@ -309,7 +309,7 @@ func (k *BaseKubernetesManager) GetHelmReleasesForKustomization(name, namespace 
 	}
 
 	for _, entry := range kustomization.Status.Inventory.Entries {
-		decoded, ok := decodeInventoryID(entry.ID)
+		decoded, ok := DecodeInventoryID(entry.ID)
 		if !ok || decoded.Group != "helm.toolkit.fluxcd.io" || decoded.Kind != "HelmRelease" {
 			continue
 		}

@@ -198,7 +198,7 @@ func workloadNamespace(obj *unstructured.Unstructured) string {
 			continue
 		}
 		id, _ := entry["id"].(string)
-		decoded, ok := decodeInventoryID(id)
+		decoded, ok := DecodeInventoryID(id)
 		if !ok || decoded.Namespace == "" {
 			continue
 		}

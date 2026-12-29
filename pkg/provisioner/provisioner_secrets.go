@@ -7,8 +7,6 @@ package provisioner
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -292,7 +290,7 @@ func (i *Provisioner) placeResources(ctx context.Context, layers layerReporter, 
 
 // applyPlacement writes p into namespace, and rolls the workloads that consume it when its data changes.
 func (i *Provisioner) applyPlacement(ctx context.Context, p pendingPlacement, namespace string) error {
-	digest := dataDigest(p.data)
+	digest := kubernetes.DataDigest(p.data)
 	if p.kind == placementConfigMap {
 		if err := i.KubernetesManager.ApplyOwnedConfigMap(p.name, namespace, p.data, p.kustomization); err != nil {
 			return werror.Wrap(err, "applying ConfigMap %q to namespace %q", p.name, namespace)
@@ -361,26 +359,6 @@ func (i *Provisioner) missingClusterNamespaces(want []string) ([]string, error) 
 // =============================================================================
 // Helpers
 // =============================================================================
-
-// dataDigest returns a stable content digest for the resolved data of a secret or a ConfigMap. Consumers
-// use it to roll workloads only when the content changes. Keys are sorted, and each key and value is
-// NUL-delimited so distinct maps cannot collide, then hashed with SHA-256. For a secret, the digest stays
-// in memory, and RollWorkloadsForSecret writes only a keyed checksum of it.
-func dataDigest(stringData map[string]string) string {
-	keys := make([]string, 0, len(stringData))
-	for k := range stringData {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	h := sha256.New()
-	for _, k := range keys {
-		h.Write([]byte(k))
-		h.Write([]byte{0})
-		h.Write([]byte(stringData[k]))
-		h.Write([]byte{0})
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
 
 // pendingPlacements returns one pendingPlacement for each resolved secret and ConfigMap.
 func pendingPlacements(secrets ResolvedSecrets, configMaps ResolvedConfigMaps) []pendingPlacement {

@@ -73,6 +73,7 @@ type DynamicKubernetesClient struct {
 	builtEndpoint  string
 	kubeconfigPath string
 	kubeconfigHash [sha256.Size]byte
+	kubeconfigFile string
 	shell          shell.Shell
 	shims          *Shims
 }
@@ -94,6 +95,12 @@ type builtClient struct {
 // controls whether server-side API deprecation warnings are printed.
 func NewDynamicKubernetesClient(shell shell.Shell) *DynamicKubernetesClient {
 	return &DynamicKubernetesClient{shell: shell, shims: NewShims()}
+}
+
+// NewDynamicKubernetesClientForFile creates a client that connects only with the kubeconfig at path.
+// It ignores the in-cluster config and KUBECONFIG.
+func NewDynamicKubernetesClientForFile(path string) *DynamicKubernetesClient {
+	return &DynamicKubernetesClient{kubeconfigFile: path, shims: NewShims()}
 }
 
 // =============================================================================
@@ -391,13 +398,20 @@ func (c *DynamicKubernetesClient) hashKubeconfig(path string) ([sha256.Size]byte
 	return sha256.Sum256(data), nil
 }
 
-// restConfig builds a REST config: an explicit endpoint first, then in-cluster config, then the
-// KUBECONFIG (or ~/.kube/config) file via clientcmd's full loading rules, so relative
+// restConfig builds a REST config: an explicit endpoint first, then kubeconfigFile alone, then
+// in-cluster config, then the KUBECONFIG (or ~/.kube/config) file via clientcmd's full loading rules, so relative
 // certificate/key/exec paths resolve as they do for kubectl. The second return is the kubeconfig
 // path read, empty otherwise. A missing file returns an os.ErrNotExist-wrapping error.
 func (c *DynamicKubernetesClient) restConfig() (*rest.Config, string, error) {
 	if c.endpoint != "" {
 		return &rest.Config{Host: c.endpoint}, "", nil
+	}
+	if c.kubeconfigFile != "" {
+		config, err := clientcmd.BuildConfigFromFlags("", c.kubeconfigFile)
+		if err != nil {
+			return nil, "", err
+		}
+		return config, c.kubeconfigFile, nil
 	}
 
 	config, err := rest.InClusterConfig()

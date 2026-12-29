@@ -63,6 +63,29 @@ func (k *BaseKubernetesManager) GetKustomizationInventory(name, namespace string
 	return entries, nil
 }
 
+// DecodeInventoryID parses a flux inventory ID of the form
+// "<namespace>_<name>_<group>_<kind>" into an InventoryEntry. Namespace is empty for
+// cluster-scoped resources, group for core API objects. Flux writes a colon in an RBAC name as
+// a double underscore. So the fields are read from the right, and the name is restored, which
+// matches how cli-utils parses the same ID. A malformed ID is dropped, not misrendered.
+func DecodeInventoryID(id string) (InventoryEntry, bool) {
+	parts := strings.Split(id, "_")
+	if len(parts) < 4 {
+		return InventoryEntry{}, false
+	}
+	name := strings.ReplaceAll(strings.Join(parts[1:len(parts)-2], "_"), "__", ":")
+	kind := parts[len(parts)-1]
+	if name == "" || kind == "" {
+		return InventoryEntry{}, false
+	}
+	return InventoryEntry{
+		Namespace: parts[0],
+		Name:      name,
+		Group:     parts[len(parts)-2],
+		Kind:      kind,
+	}, true
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
@@ -152,7 +175,7 @@ func decodeInventoryEntries(rawEntries []any) (entries []InventoryEntry, dropped
 			continue
 		}
 		id, _ := entryMap["id"].(string)
-		entry, ok := decodeInventoryID(id)
+		entry, ok := DecodeInventoryID(id)
 		if !ok {
 			dropped++
 			continue
@@ -183,29 +206,6 @@ func helmReleaseInventoryMap(helmRelease *helmv2.HelmRelease) map[string]any {
 		raw = append(raw, map[string]any{"id": ref.ID, "v": ref.Version})
 	}
 	return map[string]any{"entries": raw}
-}
-
-// decodeInventoryID parses a flux inventory ID of the form
-// "<namespace>_<name>_<group>_<kind>" into an InventoryEntry. Namespace is empty for
-// cluster-scoped resources, group for core API objects. Flux writes a colon in an RBAC name as
-// a double underscore. So the fields are read from the right, and the name is restored, which
-// matches how cli-utils parses the same ID. A malformed ID is dropped, not misrendered.
-func decodeInventoryID(id string) (InventoryEntry, bool) {
-	parts := strings.Split(id, "_")
-	if len(parts) < 4 {
-		return InventoryEntry{}, false
-	}
-	name := strings.ReplaceAll(strings.Join(parts[1:len(parts)-2], "_"), "__", ":")
-	kind := parts[len(parts)-1]
-	if name == "" || kind == "" {
-		return InventoryEntry{}, false
-	}
-	return InventoryEntry{
-		Namespace: parts[0],
-		Name:      name,
-		Group:     parts[len(parts)-2],
-		Kind:      kind,
-	}, true
 }
 
 // inventoryKey builds the group/kind/namespace/name key used to match live objects against a
