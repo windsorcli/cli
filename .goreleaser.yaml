@@ -46,6 +46,8 @@ archives:
 checksum:
   name_template: >-
     {{- if .IsSnapshot }}checksums.txt{{ else }}{{ .ProjectName }}_{{ .Version }}_checksums.txt{{ end -}}
+  extra_files:
+    - glob: ./api/outcome/v1/outcome.schema.json
 
 changelog:
   sort: asc
@@ -65,6 +67,8 @@ release:
   use_existing_draft: true
   mode: keep-existing
   prerelease: auto
+  extra_files:
+    - glob: ./api/outcome/v1/outcome.schema.json
 
 signs:
   - cmd: cosign

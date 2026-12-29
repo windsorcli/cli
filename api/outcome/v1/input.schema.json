@@ -1,0 +1,376 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Windsor directory input",
+  "description": "The file input.json that 'windsor plan kustomize --from' and 'windsor apply kustomize --from' read.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "context",
+    "prune",
+    "blueprint"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "context": {
+      "type": "object",
+      "required": [
+        "name",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The name of the context.",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "description": "The ID of the context. windsor uses it to find the objects of earlier runs.",
+          "minLength": 1
+        },
+        "gitopsNamespace": {
+          "type": "string",
+          "description": "The namespace of the Flux objects.",
+          "default": "system-gitops"
+        }
+      }
+    },
+    "prune": {
+      "type": "boolean",
+      "description": "Delete the objects that windsor wrote for this context and that left the blueprint."
+    },
+    "blueprint": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "kustomize": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kustomization"
+          }
+        },
+        "configMaps": {
+          "type": "object",
+          "description": "ConfigMaps in the Flux namespace. Each Kustomization takes its substitutions from them.",
+          "additionalProperties": {
+            "$ref": "#/$defs/configMap"
+          }
+        }
+      }
+    },
+    "previousSecrets": {
+      "type": "array",
+      "description": "The Secrets that an earlier run wrote. With prune, windsor deletes each one that the blueprint no longer has.",
+      "items": {
+        "type": "object",
+        "required": [
+          "namespace",
+          "name"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "required": [
+        "name",
+        "url"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+          "maxLength": 63
+        },
+        "url": {
+          "type": "string",
+          "description": "An oci:// URL or the URL of a Git repository. It has no user and password.",
+          "pattern": "^\\S+$",
+          "maxLength": 2048
+        },
+        "digest": {
+          "type": "string",
+          "description": "Required for an oci:// URL.",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "ref": {
+          "type": "object",
+          "description": "The reference of a Git source.",
+          "properties": {
+            "branch": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "semver": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "commit": {
+              "type": "string"
+            }
+          }
+        },
+        "secretName": {
+          "type": "string",
+          "description": "The registry or Git Secret in the Flux namespace.",
+          "maxLength": 253
+        },
+        "pathPrefix": {
+          "type": "string",
+          "description": "The path prefix of Terraform modules. A directory run accepts it and does not use it."
+        }
+      },
+      "if": {
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "pattern": "^oci://"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "digest"
+        ]
+      }
+    },
+    "kustomization": {
+      "type": "object",
+      "required": [
+        "name",
+        "source"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+          "maxLength": 63
+        },
+        "source": {
+          "type": "string",
+          "description": "The name of a source in this blueprint.",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string",
+          "description": "The namespace of the Kustomization. The default is the Flux namespace.",
+          "maxLength": 63
+        },
+        "targetNamespace": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "interval": {
+          "type": "string",
+          "description": "The reconcile interval. A Go duration, such as 5m."
+        },
+        "retryInterval": {
+          "type": "string",
+          "description": "The retry interval. A Go duration, such as 5m."
+        },
+        "timeout": {
+          "type": "string",
+          "description": "The time for the objects to become ready. A Go duration, such as 5m."
+        },
+        "deleteTimeout": {
+          "type": "string",
+          "description": "The time that windsor waits when it deletes the Kustomization. A Go duration, such as 5m."
+        },
+        "patches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "patch"
+            ],
+            "properties": {
+              "patch": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "wait": {
+          "type": "boolean",
+          "description": "Wait for each object."
+        },
+        "force": {
+          "type": "boolean",
+          "description": "Let Flux delete and create an object that it cannot change."
+        },
+        "prune": {
+          "type": "boolean",
+          "description": "Let Flux delete the objects that left the build."
+        },
+        "destroy": {
+          "type": "boolean",
+          "description": "Delete the objects when the Kustomization goes."
+        },
+        "healthCheckExprs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "apiVersion",
+              "kind",
+              "current"
+            ],
+            "properties": {
+              "apiVersion": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "current": {
+                "type": "string"
+              },
+              "inProgress": {
+                "type": "string"
+              },
+              "failed": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "healthChecks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "name"
+            ],
+            "properties": {
+              "apiVersion": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "namespace": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "substitutions": {
+          "type": "object",
+          "description": "Values for the variables in the manifests.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "configMaps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/configMap"
+          }
+        },
+        "decryption": {
+          "type": "object",
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1
+            },
+            "secretRef": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "configMap": {
+      "type": "object",
+      "properties": {
+        "namespaces": {
+          "type": "array",
+          "description": "The namespaces of the ConfigMap. The default for a ConfigMap of a Kustomization is the one namespace that the Kustomization creates.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "data": {
+          "type": "object",
+          "description": "The keys and the values.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

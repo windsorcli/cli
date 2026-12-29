@@ -1,0 +1,776 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Windsor outcome document",
+  "description": "The result of 'windsor plan kustomize --from' and 'windsor apply kustomize --from'. A reader must ignore a field, an error class or a reason that it does not know.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "command",
+    "windsorVersion",
+    "startedAt",
+    "finishedAt",
+    "result"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "command": {
+      "type": "string",
+      "description": "The command that wrote the document.",
+      "enum": [
+        "plan",
+        "apply"
+      ]
+    },
+    "windsorVersion": {
+      "type": "string",
+      "description": "The version of windsor.",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+    },
+    "context": {
+      "$ref": "#/$defs/context"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "Succeeded",
+        "Failed"
+      ]
+    },
+    "error": {
+      "$ref": "#/$defs/error"
+    },
+    "clusterChanged": {
+      "type": "boolean",
+      "description": "True from the first write request of an apply, also when no answer came. Only an apply has it."
+    },
+    "inputDigest": {
+      "$ref": "#/$defs/digest",
+      "description": "The digest of the input directory. A keyed hash replaces each secret value."
+    },
+    "planDigest": {
+      "$ref": "#/$defs/digest",
+      "description": "The digest of the input digest, the changes and the kustomizations."
+    },
+    "sources": {
+      "type": "array",
+      "description": "The sources in the order of the input.",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "counts": {
+      "$ref": "#/$defs/counts"
+    },
+    "changes": {
+      "type": "array",
+      "description": "Each change, sorted by kind, group, namespace, name, action, by and kustomization.",
+      "items": {
+        "$ref": "#/$defs/change"
+      }
+    },
+    "kustomizations": {
+      "type": "array",
+      "description": "The Kustomizations in the order of the input, and then the removed ones by name.",
+      "items": {
+        "$ref": "#/$defs/kustomization"
+      }
+    },
+    "orphans": {
+      "type": "array",
+      "description": "The Kustomizations of this context that the input does not have and that stay because prune is false.",
+      "items": {
+        "$ref": "#/$defs/objectName"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "const": "Failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "error"
+        ]
+      },
+      "else": {
+        "properties": {
+          "error": false
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "const": "apply"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "clusterChanged"
+        ],
+        "properties": {
+          "error": {
+            "properties": {
+              "class": {
+                "not": {
+                  "enum": [
+                    "RegistryUnavailable",
+                    "RegistryDenied",
+                    "SourceNotFound"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "clusterChanged": false,
+          "changes": {
+            "items": {
+              "properties": {
+                "applied": false
+              }
+            }
+          },
+          "kustomizations": {
+            "items": {
+              "properties": {
+                "health": false
+              }
+            }
+          },
+          "error": {
+            "properties": {
+              "class": {
+                "not": {
+                  "enum": [
+                    "PlanDiffers",
+                    "WriteRefused",
+                    "NotReady"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "const": "Succeeded"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "context",
+          "inputDigest",
+          "sources",
+          "planDigest",
+          "counts",
+          "changes",
+          "kustomizations",
+          "orphans"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "result",
+          "command"
+        ],
+        "properties": {
+          "result": {
+            "const": "Failed"
+          },
+          "command": {
+            "const": "plan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "planDigest": false,
+          "counts": false,
+          "changes": false,
+          "kustomizations": false,
+          "orphans": false
+        }
+      }
+    },
+    {
+      "description": "A document has all of the plan fields or none.",
+      "dependentRequired": {
+        "planDigest": [
+          "context",
+          "inputDigest",
+          "sources",
+          "counts",
+          "changes",
+          "kustomizations",
+          "orphans"
+        ],
+        "counts": [
+          "context",
+          "inputDigest",
+          "sources",
+          "planDigest",
+          "changes",
+          "kustomizations",
+          "orphans"
+        ],
+        "changes": [
+          "context",
+          "inputDigest",
+          "sources",
+          "planDigest",
+          "counts",
+          "kustomizations",
+          "orphans"
+        ],
+        "kustomizations": [
+          "context",
+          "inputDigest",
+          "sources",
+          "planDigest",
+          "counts",
+          "changes",
+          "orphans"
+        ],
+        "orphans": [
+          "context",
+          "inputDigest",
+          "sources",
+          "planDigest",
+          "counts",
+          "changes",
+          "kustomizations"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "command",
+          "result"
+        ],
+        "properties": {
+          "command": {
+            "const": "apply"
+          },
+          "result": {
+            "const": "Succeeded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kustomizations": {
+            "items": {
+              "properties": {
+                "health": {
+                  "properties": {
+                    "ready": {
+                      "const": "True"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "required": [
+              "class"
+            ],
+            "properties": {
+              "class": {
+                "const": "PlanDiffers"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "clusterChanged": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "command",
+          "changes"
+        ],
+        "properties": {
+          "command": {
+            "const": "apply"
+          },
+          "changes": true
+        }
+      },
+      "then": {
+        "properties": {
+          "changes": {
+            "items": {
+              "if": {
+                "properties": {
+                  "by": {
+                    "const": "windsor"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "applied"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "context": {
+      "type": "object",
+      "description": "The context that the input names.",
+      "required": [
+        "name",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "description": "The reason that the run failed.",
+      "required": [
+        "class",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "class": {
+          "type": "string",
+          "description": "InputInvalid, ClusterUnavailable, ClusterForbidden, RegistryUnavailable, RegistryDenied, SourceNotFound, PlanDiffers, WriteRefused, NotReady, Stopped or Internal. A later version can add a class.",
+          "pattern": "^[A-Za-z][0-9A-Za-z]{0,63}$"
+        },
+        "message": {
+          "type": "string",
+          "description": "One sentence. It has no secret value.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "True when the same run can succeed later without a change to the input."
+        },
+        "object": {
+          "$ref": "#/$defs/object"
+        }
+      }
+    },
+    "object": {
+      "type": "object",
+      "description": "The object that the error is about.",
+      "required": [
+        "group",
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "group": {
+          "type": "string",
+          "description": "Empty for the core group."
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "url"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "OCI",
+            "Git"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "description": "The URL without a user, a password or a digest.",
+          "minLength": 1
+        },
+        "digest": {
+          "$ref": "#/$defs/digest",
+          "description": "The digest of an OCI source."
+        },
+        "ref": {
+          "type": "string",
+          "description": "The commit, name, semver, tag or branch of a Git source."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "OCI"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "digest"
+            ]
+          },
+          "else": {
+            "properties": {
+              "digest": false
+            }
+          }
+        }
+      ]
+    },
+    "counts": {
+      "type": "object",
+      "description": "The number of changes for each action.",
+      "required": [
+        "create",
+        "change",
+        "delete",
+        "unknown"
+      ],
+      "properties": {
+        "create": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "change": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": [
+        "action",
+        "by",
+        "group",
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "With unknown, windsor has no permission to read an object that it writes.",
+          "enum": [
+            "create",
+            "change",
+            "delete",
+            "unknown"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "description": "The program that makes the change. Flux only has deletes.",
+          "enum": [
+            "windsor",
+            "flux"
+          ]
+        },
+        "group": {
+          "type": "string",
+          "description": "Empty for the core group."
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kustomization": {
+          "type": "string",
+          "description": "The Kustomization whose inventory has the object. Only a change by flux has it.",
+          "minLength": 1
+        },
+        "recreate": {
+          "type": "boolean",
+          "description": "windsor deletes the object and creates it again.",
+          "const": true
+        },
+        "cascades": {
+          "type": "boolean",
+          "description": "The delete also deletes objects that this list does not have.",
+          "const": true
+        },
+        "applied": {
+          "type": "boolean",
+          "description": "True after the API server accepted the write. Only a change by windsor in an apply has it."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "by"
+            ],
+            "properties": {
+              "by": {
+                "const": "flux"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "kustomization"
+            ],
+            "properties": {
+              "action": {
+                "const": "delete"
+              },
+              "applied": false
+            }
+          },
+          "else": {
+            "properties": {
+              "kustomization": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "delete"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "recreate": false,
+              "cascades": false
+            }
+          }
+        }
+      ]
+    },
+    "kustomization": {
+      "type": "object",
+      "required": [
+        "name",
+        "namespace",
+        "deletes"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deletes": {
+          "$ref": "#/$defs/deletes"
+        },
+        "inventoryDigest": {
+          "$ref": "#/$defs/digest",
+          "description": "The digest of the object list that Flux recorded."
+        },
+        "force": {
+          "type": "boolean",
+          "description": "The run changes this Kustomization or its source, and spec.force is true. Flux can then delete and create objects.",
+          "const": true
+        },
+        "health": {
+          "$ref": "#/$defs/health"
+        }
+      }
+    },
+    "deletes": {
+      "type": "object",
+      "description": "Whether the changes list has each object that Flux deletes for this Kustomization.",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "known",
+            "unknown",
+            "notChecked"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "BuildFailed, InventoryMissing or GitSource. A later version can add a reason.",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": false
+            }
+          },
+          "else": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      ]
+    },
+    "health": {
+      "type": "object",
+      "description": "The Ready condition at the end of the apply.",
+      "required": [
+        "ready",
+        "reason"
+      ],
+      "properties": {
+        "ready": {
+          "type": "string",
+          "enum": [
+            "True",
+            "False",
+            "Unknown"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "The reason from Flux, or NotObserved when Flux has not reported on the version that windsor wrote.",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "description": "The message from Flux. It has no secret value.",
+          "maxLength": 4096
+        }
+      }
+    },
+    "objectName": {
+      "type": "object",
+      "required": [
+        "namespace",
+        "name"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}
