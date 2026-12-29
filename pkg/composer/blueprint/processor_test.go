@@ -1611,6 +1611,102 @@ func TestProcessor_ExpressionEvaluation(t *testing.T) {
 		}
 	})
 
+	t.Run("EvaluatesEnabledInTerraformComponents", func(t *testing.T) {
+		// Given a facet component with an enabled expression that resolves to false
+		mocks := setupProcessorMocks(t)
+		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
+		mocks.ConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{"wanted": false}, nil
+		}
+		facets := []blueprintv1alpha1.Facet{
+			{
+				Metadata: blueprintv1alpha1.Metadata{Name: "with-enabled"},
+				TerraformComponents: []blueprintv1alpha1.ConditionalTerraformComponent{
+					{
+						TerraformComponent: blueprintv1alpha1.TerraformComponent{
+							Path:    "cluster",
+							Enabled: &blueprintv1alpha1.BoolExpression{Expr: "${wanted}", IsExpr: true},
+						},
+					},
+				},
+			},
+		}
+
+		// When processing the facets
+		target := &blueprintv1alpha1.Blueprint{}
+		_, err := processFacets(processor, target, facets)
+
+		// Then the component is disabled
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if target.TerraformComponents[0].Enabled.IsEnabled() {
+			t.Error("Expected component to be disabled")
+		}
+	})
+
+	t.Run("EvaluatesEnabledInKustomizations", func(t *testing.T) {
+		// Given a facet kustomization with an enabled expression that resolves to false
+		mocks := setupProcessorMocks(t)
+		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
+		mocks.ConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{"wanted": false}, nil
+		}
+		facets := []blueprintv1alpha1.Facet{
+			{
+				Metadata: blueprintv1alpha1.Metadata{Name: "with-enabled"},
+				Kustomizations: []blueprintv1alpha1.ConditionalKustomization{
+					{
+						Kustomization: blueprintv1alpha1.Kustomization{
+							Name:    "app",
+							Path:    "apps/app",
+							Enabled: &blueprintv1alpha1.BoolExpression{Expr: "${wanted}", IsExpr: true},
+						},
+					},
+				},
+			},
+		}
+
+		// When processing the facets
+		target := &blueprintv1alpha1.Blueprint{}
+		_, err := processFacets(processor, target, facets)
+
+		// Then the kustomization is disabled
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if target.Kustomizations[0].Enabled.IsEnabled() {
+			t.Error("Expected kustomization to be disabled")
+		}
+	})
+
+	t.Run("ReturnsErrorWhenEnabledIsNotBoolean", func(t *testing.T) {
+		// Given a facet component with an enabled expression that resolves to a number
+		mocks := setupProcessorMocks(t)
+		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
+		facets := []blueprintv1alpha1.Facet{
+			{
+				Metadata: blueprintv1alpha1.Metadata{Name: "with-enabled"},
+				TerraformComponents: []blueprintv1alpha1.ConditionalTerraformComponent{
+					{
+						TerraformComponent: blueprintv1alpha1.TerraformComponent{
+							Path:    "cluster",
+							Enabled: &blueprintv1alpha1.BoolExpression{Expr: "${1 + 1}", IsExpr: true},
+						},
+					},
+				},
+			},
+		}
+
+		// When processing the facets
+		_, err := processFacets(processor, &blueprintv1alpha1.Blueprint{}, facets)
+
+		// Then the error names the field
+		if err == nil || !strings.Contains(err.Error(), "error evaluating enabled for component 'cluster'") {
+			t.Errorf("Expected enabled evaluation error, got %v", err)
+		}
+	})
+
 	t.Run("EvaluatesParallelismInTerraformComponents", func(t *testing.T) {
 		mocks := setupProcessorMocks(t)
 		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
