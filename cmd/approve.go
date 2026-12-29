@@ -27,7 +27,7 @@ var approveCanAsk = func() bool {
 var approveCmd = &cobra.Command{
 	Use:   "approve <run>",
 	Short: "Approve a held run of the blueprint controller.",
-	Long:  `Show why the blueprint controller holds a run, ask you to confirm, and approve the plan that you saw. The command needs a terminal. It approves nothing when the plan changes before you answer.`,
+	Long:  `Show why the blueprint controller holds a run, ask you to confirm, and approve the plan that you saw. This command is experimental and needs the blueprint controller in the cluster. It needs a terminal. It approves nothing when the plan changes before you answer.`,
 	Example: `# Review and approve the held run prod-7k2fd
 windsor approve prod-7k2fd`,
 	Annotations: map[string]string{

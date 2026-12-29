@@ -7,7 +7,7 @@ description: "Approve a held run of the blueprint controller."
 windsor approve <run>
 ```
 
-Show why the blueprint controller holds a run, ask you to confirm, and approve the plan that you saw. The command needs a terminal. It approves nothing when the plan changes before you answer.
+Show why the blueprint controller holds a run, ask you to confirm, and approve the plan that you saw. This command is experimental and needs the blueprint controller in the cluster. It needs a terminal. It approves nothing when the plan changes before you answer.
 
 ## Examples
 
