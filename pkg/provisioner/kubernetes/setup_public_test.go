@@ -46,13 +46,14 @@ var clusterScopedKinds = map[string]bool{"Namespace": true, "ClusterRole": true,
 // fakeCluster is an in-memory client.KubernetesClient. It stores objects by resource, namespace,
 // and name, and records each write. The fail hook returns an error for one operation on one object.
 type fakeCluster struct {
-	mu      sync.Mutex
-	objects map[string]*unstructured.Unstructured
-	deletes []string
-	patches []string
-	fail    func(op string, gvr schema.GroupVersionResource, namespace, name string) error
-	health  func(endpoint string) error
-	nodes   map[string]bool
+	mu       sync.Mutex
+	objects  map[string]*unstructured.Unstructured
+	deletes  []string
+	patches  []string
+	fail     func(op string, gvr schema.GroupVersionResource, namespace, name string) error
+	health   func(endpoint string) error
+	nodes    map[string]bool
+	username string
 }
 
 // newFakeCluster returns an empty fakeCluster that fails no operation and reports a healthy API.
@@ -213,6 +214,27 @@ func matchesSelector(labels map[string]string, selector string) bool {
 // WatchResources returns a closed watch, so a watch-based wait lists again on each poll tick.
 func (c *fakeCluster) WatchResources(ctx context.Context, gvr schema.GroupVersionResource, namespace, resourceVersion string) (watch.Interface, error) {
 	return watch.NewEmptyWatch(), nil
+}
+
+// CreateResource answers a SelfSubjectReview with the user name of c, and stores any other object.
+// An object with only a generateName gets a fixed suffix.
+func (c *fakeCluster) CreateResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	if err := c.injected("create", gvr, obj.GetNamespace(), obj.GetName()); err != nil {
+		return nil, err
+	}
+	if obj.GetKind() == "SelfSubjectReview" {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"status": map[string]any{"userInfo": map[string]any{"username": c.username}},
+		}}, nil
+	}
+	stored := normalize(obj)
+	if stored.GetName() == "" {
+		stored.SetName(stored.GetGenerateName() + "x7k2q")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.objects[objectKey(gvr, stored.GetNamespace(), stored.GetName())] = stored
+	return stored.DeepCopy(), nil
 }
 
 func (c *fakeCluster) ApplyResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
