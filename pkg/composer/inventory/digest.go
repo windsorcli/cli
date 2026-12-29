@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,8 +30,8 @@ import (
 // Constants
 // =============================================================================
 
-// maxDigestLookups is the largest number of digest lookups that run at the same time.
-const maxDigestLookups = 8
+// maxLookups is the largest number of registry lookups that run at the same time.
+const maxLookups = 8
 
 // httpTimeout is the time limit of one registry lookup, and of one download of a chart index or archive.
 const httpTimeout = 2 * time.Minute
@@ -39,11 +40,12 @@ const httpTimeout = 2 * time.Minute
 // Types
 // =============================================================================
 
-// RegistryDigests is the default DigestLookup.
+// RegistryDigests is the default DigestLookup and LicenseLookup.
 type RegistryDigests struct {
-	client  *http.Client
-	mu      sync.Mutex
-	indexes map[string]*chartIndex
+	client   *http.Client
+	mu       sync.Mutex
+	indexes  map[string]*chartIndex
+	licenses map[string]*licenseRead
 }
 
 // chartIndex is one downloaded Helm repository index, or the error of its download.
@@ -55,9 +57,17 @@ type chartIndex struct {
 
 // chartVersion is one chart version in a Helm repository index.
 type chartVersion struct {
-	Version string   `yaml:"version"`
-	Digest  string   `yaml:"digest"`
-	URLs    []string `yaml:"urls"`
+	Version     string            `yaml:"version"`
+	Digest      string            `yaml:"digest"`
+	URLs        []string          `yaml:"urls"`
+	Annotations map[string]string `yaml:"annotations"`
+}
+
+// entryRead is the value that one lookup gave for entry, or its error.
+type entryRead struct {
+	entry Entry
+	value string
+	err   error
 }
 
 // =============================================================================
@@ -79,8 +89,9 @@ func NewRegistryDigests() *RegistryDigests {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableCompression = true
 	return &RegistryDigests{
-		client:  &http.Client{Timeout: httpTimeout, Transport: transport},
-		indexes: make(map[string]*chartIndex),
+		client:   &http.Client{Timeout: httpTimeout, Transport: transport},
+		indexes:  make(map[string]*chartIndex),
+		licenses: make(map[string]*licenseRead),
 	}
 }
 
@@ -255,72 +266,67 @@ func resolveArchiveURL(repo, archiveURL string) (string, error) {
 }
 
 // ResolveDigests returns a copy of tree in which each chart and image with an exact version and no digest
-// has the digest that lookup gives. It reads each artifact once, at most maxDigestLookups at a time. It
+// has the digest that lookup gives. It reads each artifact once, at most maxLookups at a time. It
 // leaves out the components of a source BOM, a blueprint source, and a Git chart. It returns the error of
 // the first artifact in tree order that lookup cannot read.
 func ResolveDigests(tree SourceTree, lookup DigestLookup) (SourceTree, error) {
-	var keys []string
-	pending := make(map[string]Entry)
-	collectPending(tree, pending, &keys)
-
-	digests := make([]string, len(keys))
-	errs := make([]error, len(keys))
-	slots := make(chan struct{}, maxDigestLookups)
-	var wg sync.WaitGroup
-	for i, key := range keys {
-		wg.Add(1)
-		slots <- struct{}{}
-		go func(i int, e Entry) {
-			defer wg.Done()
-			defer func() { <-slots }()
-			digests[i], errs[i] = lookup.Digest(e)
-		}(i, pending[key])
-	}
-	wg.Wait()
-
-	found := make(map[string]string, len(keys))
-	for i, key := range keys {
-		if errs[i] != nil {
-			e := pending[key]
-			return SourceTree{}, werror.Wrap(errs[i], "failed to read the digest of %s %s from its registry", e.Kind, e.Upstream())
+	found := make(map[string]string)
+	for _, read := range readEntries(tree, needsDigest, lookup.Digest) {
+		if read.err != nil {
+			e := read.entry
+			return SourceTree{}, werror.Wrap(read.err, "failed to read the digest of %s %s from its registry", e.Kind, e.Upstream())
 		}
-		found[key] = digests[i]
+		found[entryKey(read.entry)] = read.value
 	}
-	return withDigests(tree, found), nil
+	return withValues(tree, needsDigest, func(e *Entry) { e.Digest = found[entryKey(*e)] }), nil
 }
 
-// collectPending adds each artifact of tree that needs a digest to pending, and its key to keys in tree order.
-func collectPending(tree SourceTree, pending map[string]Entry, keys *[]string) {
+// readEntries calls read for each different artifact of tree that needs reports, at most maxLookups at a time.
+// It leaves out the components of a source BOM, and returns the results in tree order.
+func readEntries(tree SourceTree, needs func(Entry) bool, read func(Entry) (string, error)) []entryRead {
+	reads := pendingReads(tree, needs, make(map[string]bool))
+	slots := make(chan struct{}, maxLookups)
+	var wg sync.WaitGroup
+	for i := range reads {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			reads[i].value, reads[i].err = read(reads[i].entry)
+		})
+	}
+	wg.Wait()
+	return reads
+}
+
+// pendingReads returns one read for each artifact of tree that needs reports and whose key is not in seen.
+func pendingReads(tree SourceTree, needs func(Entry) bool, seen map[string]bool) []entryRead {
+	var reads []entryRead
 	if tree.bom == nil {
 		for _, e := range tree.Artifacts {
-			if !needsDigest(e) {
-				continue
-			}
-			key := digestKey(e)
-			if _, ok := pending[key]; !ok {
-				pending[key] = e
-				*keys = append(*keys, key)
+			if key := entryKey(e); needs(e) && !seen[key] {
+				seen[key] = true
+				reads = append(reads, entryRead{entry: e})
 			}
 		}
 	}
 	for _, source := range tree.Sources {
-		collectPending(source, pending, keys)
+		reads = append(reads, pendingReads(source, needs, seen)...)
 	}
+	return reads
 }
 
-// withDigests returns a copy of tree in which each artifact whose key is in found has that digest.
-func withDigests(tree SourceTree, found map[string]string) SourceTree {
+// withValues returns a copy of tree in which set changed each artifact that needs reports.
+func withValues(tree SourceTree, needs func(Entry) bool, set func(*Entry)) SourceTree {
 	out := tree
-	out.Artifacts = make([]Entry, len(tree.Artifacts))
-	for i, e := range tree.Artifacts {
-		if digest, ok := found[digestKey(e)]; ok && needsDigest(e) {
-			e.Digest = digest
+	out.Artifacts = slices.Clone(tree.Artifacts)
+	for i := range out.Artifacts {
+		if needs(out.Artifacts[i]) {
+			set(&out.Artifacts[i])
 		}
-		out.Artifacts[i] = e
 	}
 	out.Sources = make([]SourceTree, len(tree.Sources))
 	for i, source := range tree.Sources {
-		out.Sources[i] = withDigests(source, found)
+		out.Sources[i] = withValues(source, needs, set)
 	}
 	return out
 }
@@ -333,7 +339,7 @@ func needsDigest(e Entry) bool {
 	return IsExactVersion(e.Version)
 }
 
-// digestKey returns the key of the artifact that e names, the same for each tag of one artifact.
-func digestKey(e Entry) string {
-	return strings.Join([]string{string(e.Transport), e.Reference, e.Name, e.Version}, "\x00")
+// entryKey returns the key of the artifact that e names, the same for each tag of one artifact.
+func entryKey(e Entry) string {
+	return strings.Join([]string{string(e.Transport), e.Reference, e.Name, e.Version, e.Digest}, "\x00")
 }

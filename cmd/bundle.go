@@ -31,6 +31,8 @@ Before it bundles, the command warns about kustomization paths and components th
 
 The archive holds artifact-manifest.cdx.json, a CycloneDX BOM of the charts, images and files of the blueprint and its oci:// sources. The command pulls each uncached source. It reads the digest of each tag with no digest from its registry or Helm repository.
 
+The BOM has the license that each image and chart declares in its annotations or labels. It has NOASSERTION for each artifact that declares none. When the command cannot read a license, it prints a warning and writes NOASSERTION.
+
 With --air-gap, the command writes a directory for a site with no internet connection. The directory has the images, charts and blueprints of the current context in oci/, an OCI image layout. It also has the boot files, the values and blueprint of the context, a CycloneDX BOM, and windsor for each supported platform. The command writes the size and SHA-256 digest of each file to bundle.json, and prints the digest of bundle.json. A second run to the same directory downloads only the files that are missing or damaged. When an image, a chart or a blueprint has a new version, set --output to a new directory.
 
 With --air-gap, the command stops when values.yaml has a sensitive value in plain text, or when a context file has a URL with a password. It cannot find other secrets in blueprint.yaml, so do not write a secret there.`,

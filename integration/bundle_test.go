@@ -72,6 +72,21 @@ type extractedComponent struct {
 		Alg     string `json:"alg"`
 		Content string `json:"content"`
 	} `json:"hashes"`
+	Licenses []struct {
+		Expression string `json:"expression"`
+		License    struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"license"`
+	} `json:"licenses"`
+}
+
+// licenseText returns the one license of c, or an empty string when c does not have exactly one.
+func (c extractedComponent) licenseText() string {
+	if len(c.Licenses) != 1 {
+		return ""
+	}
+	return c.Licenses[0].Expression + c.Licenses[0].License.ID + c.Licenses[0].License.Name
 }
 
 // taggedArtifacts is a local registry and a local Helm repository that serve the artifacts that a project tags.
@@ -90,7 +105,7 @@ func serveTaggedArtifacts(t *testing.T, dir string) taggedArtifacts {
 	registryServer := httptest.NewServer(registry.New())
 	t.Cleanup(registryServer.Close)
 	served := taggedArtifacts{registry: strings.TrimPrefix(registryServer.URL, "http://"), digests: make(map[string]string)}
-	index := map[string][]map[string]string{}
+	index := map[string][]map[string]any{}
 	chartServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/index.yaml" {
 			http.NotFound(w, r)
@@ -132,7 +147,8 @@ func serveTaggedArtifacts(t *testing.T, dir string) taggedArtifacts {
 		case tag.Type == artifact.ArtifactTagChart && tag.Repo == served.charts:
 			sum := sha256.Sum256([]byte(key))
 			served.digests[key] = "sha256:" + hex.EncodeToString(sum[:])
-			index[tag.Name] = append(index[tag.Name], map[string]string{"version": tag.Version, "digest": hex.EncodeToString(sum[:])})
+			index[tag.Name] = append(index[tag.Name], map[string]any{"version": tag.Version,
+				"digest": hex.EncodeToString(sum[:]), "annotations": map[string]string{"artifacthub.io/license": "Apache-2.0"}})
 		case tag.Type == artifact.ArtifactTagImage && strings.HasPrefix(tag.Name, served.registry+"/"):
 			img, err := random.Image(64, 1)
 			if err != nil {
@@ -282,10 +298,12 @@ func purls(bom extractedBOM) []string {
 // Integration Tests
 // =============================================================================
 
+// The HTTPS proxy of this test refuses each connection, so windsor cannot read the license of the quay.io image.
 func TestBundle_WritesTheCycloneDXBOMOfTheArtifactTags(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.PrepareFixture(t, "bundle")
 	served := serveTaggedArtifacts(t, dir)
+	env = append(env, "HTTPS_PROXY=http://127.0.0.1:1")
 
 	outPath := filepath.Join(dir, "out.tar.gz")
 	_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "-t", "bundle-it:v1.0.0", "-o", outPath}, env)
@@ -321,6 +339,19 @@ func TestBundle_WritesTheCycloneDXBOMOfTheArtifactTags(t *testing.T) {
 		if len(c.Hashes) != 1 || c.Hashes[0].Alg != "SHA-256" || "sha256:"+c.Hashes[0].Content != wantHashes[c.Name] {
 			t.Errorf("expected the SHA-256 hash %s for %s, got %+v", wantHashes[c.Name], c.Name, c.Hashes)
 		}
+	}
+	wantLicenses := map[string]string{
+		"cert-manager": "Apache-2.0",
+		"quay.io/jetstack/cert-manager-controller": "NOASSERTION",
+		installer: "NOASSERTION",
+	}
+	for _, c := range bom.Components {
+		if got := c.licenseText(); got != wantLicenses[c.Name] {
+			t.Errorf("expected the license %s for %s, got %q", wantLicenses[c.Name], c.Name, got)
+		}
+	}
+	if got := strings.Count(string(stderr), "The BOM gives no license for"); got != 1 {
+		t.Errorf("expected one license warning, got %d in %q", got, stderr)
 	}
 }
 

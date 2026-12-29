@@ -80,6 +80,7 @@ type Entry struct {
 	Destination string    `yaml:"destination,omitempty"`
 	NoReferrers bool      `yaml:"noReferrers,omitempty"`
 	Source      Source    `yaml:"source"`
+	License     string    `yaml:"-"`
 }
 
 // Source records where the context declares an artifact.

@@ -32,9 +32,9 @@ const maxBOMSize = 64 << 20
 // Types
 // =============================================================================
 
-// BOMWriter returns the BOM of a blueprint with the given name, version and artifact tags.
+// BOMWriter returns the BOM of the blueprint that metadata describes, with the given artifact tags.
 // blueprint is the content of the bundled _template/blueprint.yaml, or nil when the bundle has none.
-type BOMWriter func(name, version string, tags []ArtifactTag, blueprint []byte) ([]byte, error)
+type BOMWriter func(metadata BlueprintMetadataInput, tags []ArtifactTag, blueprint []byte) ([]byte, error)
 
 // =============================================================================
 // Helpers

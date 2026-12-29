@@ -35,7 +35,7 @@ properties:
     description: URL to the blueprint's changelog or release notes. 'windsor upgrade' prints it for each source that moves to a version that sets it.
   license:
     type: string
-    description: License identifier (e.g., MIT, Apache-2.0).
+    description: SPDX license identifier or expression (e.g., MIT, Apache-2.0). 'windsor bundle' and 'windsor push' write it to the BOM.
   cliVersion:
     type: string
     description: |

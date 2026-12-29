@@ -210,14 +210,12 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 		return werror.Wrap(err, "failed to bundle files")
 	}
 
-	finalName, tagName, cliVersionConstraint, metadata, err := a.parseTagAndResolveMetadata(repoName, tag)
+	resolved, metadata, err := a.parseTagAndResolveMetadata(repoName, tag)
 	if err != nil {
 		return err
 	}
 
-	a.metadata.Name = finalName
-	a.metadata.Version = tagName
-	a.metadata.CliVersion = cliVersionConstraint
+	a.metadata = resolved
 	if err := a.refreshArtifactManifest(); err != nil {
 		return err
 	}
@@ -229,14 +227,14 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 
 	layer := static.NewLayer(tarballContent, types.DockerLayer)
 
-	img, err := a.createOCIArtifactImage(layer, finalName, tagName, cliVersionConstraint)
+	img, err := a.createOCIArtifactImage(layer, resolved.Name, resolved.Version, resolved.CliVersion)
 	if err != nil {
 		return werror.Wrap(err, "failed to create OCI image")
 	}
 
 	repoURL := fmt.Sprintf("%s/%s", registryBase, repoName)
-	if tagName != "" {
-		repoURL = fmt.Sprintf("%s:%s", repoURL, tagName)
+	if resolved.Version != "" {
+		repoURL = fmt.Sprintf("%s:%s", repoURL, resolved.Version)
 	}
 
 	ref, err := name.ParseReference(repoURL)

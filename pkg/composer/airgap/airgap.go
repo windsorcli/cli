@@ -166,6 +166,36 @@ func (r *build) Digest(entry inventory.Entry) (string, error) {
 	return added.Digest, nil
 }
 
+// License returns the license that the copy of entry in the bundle declares. It reads the index, each image
+// manifest and each config from the OCI layout, and does not use the network.
+func (r *build) License(entry inventory.Entry) (string, error) {
+	added, ok := r.recorded[entryKey(entry)]
+	if !ok {
+		return "", werror.Errorf("the bundle does not have this artifact")
+	}
+	documents := make([][]byte, 0, 1+2*len(added.Manifests))
+	for _, digest := range slices.Compact(append([]string{added.Digest}, added.Manifests...)) {
+		data, err := r.layout.readBlob(digest)
+		if err != nil {
+			return "", err
+		}
+		documents = append(documents, data)
+		content, err := parseManifest(data)
+		if err != nil {
+			return "", err
+		}
+		if content.Config == nil {
+			continue
+		}
+		config, err := r.layout.readBlob(content.Config.Digest.String())
+		if err != nil {
+			return "", err
+		}
+		documents = append(documents, config)
+	}
+	return inventory.DeclaredLicense(documents...), nil
+}
+
 // String returns the contents, the size and the digest of the bundle, and the name of each archive file.
 func (s *Summary) String() string {
 	var text strings.Builder
@@ -376,9 +406,13 @@ func (r *build) record(entry inventory.Entry, added Artifact) {
 	r.recorded[entryKey(entry)] = added
 }
 
-// addBOM writes the bill of materials with the digests that the build recorded.
+// addBOM writes the bill of materials with the licenses and the digests that the build recorded.
 func (r *build) addBOM(ctx context.Context, tree inventory.SourceTree) error {
-	resolved, err := inventory.ResolveDigests(tree, r)
+	licensed, failed := inventory.ResolveLicenses(tree, r)
+	if len(failed) > 0 {
+		return errors.Join(failed...)
+	}
+	resolved, err := inventory.ResolveDigests(licensed, r)
 	if err != nil {
 		return err
 	}
