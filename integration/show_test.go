@@ -59,6 +59,80 @@ func TestShowValues_JSONFlag(t *testing.T) {
 	}
 }
 
+func TestShowValues_HidesSensitiveListItems(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.PrepareFixture(t, "show-values-sensitive")
+	env = append(env, "WINDSOR_CONTEXT=default")
+
+	for _, args := range [][]string{{"show", "values"}, {"show", "values", "--json"}} {
+		stdout, stderr, err := helpers.RunCLI(dir, args, env)
+		if err != nil {
+			t.Fatalf("windsor %s: %v\nstderr: %s", strings.Join(args, " "), err, stderr)
+		}
+		for _, public := range []string{"visible-first-user", "visible-second-user", "visible-key"} {
+			if !strings.Contains(string(stdout), public) {
+				t.Errorf("windsor %s: expected %q in the output, got:\n%s", strings.Join(args, " "), public, stdout)
+			}
+		}
+		if strings.Contains(string(stdout)+string(stderr), "invented-") {
+			t.Errorf("windsor %s: a sensitive value leaked:\n%s%s", strings.Join(args, " "), stdout, stderr)
+		}
+		var values struct {
+			Users []struct {
+				Password string
+				Keys     []struct{ Secret string }
+			}
+			RecoveryCodes []string `yaml:"recovery_codes"`
+			Registry      struct{ Password string }
+		}
+		if err := yaml.Unmarshal(stdout, &values); err != nil {
+			t.Fatalf("parse values: %v\n%s", err, stdout)
+		}
+		if len(values.Users) != 2 || len(values.Users[1].Keys) != 1 || len(values.RecoveryCodes) != 1 {
+			t.Fatalf("windsor %s: expected every list item, got:\n%s", strings.Join(args, " "), stdout)
+		}
+		for _, got := range []string{values.Users[0].Password, values.Users[1].Password, values.Users[1].Keys[0].Secret, values.RecoveryCodes[0], values.Registry.Password} {
+			if got != "<sensitive>" {
+				t.Errorf("windsor %s: expected the marker, got %q", strings.Join(args, " "), got)
+			}
+		}
+	}
+}
+
+func TestShowBlueprint_RejectsIndexedSensitiveListItem(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ value, path string }{
+		"Property": {"${users[0].password}", "users.0.password"},
+		"Item":     {"${recovery_codes[0]}", "recovery_codes.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a facet that copies a sensitive list item to a substitution
+			dir, env := helpers.PrepareFixture(t, "show-values-sensitive")
+			env = append(env, "WINDSOR_CONTEXT=default")
+			facets := filepath.Join(dir, "contexts", "_template", "facets")
+			if err := os.MkdirAll(facets, 0o750); err != nil {
+				t.Fatalf("create facets directory: %v", err)
+			}
+			facet := "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: app\nkustomize:\n- name: app\n  path: app\n  substitutions:\n    value: " + tc.value + "\n"
+			if err := os.WriteFile(filepath.Join(facets, "app.yaml"), []byte(facet), 0o600); err != nil {
+				t.Fatalf("write facet: %v", err)
+			}
+
+			// When the blueprint is shown
+			stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, env)
+
+			// Then the command fails, names the item, and prints no sensitive value
+			if err == nil || !strings.Contains(string(stderr), `references sensitive property "`+tc.path+`"`) {
+				t.Errorf("expected a sensitive-property error for %q, got %v\nstderr: %s", tc.path, err, stderr)
+			}
+			if strings.Contains(string(stdout)+string(stderr), "invented-") {
+				t.Errorf("a sensitive value leaked:\n%s%s", stdout, stderr)
+			}
+		})
+	}
+}
+
 func TestShowBlueprint_DefaultFixture(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.PrepareFixture(t, "default")
