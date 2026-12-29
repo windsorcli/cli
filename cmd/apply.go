@@ -183,7 +183,7 @@ windsor apply k8s dns`,
 
 		scope := make(map[string]bool)
 		if len(args) == 0 {
-			for _, k := range blueprint.Kustomizations {
+			for _, k := range blueprint.AllKustomizations() {
 				if k.DestroyOnly != nil && *k.DestroyOnly {
 					continue
 				}

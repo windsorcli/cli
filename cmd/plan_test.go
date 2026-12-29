@@ -164,6 +164,39 @@ func TestPlanCmd(t *testing.T) {
 	suppressProcessStdout(t)
 	suppressProcessStderr(t)
 
+	t.Run("FluxTierIsAValidComponentTarget", func(t *testing.T) {
+		// Given a blueprint whose only kustomize layers are flux system tiers
+		mocks := setupPlanTest(t)
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{
+				Metadata:    blueprintv1alpha1.Metadata{Name: "test"},
+				FluxSystems: []blueprintv1alpha1.FluxSystem{{Name: "pki", Install: &blueprintv1alpha1.Kustomization{}}},
+			}
+		}
+		fluxStack := fluxinfra.NewMockStack()
+		planned := ""
+		fluxStack.PlanFunc = func(bp *blueprintv1alpha1.Blueprint, componentID string) error {
+			planned = componentID
+			return nil
+		}
+		proj := newKustomizePlanProject(mocks, fluxStack)
+
+		// When planning a tier by name
+		cmd := createTestPlanCmd()
+		ctx := context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj)
+		cmd.SetArgs([]string{"pki-install"})
+		cmd.SetContext(ctx)
+		err := cmd.Execute()
+
+		// Then the command routes to the kustomize layer
+		if err != nil {
+			t.Fatalf("expected pki-install to be a valid plan target, got: %v", err)
+		}
+		if planned != "pki-install" {
+			t.Errorf("expected pki-install to be planned, got %q", planned)
+		}
+	})
+
 	t.Run("CrdLayerIsAValidComponentTarget", func(t *testing.T) {
 		// Given a blueprint whose only kustomize layer is the synthesized crds layer
 		mocks := setupPlanTest(t)
