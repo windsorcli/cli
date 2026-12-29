@@ -212,14 +212,16 @@ func (r *build) License(entry inventory.Entry) (string, error) {
 }
 
 // String returns the contents, the size, the digest and the key of the bundle, and the name of each file
-// that the build wrote outside of it.
+// that the build wrote outside of it. For a bundle with no signature, it says how the site can check the files.
 func (s *Summary) String() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(s.Manifest.contents(), ", "))
 	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(s.Size, 0))))
 	fmt.Fprintf(&text, "Digest      %s\n", s.Digest)
 	if s.Key == "" {
-		fmt.Fprintln(&text, "Signature   none, because --key is not set")
+		text.WriteString("Signature   none, because --key is not set. The bundle does not prove who built it.\n")
+		text.WriteString("            To check its files at the site, run windsor bundle inspect with --allow-unsigned.\n")
+		text.WriteString("            Send the digest to the site by a different path than the disk.\n")
 	} else {
 		fmt.Fprintf(&text, "Key         %s\n", s.Key)
 		fmt.Fprintf(&text, "Trust sheet %s\n", s.Sheet)
