@@ -43,6 +43,16 @@ func (sys FluxSystem) TierNames() []string {
 	return names
 }
 
+// OwnerTierName returns the compiled Kustomization name of the tier that applies the Secrets and
+// ConfigMaps of the system. It returns false for a system with no tiers.
+func (sys FluxSystem) OwnerTierName() (string, bool) {
+	tiers := compileFluxSystemTiers(sys)
+	if len(tiers) == 0 {
+		return "", false
+	}
+	return tiers[ownerTierIndex(tiers)].Name, true
+}
+
 // InstallTierName returns the compiled Kustomization name of the system's install tier.
 func (sys FluxSystem) InstallTierName() string {
 	return sys.Name + "-install"
@@ -292,14 +302,22 @@ func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 		out = append(out, k)
 	}
 
-	owner := max(0, slices.IndexFunc(out, func(k Kustomization) bool { return !k.IsDisabled() }))
-	if len(sys.Secrets) > 0 && len(out) > 0 {
-		out[owner].Secrets = cloneSecretData(sys.Secrets)
-	}
-	if len(sys.ConfigMaps) > 0 && len(out) > 0 {
-		out[owner].ConfigMaps = cloneConfigMapData(sys.ConfigMaps)
+	if len(out) > 0 {
+		owner := ownerTierIndex(out)
+		if len(sys.Secrets) > 0 {
+			out[owner].Secrets = cloneSecretData(sys.Secrets)
+		}
+		if len(sys.ConfigMaps) > 0 {
+			out[owner].ConfigMaps = cloneConfigMapData(sys.ConfigMaps)
+		}
 	}
 	return out
+}
+
+// ownerTierIndex returns the index of the first tier that is not disabled. It returns 0 when all
+// tiers are disabled.
+func ownerTierIndex(tiers []Kustomization) int {
+	return max(0, slices.IndexFunc(tiers, func(k Kustomization) bool { return !k.IsDisabled() }))
 }
 
 // applySystemTierDefaults fills a compiled tier Kustomization's Source, Enabled, and Destroy from the

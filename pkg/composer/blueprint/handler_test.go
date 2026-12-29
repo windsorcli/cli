@@ -2411,6 +2411,26 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 		}
 	})
 
+	t.Run("FluxConfigMapInScopeWithFirstEnabledTier", func(t *testing.T) {
+		// Given a deferred ConfigMap data key of a system whose install tier is disabled
+		handler := &blueprint.BaseBlueprintHandler{}
+		disabled := false
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "grafana",
+				Install:   &blueprintv1alpha1.Kustomization{Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+				Resources: []blueprintv1alpha1.FluxVariant{{}},
+			}},
+		})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When checking the tier that owns the ConfigMap
+		// Then the ConfigMap is in scope
+		if !handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-resources": true}) {
+			t.Error("Expected true: the resources tier applies the ConfigMap when install is disabled")
+		}
+	})
+
 	t.Run("FluxConfigMapOutOfScopeWhenSystemUnknown", func(t *testing.T) {
 		// Given a deferred ConfigMap data key of a system that the composed blueprint does not have
 		handler := &blueprint.BaseBlueprintHandler{}

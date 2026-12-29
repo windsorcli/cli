@@ -203,8 +203,8 @@ func (h *BaseBlueprintHandler) deriveConfigMapDeferredPaths() {
 	}
 }
 
-// fluxConfigMapScopeName returns the name of the first tier of the flux system in rest, when rest is
-// a "<system>.configmaps.<name>.<key>" path. The first tier applies the ConfigMaps of the system.
+// fluxConfigMapScopeName returns the name of the tier that applies the ConfigMaps of the flux system in
+// rest, when rest is a "<system>.configmaps.<name>.<key>" path.
 func (h *BaseBlueprintHandler) fluxConfigMapScopeName(rest string) (string, bool) {
 	system, _, ok := strings.Cut(rest, ".configmaps.")
 	if !ok || h.composedBlueprint == nil {
@@ -214,8 +214,8 @@ func (h *BaseBlueprintHandler) fluxConfigMapScopeName(rest string) (string, bool
 		if sys.Name != system {
 			continue
 		}
-		if tiers := sys.TierNames(); len(tiers) > 0 {
-			return tiers[0], true
+		if name, ok := sys.OwnerTierName(); ok {
+			return name, true
 		}
 	}
 	return "", false
