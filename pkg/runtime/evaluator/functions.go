@@ -240,8 +240,8 @@ func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 }
 
 // sha256Function returns the sha256(str) helper, which returns the SHA-256 digest of str in lowercase hex.
-// It does not hash a string that holds an unresolved expression. When deferred is false, it returns a
-// DeferredError, and Windsor keeps the whole expression for a later pass.
+// It cannot hash text that has a literal ${...}, because it reads that text as an unresolved expression.
+// For such text it returns a DeferredError when deferred is false, and a plain error in the last pass.
 func (e *DefaultExpressionEvaluator) sha256Function(deferred bool) expr.Option {
 	return expr.Function(
 		"sha256",
@@ -257,7 +257,11 @@ func (e *DefaultExpressionEvaluator) sha256Function(deferred bool) expr.Option {
 				if !deferred {
 					return nil, &DeferredError{Message: "sha256() argument holds an unresolved expression"}
 				}
-				return nil, werror.Errorf("sha256() argument still holds an unresolved expression after evaluation")
+				return nil, werror.New(
+					"the text that sha256() gets has a ${...} expression that Windsor did not resolve",
+					"Set each value that the expression uses. sha256() cannot hash text with a literal ${...}, such as a shell script.",
+					nil,
+				)
 			}
 			sum := sha256.Sum256([]byte(str))
 			return hex.EncodeToString(sum[:]), nil
