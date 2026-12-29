@@ -1,5 +1,5 @@
 // The manifest methods of the KubernetesManager sync a set of rendered manifests to the cluster.
-// It provides SyncManifests, which server-side applies each object and waits for changed workloads.
+// It provides SyncManifests, which server-side applies each object that Helm does not own and waits for changed workloads.
 // It does not delete objects that are no longer in the set.
 // It retries requests that fail while the API server restarts.
 
@@ -31,28 +31,31 @@ import (
 // inventoryAnnotation records which apply inventory owns an object.
 const inventoryAnnotation = "config.k8s.io/owning-inventory"
 
+// helmReleaseAnnotation names the Helm release that owns an object.
+const helmReleaseAnnotation = "meta.helm.sh/release-name"
+
 // =============================================================================
 // Types
 // =============================================================================
 
-// syncedObject identifies an object that SyncManifests created or changed.
+// syncedObject identifies the object of one manifest and records how SyncManifests handled it.
 type syncedObject struct {
 	gvr       schema.GroupVersionResource
 	kind      string
 	namespace string
 	name      string
 	created   bool
+	helmOwned bool
 }
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// SyncManifests server-side applies the manifests as fieldManager, namespaces and CRDs first, and takes
-// ownership of conflicting fields. It reports each created or changed object to outputFunc, then waits
-// for changed DaemonSets and Deployments to roll out, except changed OnDelete DaemonSets. It reports an unchanged
-// workload that is not ready, and does not wait for it. It does not prune. It retries transient request
-// errors until ctx is done, and returns the last error if an apply or a rollout does not succeed.
+// SyncManifests server-side applies the manifests as fieldManager, namespaces and CRDs first, and takes ownership
+// of conflicting fields. It skips a live object that a Helm release owns, and does not prune. It reports skipped,
+// changed, and unready objects to outputFunc, then waits for changed workloads, except changed OnDelete DaemonSets.
+// It retries transient errors until ctx is done, and returns the last error if an apply or a rollout fails.
 func (k *BaseKubernetesManager) SyncManifests(ctx context.Context, manifests []*unstructured.Unstructured, fieldManager string, outputFunc func(string)) error {
 	ordered := slices.Clone(manifests)
 	slices.SortStableFunc(ordered, func(a, b *unstructured.Unstructured) int {
@@ -65,10 +68,13 @@ func (k *BaseKubernetesManager) SyncManifests(ctx context.Context, manifests []*
 		if err != nil {
 			return werror.Wrap(err, "failed to apply %s %s", manifest.GetKind(), manifest.GetName())
 		}
-		if action != "" {
+		switch {
+		case object.helmOwned:
+			outputFunc(fmt.Sprintf("%s skipped, Helm manages it", object))
+		case action != "":
 			outputFunc(fmt.Sprintf("%s %s", object, action))
 			changed = append(changed, object)
-		} else if !ready {
+		case !ready:
 			outputFunc(fmt.Sprintf("%s is unchanged and not ready", object))
 		}
 	}
@@ -94,10 +100,10 @@ func (o syncedObject) String() string {
 	return o.kind + " " + path.Join(o.namespace, o.name)
 }
 
-// syncManifest applies one manifest and returns the object with the action taken: "created",
-// "configured", or "" when the apply changed nothing. ready is false for a DaemonSet or Deployment
-// with an unfinished rollout. It compares against the first live read, so a retry after a lost response
-// still reports the change. It keeps the inventory annotation, which an apply that omits it removes.
+// syncManifest applies one manifest and returns the object with the action taken: "created", "configured", or ""
+// when nothing changed. It does not apply over a live object that a Helm release owns. ready is false for a workload
+// with an unfinished rollout. It compares against the first live read, so a retry after a lost response still
+// reports the change. It keeps the inventory annotation, which an apply that omits it removes.
 func (k *BaseKubernetesManager) syncManifest(ctx context.Context, manifest *unstructured.Unstructured, fieldManager string) (syncedObject, string, bool, error) {
 	obj := manifest.DeepCopy()
 	object := syncedObject{kind: obj.GetKind(), name: obj.GetName()}
@@ -126,6 +132,10 @@ func (k *BaseKubernetesManager) syncManifest(ctx context.Context, manifest *unst
 			before, read = live, true
 		}
 		if live != nil {
+			if _, ok := live.GetAnnotations()[helmReleaseAnnotation]; ok {
+				object.helmOwned = true
+				return nil
+			}
 			if owner, ok := live.GetAnnotations()[inventoryAnnotation]; ok {
 				annotations := obj.GetAnnotations()
 				if annotations == nil {

@@ -48,6 +48,12 @@ func workload(kind string, ready int64) *unstructured.Unstructured {
 	}}
 }
 
+// ownedByHelm returns the object with the annotation that Helm sets on the objects of a release.
+func ownedByHelm(obj *unstructured.Unstructured) *unstructured.Unstructured {
+	obj.SetAnnotations(map[string]string{"meta.helm.sh/release-name": "proxy"})
+	return obj
+}
+
 // quickManager returns a manager on the client that polls every millisecond.
 func quickManager(c client.KubernetesClient) *kubernetes.BaseKubernetesManager {
 	manager := kubernetes.NewKubernetesManager(c, config.NewMockConfigHandler())
@@ -139,6 +145,118 @@ func TestBaseKubernetesManager_SyncManifests(t *testing.T) {
 		stored := f.cluster.get(configMapsGVR, "kube-system", "proxy")
 		if got := stored.GetAnnotations()["config.k8s.io/owning-inventory"]; got != "talos-inventory" {
 			t.Errorf("Expected inventory annotation to be kept, got %q", got)
+		}
+	})
+
+	t.Run("SkipsAnObjectThatHelmOwns", func(t *testing.T) {
+		// Given a live object of a Helm release that differs from its manifest
+		f := newFixture(t)
+		f.cluster.seed(configMapsGVR, ownedByHelm(manifest("v1", "ConfigMap", "proxy", "a")).Object)
+		applies := 0
+		f.cluster.fail = func(op string, _ schema.GroupVersionResource, _, _ string) error {
+			if op == "apply" {
+				applies++
+			}
+			return nil
+		}
+
+		// When the manifest is synced
+		output, err := sync(f.manager, time.Second, manifest("v1", "ConfigMap", "proxy", "b"))
+
+		// Then the object is reported as skipped and is not applied
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{"ConfigMap kube-system/proxy skipped, Helm manages it", "Manifests are up to date"}
+		if !slices.Equal(output, want) {
+			t.Errorf("Expected output %v, got %v", want, output)
+		}
+		if applies != 0 {
+			t.Errorf("Expected no applies, got %d", applies)
+		}
+		stored := f.cluster.get(configMapsGVR, "kube-system", "proxy")
+		if got, _, _ := unstructured.NestedString(stored.Object, "data", "value"); got != "a" {
+			t.Errorf("Expected the live value to be kept, got %q", got)
+		}
+	})
+
+	t.Run("AppliesTheOtherObjectsWhenHelmOwnsOne", func(t *testing.T) {
+		// Given a Helm-owned object, an older object without an owner, and a missing object
+		f := newFixture(t)
+		f.cluster.seed(configMapsGVR, ownedByHelm(manifest("v1", "ConfigMap", "owned", "a")).Object)
+		f.cluster.seed(configMapsGVR, manifest("v1", "ConfigMap", "proxy", "a").Object)
+
+		// When newer manifests for the three objects are synced
+		output, err := sync(f.manager, time.Second,
+			manifest("v1", "ConfigMap", "owned", "b"),
+			manifest("v1", "ConfigMap", "proxy", "b"),
+			manifest("v1", "ConfigMap", "missing", "b"))
+
+		// Then only the Helm-owned object is skipped
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{
+			"ConfigMap kube-system/owned skipped, Helm manages it",
+			"ConfigMap kube-system/proxy configured",
+			"ConfigMap kube-system/missing created",
+		}
+		if !slices.Equal(output, want) {
+			t.Errorf("Expected output %v, got %v", want, output)
+		}
+	})
+
+	t.Run("SkipsAnObjectThatHelmOwnsAfterAReadRetry", func(t *testing.T) {
+		// Given a Helm-owned object whose first read fails with a transient error
+		c := appliedClient()
+		reads, applies := 0, 0
+		c.GetResourceFunc = func(_ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			reads++
+			if reads == 1 {
+				return nil, apierrors.NewServiceUnavailable("restarting")
+			}
+			return ownedByHelm(manifest("v1", "ConfigMap", "proxy", "a")), nil
+		}
+		c.ApplyResourceFunc = func(_ schema.GroupVersionResource, obj *unstructured.Unstructured, _ metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			applies++
+			return obj, nil
+		}
+
+		// When the manifest is synced
+		output, err := sync(quickManager(c), time.Second, manifest("v1", "ConfigMap", "proxy", "b"))
+
+		// Then the second read finds the owner and the object is not applied
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{"ConfigMap kube-system/proxy skipped, Helm manages it", "Manifests are up to date"}
+		if !slices.Equal(output, want) {
+			t.Errorf("Expected output %v, got %v", want, output)
+		}
+		if reads != 2 || applies != 0 {
+			t.Errorf("Expected 2 reads and no applies, got %d and %d", reads, applies)
+		}
+	})
+
+	t.Run("DoesNotWaitForAHelmOwnedDaemonSet", func(t *testing.T) {
+		// Given a Helm-owned DaemonSet with an unfinished rollout
+		c := appliedClient()
+		c.GetResourceFunc = func(_ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			return ownedByHelm(workload("DaemonSet", 0)), nil
+		}
+		changed := workload("DaemonSet", 0)
+		changed.Object["spec"] = map[string]any{"template": "new"}
+
+		// When a different manifest is synced
+		output, err := sync(quickManager(c), 20*time.Millisecond, changed)
+
+		// Then the sync returns without a wait or a report that the workload is not ready
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		want := []string{"DaemonSet kube-system/proxy skipped, Helm manages it", "Manifests are up to date"}
+		if !slices.Equal(output, want) {
+			t.Errorf("Expected output %v, got %v", want, output)
 		}
 	})
 

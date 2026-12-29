@@ -677,7 +677,7 @@ var (
 var upgradeBootstrapManifestsCmd = &cobra.Command{
 	Use:   "bootstrap-manifests",
 	Short: "Sync the Talos bootstrap manifests to the cluster.",
-	Long:  "Apply the bootstrap manifests that a Talos control-plane node renders, such as kube-proxy and CoreDNS. Talos does not update these objects after a Kubernetes version change. The command does not prune objects or edit the machine config. The set includes the extra and inline manifests from the machine config. The command reverts changes that you, Flux, or Helm made to the fields that the manifests set. It reads TALOSCONFIG and KUBECONFIG and does not need talosctl.",
+	Long:  "Apply the bootstrap manifests that a Talos control-plane node renders, such as kube-proxy and CoreDNS. Talos does not update these objects after a Kubernetes version change. The command does not prune objects or edit the machine config. The set includes the extra and inline manifests from the machine config. The command skips each live object that a Helm release owns. In other objects, it reverts changes that you or Flux made to the fields that the manifests set. It reads TALOSCONFIG and KUBECONFIG and does not need talosctl.",
 	Example: `# After a Kubernetes version change, update kube-proxy and CoreDNS
 windsor upgrade bootstrap-manifests --node=10.5.0.10`,
 	Annotations: map[string]string{
