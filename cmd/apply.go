@@ -240,22 +240,20 @@ windsor apply k8s dns`,
 
 // usePlanRecord compares the current state with the saved plan record, and stops the run when they differ.
 // On a match it prints the age of the record, the components that it did not compare, and the plan summary.
-// It deletes the record before work starts.
+// It deletes a record that it used before work starts, and keeps a record that does not count for the scope.
 func usePlanRecord(cmd *cobra.Command, proj *project.Project, blueprint *blueprintv1alpha1.Blueprint, scope planrecord.Scope) error {
 	check, err := proj.Provisioner.CheckPlanRecord(cmd.Context(), blueprint, scope, presenter.CanPrompt())
-	if err != nil {
+	if err != nil || check == nil {
 		return err
 	}
-	if check != nil {
-		if err := check.Err(); err != nil {
-			return err
-		}
-		presenter.Message(cmd.Context(), fmt.Sprintf("The current state matches the plan that Windsor saved %s ago.", check.Age.Round(time.Second)))
-		if len(check.Unknown) > 0 {
-			presenter.Warn(cmd.Context(), "Windsor did not compare the changes of these components, because they need outputs that do not exist: "+strings.Join(check.Unknown, ", ")+".")
-		}
-		tuiplan.Summary(cmd.OutOrStdout(), check.Summary.Terraform, check.Summary.Kustomize, check.Summary.Hints, os.Getenv("NO_COLOR") != "")
+	if err := check.Err(); err != nil {
+		return err
 	}
+	presenter.Message(cmd.Context(), fmt.Sprintf("The current state matches the plan that Windsor saved %s ago.", check.Age.Round(time.Second)))
+	if len(check.Unknown) > 0 {
+		presenter.Warn(cmd.Context(), "Windsor did not compare the changes of these components, because they need outputs that do not exist: "+strings.Join(check.Unknown, ", ")+".")
+	}
+	tuiplan.Summary(cmd.OutOrStdout(), check.Summary.Terraform, check.Summary.Kustomize, check.Summary.Hints, os.Getenv("NO_COLOR") != "")
 	return proj.Provisioner.ClearPlanRecord()
 }
 

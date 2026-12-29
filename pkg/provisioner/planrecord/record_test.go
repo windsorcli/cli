@@ -49,6 +49,43 @@ func TestScope_Covers(t *testing.T) {
 	}
 }
 
+func TestScope_Overlaps(t *testing.T) {
+	all := planrecord.Scope{Kind: planrecord.ScopeAll}
+	component := planrecord.Scope{Kind: planrecord.ScopeComponent, Name: "cluster"}
+	terraform := planrecord.Scope{Kind: planrecord.ScopeTerraform}
+	terraformCluster := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: "cluster"}
+	terraformNetwork := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: "network"}
+	kustomize := planrecord.Scope{Kind: planrecord.ScopeKustomize}
+	kustomizeCluster := planrecord.Scope{Kind: planrecord.ScopeKustomize, Name: "cluster"}
+
+	tests := []struct {
+		name  string
+		first planrecord.Scope
+		other planrecord.Scope
+		want  bool
+	}{
+		{"AllAndOneTerraformComponent", all, terraformCluster, true},
+		{"AllAndKustomize", all, kustomize, true},
+		{"ComponentAndTerraform", component, terraform, true},
+		{"ComponentAndTheKustomization", component, kustomizeCluster, true},
+		{"ComponentAndAnotherComponent", component, terraformNetwork, false},
+		{"TerraformAndOneTerraformComponent", terraform, terraformCluster, true},
+		{"TwoTerraformComponents", terraformNetwork, terraformCluster, false},
+		{"TerraformAndKustomize", terraform, kustomize, false},
+		{"OneNameInTwoLayers", terraformCluster, kustomizeCluster, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.first.Overlaps(tt.other); got != tt.want {
+				t.Errorf("expected Overlaps to return %t, got %t", tt.want, got)
+			}
+			if got := tt.other.Overlaps(tt.first); got != tt.want {
+				t.Errorf("expected Overlaps to return %t in the other direction, got %t", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestRecord_Matches(t *testing.T) {
 	all := planrecord.Scope{Kind: planrecord.ScopeAll}
 	one := planrecord.Scope{Kind: planrecord.ScopeComponent, Name: "cluster"}

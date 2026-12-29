@@ -1,7 +1,7 @@
 // The plan record methods of the Provisioner connect a plan to the apply run that follows it.
 // It provides RecordPlan, HasPlanRecord, CheckPlanRecord, ClearPlanRecord, and the PlanCheck type.
 // A plan saves a record of its changes in the scratch directory of the context.
-// An apply run plans again and compares that plan with the record before work starts.
+// An apply run plans again and compares that plan with the record. Each run deletes a record that it makes stale.
 
 package provisioner
 
@@ -141,6 +141,18 @@ func (c *PlanCheck) Err() error {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// clearChangedRecord deletes the saved plan record before a run changes the items of the scope.
+// It keeps the record of this context only when the record and the scope have no item in common.
+// It also deletes a record that it cannot read, because no run can use that record.
+func (i *Provisioner) clearChangedRecord(scope planrecord.Scope) error {
+	record, err := i.planStore().Load()
+	if err == nil && record != nil && record.FormatVersion == planrecord.FormatVersion &&
+		record.Context == i.contextName && !record.Scope.Overlaps(scope) {
+		return nil
+	}
+	return i.ClearPlanRecord()
+}
 
 // planStore returns the store of the plan record of the current context.
 func (i *Provisioner) planStore() *planrecord.Store {

@@ -333,6 +333,34 @@ func TestPlanRecord_ApplyDoesNotUseARecordOfAnotherScope(t *testing.T) {
 	}
 }
 
+func TestPlanRecord_ApplyKeepsARecordOfAnotherComponent(t *testing.T) {
+	t.Parallel()
+	p := newPlanRecordProject(t)
+	p.run(t, "apply", "terraform", "network")
+	p.run(t, "plan", "terraform", "app")
+
+	p.run(t, "apply", "terraform", "network")
+	stdout, stderr := p.run(t, "apply", "terraform", "app")
+
+	if !strings.Contains(stdout+stderr, "matches the plan") {
+		t.Errorf("expected the second apply to use the record, got: %s%s", stdout, stderr)
+	}
+}
+
+func TestPlanRecord_DestroyDeletesTheRecord(t *testing.T) {
+	t.Parallel()
+	p := newPlanRecordProject(t)
+	p.run(t, "apply", "terraform", "network")
+	p.run(t, "plan", "terraform", "network")
+
+	p.run(t, "destroy", "terraform", "network", "--confirm=network")
+
+	if p.hasRecord(t) {
+		t.Error("expected destroy to delete the plan record")
+	}
+	p.run(t, "apply", "terraform", "network")
+}
+
 func TestPlanRecord_ApplyRunsWithNoRecord(t *testing.T) {
 	t.Parallel()
 	p := newPlanRecordProject(t)

@@ -1277,6 +1277,46 @@ func TestApplyCmd_PlanRecord(t *testing.T) {
 		}
 	})
 
+	t.Run("KeepsATerraformRecordWhenItAppliesAKustomization", func(t *testing.T) {
+		// Given a saved plan of the Terraform components
+		mocks, run, record := setup(t)
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{
+				TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Path: "cluster"}},
+				Kustomizations:      []blueprintv1alpha1.Kustomization{{Name: "dns", Path: "dns"}},
+			}
+		}
+		var recorder *planrecord.Recorder
+		plan := func() error { return recorder.AddPlan("cluster", []byte(`{"format_version":"1.2"}`)) }
+		mocks.TerraformStack.SetPlanRecorderFunc = func(r *planrecord.Recorder) { recorder = r }
+		mocks.TerraformStack.PlanAllFunc = func(*blueprintv1alpha1.Blueprint) error { return plan() }
+		mocks.TerraformStack.PlanComponentSummaryFunc = func(
+			*blueprintv1alpha1.Blueprint, string,
+		) terraforminfra.TerraformComponentPlan {
+			return terraforminfra.TerraformComponentPlan{ComponentID: "cluster", Err: plan()}
+		}
+		if err := run(cliCmd.PlanTerraformCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		if _, err := os.Stat(record); err != nil {
+			t.Fatalf("expected a record, got %v", err)
+		}
+
+		// When a kustomization is applied and then a Terraform component
+		first := run(cliCmd.ApplyKustomizeCmd, "dns")
+		_, afterKustomize := os.Stat(record)
+		second := run(cliCmd.ApplyTerraformCmd, "cluster")
+		_, afterTerraform := os.Stat(record)
+
+		// Then only the Terraform run deletes the record
+		if first != nil || second != nil {
+			t.Fatalf("expected no errors, got %v and %v", first, second)
+		}
+		if afterKustomize != nil || !os.IsNotExist(afterTerraform) {
+			t.Errorf("expected a record and then none, got %v and %v", afterKustomize, afterTerraform)
+		}
+	})
+
 	t.Run("PinsTheSourcesOfAComponentOnlyWithARecord", func(t *testing.T) {
 		// Given a run that reports if the blueprint handler pins the source digests
 		mocks, run, record := setup(t)
