@@ -35,7 +35,7 @@ var helmReleasesGVR = schema.GroupVersionResource{
 // =============================================================================
 
 // SuspendBlueprint suspends each Kustomization of the blueprint, then each HelmRelease in its inventory.
-// It skips destroy-only Kustomizations. It marks each object with suspendedByAnnotation.
+// It skips disabled and destroy-only Kustomizations. It marks each object with suspendedByAnnotation.
 // A Kustomization or HelmRelease that is gone counts as done.
 func (k *BaseKubernetesManager) SuspendBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
 	for _, name := range suspendableNames(blueprint) {
@@ -135,12 +135,25 @@ func (k *BaseKubernetesManager) patchSuspend(gvr schema.GroupVersionResource, na
 // Helpers
 // =============================================================================
 
-// suspendableNames returns the names of the non-destroy-only Kustomizations of a blueprint, without duplicates.
+// suspendableNames returns the names of the Kustomizations that an apply installs, without duplicates.
 func suspendableNames(blueprint *blueprintv1alpha1.Blueprint) []string {
+	return uniqueNames(blueprint, func(k blueprintv1alpha1.Kustomization) bool { return k.IsInstallable() })
+}
+
+// deletableNames returns the names of the non-destroy-only Kustomizations of a blueprint, without duplicates.
+// It includes a disabled Kustomization, because one can still run in the cluster.
+func deletableNames(blueprint *blueprintv1alpha1.Blueprint) []string {
+	return uniqueNames(blueprint, func(k blueprintv1alpha1.Kustomization) bool {
+		return k.DestroyOnly == nil || !*k.DestroyOnly
+	})
+}
+
+// uniqueNames returns the names of the Kustomizations of a blueprint that keep accepts, without duplicates.
+func uniqueNames(blueprint *blueprintv1alpha1.Blueprint, keep func(blueprintv1alpha1.Kustomization) bool) []string {
 	names := []string{}
 	seen := map[string]bool{}
 	for _, kustomization := range blueprint.Kustomizations {
-		if (kustomization.DestroyOnly != nil && *kustomization.DestroyOnly) || seen[kustomization.Name] {
+		if !keep(kustomization) || seen[kustomization.Name] {
 			continue
 		}
 		seen[kustomization.Name] = true

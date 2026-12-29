@@ -258,8 +258,9 @@ func (k *Kustomization) fluxPostBuild(configMaps ...map[string]map[string]string
 // any expression evaluation. Install compiles to "<name>-install" at "<path>/install" whenever
 // declared, with or without components. A resources variant is never gated on its own component
 // count either. A timeout-less install tier falls back to DefaultFluxKustomizationInstallTimeout.
-// The system's Secrets and ConfigMaps attach to its namespace-owning tier — the install tier when declared, else
-// the first resources tier (out[0]).
+// The system's Secrets and ConfigMaps attach to its first tier that is not disabled: the install tier when
+// declared, else the first resources tier. When the install tier is disabled, each resources variant takes
+// the dependencies of the system, as if the system declared no install tier.
 func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 	base := sys.EffectivePath()
 	installName := sys.InstallTierName()
@@ -282,7 +283,7 @@ func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 		k := *v.Kustomization.DeepCopy()
 		k.Name = sys.ResourcesTierName(v.Name)
 		k.Path = path.Join(base, "resources")
-		if sys.Install != nil {
+		if sys.Install != nil && sys.Install.Enabled.IsEnabled() {
 			k.DependsOn = append([]string{installName}, v.DependsOn...)
 		} else {
 			k.DependsOn = append(slices.Clone(sys.DependsOn), v.DependsOn...)
@@ -291,11 +292,12 @@ func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 		out = append(out, k)
 	}
 
+	owner := max(0, slices.IndexFunc(out, func(k Kustomization) bool { return !k.IsDisabled() }))
 	if len(sys.Secrets) > 0 && len(out) > 0 {
-		out[0].Secrets = cloneSecretData(sys.Secrets)
+		out[owner].Secrets = cloneSecretData(sys.Secrets)
 	}
 	if len(sys.ConfigMaps) > 0 && len(out) > 0 {
-		out[0].ConfigMaps = cloneConfigMapData(sys.ConfigMaps)
+		out[owner].ConfigMaps = cloneConfigMapData(sys.ConfigMaps)
 	}
 	return out
 }

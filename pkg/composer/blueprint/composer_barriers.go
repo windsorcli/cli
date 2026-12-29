@@ -22,6 +22,9 @@ import (
 // missingDependencyHint is the remediation for a dependsOn entry that names no entry in the composed blueprint.
 const missingDependencyHint = "Add the dependency to the blueprint, include the facet that provides it, or remove it from dependsOn."
 
+// disabledDependencyHint is the remediation for an enabled kustomization that depends on a disabled one.
+const disabledDependencyHint = "Enable the dependency, disable the kustomization that needs it, or remove the dependsOn entry."
+
 // =============================================================================
 // Private Methods
 // =============================================================================
@@ -163,20 +166,24 @@ func (c *BaseBlueprintComposer) applyGlobalDependencyBarrier(bp *blueprintv1alph
 
 // terminalTierNames returns the compiled kustomization names at which a system is fully reconciled: its
 // resources tier names when it has a resources tier, otherwise its install tier. These are the targets a
-// globalDependency system's consumers wait on.
+// globalDependency system's consumers wait on. A disabled tier is never a target, because Flux would wait
+// for it until the timeout.
 func terminalTierNames(sys blueprintv1alpha1.FluxSystem) []string {
-	names := sys.TierNames()
-	if len(sys.Resources) == 0 {
-		return names
-	}
-	installName := sys.Name + "-install"
-	terminals := make([]string, 0, len(names))
-	for _, n := range names {
-		if n != installName {
-			terminals = append(terminals, n)
+	system := blueprintv1alpha1.Blueprint{FluxSystems: []blueprintv1alpha1.FluxSystem{sys}}
+	var install, resources []string
+	for _, tier := range system.AllKustomizations() {
+		switch {
+		case tier.IsDisabled():
+		case tier.Name == sys.InstallTierName():
+			install = append(install, tier.Name)
+		default:
+			resources = append(resources, tier.Name)
 		}
 	}
-	return terminals
+	if len(resources) > 0 {
+		return resources
+	}
+	return install
 }
 
 // dependencyClosure returns the set of kustomization names reachable from seeds by following dependsOn
@@ -223,39 +230,61 @@ func appendMissing(deps []string, additions []string) []string {
 // tier when the vendor was authored with install/resources tiers. A facet that depends on
 // "cert-manager" resolves to "cert-manager-install" when no kustomization named "cert-manager"
 // exists but "cert-manager-install" does, so "depend on cert-manager" means "wait for its
-// controller". An exact name match always wins, so the legacy flat form is unaffected.
+// controller". When the install tier is disabled and resources tiers are enabled, the name resolves
+// to those resources tiers. An exact name match always wins, so the legacy flat form is unaffected.
 func (c *BaseBlueprintComposer) resolveTierDependencies(bp *blueprintv1alpha1.Blueprint) {
 	names := make(map[string]struct{}, len(bp.Kustomizations)+len(bp.FluxSystems))
 	for _, k := range bp.Kustomizations {
 		names[k.Name] = struct{}{}
 	}
+	tiers := make(map[string][]string, len(bp.FluxSystems))
 	for _, sys := range bp.FluxSystems {
-		if sys.Install != nil {
-			names[sys.Name+"-install"] = struct{}{}
+		if sys.Install == nil {
+			continue
 		}
+		install := sys.Name + "-install"
+		names[install] = struct{}{}
+		var enabled []string
+		compiled := blueprintv1alpha1.Blueprint{FluxSystems: []blueprintv1alpha1.FluxSystem{sys}}
+		for _, tier := range compiled.AllKustomizations() {
+			if !tier.IsDisabled() {
+				enabled = append(enabled, tier.Name)
+			}
+		}
+		if len(enabled) == 0 || slices.Contains(enabled, install) {
+			enabled = []string{install}
+		}
+		tiers[sys.Name] = enabled
 	}
-	resolve := func(deps []string) {
-		for j, dep := range deps {
-			if _, ok := names[dep]; ok {
+	resolve := func(deps []string) []string {
+		var out []string
+		for _, dep := range deps {
+			if _, ok := names[dep]; !ok && tiers[dep] != nil {
+				out = appendMissing(out, tiers[dep])
 				continue
 			}
-			if _, ok := names[dep+"-install"]; ok {
-				deps[j] = dep + "-install"
+			if _, ok := names[dep]; !ok {
+				if _, ok := names[dep+"-install"]; ok {
+					dep += "-install"
+				}
 			}
+			out = appendMissing(out, []string{dep})
 		}
+		return out
 	}
 	for i := range bp.Kustomizations {
-		resolve(bp.Kustomizations[i].DependsOn)
+		bp.Kustomizations[i].DependsOn = resolve(bp.Kustomizations[i].DependsOn)
 	}
 	for i := range bp.FluxSystems {
-		resolve(bp.FluxSystems[i].DependsOn)
+		bp.FluxSystems[i].DependsOn = resolve(bp.FluxSystems[i].DependsOn)
 	}
 }
 
 // validateDependencies checks each dependsOn entry of the composed blueprint after composition.
 // A terraform dependency must name a terraform component. A kustomization dependency must name a
 // kustomization or a CRD layer. A missing dependency returns an error with a remediation hint.
-// The error names the excluded facet that provides the dependency, if there is one.
+// An enabled kustomization that depends on a disabled one returns an error too, because Flux would wait
+// for it until the timeout. The error for a missing dependency names the excluded facet that provides the dependency, if there is one.
 func (c *BaseBlueprintComposer) validateDependencies(bp *blueprintv1alpha1.Blueprint) error {
 	tfIDs := make(map[string]struct{})
 	for _, tf := range bp.TerraformComponents {
@@ -279,10 +308,19 @@ func (c *BaseBlueprintComposer) validateDependencies(bp *blueprintv1alpha1.Bluep
 		}
 	}
 
+	disabled := make(map[string]bool)
+	for _, k := range allK {
+		if k.IsDisabled() {
+			disabled[k.Name] = true
+		}
+	}
 	for _, k := range allK {
 		for _, dep := range k.DependsOn {
 			if _, exists := kNames[dep]; !exists {
 				return werror.New(fmt.Sprintf("kustomization %q depends on %s", k.Name, c.describeMissingDependency(dep, "kustomization")), missingDependencyHint, nil)
+			}
+			if disabled[dep] && !k.IsDisabled() {
+				return werror.New(fmt.Sprintf("kustomization %q depends on %q, which is disabled", k.Name, dep), disabledDependencyHint, nil)
 			}
 		}
 	}

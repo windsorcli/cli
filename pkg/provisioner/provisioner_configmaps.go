@@ -31,7 +31,7 @@ type ResolvedConfigMap struct {
 // Public Methods
 // =============================================================================
 
-// ResolveConfigMaps returns the ConfigMaps of every flux system, keyed by the owning kustomization.
+// ResolveConfigMaps returns the ConfigMaps of every enabled flux system, keyed by the owning kustomization.
 // It merges the data values and the file contents of each entry, and a file key replaces a data key.
 // An entry with no keys still resolves, so Windsor places an empty ConfigMap. A data value that still
 // holds an expression returns an error with a remediation hint.
@@ -41,6 +41,9 @@ func (i *Provisioner) ResolveConfigMaps(blueprint *blueprintv1alpha1.Blueprint) 
 	}
 	resolved := make(ResolvedConfigMaps)
 	for _, k := range withCrdLayer(blueprint).Kustomizations {
+		if k.IsDisabled() {
+			continue
+		}
 		for name, entry := range k.ConfigMaps {
 			for key, value := range entry.Data {
 				if evaluator.ContainsExpression(value) {

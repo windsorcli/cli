@@ -338,6 +338,7 @@ func MergeFluxVariants(existing, overlay []FluxVariant) []FluxVariant {
 // the new overlay components in overlay order. Kustomize applies components in this order. A duplicate
 // component keeps its first position. Patches accumulate.
 // Substitutions copy in. For every other field, a value that overlay sets replaces the base value.
+// An unevaluated Enabled or Destroy expression in overlay does not replace a value that base has.
 // HealthCheckExprs and HealthChecks accumulate. An overlay HealthCheckExpr replaces a base entry with
 // the same APIVersion and Kind, and an overlay HealthCheck replaces one with the same APIVersion, Kind,
 // and Name. Namespace is not part of the match, because it defaults to the kustomization's namespace.
@@ -371,10 +372,10 @@ func MergeKustomizationFields(base, overlay Kustomization) Kustomization {
 	if overlay.TargetNamespace != "" {
 		existing.TargetNamespace = overlay.TargetNamespace
 	}
-	if overlay.Destroy != nil {
+	if overlay.Destroy != nil && (existing.Destroy == nil || !overlay.Destroy.IsExpr) {
 		existing.Destroy = overlay.Destroy
 	}
-	if overlay.Enabled != nil {
+	if overlay.Enabled != nil && (existing.Enabled == nil || !overlay.Enabled.IsExpr) {
 		existing.Enabled = overlay.Enabled
 	}
 	if overlay.DestroyOnly != nil {

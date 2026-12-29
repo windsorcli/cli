@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -95,7 +96,7 @@ windsor plan terraform cluster`,
 
 		componentID := args[0]
 		inTerraform := blueprintHasTerraformComponent(blueprint, componentID)
-		inKustomize := blueprintHasKustomization(blueprint, componentID)
+		inKustomize := blueprintHasKustomization(blueprint, componentID) && !(inTerraform && blueprintDisablesKustomization(blueprint, componentID))
 
 		if !inTerraform && !inKustomize {
 			return fmt.Errorf("component %q not found in blueprint", componentID)
@@ -394,7 +395,7 @@ func describePendingPrunes(cmd *cobra.Command, proj *project.Project, blueprint 
 	if err != nil || len(prunable) == 0 {
 		return
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "These kustomizations are no longer declared and would be pruned by `windsor apply --prune` or `windsor upgrade --yes`:\n  %s\n", strings.Join(prunable, "\n  "))
+	fmt.Fprintf(cmd.ErrOrStderr(), "These kustomizations are disabled or no longer declared and would be pruned by `windsor apply --prune` or `windsor upgrade --yes`:\n  %s\n", strings.Join(prunable, "\n  "))
 }
 
 // blueprintHasTerraformComponent reports whether the blueprint contains an enabled Terraform component with the given ID.
@@ -413,6 +414,17 @@ func blueprintHasTerraformComponent(blueprint *blueprintv1alpha1.Blueprint, comp
 		}
 	}
 	return false
+}
+
+// blueprintDisablesKustomization reports whether the blueprint declares a disabled Kustomization with
+// the given name. A terraform component with the same name is then the only target of a plan.
+func blueprintDisablesKustomization(blueprint *blueprintv1alpha1.Blueprint, componentID string) bool {
+	if blueprint == nil {
+		return false
+	}
+	return slices.ContainsFunc(blueprint.AllKustomizations(), func(k blueprintv1alpha1.Kustomization) bool {
+		return k.Name == componentID && k.IsDisabled()
+	})
 }
 
 // blueprintHasKustomization reports whether the blueprint contains a Kustomization with the given

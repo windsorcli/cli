@@ -653,6 +653,27 @@ func hasEnabledTerraformComponent(blueprint *blueprintv1alpha1.Blueprint) bool {
 	return false
 }
 
+// withTierDeleteOrder makes each resources tier depend on its install tier when the install tier is
+// disabled. A disabled install tier can still run, so its custom resources must be deleted first.
+// It changes bp, which must be the flattened copy that withCrdLayer returns. When bp has not been
+// flattened, it holds no tiers and stays unchanged.
+func withTierDeleteOrder(bp *blueprintv1alpha1.Blueprint, systems []blueprintv1alpha1.FluxSystem) *blueprintv1alpha1.Blueprint {
+	for _, sys := range systems {
+		if sys.Install == nil || sys.Install.Enabled.IsEnabled() {
+			continue
+		}
+		for _, v := range sys.Resources {
+			name := sys.ResourcesTierName(v.Name)
+			for n := range bp.Kustomizations {
+				if bp.Kustomizations[n].Name == name {
+					bp.Kustomizations[n].DependsOn = append(bp.Kustomizations[n].DependsOn, sys.Name+"-install")
+				}
+			}
+		}
+	}
+	return bp
+}
+
 // withCrdLayer returns a copy of the blueprint with synthesized CRD kustomizations prepended ahead of
 // the stack. Pruning is disabled (pruning a CRD deletes every custom resource of that kind cluster-wide)
 // and wait is enabled so dependents block until the CRDs are Established. Returns the blueprint unchanged

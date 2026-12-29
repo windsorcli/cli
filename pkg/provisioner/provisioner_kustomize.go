@@ -61,8 +61,8 @@ func (i *Provisioner) SourceDigestInCluster(name, repository string) (string, er
 // ApplyKustomize applies one kustomization to the cluster and places its secrets and ConfigMaps.
 // It filters the blueprint to that kustomization and keeps the sources, so Flux creates the correct source.
 // It resolves the secrets and ConfigMaps, applies the kustomization, places them, and waits until it is Ready.
-// It does not prune. It returns an error if the blueprint is nil, the kustomization is destroyOnly,
-// or a step fails. A kustomization that is not in the blueprint returns an error with a remediation hint.
+// It does not prune. It returns an error if the blueprint is nil, the kustomization is disabled or
+// destroyOnly, or a step fails. A kustomization that is not in the blueprint returns an error with a remediation hint.
 func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID string) error {
 	if blueprint == nil {
 		return fmt.Errorf("blueprint not provided")
@@ -83,6 +83,9 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 	}
 	if found == nil {
 		return werror.New(fmt.Sprintf("kustomization %q not found in blueprint", componentID), kustomizationNotFoundHint, nil)
+	}
+	if found.IsDisabled() {
+		return werror.New(fmt.Sprintf("kustomization %q is disabled and cannot be applied", componentID), fluxinfra.DisabledKustomizationHint, nil)
 	}
 	if found.DestroyOnly != nil && *found.DestroyOnly {
 		return fmt.Errorf("kustomization %q is destroy-only and cannot be applied", componentID)
@@ -127,7 +130,7 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 	return nil
 }
 
-// ApplyKustomizeAll applies all non-destroyOnly kustomizations in the blueprint to the cluster and places
+// ApplyKustomizeAll applies the installable kustomizations in the blueprint to the cluster and places
 // their declared secrets and ConfigMaps. Delegates to Install with pruning off, since applying the full set is additive
 // here — kustomization and secret pruning are separate, explicitly-flagged steps. Returns an error if the
 // blueprint is nil, the kubernetes manager is not configured, or the apply, placement, or wait fails.
@@ -264,7 +267,7 @@ func (i *Provisioner) Uninstall(ctx context.Context, blueprint *blueprintv1alpha
 		return nil
 	}
 
-	blueprint = withCrdLayer(blueprint)
+	blueprint = withTierDeleteOrder(withCrdLayer(blueprint), blueprint.FluxSystems)
 
 	if err := i.KubernetesManager.DeleteBlueprint(ctx, blueprint, i.fluxNamespace()); err != nil {
 		return werror.Wrap(err, "failed to delete blueprint")
@@ -417,7 +420,7 @@ func (s stepProgress) Fail(string, error) {}
 // Helpers
 // =============================================================================
 
-// convergeNames returns the deduplicated names of the blueprint's non-destroyOnly kustomizations.
+// convergeNames returns the deduplicated names of the blueprint's installable kustomizations.
 // This is the set converge drives toward Ready. withCrdLayer prepends CRD kustomizations
 // without checking for name collisions. Dedup keeps a collision from double-printing in
 // progress output. A nil blueprint has no names.
@@ -428,7 +431,7 @@ func convergeNames(bp *blueprintv1alpha1.Blueprint) []string {
 	names := make([]string, 0, len(bp.Kustomizations))
 	seen := make(map[string]bool, len(bp.Kustomizations))
 	for _, k := range bp.Kustomizations {
-		if k.DestroyOnly != nil && *k.DestroyOnly {
+		if !k.IsInstallable() {
 			continue
 		}
 		if seen[k.Name] {

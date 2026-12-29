@@ -3216,3 +3216,21 @@ func TestBlueprint_StrategicMerge_SourceSecretName(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeKustomizationFields_UnevaluatedBoolean(t *testing.T) {
+	t.Run("KeepsAnEvaluatedValue", func(t *testing.T) {
+		// Given a base that a facet evaluated to false and an overlay with a raw expression
+		value := false
+		expression := &v1alpha1.BoolExpression{Expr: "${feature}", IsExpr: true}
+		base := v1alpha1.Kustomization{Enabled: &v1alpha1.BoolExpression{Value: &value}, Destroy: &v1alpha1.BoolExpression{Value: &value}}
+		overlay := v1alpha1.Kustomization{Enabled: expression, Destroy: expression}
+
+		// When merging
+		merged := v1alpha1.MergeKustomizationFields(base, overlay)
+
+		// Then the evaluated values stay
+		if merged.Enabled.IsEnabled() || merged.Destroy.IsExpr {
+			t.Errorf("Expected evaluated values, got enabled %+v destroy %+v", merged.Enabled, merged.Destroy)
+		}
+	})
+}

@@ -47,7 +47,7 @@ type ComponentStatus struct {
 // =============================================================================
 
 // GetComponentStatuses returns the status of each kustomization in the order given. It lists the
-// Flux Kustomizations of all namespaces once, and skips destroy-only entries. A component is ready
+// Flux Kustomizations of all namespaces once, and skips disabled and destroy-only entries. A component is ready
 // when its object has a Ready=True condition. A component that is not ready and has a dependency
 // that is not ready gets the reason DependencyNotReady, and its message names each such dependency.
 // An object that the cluster does not have gets the reason NotFound. Namespace is the namespace
@@ -62,7 +62,7 @@ func (k *BaseKubernetesManager) GetComponentStatuses(kustomizations []blueprintv
 	gitops := k.gitopsNamespace()
 	statuses := make([]ComponentStatus, 0, len(kustomizations))
 	for _, component := range kustomizations {
-		if component.DestroyOnly != nil && *component.DestroyOnly {
+		if !component.IsInstallable() {
 			continue
 		}
 		objectNamespace := gitops

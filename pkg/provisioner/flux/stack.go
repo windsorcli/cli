@@ -97,11 +97,14 @@ func NewStack(rt *runtime.Runtime, kubernetesManager kubernetes.KubernetesManage
 	return stack
 }
 
+// DisabledKustomizationHint tells the operator how to enable a disabled kustomization.
+const DisabledKustomizationHint = "Set enabled to true on the kustomization, or on its flux system."
+
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// PlanAll runs flux diff for every kustomization in the blueprint that is not destroyOnly.
+// PlanAll runs flux diff for every kustomization in the blueprint that an apply installs.
 // It needs the flux CLI only when there are kustomizations to plan. A missing flux CLI
 // returns an error with a remediation hint.
 func (s *FluxStack) PlanAll(blueprint *blueprintv1alpha1.Blueprint) error {
@@ -113,7 +116,7 @@ func (s *FluxStack) PlanAll(blueprint *blueprintv1alpha1.Blueprint) error {
 
 	var targets []blueprintv1alpha1.Kustomization
 	for _, k := range blueprint.Kustomizations {
-		if k.DestroyOnly != nil && *k.DestroyOnly {
+		if !k.IsInstallable() {
 			continue
 		}
 		targets = append(targets, k)
@@ -160,10 +163,13 @@ func (s *FluxStack) Plan(blueprint *blueprintv1alpha1.Blueprint, componentID str
 	if !found {
 		return werror.New(fmt.Sprintf("kustomization %q not found in blueprint", componentID), "Use the name of a kustomization in the blueprint. Run windsor show kustomization to see the kustomizations.", nil)
 	}
+	if k.IsDisabled() {
+		return werror.New(fmt.Sprintf("kustomization %q is disabled", componentID), DisabledKustomizationHint, nil)
+	}
 	return s.planOne(blueprint, k, namespace)
 }
 
-// PlanAllJSON runs kustomize build for every kustomization in the blueprint that is not destroyOnly.
+// PlanAllJSON runs kustomize build for every kustomization in the blueprint that an apply installs.
 // It converts the YAML manifests to JSON and writes a JSON array of {"kustomization": name,
 // "resources": [...]} objects to stdout. A missing kustomize CLI returns an error with a remediation hint.
 func (s *FluxStack) PlanAllJSON(blueprint *blueprintv1alpha1.Blueprint) error {
@@ -179,7 +185,7 @@ func (s *FluxStack) PlanAllJSON(blueprint *blueprintv1alpha1.Blueprint) error {
 
 	var targets []blueprintv1alpha1.Kustomization
 	for _, k := range blueprint.Kustomizations {
-		if k.DestroyOnly != nil && *k.DestroyOnly {
+		if !k.IsInstallable() {
 			continue
 		}
 		targets = append(targets, k)
@@ -204,6 +210,9 @@ func (s *FluxStack) PlanJSON(blueprint *blueprintv1alpha1.Blueprint, componentID
 	k, found := findKustomization(blueprint, componentID)
 	if !found {
 		return werror.New(fmt.Sprintf("kustomization %q not found in blueprint", componentID), "Use the name of a kustomization in the blueprint. Run windsor show kustomization to see the kustomizations.", nil)
+	}
+	if k.IsDisabled() {
+		return werror.New(fmt.Sprintf("kustomization %q is disabled", componentID), DisabledKustomizationHint, nil)
 	}
 
 	namespace := s.gitopsNamespace()
