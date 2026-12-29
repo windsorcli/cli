@@ -134,24 +134,31 @@ func checkTrustSheet(root string) error {
 // checkOlderSheet fails when the place of the trust sheet has a file that does not name the bundle at root.
 func checkOlderSheet(root string) error {
 	name := filepath.Join(filepath.Dir(root), trustSheetName)
-	info, err := os.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
+	own, err := isSheetOf(root, name)
+	if own || errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return werror.Wrap(err, "failed to read %s", name)
-	}
-	if info.Mode().IsRegular() {
-		data, err := readStart(name, maxTrustSheetSize)
-		if err != nil {
-			return werror.Wrap(err, "failed to read %s", name)
-		}
-		if bytes.Contains(data, []byte(`<meta name="windsor-bundle" content="`+sheetID(root)+`">`)) {
-			return nil
-		}
+		return err
 	}
 	return werror.New(name+" is not the trust sheet of the bundle "+filepath.Base(root),
 		"Move that file, or set --output to a directory with a different parent directory.", nil)
+}
+
+// isSheetOf reports whether the file name is a trust sheet that names the bundle at root.
+func isSheetOf(root, name string) (bool, error) {
+	info, err := os.Lstat(name)
+	if err != nil {
+		return false, werror.Wrap(err, "failed to read %s", name)
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	data, err := readStart(name, maxTrustSheetSize)
+	if err != nil {
+		return false, werror.Wrap(err, "failed to read %s", name)
+	}
+	return bytes.Contains(data, []byte(`<meta name="windsor-bundle" content="`+sheetID(root)+`">`)), nil
 }
 
 // writeTrustSheet writes the trust sheet of the bundle that summary describes, and returns its name.

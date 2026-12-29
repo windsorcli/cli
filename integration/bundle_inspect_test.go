@@ -248,3 +248,30 @@ func TestBundleInspect_IgnoresAKeyThatTheBundleSupplies(t *testing.T) {
 		}
 	}
 }
+
+func TestBundleAirGap_NamesTheFilesOfAnOlderBuild(t *testing.T) {
+	t.Parallel()
+	key, _ := newKeyFile(t)
+	dir, env, bin := prepareAirGapProject(t)
+	out := filepath.Join(t.TempDir(), "site")
+	args := []string{"bundle", "--air-gap", "-o", out, "--bin", bin}
+	signed := append(slices.Clone(args), "--archive", "--key", key)
+	if _, stderr, err := helpers.RunCLI(dir, signed, append(env, "COSIGN_PASSWORD="+keyFilePassword)); err != nil {
+		t.Fatalf("bundle --air-gap --key: %v\nstderr: %s", err, stderr)
+	}
+	sheet := filepath.Join(filepath.Dir(out), "trust-sheet.html")
+
+	_, stderr, err := helpers.RunCLI(dir, args, env)
+
+	if err != nil {
+		t.Fatalf("bundle --air-gap: %v\nstderr: %s", err, stderr)
+	}
+	for _, name := range []string{out + ".tar", sheet} {
+		if !strings.Contains(string(stderr), "warning: this build did not write "+name) {
+			t.Errorf("expected a warning about %s:\n%s", name, stderr)
+		}
+		if _, err := os.Stat(name); err != nil {
+			t.Errorf("the build removed %s: %v", name, err)
+		}
+	}
+}

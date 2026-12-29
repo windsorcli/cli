@@ -1017,6 +1017,48 @@ func TestBuilder_Build_Archive(t *testing.T) {
 		}
 	})
 
+	t.Run("NamesTheFilesOfAnOlderBuild", func(t *testing.T) {
+		// Given a signed bundle with an archive in two parts
+		s := newSignedSite(t)
+		s.options.Archive = true
+		s.mustBuild(t)
+		writeFile(t, s.options.Output+".tar.002", "old")
+		writeFile(t, s.options.Output+".tar.gz", "another file")
+
+		// When building it again with no archive, and then also with no signature
+		s.options.Archive = false
+		signed := s.mustBuild(t)
+		s.options.Signer = nil
+		unsigned := s.mustBuild(t)
+
+		// Then each summary names the files that the build did not write, and the files stay
+		if len(signed.Warnings) != 1 || !strings.Contains(signed.Warnings[0], s.options.Output+".tar and 1 more") {
+			t.Errorf("Expected a warning about the archive, got %q", signed.Warnings)
+		}
+		if len(unsigned.Warnings) != 2 || !strings.Contains(unsigned.Warnings[1], s.sheet()) {
+			t.Errorf("Expected a warning about the archive and the trust sheet, got %q", unsigned.Warnings)
+		}
+		for _, name := range []string{s.options.Output + ".tar", s.options.Output + ".tar.002", s.sheet()} {
+			if _, err := os.Stat(name); err != nil {
+				t.Errorf("Expected %s to stay, got %v", name, err)
+			}
+		}
+	})
+
+	t.Run("GivesNoWarningForTheFilesOfAnotherBundle", func(t *testing.T) {
+		// Given a trust sheet of another bundle in the parent directory
+		s := newSite(t)
+		writeFile(t, s.sheet(), "another bundle")
+
+		// When building a bundle with no signature
+		summary := s.mustBuild(t)
+
+		// Then there is no warning
+		if len(summary.Warnings) != 0 {
+			t.Errorf("Expected no warning, got %q", summary.Warnings)
+		}
+	})
+
 	t.Run("KeepsAnExistingArchive", func(t *testing.T) {
 		// Given a part of an older archive
 		s := newSite(t)
