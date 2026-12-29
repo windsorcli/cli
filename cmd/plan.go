@@ -69,6 +69,9 @@ windsor plan terraform cluster`,
 		}
 
 		blueprint := proj.Composer.BlueprintHandler.Generate()
+		if err := proj.Provisioner.WarnDisabledComponentState(cmd.Context(), blueprint); err != nil {
+			return werror.Wrap(err, "error checking disabled terraform components")
+		}
 
 		if len(args) == 0 {
 			if err := requireCloudAuth(cmd, proj); err != nil {
@@ -213,6 +216,9 @@ windsor plan terraform --output=json-plan`,
 		blueprint := proj.Composer.BlueprintHandler.Generate()
 
 		return stacklock.With(cmd.Context(), proj.Runtime, "plan", lockTimeout, func() error {
+			if err := proj.Provisioner.WarnDisabledComponentState(cmd.Context(), blueprint); err != nil {
+				return werror.Wrap(err, "error checking disabled terraform components")
+			}
 			describeBackendMove(cmd, proj, blueprint)
 			if planOutput != "" {
 				fmt.Fprintln(cmd.ErrOrStderr(), "This output can include sensitive values in plaintext. Handle it as sensitive data.")

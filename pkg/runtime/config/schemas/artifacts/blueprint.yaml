@@ -158,7 +158,10 @@ properties:
           type: [boolean, string]
           description: |
             Whether to include this component in the final blueprint. Boolean
-            (true/false) or expression. Defaults to true.
+            (true/false) or expression. Defaults to true. Apply, plan, and
+            destroy skip a disabled component, so its resources stay. Windsor
+            warns when the local state of a disabled component has resources.
+            It does not check remote state.
   crds:
     type: array
     description: |

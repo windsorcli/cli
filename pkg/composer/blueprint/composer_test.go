@@ -14,6 +14,7 @@ import (
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
+	"github.com/windsorcli/cli/pkg/runtime/evaluator"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
@@ -137,6 +138,89 @@ func TestComposer_Compose(t *testing.T) {
 		}
 		if result == nil {
 			t.Fatal("Expected non-nil blueprint")
+		}
+	})
+
+	t.Run("EvaluatesEnabledAndDestroyExpressionsOutsideFacets", func(t *testing.T) {
+		// Given a source and a context blueprint that set expressions on their entries
+		mocks := setupComposerMocks(t)
+		mocks.Runtime.Evaluator = evaluator.NewExpressionEvaluator(mocks.ConfigHandler, mocks.Runtime.ProjectRoot, mocks.Runtime.ProjectRoot)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		off := func() *blueprintv1alpha1.BoolExpression {
+			return &blueprintv1alpha1.BoolExpression{Expr: "${wanted}", IsExpr: true}
+		}
+		trueVal := true
+		templateBp := &blueprintv1alpha1.Blueprint{
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{
+				{Path: "vpc", Enabled: off()},
+				{Path: "cluster"},
+			},
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app", Destroy: off()}},
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "dns",
+				Enabled:   off(),
+				Destroy:   off(),
+				Install:   &blueprintv1alpha1.Kustomization{Enabled: off(), Destroy: off()},
+				Resources: []blueprintv1alpha1.FluxVariant{{Kustomization: blueprintv1alpha1.Kustomization{Enabled: off(), Destroy: off()}}},
+			}},
+		}
+		userBp := &blueprintv1alpha1.Blueprint{
+			Sources: []blueprintv1alpha1.Source{
+				{Name: "template", Install: &blueprintv1alpha1.BoolExpression{Value: &trueVal}},
+			},
+			TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Path: "cluster", Destroy: off()}},
+			Kustomizations:      []blueprintv1alpha1.Kustomization{{Name: "app", Enabled: off()}},
+		}
+		loaders := []blueprint.BlueprintLoader{
+			createMockBlueprintLoader("template", templateBp),
+			createMockBlueprintLoader("user", userBp),
+		}
+
+		// When composing
+		result, err := composer.Compose(loaders, nil, "", map[string]any{"wanted": false})
+
+		// Then every expression is a literal false
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		got := map[string]*blueprintv1alpha1.BoolExpression{}
+		for _, c := range result.TerraformComponents {
+			got[c.Path+" enabled"] = c.Enabled
+			got[c.Path+" destroy"] = c.Destroy
+		}
+		got["app enabled"] = result.Kustomizations[0].Enabled
+		got["app destroy"] = result.Kustomizations[0].Destroy
+		sys := result.FluxSystems[0]
+		got["dns enabled"], got["dns destroy"] = sys.Enabled, sys.Destroy
+		got["install enabled"], got["install destroy"] = sys.Install.Enabled, sys.Install.Destroy
+		got["resources enabled"], got["resources destroy"] = sys.Resources[0].Enabled, sys.Resources[0].Destroy
+		for _, key := range []string{
+			"vpc enabled", "cluster destroy", "app enabled", "app destroy", "dns enabled", "dns destroy",
+			"install enabled", "install destroy", "resources enabled", "resources destroy",
+		} {
+			if value := got[key].ToBool(); value == nil || *value {
+				t.Errorf("Expected %s to be false, got %v", key, got[key])
+			}
+		}
+	})
+
+	t.Run("ReturnsErrorWhenContextBlueprintEnabledIsNotBoolean", func(t *testing.T) {
+		// Given a context blueprint with an enabled expression that resolves to a number
+		mocks := setupComposerMocks(t)
+		mocks.Runtime.Evaluator = evaluator.NewExpressionEvaluator(mocks.ConfigHandler, mocks.Runtime.ProjectRoot, mocks.Runtime.ProjectRoot)
+		composer := blueprint.NewBlueprintComposer(mocks.Runtime)
+		userBp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "app", Enabled: &blueprintv1alpha1.BoolExpression{Expr: "${1 + 1}", IsExpr: true}},
+			},
+		}
+
+		// When composing
+		_, err := composer.Compose([]blueprint.BlueprintLoader{createMockBlueprintLoader("user", userBp)}, nil, "", nil)
+
+		// Then the error names the field
+		if err == nil || !strings.Contains(err.Error(), "error evaluating enabled for kustomization 'app'") {
+			t.Errorf("Expected enabled evaluation error, got %v", err)
 		}
 	})
 
