@@ -129,29 +129,28 @@ func (s *DefaultShell) GetProjectRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	currentDir := originalDir
-	depth := 0
-	for {
-		if depth > MaxFolderSearchDepth {
-			return s.fallbackToGlobal(originalDir)
-		}
-		windsorYaml := filepath.Join(currentDir, "windsor.yaml")
-		windsorYml := filepath.Join(currentDir, "windsor.yml")
-		if _, err := s.shims.Stat(windsorYaml); err == nil {
-			s.projectRoot = currentDir
-			return s.projectRoot, nil
-		}
-		if _, err := s.shims.Stat(windsorYml); err == nil {
-			s.projectRoot = currentDir
-			return s.projectRoot, nil
-		}
-		parentDir := filepath.Dir(currentDir)
-		if parentDir == currentDir {
-			return s.fallbackToGlobal(originalDir)
-		}
-		currentDir = parentDir
-		depth++
+	if found := s.findProject(originalDir); found != "" {
+		s.projectRoot = found
+		return s.projectRoot, nil
 	}
+	return s.fallbackToGlobal(originalDir)
+}
+
+// HasProjectRoot reports whether GetProjectRoot finds a directory that exists, a project or the global root.
+// It creates nothing, so a command that must not write can call it first.
+func (s *DefaultShell) HasProjectRoot() bool {
+	if s.projectRoot != "" {
+		return true
+	}
+	if dir, err := s.shims.Getwd(); err == nil && s.findProject(dir) != "" {
+		return true
+	}
+	homeDir, err := s.shims.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	_, err = s.shims.Stat(filepath.Join(homeDir, ".config", "windsor"))
+	return err == nil
 }
 
 // RenderEnvVars returns the rendered environment variables as a string instead of printing them
@@ -189,6 +188,24 @@ func (s *DefaultShell) PrintEnvVars(envVars map[string]string, export bool) {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// findProject returns the first directory with a windsor.yaml or windsor.yml file, from dir up through
+// MaxFolderSearchDepth parents. It returns an empty string when there is none.
+func (s *DefaultShell) findProject(dir string) string {
+	for range MaxFolderSearchDepth + 1 {
+		for _, name := range []string{"windsor.yaml", "windsor.yml"} {
+			if _, err := s.shims.Stat(filepath.Join(dir, name)); err == nil {
+				return dir
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
 
 // fallbackToGlobal returns the global project root at $HOME/.config/windsor and sets global mode.
 // It creates the directory when it does not exist.

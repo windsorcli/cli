@@ -238,6 +238,78 @@ func TestShell_SetVerbosity(t *testing.T) {
 	})
 }
 
+func TestShell_HasProjectRoot(t *testing.T) {
+	cases := []struct {
+		name   string
+		exists string
+		want   bool
+	}{
+		{"FindsAProjectInAParent", filepath.Join("/test", "windsor.yaml"), true},
+		{"FindsAProjectWithTheShortExtension", filepath.Join("/test/current", "windsor.yml"), true},
+		{"FindsTheGlobalRoot", filepath.Join("/home/user", ".config", "windsor"), true},
+		{"FindsNothing", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a file system with only one path
+			mocks := setupShellMocks(t)
+			subject := shell.NewDefaultShell()
+			subject.SetShims(mocks.Shims)
+			mocks.Shims.Getwd = func() (string, error) { return "/test/current", nil }
+			mocks.Shims.UserHomeDir = func() (string, error) { return "/home/user", nil }
+			mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
+				if filepath.ToSlash(name) == filepath.ToSlash(tc.exists) {
+					return nil, nil
+				}
+				return nil, os.ErrNotExist
+			}
+			mocks.Shims.MkdirAll = func(name string, _ os.FileMode) error {
+				t.Errorf("Expected no new directory, got %s", name)
+				return nil
+			}
+
+			// When asking for a project root
+			got := subject.HasProjectRoot()
+
+			// Then the answer agrees with the file system
+			if got != tc.want {
+				t.Errorf("Expected %v, got %v", tc.want, got)
+			}
+		})
+	}
+
+	t.Run("FindsNothingWithNoHomeDirectory", func(t *testing.T) {
+		// Given a shell with no working directory and no home directory
+		mocks := setupShellMocks(t)
+		subject := shell.NewDefaultShell()
+		subject.SetShims(mocks.Shims)
+		mocks.Shims.Getwd = func() (string, error) { return "", os.ErrNotExist }
+		mocks.Shims.UserHomeDir = func() (string, error) { return "", os.ErrNotExist }
+
+		// When asking for a project root
+		got := subject.HasProjectRoot()
+
+		// Then there is none
+		if got {
+			t.Error("Expected no project root")
+		}
+	})
+
+	t.Run("KeepsAProjectRootThatIsSet", func(t *testing.T) {
+		// Given a shell with a project root
+		subject := shell.NewDefaultShell()
+		subject.SetProjectRoot("/test/root")
+
+		// When asking for a project root
+		got := subject.HasProjectRoot()
+
+		// Then there is one
+		if !got {
+			t.Error("Expected a project root")
+		}
+	})
+}
+
 func TestShell_GetProjectRoot(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
