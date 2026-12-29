@@ -41,6 +41,7 @@ func (r *Record) narrow(current *Record) *Record {
 	})
 	if len(result.Kustomizations) == 0 {
 		result.Shared = ""
+		result.SharedSensitive = nil
 	}
 	return &result
 }
@@ -111,7 +112,7 @@ func compareTerraform(saved, current []Component, narrowed bool) []string {
 }
 
 // compareComponent returns the differences of one component.
-// The changes of a provisional component can differ, unless a delete or a replacement is new.
+// The changes of a provisional component can differ, but each delete or replacement must be in the saved plan.
 func compareComponent(saved, current Component) []string {
 	if saved.Result != current.Result {
 		return []string{fmt.Sprintf("Terraform component %q is %s, and the saved plan has it as %s.",
@@ -122,7 +123,7 @@ func compareComponent(saved, current Component) []string {
 	for _, change := range current.Changes {
 		before, ok := previous[change.Address]
 		delete(previous, change.Address)
-		if current.Result == ResultProvisional && (!change.Removes() || before.Removes()) {
+		if current.Result == ResultProvisional && (!change.Removes() || before.Action == change.Action) {
 			continue
 		}
 		switch {

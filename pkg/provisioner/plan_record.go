@@ -186,7 +186,7 @@ func (i *Provisioner) savePlanRecord(
 
 // buildPlanRecord returns the record of a finished plan, with the CRD kustomizations that Windsor generates.
 // The record has no Terraform components when Terraform is off for the context.
-// It registers the secrets of the terraform directory first, so each scope hides the same values.
+// It registers the secrets of the terraform directory first, so each scope hides them.
 func (i *Provisioner) buildPlanRecord(
 	recorder *planrecord.Recorder, blueprint *blueprintv1alpha1.Blueprint, scope planrecord.Scope,
 ) (*planrecord.Record, error) {

@@ -1,5 +1,5 @@
 // The DynamicKubernetesClient is a Kubernetes API client built on the dynamic client and a REST mapper.
-// It provides get, list, server-side apply, delete, and patch for unstructured resources.
+// It provides get, list, create, server-side apply, delete, and patch for unstructured resources.
 // It builds the client on first use and rebuilds it when the endpoint or kubeconfig file changes.
 // It also checks API health and node readiness.
 
@@ -58,6 +58,7 @@ type KubernetesClient interface {
 	ListResourcesByLabel(gvr schema.GroupVersionResource, namespace, labelSelector string) (*unstructured.UnstructuredList, error)
 	WatchResources(ctx context.Context, gvr schema.GroupVersionResource, namespace, resourceVersion string) (watch.Interface, error)
 	ApplyResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error)
+	CreateResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	DeleteResource(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error
 	ResourceFor(gvk schema.GroupVersionKind) (schema.GroupVersionResource, error)
 	IsNamespaced(gvk schema.GroupVersionKind) (bool, error)
@@ -168,6 +169,18 @@ func (c *DynamicKubernetesClient) ApplyResource(gvr schema.GroupVersionResource,
 	ctx, cancel := context.WithTimeout(context.Background(), applyTimeout)
 	defer cancel()
 	return cli.Resource(gvr).Namespace(obj.GetNamespace()).Apply(ctx, obj.GetName(), obj, opts)
+}
+
+// CreateResource creates a resource and returns the object that the server stored. The server
+// chooses the name of an object that has only a generateName.
+func (c *DynamicKubernetesClient) CreateResource(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	cli, _, err := c.ensureClient()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	return cli.Resource(gvr).Namespace(obj.GetNamespace()).Create(ctx, obj, metav1.CreateOptions{})
 }
 
 // DeleteResource deletes a resource

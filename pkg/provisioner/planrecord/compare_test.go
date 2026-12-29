@@ -135,6 +135,11 @@ func TestCompare(t *testing.T) {
 			[]string{`Terraform component "cluster" has the action replace for t.b, and the saved plan has update.`},
 		},
 		{
+			"ProvisionalComponentWithARecordedDeleteThatIsNowAReplacement",
+			func(r *planrecord.Record) { r.Terraform[1].Changes[1].Action = "replace" },
+			[]string{`Terraform component "cluster" has the action replace for t.gone, and the saved plan has delete.`},
+		},
+		{
 			"KustomizationSpec",
 			func(r *planrecord.Record) { r.Kustomizations[0].Digest = "sha256:z" },
 			[]string{`Kustomization "dns" has a different spec.`},
@@ -159,6 +164,22 @@ func TestCompare(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ProvisionalComponentWithARecordedReplacementThatIsNowADelete", func(t *testing.T) {
+		// Given a saved plan that replaces an object of a provisional component
+		saved, current := wholeStack(), wholeStack()
+		saved.Terraform[1].Changes[0].Action = "replace"
+		current.Terraform[1].Changes[0].Action = "delete"
+
+		// When the current plan deletes the object
+		got := planrecord.Compare(saved, current)
+
+		// Then the comparison reports the delete
+		want := []string{`Terraform component "cluster" has the action delete for t.b, and the saved plan has replace.`}
+		if !slices.Equal(got, want) {
+			t.Errorf("expected %q, got %q", want, got)
+		}
+	})
 
 	t.Run("NarrowsAWholeStackRecordToOneComponent", func(t *testing.T) {
 		// Given a run of one component, which is final because the run does not include its upstream

@@ -1,7 +1,7 @@
 // The Recorder collects the Terraform plans of one run and builds the plan record.
 // It provides the methods that the Terraform stack calls after it plans a component.
 // Build finds the result of each component when all plans are known.
-// A run that compares with a saved record uses the salt of that record.
+// A run that compares with a saved record uses its salt and leaves out the same attributes.
 
 package planrecord
 
@@ -21,8 +21,10 @@ import (
 // =============================================================================
 
 // Recorder collects the component plans of one run.
+// saved is the record that the run compares with. It is empty when the run makes a new record.
 type Recorder struct {
 	digester *digester
+	saved    *Record
 	salt     string
 	plans    map[string]*componentPlan
 }
@@ -65,23 +67,24 @@ func NewRecorder(secrets SecretFinder) (*Recorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newRecorder(salt, secrets)
+	return newRecorder(&Record{Salt: salt}, secrets)
 }
 
 // NewRecorderFor returns a recorder whose digests are comparable with those of the saved record.
 func NewRecorderFor(saved *Record, secrets SecretFinder) (*Recorder, error) {
-	return newRecorder(saved.Salt, secrets)
+	return newRecorder(saved, secrets)
 }
 
-// newRecorder returns a recorder that uses the salt.
-func newRecorder(salt string, secrets SecretFinder) (*Recorder, error) {
-	key, err := hex.DecodeString(salt)
+// newRecorder returns a recorder that uses the salt and the digests of the saved record.
+func newRecorder(saved *Record, secrets SecretFinder) (*Recorder, error) {
+	key, err := hex.DecodeString(saved.Salt)
 	if err != nil || len(key) != saltSize {
 		return nil, werror.New("The saved plan has an invalid salt.", planAgainAdvice, err)
 	}
 	return &Recorder{
 		digester: &digester{salt: key, secrets: secrets},
-		salt:     salt,
+		saved:    saved,
+		salt:     saved.Salt,
 		plans:    make(map[string]*componentPlan),
 	}, nil
 }
@@ -179,6 +182,27 @@ func (r *Recorder) sources(bp *blueprintv1alpha1.Blueprint) []Source {
 	return sources
 }
 
+// savedChanges returns the changes of a component in the saved record.
+func (r *Recorder) savedChanges(componentID string) []Change {
+	for _, component := range r.saved.Terraform {
+		if component.ID == componentID {
+			return component.Changes
+		}
+	}
+	return nil
+}
+
+// savedSpecs returns the saved digest of each kustomization with this name.
+func (r *Recorder) savedSpecs(name string) []savedDigest {
+	var specs []savedDigest
+	for _, item := range r.saved.Kustomizations {
+		if item.Name == name {
+			specs = append(specs, savedDigest{digest: item.Digest, hidden: item.Sensitive})
+		}
+	}
+	return specs
+}
+
 // readPlans makes the changes of each component. It returns an IncompleteError when a component has no plan,
 // unless an output that the component reads does not exist.
 func (r *Recorder) readPlans(components []blueprintv1alpha1.TerraformComponent) error {
@@ -187,7 +211,7 @@ func (r *Recorder) readPlans(components []blueprintv1alpha1.TerraformComponent) 
 		id := component.GetID()
 		plan := r.plan(id)
 		if plan.unreadable == nil && plan.isPlanned() {
-			changes, err := r.digester.planChanges(plan.document)
+			changes, err := r.digester.planChanges(plan.document, r.savedChanges(id))
 			if err != nil {
 				return werror.Wrap(err, "error reading the plan of %s", id)
 			}
@@ -278,7 +302,7 @@ func (r *Recorder) addKustomizations(record *Record, bp *blueprintv1alpha1.Bluep
 			continue
 		}
 		kustomization.Source = r.digester.name(withoutCredentials(kustomization.Source))
-		digest, sensitive, err := r.specDigest(kustomization)
+		digest, sensitive, err := r.specDigest(kustomization, r.savedSpecs(kustomization.Name))
 		if err != nil {
 			return werror.Wrap(err, "error reading kustomization %s", kustomization.Name)
 		}
@@ -289,16 +313,18 @@ func (r *Recorder) addKustomizations(record *Record, bp *blueprintv1alpha1.Bluep
 	if len(record.Kustomizations) == 0 {
 		return nil
 	}
-	shared, _, err := r.specDigest(map[string]any{"substitutions": bp.Substitutions, "configMaps": bp.ConfigMaps})
+	values := map[string]any{"substitutions": bp.Substitutions, "configMaps": bp.ConfigMaps}
+	saved := []savedDigest{{digest: r.saved.Shared, hidden: r.saved.SharedSensitive}}
+	shared, sensitive, err := r.specDigest(values, saved)
 	if err != nil {
 		return werror.Wrap(err, "error reading the shared substitutions")
 	}
-	record.Shared = shared
+	record.Shared, record.SharedSensitive = shared, sensitive
 	return nil
 }
 
 // specDigest returns the digest of a spec without its registered secrets, and the names of the removed fields.
-func (r *Recorder) specDigest(spec any) (string, []string, error) {
+func (r *Recorder) specDigest(spec any, saved []savedDigest) (string, []string, error) {
 	data, err := json.Marshal(spec)
 	if err != nil {
 		return "", nil, werror.Wrap(err, "error encoding the spec")
@@ -307,7 +333,9 @@ func (r *Recorder) specDigest(spec any) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	redacted := &redaction{digester: r.digester}
-	digest, err := r.digester.sum(redacted.apply(value, masks{}, ""))
-	return digest, redacted.names, err
+	return matchSaved(saved, func(hidden []string) (string, []string, error) {
+		redacted := &redaction{digester: r.digester, hidden: hidden}
+		digest, err := r.digester.sum(redacted.apply(value, masks{}, ""))
+		return digest, redacted.names, err
+	})
 }

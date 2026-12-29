@@ -19,7 +19,10 @@ import (
 // Test Setup
 // =============================================================================
 
-const registeredSecret = "hunter2-registered"
+const (
+	registeredSecret = "hunter2-registered"
+	unmarkedValue    = "sensitive-output-value"
+)
 
 var allHeader = planrecord.Header{
 	FormatVersion: planrecord.FormatVersion, Context: "local", Scope: planrecord.Scope{Kind: planrecord.ScopeAll},
@@ -103,6 +106,29 @@ func recordChanges(t *testing.T, saved *planrecord.Record, document []byte) *pla
 	return build(t, recorder, terraformBlueprint("app"))
 }
 
+// newWholeRunRecorder returns a recorder that also knows the unmarked value.
+func newWholeRunRecorder(t *testing.T) *planrecord.Recorder {
+	t.Helper()
+	recorder, err := planrecord.NewRecorder(newSecretFinder(unmarkedValue))
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	return recorder
+}
+
+// buildWith returns a record of a resource, an output, a kustomization, and substitutions that hold both values.
+func buildWith(t *testing.T, recorder *planrecord.Recorder, region, value string) *planrecord.Record {
+	t.Helper()
+	fields := `{"region":"` + region + `","items":[{"token":"` + value + `"}]}`
+	addPlan(t, recorder, "app", planDocument(
+		resourceChange("t.a", "create", fields, ""), `"url":{"actions":["create"],"after":`+fields+`}`,
+	))
+	bp := terraformBlueprint("app")
+	bp.Substitutions = map[string]string{"region": region, "token": value}
+	bp.Kustomizations = []blueprintv1alpha1.Kustomization{{Name: "dns", Substitutions: bp.Substitutions}}
+	return build(t, recorder, bp)
+}
+
 // encode returns the JSON form of a record.
 func encode(t *testing.T, record *planrecord.Record) string {
 	t.Helper()
@@ -147,6 +173,51 @@ func TestNewRecorderFor(t *testing.T) {
 		// Then the records are the same
 		if !reflect.DeepEqual(saved, current) {
 			t.Errorf("expected %+v, got %+v", saved, current)
+		}
+	})
+
+	t.Run("LeavesOutTheAttributesThatTheSavedRecordLeavesOut", func(t *testing.T) {
+		// Given a saved record of a run that knows a sensitive value, and a recorder that does not know it
+		saved := buildWith(t, newWholeRunRecorder(t), "eu", unmarkedValue)
+		current := newRecorderLike(t, saved)
+
+		// When the recorder records the same state
+		record := buildWith(t, current, "eu", unmarkedValue)
+
+		// Then the comparison finds no difference and the record names the same attributes
+		if got := planrecord.Compare(saved, record); len(got) > 0 {
+			t.Errorf("expected no difference, got %q", got)
+		}
+		if !reflect.DeepEqual(saved, record) {
+			t.Errorf("expected %+v, got %+v", saved, record)
+		}
+	})
+
+	t.Run("ReportsAnotherAttributeOfAChangeWithASensitiveValue", func(t *testing.T) {
+		// Given a saved record of a run that knows a sensitive value, and a recorder that does not know it
+		saved := buildWith(t, newWholeRunRecorder(t), "eu", unmarkedValue)
+		current := newRecorderLike(t, saved)
+
+		// When the recorder records another region
+		record := buildWith(t, current, "us", unmarkedValue)
+
+		// Then the comparison reports the resource, the output, the kustomization, and the shared values
+		if got := planrecord.Compare(saved, record); len(got) != 4 {
+			t.Errorf("expected 4 differences, got %q", got)
+		}
+	})
+
+	t.Run("ReportsAValueThatTheSavedRecordCovers", func(t *testing.T) {
+		// Given a saved record of a run that finds no sensitive value
+		saved := buildWith(t, newRecorder(t), "eu", "first-value")
+		current := newRecorderLike(t, saved)
+
+		// When the recorder records another value
+		record := buildWith(t, current, "eu", "other-value")
+
+		// Then the comparison reports each item that has the value
+		if got := planrecord.Compare(saved, record); len(got) != 4 {
+			t.Errorf("expected 4 differences, got %q", got)
 		}
 	})
 
