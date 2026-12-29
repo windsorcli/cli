@@ -190,10 +190,10 @@ func TestBaseLister_List(t *testing.T) {
 			got[string(e.Kind)+" "+e.Reference+" "+e.Version] = e.Destination
 		}
 		want := map[string]string{
-			"blueprint ghcr.io/windsorcli/core v0.9.0":  "",
-			"image ghcr.io/example/worker 1.2.3":        "",
-			"chart https://charts.jetstack.io v1.17.0":  "registry.example.com/windsor/cert-manager:v1.17.0",
-			"chart quay.io/cilium/charts/cilium 1.17.2": "registry.example.com/windsor/cilium:1.17.2",
+			"blueprint ghcr.io/windsorcli/core v0.9.0":    "",
+			"image ghcr.io/example/worker 1.2.3":          "",
+			"chart https://charts.jetstack.io v1.17.0":    "registry.example.com/windsor/cert-manager:v1.17.0",
+			"chart quay.io/cilium/charts/cilium 1.17.2":   "registry.example.com/windsor/cilium:1.17.2",
 			"file https://files.example.com/v1/node.ova ": "",
 		}
 		if len(got) != len(want) {

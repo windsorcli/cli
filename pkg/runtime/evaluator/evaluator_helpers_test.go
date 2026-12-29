@@ -328,6 +328,20 @@ func TestSha256Helper(t *testing.T) {
 			t.Error("Expected an error in the last pass, got nil")
 		}
 	})
+
+	t.Run("RefusesALiteralPlaceholder", func(t *testing.T) {
+		// Given a scope value that holds a shell script with a variable
+		subject, _, _, _ := setupEvaluatorTest(t)
+		scope := map[string]any{"script": "cd ${HOME}\n"}
+
+		// When sha256() gets the script in the last pass
+		_, err := subject.Evaluate("${sha256(script)}", "", scope, true)
+
+		// Then the error says that Windsor did not resolve the expression
+		if err == nil || !strings.Contains(err.Error(), "did not resolve") {
+			t.Errorf("Expected an error about an unresolved expression, got %v", err)
+		}
+	})
 }
 
 func TestEnvHelper(t *testing.T) {
