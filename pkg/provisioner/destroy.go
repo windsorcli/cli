@@ -14,6 +14,7 @@ import (
 	composerblueprint "github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/constants"
 	fluxinfra "github.com/windsorcli/cli/pkg/provisioner/flux"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
 )
 
@@ -85,6 +86,9 @@ func (i *Provisioner) Down(ctx context.Context, blueprint *blueprintv1alpha1.Blu
 	if i.TerraformStack == nil {
 		return nil
 	}
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: "workstation"}); err != nil {
+		return err
+	}
 	if _, err := i.TerraformStack.Destroy(ctx, blueprint, "workstation"); err != nil {
 		return werror.Wrap(err, "failed to destroy workstation terraform component")
 	}
@@ -116,6 +120,9 @@ func (i *Provisioner) Destroy(ctx context.Context, blueprint *blueprintv1alpha1.
 	}
 	if i.TerraformStack == nil {
 		return false, fmt.Errorf("terraform is disabled")
+	}
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: componentID}); err != nil {
+		return false, err
 	}
 	skipped, err := i.TerraformStack.Destroy(ctx, blueprint, componentID)
 	if err != nil {
@@ -152,6 +159,9 @@ func (i *Provisioner) DestroyKustomize(ctx context.Context, blueprint *blueprint
 		return nil
 	}
 
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeKustomize, Name: componentID}); err != nil {
+		return err
+	}
 	if err := presenter.Track(ctx, "kustomize:"+componentID, fmt.Sprintf("Destroying kustomization %s", componentID), func(ctx context.Context) error {
 		return i.KubernetesManager.DeleteKustomization(ctx, componentID, i.fluxNamespace())
 	}); err != nil {
@@ -198,6 +208,9 @@ func (i *Provisioner) DestroyAll(ctx context.Context, blueprint *blueprintv1alph
 		return result, err
 	}
 	if i.TerraformStack != nil {
+		if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeTerraform}); err != nil {
+			return result, err
+		}
 		outcome, err := i.TerraformStack.DestroyAll(ctx, blueprint, continueOnError, excludeIDs...)
 		result.Destroyed = append(result.Destroyed, outcome.Destroyed...)
 		result.Skipped = append(result.Skipped, outcome.Skipped...)
@@ -399,6 +412,9 @@ func (i *Provisioner) destroyAllTerraform(ctx context.Context, blueprint *bluepr
 	}
 	if i.TerraformStack == nil {
 		return result, fmt.Errorf("terraform is disabled")
+	}
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeTerraform}); err != nil {
+		return result, err
 	}
 	outcome, err := i.TerraformStack.DestroyAll(ctx, blueprint, continueOnError, excludeIDs...)
 	result.Destroyed = outcome.Destroyed

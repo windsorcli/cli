@@ -127,6 +127,12 @@ func (s Scope) Covers(other Scope) bool {
 	return s.Kind == other.Kind && s.Name == ""
 }
 
+// Overlaps reports whether the two scopes have an item in common.
+func (s Scope) Overlaps(other Scope) bool {
+	sameLayer := s.Kind == other.Kind || s.hasBothLayers() || other.hasBothLayers()
+	return sameLayer && (s.Name == "" || other.Name == "" || s.Name == other.Name)
+}
+
 // IncludesTerraform reports whether the scope includes the Terraform component with this ID.
 func (s Scope) IncludesTerraform(id string) bool {
 	return s.Covers(Scope{Kind: ScopeTerraform, Name: id})
@@ -145,6 +151,15 @@ func (r *Record) Matches(contextName string, scope Scope) bool {
 // Removes reports whether the change deletes an existing object.
 func (c Change) Removes() bool {
 	return c.Action == actionDelete || c.Action == actionReplace
+}
+
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// hasBothLayers reports whether the scope can include Terraform components and kustomizations.
+func (s Scope) hasBothLayers() bool {
+	return s.Kind == ScopeAll || s.Kind == ScopeComponent
 }
 
 // =============================================================================

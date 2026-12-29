@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ type planRecordHarness struct {
 }
 
 // setupPlanRecord returns a harness for a blueprint with the components "network" and "cluster".
+// It sets KUBECONFIG to a file that does not exist, so that no test can reach a real cluster.
 func setupPlanRecord(t *testing.T) *planRecordHarness {
 	t.Helper()
 	h := &planRecordHarness{
@@ -48,6 +50,7 @@ func setupPlanRecord(t *testing.T) *planRecordHarness {
 		},
 	}
 	h.mocks.Runtime.WindsorScratchPath = t.TempDir()
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "no-kubeconfig"))
 	stack := terraforminfra.NewMockStack()
 	stack.SetPlanRecorderFunc = func(recorder *planrecord.Recorder) { h.recorder = recorder }
 	stack.PlanSummaryFunc = func(*blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
@@ -63,8 +66,11 @@ func setupPlanRecord(t *testing.T) *planRecordHarness {
 		h.plan(componentID)
 		return terraforminfra.TerraformComponentPlan{ComponentID: componentID}
 	}
-	h.prov = provisioner.NewProvisioner(h.mocks.Runtime, h.mocks.BlueprintHandler,
-		&provisioner.Provisioner{TerraformStack: stack})
+	h.prov = provisioner.NewProvisioner(h.mocks.Runtime, h.mocks.BlueprintHandler, &provisioner.Provisioner{
+		TerraformStack:    stack,
+		KubernetesManager: h.mocks.KubernetesManager,
+		KubernetesClient:  h.mocks.KubernetesClient,
+	})
 	h.prov.Shims.Now = func() time.Time { return h.now }
 	return h
 }
@@ -133,7 +139,7 @@ func TestProvisioner_RecordPlan(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected a record, got %v", err)
 		}
-		if info.Mode().Perm() != 0o600 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("expected mode 0600, got %o", info.Mode().Perm())
 		}
 		data, _ := os.ReadFile(h.path())
@@ -527,6 +533,150 @@ func TestProvisioner_ClearPlanRecord(t *testing.T) {
 		}
 		if h.exists() {
 			t.Error("expected no record")
+		}
+	})
+}
+
+func TestProvisioner_RunDeletesThePlanRecord(t *testing.T) {
+	all := planrecord.Scope{Kind: planrecord.ScopeAll}
+	terraform := planrecord.Scope{Kind: planrecord.ScopeTerraform}
+	network := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: "network"}
+	kustomize := planrecord.Scope{Kind: planrecord.ScopeKustomize}
+	dns := planrecord.Scope{Kind: planrecord.ScopeKustomize, Name: "dns"}
+
+	type run func(ctx context.Context, h *planRecordHarness) error
+	up := func(ctx context.Context, h *planRecordHarness) error {
+		_, err := h.prov.Up(ctx, h.blueprint)
+		return err
+	}
+	apply := func(ctx context.Context, h *planRecordHarness) error {
+		return h.prov.Apply(ctx, h.blueprint, "cluster")
+	}
+	install := func(ctx context.Context, h *planRecordHarness) error { return h.prov.Install(ctx, h.blueprint, false) }
+	applyDNS := func(ctx context.Context, h *planRecordHarness) error {
+		return h.prov.ApplyKustomize(ctx, h.blueprint, "dns")
+	}
+	uninstall := func(ctx context.Context, h *planRecordHarness) error { return h.prov.Uninstall(ctx, h.blueprint) }
+	destroyDNS := func(ctx context.Context, h *planRecordHarness) error {
+		return h.prov.DestroyKustomize(ctx, h.blueprint, "dns")
+	}
+	destroy := func(ctx context.Context, h *planRecordHarness) error {
+		_, err := h.prov.TeardownComponent(ctx, h.blueprint, "cluster")
+		return err
+	}
+	teardown := func(terraformOnly bool) run {
+		return func(ctx context.Context, h *planRecordHarness) error {
+			_, err := h.prov.Teardown(ctx, h.blueprint, terraformOnly, false)
+			return err
+		}
+	}
+
+	tests := []struct {
+		name  string
+		saved planrecord.Scope
+		run   run
+		kept  bool
+	}{
+		{"UpDeletesATerraformRecord", terraform, up, false},
+		{"UpKeepsAKustomizeRecord", kustomize, up, true},
+		{"ApplyDeletesATerraformRecord", terraform, apply, false},
+		{"ApplyKeepsTheRecordOfAnotherComponent", network, apply, true},
+		{"InstallDeletesARecordOfAllLayers", all, install, false},
+		{"InstallKeepsATerraformRecord", terraform, install, true},
+		{"ApplyKustomizeDeletesAKustomizeRecord", kustomize, applyDNS, false},
+		{"ApplyKustomizeKeepsATerraformRecord", terraform, applyDNS, true},
+		{"UninstallDeletesAKustomizeRecord", dns, uninstall, false},
+		{"DestroyKustomizeDeletesTheRecordOfThatKustomization", dns, destroyDNS, false},
+		{"TeardownComponentDeletesATerraformRecord", terraform, destroy, false},
+		{"TeardownDeletesATerraformRecord", terraform, teardown(false), false},
+		{"TeardownOfTerraformDeletesATerraformRecord", network, teardown(true), false},
+		{"TeardownOfTerraformKeepsAKustomizeRecord", kustomize, teardown(true), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a saved record and a blueprint with a kustomization
+			h := setupPlanRecord(t)
+			h.blueprint.Kustomizations = []blueprintv1alpha1.Kustomization{{Name: "dns", Path: "dns"}}
+			h.save(t, tt.saved)
+
+			// When a run changes the infrastructure
+			if err := tt.run(context.Background(), h); err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+
+			// Then the record stays only when the run and the record have no item in common
+			if got := h.exists(); got != tt.kept {
+				t.Errorf("expected the record to exist: %t, got %t", tt.kept, got)
+			}
+		})
+	}
+
+	t.Run("KeepsTheRecordWhenTheRunIsRefused", func(t *testing.T) {
+		// Given a saved record
+		h := setupPlanRecord(t)
+		h.save(t, dns)
+
+		// When an apply names a kustomization that does not exist
+		err := h.prov.ApplyKustomize(context.Background(), h.blueprint, "missing")
+
+		// Then the apply fails and the record stays
+		if err == nil || !h.exists() {
+			t.Errorf("expected an error and a record, got %v and %t", err, h.exists())
+		}
+	})
+
+	t.Run("DeletesARecordThatWindsorCannotRead", func(t *testing.T) {
+		// Given a record that is not JSON
+		h := setupPlanRecord(t)
+		if err := os.WriteFile(h.path(), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// When a run changes the infrastructure
+		err := up(context.Background(), h)
+
+		// Then the run succeeds and no record is left
+		if err != nil || h.exists() {
+			t.Errorf("expected no error and no record, got %v and %t", err, h.exists())
+		}
+	})
+
+	t.Run("DeletesTheRecordOfAnotherFormatVersion", func(t *testing.T) {
+		// Given a record that another version of Windsor wrote
+		h := setupPlanRecord(t)
+		if err := os.WriteFile(h.path(), []byte(`{"formatVersion":99}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// When a run changes the infrastructure
+		err := up(context.Background(), h)
+
+		// Then the run succeeds and no record is left
+		if err != nil || h.exists() {
+			t.Errorf("expected no error and no record, got %v and %t", err, h.exists())
+		}
+	})
+
+	t.Run("StopsWhenItCannotDeleteTheRecord", func(t *testing.T) {
+		// Given a record that Windsor cannot delete
+		h := setupPlanRecord(t)
+		h.save(t, terraform)
+		removeErr := errors.New("read-only file system")
+		h.prov.Shims.Remove = func(string) error { return removeErr }
+		applied := false
+		h.prov.TerraformStack.(*terraforminfra.MockStack).UpFunc = func(
+			*blueprintv1alpha1.Blueprint, ...func(context.Context, string) (bool, error),
+		) (bool, error) {
+			applied = true
+			return false, nil
+		}
+
+		// When a run starts
+		err := up(context.Background(), h)
+
+		// Then the run returns the error and applies nothing
+		if !errors.Is(err, removeErr) || applied {
+			t.Errorf("expected the delete error and no apply, got %v and %t", err, applied)
 		}
 	})
 }
