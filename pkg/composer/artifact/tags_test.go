@@ -242,6 +242,34 @@ func TestScanTags(t *testing.T) {
 		}
 	})
 
+	t.Run("ReadsTheURLAndDigestOfAFile", func(t *testing.T) {
+		digest := strings.Repeat("0a", 32)
+		tagText := "# artifact: type=file url=https://files.example.com/v1/node.ova?arch=amd64 sha256=" + digest
+		cases := map[string]string{
+			"AboveAnExpression": tagText + "\nimage_url: \"${'https://files.example.com/' + version + '/node.ova'}\"\n",
+			"AboveAPlainURL":    tagText + "\nimage_url: https://files.example.com/v1/node.ova@sha256:abc\n",
+		}
+		for name, content := range cases {
+			t.Run(name, func(t *testing.T) {
+				// Given a file tag above the line that gives the download URL
+				// When the content is scanned
+				tags, err := artifact.ScanTags("_template/facets/x.yaml", []byte(content))
+
+				// Then the tag has the URL and the digest of the comment
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				want := artifact.ArtifactTag{
+					Type: artifact.ArtifactTagFile, URL: "https://files.example.com/v1/node.ova?arch=amd64",
+					Digest: "sha256:" + digest, File: "_template/facets/x.yaml", Line: 2,
+				}
+				if len(tags) != 1 || tags[0] != want {
+					t.Errorf("expected %+v, got %+v", want, tags)
+				}
+			})
+		}
+	})
+
 	t.Run("IgnoresACommentThatIsNotATag", func(t *testing.T) {
 		// Given a comment that has the word artifact and a colon, but no key=value pair
 		content := []byte("# artifact: the build output goes to dist/\nversion: v1\n")
@@ -281,6 +309,13 @@ func TestScanTags(t *testing.T) {
 			"EmptyReferrers":              "# artifact: type=image name=a/b referrers=\nimage: a/b:1\n",
 			"ChartWithReferrers": "# artifact: type=chart name=redis repo=https://charts.example.com referrers=false\n" +
 				"version: 1.0.0\n",
+			"FileWithoutURL":       "# artifact: type=file sha256=" + strings.Repeat("0a", 32) + "\nurl: x\n",
+			"FileWithBadURLScheme": "# artifact: type=file url=ftp://x/y sha256=" + strings.Repeat("0a", 32) + "\nurl: x\n",
+			"FileWithoutDigest":    "# artifact: type=file url=https://files.example.com/node.ova\nurl: x\n",
+			"FileWithShortDigest":  "# artifact: type=file url=https://files.example.com/node.ova sha256=0a\nurl: x\n",
+			"FileWithReferrers": "# artifact: type=file url=https://files.example.com/node.ova sha256=" +
+				strings.Repeat("0a", 32) + " referrers=false\nurl: x\n",
+			"FileWithoutValueLine": "# artifact: type=file url=https://x/y sha256=" + strings.Repeat("0a", 32) + "\n",
 		}
 		for name, content := range cases {
 			t.Run(name, func(t *testing.T) {

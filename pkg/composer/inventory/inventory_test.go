@@ -168,6 +168,8 @@ func TestBaseLister_List(t *testing.T) {
 		writeFile(t, project, "kustomize/app/values.yaml", "# artifact: type=image name=ghcr.io/example/worker\nimage: ghcr.io/example/worker:1.2.3\n")
 		writeFile(t, core, "kustomize/cert-manager/release.yaml", "# artifact: type=chart name=cert-manager repo=https://charts.jetstack.io\nversion: v1.17.0\n")
 		writeFile(t, core, "terraform/cilium/main.tf", "# artifact: type=chart name=cilium repo=oci://quay.io/cilium/charts\ndefault = \"1.17.2\"\n")
+		digest := strings.Repeat("0a", 32)
+		writeFile(t, core, "_template/facets/node.yaml", "# artifact: type=file url=https://files.example.com/v1/node.ova sha256="+digest+"\nurl: ${node.url}\n")
 		m.runtime.ProjectRoot = project
 		m.artifactBuilder.GetCacheDirFunc = func(registry, repository, tag string) (string, error) { return core, nil }
 		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
@@ -192,9 +194,15 @@ func TestBaseLister_List(t *testing.T) {
 			"image ghcr.io/example/worker 1.2.3":        "",
 			"chart https://charts.jetstack.io v1.17.0":  "registry.example.com/windsor/cert-manager:v1.17.0",
 			"chart quay.io/cilium/charts/cilium 1.17.2": "registry.example.com/windsor/cilium:1.17.2",
+			"file https://files.example.com/v1/node.ova ": "",
 		}
 		if len(got) != len(want) {
 			t.Fatalf("expected %v, got %v", want, got)
+		}
+		for _, e := range result.Inventory.Artifacts {
+			if e.Kind == inventory.KindFile && (e.Name != "node.ova" || e.Digest != "sha256:"+digest || e.Source.Object != "source/core") {
+				t.Errorf("expected the name, digest and source of the file, got %+v", e)
+			}
 		}
 		for key, dest := range want {
 			if d, ok := got[key]; !ok || d != dest {

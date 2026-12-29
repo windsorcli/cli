@@ -168,6 +168,50 @@ func bundleBuilder(dirs map[string]string, pulled *[]string) *artifact.MockArtif
 // =============================================================================
 
 func TestCycloneDX(t *testing.T) {
+	t.Run("WritesAFileComponent", func(t *testing.T) {
+		// Given a tree with two files, one of which has a URL with no path
+		tree := inventory.SourceTree{Artifacts: []inventory.Entry{
+			{
+				Kind: inventory.KindFile, Transport: inventory.TransportHTTP, Name: "node.ova",
+				Reference: "https://files.example.com/v1/node.ova", Digest: "sha256:abc",
+			},
+			{
+				Kind: inventory.KindFile, Transport: inventory.TransportHTTP,
+				Reference: "https://files.example.com", Digest: "sha256:def",
+			},
+		}}
+
+		// When CycloneDX is called
+		data, err := inventory.CycloneDX(tree, "core", "v1.0.0")
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Then each file has its type, its hash and a package URL that names its download
+		want := []testComponent{
+			{
+				Type: "file", Name: "node.ova", Version: "sha256:abc",
+				Purl: "pkg:generic/node.ova?checksum=sha256:abc&download_url=https:%2F%2Ffiles.example.com%2Fv1%2Fnode.ova",
+			},
+			{
+				Type: "file", Name: "https://files.example.com", Version: "sha256:def",
+				Purl: "pkg:generic/file?checksum=sha256:def&download_url=https:%2F%2Ffiles.example.com",
+			},
+		}
+		got := decodeBOM(t, data).Components
+		if len(got) != len(want) {
+			t.Fatalf("expected %d components, got %+v", len(want), got)
+		}
+		for i, w := range want {
+			if got[i].Type != w.Type || got[i].Name != w.Name || got[i].Version != w.Version || got[i].Purl != w.Purl {
+				t.Errorf("component %d: expected %+v, got %+v", i, w, got[i])
+			}
+			if len(got[i].Hashes) != 1 {
+				t.Errorf("component %d: expected one hash, got %+v", i, got[i].Hashes)
+			}
+		}
+	})
+
 	t.Run("WritesOneComponentForEachEntry", func(t *testing.T) {
 		// Given a tree with charts, images and a source
 		tree := testTree()

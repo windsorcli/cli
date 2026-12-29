@@ -8,7 +8,9 @@ package inventory
 
 import (
 	"fmt"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -204,12 +206,19 @@ func terraformRoot(blueprint *blueprintv1alpha1.Blueprint, source string) string
 
 // tagEntry converts an artifact tag to an Entry. An image reference is normalized like any other
 // image. A chart in an oci:// repository has the reference <repository>/<name>, and a chart in an
-// HTTP repository has the repository URL as its reference.
+// HTTP repository has the repository URL as its reference. A file has its URL as its reference and
+// the last segment of the URL path as its name.
 func tagEntry(sourceName string, tag artifact.ArtifactTag) Entry {
 	source := Source{Object: "source/" + sourceName, File: tag.File}
 	if tag.Type == artifact.ArtifactTagImage {
 		ref := parseImageReference(tag.Name)
 		return Entry{Kind: KindImage, Transport: TransportOCI, Reference: ref.repository, Version: tag.Version, Digest: tag.Digest, NoReferrers: tag.NoReferrers, Source: source}
+	}
+	if tag.Type == artifact.ArtifactTagFile {
+		return Entry{
+			Kind: KindFile, Transport: TransportHTTP, Reference: tag.URL, Name: fileName(tag.URL),
+			Digest: tag.Digest, Source: source,
+		}
 	}
 	entry := Entry{Kind: KindChart, Name: tag.Name, Version: tag.Version, Source: source}
 	if strings.HasPrefix(tag.Repo, "oci://") {
@@ -220,4 +229,17 @@ func tagEntry(sourceName string, tag artifact.ArtifactTag) Entry {
 		entry.Reference = strings.TrimSuffix(tag.Repo, "/")
 	}
 	return entry
+}
+
+// fileName returns the last segment of the path of rawURL. It returns an empty name when the URL has no path.
+func fileName(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	name := path.Base(parsed.Path)
+	if name == "." || name == "/" {
+		return ""
+	}
+	return name
 }

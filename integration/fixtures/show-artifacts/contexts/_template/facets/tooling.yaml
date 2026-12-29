@@ -8,9 +8,14 @@ config:
     value:
       # artifact: type=image name=ghcr.io/example/tooling referrers=false
       image: ghcr.io/example/tooling:2.0.0
+      image_id: ${sha256("tooling")}
+      # artifact: type=file url=https://files.example.com/v1/node.ova sha256=0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a
+      node_url: ${'https://files.example.com/' + 'v1/node.ova'}
   - name: idle
     value:
       # artifact: type=image name=ghcr.io/example/idle
       image: ghcr.io/example/idle:3.0.0
 substitutions:
   tooling_image: ${tooling.image}
+  tooling_id: ${tooling.image_id}
+  node_url: ${tooling.node_url}

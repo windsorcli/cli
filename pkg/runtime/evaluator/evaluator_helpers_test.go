@@ -261,6 +261,75 @@ func TestSplitHelper(t *testing.T) {
 	})
 }
 
+func TestSha256Helper(t *testing.T) {
+	t.Run("ReturnsTheDigestInLowercaseHex", func(t *testing.T) {
+		cases := map[string]struct{ expression, want string }{
+			"Text":  {`${sha256("abc")}`, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+			"Empty": {`${sha256("")}`, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+			"YAMLText": {
+				`${sha256("customization:\n    systemExtensions:\n        officialExtensions:\n            - siderolabs/vmtoolsd-guest-agent\n")}`,
+				"903b2da78f99adef03cbbd4df6714563823f63218508800751560d3bc3557e40",
+			},
+		}
+		for name, tc := range cases {
+			t.Run(name, func(t *testing.T) {
+				// Given an evaluator
+				subject, _, _, _ := setupEvaluatorTest(t)
+
+				// When an expression calls sha256()
+				result, err := subject.Evaluate(tc.expression, "", nil, false)
+
+				// Then the result is the digest of the string
+				if err != nil {
+					t.Fatalf("Expected no error, got: %v", err)
+				}
+				if result != tc.want {
+					t.Errorf("Expected %q, got %v", tc.want, result)
+				}
+			})
+		}
+	})
+
+	t.Run("RejectsInvalidArguments", func(t *testing.T) {
+		for name, expression := range map[string]string{
+			"NoArgument":   `${sha256()}`,
+			"TwoArguments": `${sha256("a", "b")}`,
+			"Number":       `${sha256(42)}`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given an evaluator
+				subject, _, _, _ := setupEvaluatorTest(t)
+
+				// When an expression calls sha256() with invalid arguments
+				_, err := subject.Evaluate(expression, "", nil, false)
+
+				// Then the evaluator returns an error
+				if err == nil {
+					t.Fatal("Expected an error, got nil")
+				}
+			})
+		}
+	})
+
+	t.Run("DoesNotHashAnUnresolvedExpression", func(t *testing.T) {
+		// Given a scope value that holds an unresolved expression
+		subject, _, _, _ := setupEvaluatorTest(t)
+		scope := map[string]any{"text": "id-${later}"}
+
+		// When sha256() gets that value, with and without deferred evaluation
+		kept, keptErr := subject.Evaluate("${sha256(text)}", "", scope, false)
+		_, deferredErr := subject.Evaluate("${sha256(text)}", "", scope, true)
+
+		// Then the first pass keeps the expression, and the last pass returns an error
+		if keptErr != nil || !evaluator.ContainsExpression(kept) {
+			t.Errorf("Expected the expression to stay, got %v and error %v", kept, keptErr)
+		}
+		if deferredErr == nil {
+			t.Error("Expected an error in the last pass, got nil")
+		}
+	})
+}
+
 func TestEnvHelper(t *testing.T) {
 	t.Run("ReturnsValueWhenSet", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)

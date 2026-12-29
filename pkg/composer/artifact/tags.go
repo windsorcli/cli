@@ -1,11 +1,12 @@
 // The artifact tag scanner reads the `artifact` comment tags of a blueprint source tree.
-// It provides one ArtifactTag for each chart or image that a tag names, with its version.
+// It provides one ArtifactTag for each chart, image or file that a tag names, with its version or digest.
 // A tag binds to one line: the next code line below a tag-only comment, or the line that ends with the tag.
 // It reads kustomize, terraform, facet and values files. It needs no rendering and no network.
 
 package artifact
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -29,6 +30,9 @@ const (
 
 	// ArtifactTagChart is a Helm chart. Its name is the chart name and its repo is the repository URL.
 	ArtifactTagChart ArtifactTagType = "chart"
+
+	// ArtifactTagFile is a file that a facet downloads. The tag gives its URL and its SHA-256 digest.
+	ArtifactTagFile ArtifactTagType = "file"
 )
 
 // artifactTagPattern matches an artifact tag comment in YAML (`# artifact: ...`) or HCL (`// artifact: ...`).
@@ -43,6 +47,9 @@ var tagKeyValuePattern = regexp.MustCompile(`(\w+)=(\S+)`)
 // referrersPattern matches the referrers attribute of a tag body. It also matches an empty value.
 var referrersPattern = regexp.MustCompile(`(?:^|\s)referrers=(\S*)`)
 
+// sha256Pattern matches a SHA-256 digest in lowercase hex.
+var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 // tagRoots are the directories of a source that the scan reads. The contexts directory holds the
 // facets and values files of a project. The _template directory holds them in a bundled source.
 var tagRoots = []string{"kustomize", "terraform", "contexts", "_template"}
@@ -51,11 +58,12 @@ var tagRoots = []string{"kustomize", "terraform", "contexts", "_template"}
 // Types
 // =============================================================================
 
-// ArtifactTag is one chart or image that an `artifact` tag names.
+// ArtifactTag is one chart, image or file that an `artifact` tag names. File and Line locate the tagged value.
 type ArtifactTag struct {
 	Type        ArtifactTagType
 	Name        string
 	Repo        string
+	URL         string
 	Version     string
 	Digest      string
 	NoReferrers bool
@@ -69,8 +77,8 @@ type ArtifactTag struct {
 
 // ScanTags returns the artifact tags in the content of one file. A tag on a comment line of its own
 // binds to the next line that is not blank and not a comment. Another tag binds to its own line.
-// The value is the last scalar on the bound line, and an @sha256 suffix gives the digest.
-// It returns an error for a tag with no value, and for a tag that parseTag rejects.
+// The value is the last scalar on the bound line, and an @sha256 suffix gives the digest. A file tag
+// has its own digest. It returns an error for a tag with no value, and for a tag that parseTag rejects.
 func ScanTags(filePath string, content []byte) ([]ArtifactTag, error) {
 	lines := strings.Split(string(content), "\n")
 	var tags []ArtifactTag
@@ -182,25 +190,20 @@ func parseTag(body string) (ArtifactTag, error) {
 			tag.Name = kv[2]
 		case "repo":
 			tag.Repo = kv[2]
+		case "url":
+			tag.URL = kv[2]
+		case "sha256":
+			tag.Digest = "sha256:" + kv[2]
 		}
 	}
-	if tag.Type != ArtifactTagImage && tag.Type != ArtifactTagChart {
-		return tag, werror.Errorf("the artifact tag has type %q, and the type must be image or chart", tag.Type)
-	}
-	if tag.Type == ArtifactTagChart {
-		if tag.Name == "" {
-			return tag, werror.Errorf("the artifact tag for a chart has no name")
-		}
-		if !strings.HasPrefix(tag.Repo, "https://") && !strings.HasPrefix(tag.Repo, "http://") &&
-			!strings.HasPrefix(tag.Repo, "oci://") {
-			return tag, werror.Errorf("the artifact tag for chart %q needs a repo that starts with https:// or oci://", tag.Name)
-		}
+	if err := tag.checkSource(); err != nil {
+		return tag, err
 	}
 	if m := referrersPattern.FindStringSubmatch(body); m != nil {
-		if tag.Type == ArtifactTagChart {
+		if tag.Type != ArtifactTagImage {
 			return tag, werror.Errorf(
-				"the artifact tag for chart %q has referrers, and only an image tag can have referrers",
-				tag.Name,
+				"the artifact tag for %s %q has referrers, and only an image tag can have referrers",
+				tag.Type, cmp.Or(tag.Name, tag.URL),
 			)
 		}
 		if m[1] != "true" && m[1] != "false" {
@@ -211,9 +214,44 @@ func parseTag(body string) (ArtifactTag, error) {
 	return tag, nil
 }
 
+// checkSource returns an error when t does not name a source that its type needs.
+// A chart needs a name and a repo. A file needs a url and a sha256 digest.
+func (t *ArtifactTag) checkSource() error {
+	switch t.Type {
+	case ArtifactTagImage:
+		return nil
+	case ArtifactTagChart:
+		if t.Name == "" {
+			return werror.Errorf("the artifact tag for a chart has no name")
+		}
+		if !isHTTPURL(t.Repo) && !strings.HasPrefix(t.Repo, "oci://") {
+			return werror.Errorf("the artifact tag for chart %q needs a repo that starts with https:// or oci://", t.Name)
+		}
+		return nil
+	case ArtifactTagFile:
+		if !isHTTPURL(t.URL) {
+			return werror.Errorf("the artifact tag for a file has url %q, and the url must start with https://", t.URL)
+		}
+		if !sha256Pattern.MatchString(strings.TrimPrefix(t.Digest, "sha256:")) {
+			return werror.Errorf("the artifact tag for file %q needs a sha256 of 64 lowercase hex characters", t.URL)
+		}
+		return nil
+	}
+	return werror.Errorf("the artifact tag has type %q, and the type must be image, chart or file", t.Type)
+}
+
+// isHTTPURL reports whether value starts with https:// or http://.
+func isHTTPURL(value string) bool {
+	return strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://")
+}
+
 // bind sets the version, the digest and, for an image tag with no name, the name from value.
 // An image value is a tag or a full reference with a tag. A tag with no name needs a full reference.
+// A file tag keeps its own digest, because its value is the download URL or an expression that gives it.
 func (t *ArtifactTag) bind(value string) error {
+	if t.Type == ArtifactTagFile {
+		return nil
+	}
 	ref, digest := splitTagAndDigest(value)
 	t.Digest = digest
 	if t.Type == ArtifactTagChart {

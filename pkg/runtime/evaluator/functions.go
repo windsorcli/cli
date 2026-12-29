@@ -1,5 +1,6 @@
 // The built-in functions are the expression helpers that every evaluation registers.
-// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), toJSON(), and split().
+// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), toJSON(), split(),
+// and sha256().
 // Each factory returns one expr option that checks the argument count and types.
 // The CIDR functions are in cidr.go.
 
@@ -7,6 +8,8 @@ package evaluator
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -233,5 +236,32 @@ func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 			return result, nil
 		},
 		new(func(string, string) []any),
+	)
+}
+
+// sha256Function returns the sha256(str) helper, which returns the SHA-256 digest of str in lowercase hex.
+// It does not hash a string that holds an unresolved expression. When deferred is false, it returns a
+// DeferredError, and Windsor keeps the whole expression for a later pass.
+func (e *DefaultExpressionEvaluator) sha256Function(deferred bool) expr.Option {
+	return expr.Function(
+		"sha256",
+		func(params ...any) (any, error) {
+			if len(params) != 1 {
+				return nil, werror.Errorf("sha256() requires exactly 1 argument, got %d", len(params))
+			}
+			str, ok := params[0].(string)
+			if !ok {
+				return nil, werror.Errorf("sha256() argument must be a string, got %T", params[0])
+			}
+			if ContainsExpression(str) {
+				if !deferred {
+					return nil, &DeferredError{Message: "sha256() argument holds an unresolved expression"}
+				}
+				return nil, werror.Errorf("sha256() argument still holds an unresolved expression after evaluation")
+			}
+			sum := sha256.Sum256([]byte(str))
+			return hex.EncodeToString(sum[:]), nil
+		},
+		new(func(string) string),
 	)
 }

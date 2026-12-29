@@ -1,5 +1,5 @@
 // The Lister is the artifact inventory of one context.
-// It provides the list of charts, images and blueprints that a composed blueprint pulls.
+// It provides the list of charts, images, files and blueprints that a composed blueprint pulls.
 // It reads the artifact tags of the files that the composed blueprint uses. It does not render manifests.
 // It gives each artifact a destination from --charts-to and the registries mirrors.
 
@@ -35,6 +35,9 @@ const (
 
 	// KindBlueprint is a blueprint artifact that an oci:// blueprint source names.
 	KindBlueprint Kind = "blueprint"
+
+	// KindFile is a file that a facet downloads.
+	KindFile Kind = "file"
 )
 
 // Transport tells how a client fetches an artifact from its upstream.
@@ -44,7 +47,7 @@ const (
 	// TransportOCI is an OCI registry.
 	TransportOCI Transport = "oci"
 
-	// TransportHTTP is a Helm repository that serves an index.yaml over HTTP.
+	// TransportHTTP is an HTTP server. It serves a file, or the index.yaml of a Helm repository.
 	TransportHTTP Transport = "http"
 
 	// TransportGit is a Git repository.
@@ -64,6 +67,7 @@ type Inventory struct {
 
 // Entry is one external artifact.
 // Reference is the repository without a scheme or tag for OCI, and the repository URL for HTTP and Git.
+// The reference of a file is its URL, and its digest is the SHA-256 of its content.
 // NoReferrers is true when an artifact tag has referrers=false.
 type Entry struct {
 	Kind        Kind      `yaml:"kind"`
@@ -149,7 +153,7 @@ func NewLister(rt *runtime.Runtime, artifactBuilder artifact.Artifact) *BaseList
 // Public Methods
 // =============================================================================
 
-// List returns the artifacts of blueprint: each oci:// blueprint source, and each chart and image
+// List returns the artifacts of blueprint: each oci:// blueprint source, and each chart, image and file
 // that an artifact tag names in the files that blueprint uses, in the project and in the cache of
 // each oci:// source. With opts.All, it reads whole sources.
 // Each entry gets a destination, and the entries are unique and sorted. The tree of the result
