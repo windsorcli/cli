@@ -23,6 +23,8 @@ With --air-gap, the command writes a directory for a site with no internet conne
 
 With --key, the command signs bundle.json and writes the signature to bundle.sigstore.json and the public key to cosign.pub. The key is a cosign private key file, or a KMS key with the prefix awskms://, gcpkms://, azurekms:// or hashivault://. COSIGN_PASSWORD has the password of a key file. When it is not set, the command asks for the password on a terminal. The command sends nothing to a public transparency log.
 
+A build with --air-gap and no --key has no signature. The site can check the bundle for damage with windsor bundle inspect --allow-unsigned, but nothing proves who built it.
+
 A signed build also writes trust-sheet.html next to the output directory. The sheet has the key fingerprint, the digest of bundle.json, and the digest of windsor for each platform. Send the sheet to the site by a different path than the disk.
 
 With --air-gap, the command stops when values.yaml has a sensitive value in plain text, or when a context file has a URL with a password. It cannot find other secrets in blueprint.yaml, so do not write a secret there.
