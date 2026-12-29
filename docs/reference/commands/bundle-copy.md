@@ -27,5 +27,5 @@ windsor bundle copy ./bundle --to registry.example.com/windsor
 
 ## See also
 
-- [`bundle`](bundle.md), [`show artifacts`](show-artifacts.md)
+- [`bundle`](bundle.md), [`bundle inspect`](bundle-inspect.md), [`show artifacts`](show-artifacts.md)
 - Source: [cmd/bundle_copy.go](https://github.com/windsorcli/cli/blob/main/cmd/bundle_copy.go)

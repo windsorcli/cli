@@ -214,6 +214,7 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		cmd.Flags().Bool("archive", false, "")
 		cmd.Flags().String("split", "", "")
 		cmd.Flags().String("bin", "", "")
+		cmd.Flags().String("key", "", "")
 		cmd.SetOut(io.Discard)
 		cmd.SetErr(io.Discard)
 		ctx := context.WithValue(context.Background(), cliCmd.RuntimeOverridesKey, mocks.Runtime.Runtime)
@@ -231,6 +232,9 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		{"ArchiveNeedsAirGap", []string{"--archive"}, "--archive needs --air-gap"},
 		{"SplitNeedsAirGap", []string{"--split", "1GB"}, "--split needs --air-gap"},
 		{"BinNeedsAirGap", []string{"--bin", "bin"}, "--bin needs --air-gap"},
+		{"KeyNeedsAirGap", []string{"--key", "cosign.key"}, "--key needs --air-gap"},
+		{"KeyNeedsAValue", []string{"--air-gap", "--key", ""}, "key"},
+		{"KeyNeedsAFile", []string{"--air-gap", "--key", "missing.key"}, "missing.key"},
 		{"TagDoesNotWork", []string{"--air-gap", "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
 		{"SplitNeedsArchive", []string{"--air-gap", "--split", "1GB"}, "--split needs --archive"},
 		{"SplitNeedsASize", []string{"--air-gap", "--archive", "--split", "lots"}, "lots"},
@@ -246,6 +250,81 @@ func TestBundleCmd_AirGap(t *testing.T) {
 			// Then the error names the cause
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestBundleInspectCmd(t *testing.T) {
+	suppressProcessStdout(t)
+	suppressProcessStderr(t)
+	setup := func(t *testing.T) string {
+		t.Helper()
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		t.Chdir(t.TempDir())
+		return home
+	}
+	run := func(stderr io.Writer, args ...string) error {
+		cmd := &cobra.Command{Use: "inspect", RunE: cliCmd.BundleInspectCmd.RunE, Args: cliCmd.BundleInspectCmd.Args,
+			PersistentPreRunE: cliCmd.BundleInspectCmd.PersistentPreRunE, SilenceUsage: true, SilenceErrors: true}
+		cmd.Flags().String("trust-key", "", "")
+		cmd.Flags().Bool("allow-unsigned", false, "")
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(stderr)
+		cmd.SetContext(context.Background())
+		cmd.SetArgs(args)
+		return cmd.Execute()
+	}
+
+	t.Run("IgnoresTheKeyOfAProjectThatIsNotTrusted", func(t *testing.T) {
+		// Given a project that is not trusted
+		setup(t)
+		if err := os.WriteFile("windsor.yaml", []byte("version: v1alpha1\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		// When the command runs
+		var stderr strings.Builder
+		err := run(&stderr, "missing")
+
+		// Then a warning says that windsor did not look for a key
+		if err == nil || !strings.Contains(err.Error(), "there is no directory missing") {
+			t.Errorf("expected an error about the directory, got %v", err)
+		}
+		if !strings.Contains(stderr.String(), "did not look for a trusted key") {
+			t.Errorf("expected a warning, got %q", stderr.String())
+		}
+	})
+
+	fingerprint := "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"NeedsADirectory", nil, "accepts 1 arg"},
+		{"RefusesADirectoryThatIsNotThere", []string{"missing"}, "there is no directory missing"},
+		{"RefusesADirectoryThatIsNotABundle", []string{"."}, "bundle.json"},
+		{"RefusesAnEmptyKey", []string{".", "--trust-key", ""}, "--trust-key has no value"},
+		{"RefusesAKeyThatIsNotAFingerprint", []string{".", "--trust-key", "abc"}, "abc"},
+		{"RefusesAKeyWithAllowUnsigned", []string{".", "--trust-key", fingerprint, "--allow-unsigned"}, "--allow-unsigned"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a home directory and a working directory with no files
+			home := setup(t)
+
+			// When the command runs with the arguments
+			err := run(io.Discard, tc.args...)
+
+			// Then the error names the cause, and the command wrote nothing
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+			if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+				t.Errorf("expected an empty home directory, got %v %v", entries, err)
 			}
 		})
 	}

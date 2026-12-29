@@ -28,6 +28,7 @@ var (
 	BuildIdCmd                = buildIdCmd
 	BundleCmd                 = bundleCmd
 	BundleCopyCmd             = bundleCopyCmd
+	BundleInspectCmd          = bundleInspectCmd
 	ConfigureCmd              = configureCmd
 	ConfigureNetworkCmd       = configureNetworkCmd
 	ConfigureNetworkPreflight = &configureNetworkPreflight

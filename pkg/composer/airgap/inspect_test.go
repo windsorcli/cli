@@ -1,0 +1,406 @@
+package airgap_test
+
+import (
+	"context"
+	"crypto/elliptic"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/windsorcli/cli/pkg/composer/airgap"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
+)
+
+// =============================================================================
+// Test Setup
+// =============================================================================
+
+// inspectBundle inspects the bundle of s and stops the test on an error.
+func inspectBundle(t *testing.T, s *site, options airgap.InspectOptions) *airgap.Report {
+	t.Helper()
+	report, err := airgap.Inspect(context.Background(), s.options.Output, options)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	return report
+}
+
+// removeFile deletes a file.
+func removeFile(t *testing.T, name string) {
+	t.Helper()
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// flipped returns data with one bit of the byte at index changed.
+func flipped(data []byte, index int) string {
+	changed := slices.Clone(data)
+	changed[index] ^= 1
+	return string(changed)
+}
+
+// editManifest changes the manifest of an unsigned bundle.
+func (s *site) editManifest(t *testing.T, edit func(manifest *airgap.Manifest)) {
+	t.Helper()
+	var manifest airgap.Manifest
+	if err := json.Unmarshal(s.read(t, "bundle.json"), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	edit(&manifest)
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(s.options.Output, "bundle.json"), string(data))
+}
+
+// =============================================================================
+// Test Public Methods
+// =============================================================================
+
+func TestInspect(t *testing.T) {
+	t.Run("ReportsACorrectBundleAndWritesNothing", func(t *testing.T) {
+		// Given a signed bundle with an image and a boot file
+		up, s := startUpstream(t), newSignedSite(t)
+		image, _ := up.pushImage(t, "library/app", "1.0.0")
+		summary := s.mustBuild(t, image, up.addFile("/talos.ova", []byte("boot image")))
+		before := s.bundleFiles(t)
+
+		// When inspecting it with the fingerprint of its key
+		report := inspectBundle(t, s, airgap.InspectOptions{TrustedKey: summary.Key})
+
+		// Then the report agrees with the build, and the bundle did not change
+		if report.Digest != summary.Digest || report.Size != summary.Size || report.Key != summary.Key {
+			t.Errorf("Expected the values of %+v, got %+v", summary, report)
+		}
+		if report.Files != len(before) {
+			t.Errorf("Expected %d files, got %d", len(before), report.Files)
+		}
+		if after := s.bundleFiles(t); !maps.Equal(before, after) {
+			t.Errorf("Expected the files %v, got %v", before, after)
+		}
+		for _, want := range []string{
+			"Context     site\n", "1 image", "all correct", summary.Digest, summary.Key, "the same as --trust-key",
+		} {
+			if !strings.Contains(report.String(), want) {
+				t.Errorf("Expected %q in %s", want, report)
+			}
+		}
+	})
+
+	t.Run("NamesEachFileThatHasOneChangedByte", func(t *testing.T) {
+		// Given a signed bundle with an image and a boot file
+		up, s := startUpstream(t), newSignedSite(t)
+		image, _ := up.pushImage(t, "library/app", "1.0.0")
+		s.mustBuild(t, image, up.addFile("/talos.ova", []byte("boot image")))
+		for name := range s.bundleFiles(t) {
+			target, data := filepath.Join(s.options.Output, filepath.FromSlash(name)), s.read(t, name)
+			for _, index := range []int{0, len(data) / 2, len(data) - 1} {
+				writeFile(t, target, flipped(data, index))
+
+				// When inspecting it
+				_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+
+				// Then the error names the file
+				expectError(t, err, name)
+			}
+			writeFile(t, target, string(data))
+		}
+		inspectBundle(t, s, airgap.InspectOptions{})
+	})
+
+	t.Run("RefusesEachChangedByteOfTheSignatureAndTheKey", func(t *testing.T) {
+		// Given a signed bundle
+		s := newSignedSite(t)
+		s.mustBuild(t)
+		for _, name := range []string{airgap.SignatureName, airgap.PublicKeyName} {
+			target, data := filepath.Join(s.options.Output, name), s.read(t, name)
+			for index := range data {
+				writeFile(t, target, flipped(data, index))
+
+				// When inspecting it, also with --allow-unsigned
+				_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+				// Then the error names the file
+				expectError(t, err, name)
+			}
+			writeFile(t, target, string(data)+"\n")
+			_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+			expectError(t, err, name)
+			writeFile(t, target, string(data))
+		}
+	})
+
+	t.Run("NamesAddedMissingAndResizedFiles", func(t *testing.T) {
+		// Given a bundle with one added file, one missing file and one longer file
+		up, s := startUpstream(t), newSignedSite(t)
+		s.mustBuild(t, up.addFile("/talos.ova", []byte("boot image")))
+		writeFile(t, filepath.Join(s.options.Output, "context", "extra", "file"), "")
+		removeFile(t, filepath.Join(s.options.Output, "boot", "talos.ova"))
+		writeFile(t, filepath.Join(s.options.Output, "bin", "linux_amd64", "windsor"), "a program with another size")
+
+		// When inspecting it
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+
+		// Then one error names all three
+		expectError(t, err, "context/extra/file is not in bundle.json", "boot/talos.ova is missing",
+			"bin/linux_amd64/windsor has 27 bytes instead of ")
+	})
+
+	t.Run("LimitsTheNumberOfNamedFiles", func(t *testing.T) {
+		// Given a bundle with 25 added files
+		s := newSignedSite(t)
+		s.mustBuild(t)
+		for i := range 25 {
+			writeFile(t, filepath.Join(s.options.Output, fmt.Sprintf("extra-%02d", i)), "")
+		}
+
+		// When inspecting it
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+
+		// Then the error names 20 files and counts the others
+		expectError(t, err, "extra-19", "and 5 more")
+		if strings.Contains(err.Error(), "extra-20") {
+			t.Errorf("Expected 20 names, got %v", err)
+		}
+	})
+
+	t.Run("RefusesASymlink", func(t *testing.T) {
+		// Given a program, and then a directory, behind a symlink with the correct content
+		for _, name := range []string{"bin/linux_amd64/windsor", "bin/linux_amd64"} {
+			s := newSignedSite(t)
+			s.mustBuild(t)
+			target, moved := filepath.Join(s.options.Output, filepath.FromSlash(name)), filepath.Join(t.TempDir(), "moved")
+			if err := os.Rename(target, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(moved, target); err != nil {
+				t.Skipf("this computer cannot make a symlink: %v", err)
+			}
+
+			// When inspecting it
+			_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+
+			// Then the error names the symlink
+			expectError(t, err, name+" is a symlink")
+		}
+	})
+
+	t.Run("RefusesADirectoryThatIsNotABundle", func(t *testing.T) {
+		// Given a missing directory, a file, and an empty directory
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "file"), "")
+		for name, want := range map[string]string{
+			filepath.Join(dir, "missing"): "there is no directory", filepath.Join(dir, "file"): "is a file",
+			t.TempDir(): "is not a complete air-gapped bundle",
+		} {
+			// When inspecting it
+			_, err := airgap.Inspect(context.Background(), name, airgap.InspectOptions{AllowUnsigned: true})
+
+			// Then the error says what is wrong
+			expectError(t, err, want)
+		}
+	})
+
+	t.Run("StopsWhenTheContextEnds", func(t *testing.T) {
+		// Given a bundle and a context that ended
+		s := newSignedSite(t)
+		s.mustBuild(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		// When inspecting it
+		_, err := airgap.Inspect(ctx, s.options.Output, airgap.InspectOptions{})
+
+		// Then the error is the one of the context
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Expected %v, got %v", context.Canceled, err)
+		}
+	})
+}
+
+func TestInspect_Trust(t *testing.T) {
+	t.Run("RefusesABundleThatAnotherKeySigned", func(t *testing.T) {
+		// Given a bundle that a second key signed again
+		s := newSignedSite(t)
+		first := s.mustBuild(t).Key
+		s.options.Signer = kmsSigner(t, newECDSAKey(t, elliptic.P256()))
+		second := s.mustBuild(t).Key
+
+		for _, options := range []airgap.InspectOptions{
+			{TrustedKey: first}, {RecordedKey: first}, {TrustedKey: first, RecordedKey: second},
+		} {
+			// When inspecting it with the first key
+			_, err := airgap.Inspect(context.Background(), s.options.Output, options)
+
+			// Then the error names the signed file and both keys
+			expectError(t, err, "bundle.json", first, second)
+		}
+	})
+
+	t.Run("RefusesTheKeyFileOfAnotherBundle", func(t *testing.T) {
+		// Given a bundle of a second key with the key file of the first one
+		s, other := newSignedSite(t), newSignedSite(t)
+		s.mustBuild(t)
+		other.mustBuild(t)
+		writeFile(t, filepath.Join(other.options.Output, airgap.PublicKeyName), string(s.read(t, airgap.PublicKeyName)))
+
+		// When inspecting it with the first key
+		_, err := airgap.Inspect(context.Background(), other.options.Output,
+			airgap.InspectOptions{TrustedKey: s.options.Signer.Fingerprint()})
+
+		// Then the signature does not match the key
+		expectError(t, err, airgap.SignatureName+" does not name the key in "+airgap.PublicKeyName)
+	})
+
+	t.Run("SaysHowItTrustedTheKey", func(t *testing.T) {
+		// Given a signed bundle
+		s := newSignedSite(t)
+		key := s.mustBuild(t).Key
+		for want, options := range map[string]airgap.InspectOptions{
+			"the same as --trust-key":                    {TrustedKey: key, RecordedKey: firstKey},
+			"the same as the key that the context":       {RecordedKey: key},
+			"did not compare this key":                   {},
+			"Compare the key with the trust sheet":       {AllowUnsigned: true},
+			"Windsor did not compare this key with a tr": {},
+		} {
+			// When inspecting it
+			report := inspectBundle(t, s, options)
+
+			// Then the report says how
+			if got := report.String(); !strings.Contains(got, want) || !strings.Contains(got, key) {
+				t.Errorf("Expected %q and %s in %s", want, key, got)
+			}
+		}
+	})
+
+	t.Run("RefusesABundleWithNoSignatureWithoutTheFlag", func(t *testing.T) {
+		// Given a bundle with no signature
+		s := newSite(t)
+		s.mustBuild(t)
+
+		// When inspecting it with and without the option
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{RecordedKey: firstKey})
+		report := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true, RecordedKey: firstKey})
+
+		// Then only the option accepts it, and the report says so
+		expectError(t, err, "has no signature")
+		expectRemedy(t, err, "--allow-unsigned")
+		if !strings.Contains(report.String(), "--allow-unsigned accepted this bundle") || report.Key != "" {
+			t.Errorf("Expected a report with no key, got %s", report)
+		}
+	})
+
+	t.Run("RefusesAPartOfASignature", func(t *testing.T) {
+		for removed, want := range map[string]string{
+			airgap.SignatureName: airgap.PublicKeyName + " is not in bundle.json",
+			airgap.PublicKeyName: airgap.PublicKeyName + " is missing",
+		} {
+			// Given a signed bundle that lost one of its two files
+			s := newSignedSite(t)
+			s.mustBuild(t)
+			removeFile(t, filepath.Join(s.options.Output, removed))
+
+			// When inspecting it with --allow-unsigned
+			_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+			// Then the error names the file
+			expectError(t, err, want)
+		}
+	})
+
+	t.Run("RefusesWrongOptions", func(t *testing.T) {
+		// Given a signed bundle
+		s := newSignedSite(t)
+		s.mustBuild(t)
+		for want, options := range map[string]airgap.InspectOptions{
+			"--trust-key does not work with --allow-unsigned": {TrustedKey: firstKey, AllowUnsigned: true},
+			"is not the fingerprint of a key":                 {TrustedKey: "SHA256:short"},
+		} {
+			// When inspecting it
+			_, err := airgap.Inspect(context.Background(), s.options.Output, options)
+
+			// Then the error says what is wrong
+			expectError(t, err, want)
+		}
+	})
+}
+
+func TestInspect_HostileManifest(t *testing.T) {
+	t.Run("RefusesAPathThatCanLeaveTheBundle", func(t *testing.T) {
+		for _, path := range []string{
+			"", ".", "../outside", "/etc/passwd", "a/../b", "a//b", "./a", "a/", `a\b`, "C:/file", "a\nb", "BUNDLE.json",
+			"Cosign.pub", "bundle.SIGSTORE.json", "BOM.cdx.json",
+		} {
+			// Given a manifest that lists the path
+			s := newSite(t)
+			s.mustBuild(t)
+			s.editManifest(t, func(manifest *airgap.Manifest) {
+				manifest.Files = append(manifest.Files, airgap.File{Path: path},
+					airgap.File{Path: "bom.cdx.json"})
+			})
+
+			// When inspecting it
+			_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+			// Then the error is about the list
+			expectError(t, err, "bundle.json lists ")
+		}
+	})
+
+	t.Run("RefusesTwoNamesThatAreTheSameOnSomeDisks", func(t *testing.T) {
+		// Given two forms of the same letter, and two cases of the same name
+		for _, pair := range [][2]string{{"caf\u00e9", "cafe\u0301"}, {"a/File", "A/file"}, {"same", "same"}} {
+			s := newSite(t)
+			s.mustBuild(t)
+			s.editManifest(t, func(manifest *airgap.Manifest) {
+				manifest.Files = append(manifest.Files, airgap.File{Path: pair[0]}, airgap.File{Path: pair[1]})
+			})
+
+			// When inspecting it
+			_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+			// Then the error says that they are the same file
+			expectError(t, err, "is the same file as")
+		}
+	})
+
+	t.Run("PrintsNoControlCharacters", func(t *testing.T) {
+		// Given a manifest with terminal codes in its texts
+		s := newSite(t)
+		s.mustBuild(t)
+		s.editManifest(t, func(manifest *airgap.Manifest) {
+			manifest.Context = "\x1b[2Jsite\u202e"
+			manifest.Versions["core"] = "\x1b]0;title\a" + strings.Repeat("x", 500)
+			manifest.Artifacts = []airgap.Artifact{{Kind: inventory.KindImage}}
+		})
+
+		// When printing the report
+		got := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true}).String()
+
+		// Then it has no code and no long text
+		if strings.ContainsAny(got, "\x1b\a\u202e") || strings.Contains(got, strings.Repeat("x", 300)) {
+			t.Errorf("Expected a safe text, got %q", got)
+		}
+	})
+
+	t.Run("RefusesATopFileThatIsTooLarge", func(t *testing.T) {
+		// Given a bundle with a very large signature
+		s := newSignedSite(t)
+		s.mustBuild(t)
+		writeFile(t, filepath.Join(s.options.Output, airgap.SignatureName), strings.Repeat(" ", 1<<20))
+
+		// When inspecting it
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+
+		// Then the error names the file
+		expectError(t, err, airgap.SignatureName+" is too large")
+	})
+}
