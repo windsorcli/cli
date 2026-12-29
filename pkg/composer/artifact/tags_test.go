@@ -16,7 +16,9 @@ import (
 func TestScanTags(t *testing.T) {
 	t.Run("ReadsAnImageReferenceInYAML", func(t *testing.T) {
 		// Given an image tag above a line that holds a full image reference
-		content := []byte("# artifact: type=image name=ghcr.io/fluxcd/source-controller\nimage: ghcr.io/fluxcd/source-controller:v1.6.0\n")
+		content := []byte(
+			"# artifact: type=image name=ghcr.io/fluxcd/source-controller\nimage: ghcr.io/fluxcd/source-controller:v1.6.0\n",
+		)
 
 		// When the content is scanned
 		tags, err := artifact.ScanTags("kustomize/flux/values.yaml", content)
@@ -25,7 +27,13 @@ func TestScanTags(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		want := artifact.ArtifactTag{Type: artifact.ArtifactTagImage, Name: "ghcr.io/fluxcd/source-controller", Version: "v1.6.0", File: "kustomize/flux/values.yaml", Line: 2}
+		want := artifact.ArtifactTag{
+			Type:    artifact.ArtifactTagImage,
+			Name:    "ghcr.io/fluxcd/source-controller",
+			Version: "v1.6.0",
+			File:    "kustomize/flux/values.yaml",
+			Line:    2,
+		}
 		if len(tags) != 1 || tags[0] != want {
 			t.Fatalf("expected %+v, got %+v", want, tags)
 		}
@@ -49,7 +57,12 @@ func TestScanTags(t *testing.T) {
 
 	t.Run("ReadsHCLWithEitherCommentStyle", func(t *testing.T) {
 		// Given two tags in HCL, one with // and one with #
-		content := []byte("variable \"a\" {\n  // artifact: type=image name=alpine/k8s\n  default = \"1.30.0\"\n}\nvariable \"b\" {\n  # artifact: type=chart name=cilium repo=oci://quay.io/cilium/charts\n  default = \"1.17.2\"\n}\n")
+		content := []byte(
+			"variable \"a\" {\n  // artifact: type=image name=alpine/k8s\n" +
+				"  default = \"1.30.0\"\n}\nvariable \"b\" {\n" +
+				"  # artifact: type=chart name=cilium repo=oci://quay.io/cilium/charts\n" +
+				"  default = \"1.17.2\"\n}\n",
+		)
 
 		// When the content is scanned
 		tags, err := artifact.ScanTags("terraform/gate/variables.tf", content)
@@ -81,7 +94,11 @@ func TestScanTags(t *testing.T) {
 
 	t.Run("SkipsCommentsAndBlankLinesBelowTheTag", func(t *testing.T) {
 		// Given a tag followed by a comment and a blank line before the version
-		content := []byte("# artifact: type=chart name=redis repo=https://charts.example.com\n# renovate: datasource=helm depName=redis\n\nversion: \"20.6.1\" # pinned\n")
+		content := []byte(
+			"# artifact: type=chart name=redis repo=https://charts.example.com\n" +
+				"# renovate: datasource=helm depName=redis\n\n" +
+				"version: \"20.6.1\" # pinned\n",
+		)
 
 		// When the content is scanned
 		tags, err := artifact.ScanTags("kustomize/redis/release.yaml", content)
@@ -106,7 +123,8 @@ func TestScanTags(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if len(tags) != 1 || tags[0].Name != "ghcr.io/fluxcd/source-controller" || tags[0].Version != "v1.6.0" || tags[0].Line != 2 {
+		if len(tags) != 1 || tags[0].Name != "ghcr.io/fluxcd/source-controller" || tags[0].Version != "v1.6.0" ||
+			tags[0].Line != 2 {
 			t.Fatalf("unexpected tags %+v", tags)
 		}
 	})
@@ -143,7 +161,11 @@ func TestScanTags(t *testing.T) {
 
 	t.Run("ReadsTheNewTagOfAKustomizeImageEntry", func(t *testing.T) {
 		// Given a kustomize images entry with the tag above newTag
-		content := []byte("images:\n  - name: ghcr.io/fluxcd/source-controller\n    # artifact: type=image name=ghcr.io/fluxcd/source-controller\n    newTag: v1.6.0\n")
+		content := []byte(
+			"images:\n  - name: ghcr.io/fluxcd/source-controller\n" +
+				"    # artifact: type=image name=ghcr.io/fluxcd/source-controller\n" +
+				"    newTag: v1.6.0\n",
+		)
 
 		// When the content is scanned
 		tags, err := artifact.ScanTags("kustomize/flux/kustomization.yaml", content)
@@ -201,7 +223,10 @@ func TestScanTags(t *testing.T) {
 		for name, tc := range cases {
 			t.Run(name, func(t *testing.T) {
 				// Given an image tag with or without the referrers attribute
-				content := []byte("# artifact: type=image name=docker.elastic.co/beats/filebeat" + tc.attribute + "\nimage: docker.elastic.co/beats/filebeat:9.0.0\n")
+				content := []byte(
+					"# artifact: type=image name=docker.elastic.co/beats/filebeat" + tc.attribute + "\n" +
+						"image: docker.elastic.co/beats/filebeat:9.0.0\n",
+				)
 
 				// When the content is scanned
 				tags, err := artifact.ScanTags("kustomize/app/values.yaml", content)
@@ -254,7 +279,8 @@ func TestScanTags(t *testing.T) {
 			"ReferenceWithoutTag":         "# artifact: type=image\nimage: ghcr.io/example/app\n",
 			"InvalidReferrers":            "# artifact: type=image name=a/b referrers=maybe\nimage: a/b:1\n",
 			"EmptyReferrers":              "# artifact: type=image name=a/b referrers=\nimage: a/b:1\n",
-			"ChartWithReferrers":          "# artifact: type=chart name=redis repo=https://charts.example.com referrers=false\nversion: 1.0.0\n",
+			"ChartWithReferrers": "# artifact: type=chart name=redis repo=https://charts.example.com referrers=false\n" +
+				"version: 1.0.0\n",
 		}
 		for name, content := range cases {
 			t.Run(name, func(t *testing.T) {
@@ -287,7 +313,10 @@ func TestScanTagsDir(t *testing.T) {
 		write("kustomize/a/values.yaml", "# artifact: type=image name=ghcr.io/example/a\nimage: ghcr.io/example/a:v1\n")
 		write("terraform/b/main.tf", "# artifact: type=image name=ghcr.io/example/b\ndefault = \"v2\"\n")
 		write("terraform/b/.terraform/modules/c.tf", "# artifact: type=image name=ghcr.io/example/c\ndefault = \"v3\"\n")
-		write("contexts/_template/facets/f.yaml", "# artifact: type=image name=ghcr.io/example/d\nimage: ghcr.io/example/d:v4\n")
+		write(
+			"contexts/_template/facets/f.yaml",
+			"# artifact: type=image name=ghcr.io/example/d\nimage: ghcr.io/example/d:v4\n",
+		)
 		write("contexts/prod/values.yaml", "# artifact: type=image name=ghcr.io/example/e\nimage: ghcr.io/example/e:v5\n")
 		write("_template/facets/g.yaml", "# artifact: type=image name=ghcr.io/example/f\nimage: ghcr.io/example/f:v6\n")
 		write("contexts/prod/notes.txt", "# artifact: type=image name=ghcr.io/example/g\nimage: ghcr.io/example/g:v7\n")
@@ -299,7 +328,13 @@ func TestScanTagsDir(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		want := []string{"_template/facets/g.yaml", "contexts/_template/facets/f.yaml", "contexts/prod/values.yaml", "kustomize/a/values.yaml", "terraform/b/main.tf"}
+		want := []string{
+			"_template/facets/g.yaml",
+			"contexts/_template/facets/f.yaml",
+			"contexts/prod/values.yaml",
+			"kustomize/a/values.yaml",
+			"terraform/b/main.tf",
+		}
 		var got []string
 		for _, tag := range tags {
 			got = append(got, tag.File)

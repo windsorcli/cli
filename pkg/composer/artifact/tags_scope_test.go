@@ -22,7 +22,8 @@ func imageTag(name string) string {
 
 // terraformTag is a Terraform file body with one artifact tag for the image ghcr.io/example/<name>.
 func terraformTag(name string) string {
-	return "# artifact: type=image name=ghcr.io/example/" + name + "\nlocals {\n  image = \"ghcr.io/example/" + name + ":v1\"\n}\n"
+	return "# artifact: type=image name=ghcr.io/example/" + name + "\n" +
+		"locals {\n  image = \"ghcr.io/example/" + name + ":v1\"\n}\n"
 }
 
 // tagFiles returns the file of each tag, in order.
@@ -98,7 +99,11 @@ func TestScanTagsScoped(t *testing.T) {
 			"kustomize/telemetry/install/filebeat/kustomization.yaml":  "kind: Component\n",
 			"kustomize/telemetry/install/filebeat/release.yaml":        imageTag("filebeat"),
 		}
-		scope := artifact.TagScope{Kustomizations: []artifact.KustomizationScope{{Name: "telemetry", Dir: "kustomize/telemetry/install", Components: []string{"fluentbit"}}}}
+		scope := artifact.TagScope{
+			Kustomizations: []artifact.KustomizationScope{
+				{Name: "telemetry", Dir: "kustomize/telemetry/install", Components: []string{"fluentbit"}},
+			},
+		}
 
 		// When the scope is scanned
 		got, notes := scanFiles(t, files, scope)
@@ -116,7 +121,9 @@ func TestScanTagsScoped(t *testing.T) {
 	t.Run("FollowsLocalResourcesAndComponentsAlsoAboveTheDirectory", func(t *testing.T) {
 		// Given a kustomization that names a sibling, a nested component, a single file and a remote base
 		files := map[string]string{
-			"kustomize/lb/layer2/kustomization.yaml":        "resources:\n  - ../arp\n  - ../shared/one.yaml\n  - https://example.com/remote.yaml\n  - github.com/org/repo?ref=v1\ncomponents:\n  - nested\n",
+			"kustomize/lb/layer2/kustomization.yaml": "resources:\n  - ../arp\n  - ../shared/one.yaml\n" +
+				"  - https://example.com/remote.yaml\n  - github.com/org/repo?ref=v1\n" +
+				"components:\n  - nested\n",
 			"kustomize/lb/layer2/nested/kustomization.yaml": "resources:\n  - extra.yaml\n",
 			"kustomize/lb/layer2/nested/extra.yaml":         imageTag("nested"),
 			"kustomize/lb/arp/kustomization.yaml":           "resources:\n  - pool.yaml\n",
@@ -130,7 +137,11 @@ func TestScanTagsScoped(t *testing.T) {
 		got, notes := scanFiles(t, files, scope)
 
 		// Then the reached files are read, and a remote entry gives no note
-		want := []string{"kustomize/lb/arp/pool.yaml", "kustomize/lb/layer2/nested/extra.yaml", "kustomize/lb/shared/one.yaml"}
+		want := []string{
+			"kustomize/lb/arp/pool.yaml",
+			"kustomize/lb/layer2/nested/extra.yaml",
+			"kustomize/lb/shared/one.yaml",
+		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("expected %v, got %v", want, got)
 		}
@@ -145,7 +156,9 @@ func TestScanTagsScoped(t *testing.T) {
 			"kustomize/cni/hubble/kustomization.yaml":        "kind: Component\n",
 			"kustomize/cni/hubble/patches/helm-release.yaml": imageTag("hubble"),
 		}
-		scope := artifact.TagScope{Kustomizations: []artifact.KustomizationScope{{Name: "cni", Dir: "kustomize/cni", Components: []string{"hubble"}}}}
+		scope := artifact.TagScope{
+			Kustomizations: []artifact.KustomizationScope{{Name: "cni", Dir: "kustomize/cni", Components: []string{"hubble"}}},
+		}
 
 		// When the scope is scanned
 		got, _ := scanFiles(t, files, scope)
@@ -187,7 +200,11 @@ func TestScanTagsScoped(t *testing.T) {
 			"kustomize/other/kustomization.yaml":  "resources: []\n",
 			"kustomize/other/release.yaml":        imageTag("other"),
 		}
-		scope := artifact.TagScope{Kustomizations: []artifact.KustomizationScope{{Name: "app", Dir: "kustomize/app", Components: []string{"${terraform_output('x')}"}}}}
+		scope := artifact.TagScope{
+			Kustomizations: []artifact.KustomizationScope{
+				{Name: "app", Dir: "kustomize/app", Components: []string{"${terraform_output('x')}"}},
+			},
+		}
 
 		// When the scope is scanned
 		got, notes := scanFiles(t, files, scope)
@@ -238,14 +255,20 @@ func TestScanTagsScoped(t *testing.T) {
 				{Name: "app", Dir: "kustomize/app", Components: []string{"gone"}},
 				{Name: "lost", Dir: "kustomize/lost"},
 			},
-			Terraform: []artifact.TerraformScope{{Name: "net", Root: "terraform", Path: "net"}, {Name: "void", Root: "terraform", Path: "void"}},
+			Terraform: []artifact.TerraformScope{
+				{Name: "net", Root: "terraform", Path: "net"},
+				{Name: "void", Root: "terraform", Path: "void"},
+			},
 		}
 
 		// When the scope is scanned
 		_, notes := scanFiles(t, files, scope)
 
 		// Then a note names each one
-		for _, want := range []string{`"../../../outside"`, `"missing.yaml"`, `"gone"`, `"kustomize/lost"`, `"./absent"`, `"void"`} {
+		wants := []string{
+			`"../../../outside"`, `"missing.yaml"`, `"gone"`, `"kustomize/lost"`, `"./absent"`, `"void"`,
+		}
+		for _, want := range wants {
 			if !strings.Contains(notes, want) {
 				t.Errorf("expected a note that names %s, got %q", want, notes)
 			}
@@ -293,7 +316,10 @@ func TestScanTagsScoped(t *testing.T) {
 		// Given a kustomization file that names other files with fields other than resources
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{
-			"kustomize/app/kustomization.yaml":  "bases:\n  - ../base\npatches:\n  - path: ../shared/p.yaml\n  - patch: |\n      kind: X\npatchesStrategicMerge:\n  - ../shared/s.yaml\n  - |-\n    kind: Inline\npatchesJson6902:\n  - path: ../shared/j.yaml\n",
+			"kustomize/app/kustomization.yaml": "bases:\n  - ../base\npatches:\n  - path: ../shared/p.yaml\n" +
+				"  - patch: |\n      kind: X\npatchesStrategicMerge:\n" +
+				"  - ../shared/s.yaml\n  - |-\n    kind: Inline\npatchesJson6902:\n" +
+				"  - path: ../shared/j.yaml\n",
 			"kustomize/base/kustomization.yaml": "resources: []\n",
 			"kustomize/base/b.yaml":             imageTag("b"),
 			"kustomize/shared/p.yaml":           imageTag("p"),
@@ -310,7 +336,12 @@ func TestScanTagsScoped(t *testing.T) {
 		if err != nil || len(notes) != 0 {
 			t.Fatalf("expected no error and no notes, got %v and %q", err, notes)
 		}
-		want := []string{"kustomize/base/b.yaml", "kustomize/shared/j.yaml", "kustomize/shared/p.yaml", "kustomize/shared/s.yaml"}
+		want := []string{
+			"kustomize/base/b.yaml",
+			"kustomize/shared/j.yaml",
+			"kustomize/shared/p.yaml",
+			"kustomize/shared/s.yaml",
+		}
 		if got := tagFiles(tags); !reflect.DeepEqual(got, want) {
 			t.Errorf("expected %v, got %v", want, got)
 		}
@@ -319,7 +350,13 @@ func TestScanTagsScoped(t *testing.T) {
 	t.Run("LeavesTheFileContentOutOfAParseNote", func(t *testing.T) {
 		// Given a kustomization file that does not parse and that holds a secret
 		root := t.TempDir()
-		writeTree(t, root, map[string]string{"kustomize/app/kustomization.yaml": "secretGenerator:\n  - literals:\n      - password=hunter2\nresources: foo\n"})
+		writeTree(
+			t,
+			root,
+			map[string]string{
+				"kustomize/app/kustomization.yaml": "secretGenerator:\n  - literals:\n      - password=hunter2\nresources: foo\n",
+			},
+		)
 		scope := artifact.TagScope{Kustomizations: []artifact.KustomizationScope{{Name: "app", Dir: "kustomize/app"}}}
 
 		// When the scan runs
@@ -329,7 +366,11 @@ func TestScanTagsScoped(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if joined := strings.Join(notes, "\n"); !strings.Contains(joined, "kustomization.yaml") || strings.Contains(joined, "hunter2") {
+		if joined := strings.Join(
+			notes,
+			"\n",
+		); !strings.Contains(joined, "kustomization.yaml") ||
+			strings.Contains(joined, "hunter2") {
 			t.Errorf("expected a note without the secret, got %q", joined)
 		}
 	})
@@ -378,7 +419,9 @@ func TestScanTagsScoped(t *testing.T) {
 	t.Run("ReadsATerraformComponentAndItsLocalModules", func(t *testing.T) {
 		// Given a component with a local module, a shared module, a remote module and a nested component
 		files := map[string]string{
-			"terraform/cluster/talos/main.tf":                 "module \"machine\" {\n  source = \"./modules/machine\"\n}\nmodule \"shared\" {\n  source = \"../../shared\"\n}\nmodule \"remote\" {\n  source = \"hashicorp/consul/aws\"\n}\n",
+			"terraform/cluster/talos/main.tf": "module \"machine\" {\n  source = \"./modules/machine\"\n}\n" +
+				"module \"shared\" {\n  source = \"../../shared\"\n}\n" +
+				"module \"remote\" {\n  source = \"hashicorp/consul/aws\"\n}\n",
 			"terraform/cluster/talos/variables.tf":            terraformTag("talos"),
 			"terraform/cluster/talos/templates/values.yaml":   imageTag("template"),
 			"terraform/cluster/talos/modules/machine/main.tf": terraformTag("machine"),
@@ -387,7 +430,9 @@ func TestScanTagsScoped(t *testing.T) {
 			"terraform/shared/main.tf":                        terraformTag("shared"),
 			"terraform/other/main.tf":                         terraformTag("other"),
 		}
-		scope := artifact.TagScope{Terraform: []artifact.TerraformScope{{Name: "talos", Root: "terraform", Path: "cluster/talos"}}}
+		scope := artifact.TagScope{
+			Terraform: []artifact.TerraformScope{{Name: "talos", Root: "terraform", Path: "cluster/talos"}},
+		}
 
 		// When the scope is scanned
 		got, notes := scanFiles(t, files, scope)

@@ -57,7 +57,6 @@ linters:
       # pkg/composer
       - {path: '^pkg/composer/[^/]+\.go$', text: '.'}
       # pkg/composer/artifact
-      - {path: '^pkg/composer/artifact/[^/]+\.go$', text: '.'}
       # pkg/composer/blueprint
       - {path: '^pkg/composer/blueprint/[^/]+\.go$', text: '.'}
       # pkg/composer/inventory
@@ -149,7 +148,6 @@ formatters:
       # pkg/composer
       - '^pkg/composer/[^/]+\.go$'
       # pkg/composer/artifact
-      - '^pkg/composer/artifact/[^/]+\.go$'
       # pkg/composer/blueprint
       - '^pkg/composer/blueprint/[^/]+\.go$'
       # pkg/composer/inventory

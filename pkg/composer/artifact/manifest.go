@@ -8,7 +8,6 @@ package artifact
 import (
 	"archive/tar"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path"
@@ -45,7 +44,9 @@ type BOMWriter func(name, version string, tags []ArtifactTag, blueprint []byte) 
 // It returns nil and no error when the archive holds no BOM, as in an artifact from an older CLI.
 // It returns an error when the archive is missing or cannot be read, or when the BOM is larger than maxBOMSize.
 func ReadCachedBOM(cacheDir string) ([]byte, error) {
-	file, err := os.Open(filepath.Join(cacheDir, artifactTarFilename)) // #nosec G304 -- archive in the OCI cache directory of a source
+	file, err := os.Open(
+		filepath.Join(cacheDir, artifactTarFilename),
+	) // #nosec G304 -- archive in the OCI cache directory of a source
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to open the cached artifact in %s", cacheDir)
 	}
@@ -63,11 +64,16 @@ func ReadCachedBOM(cacheDir string) ([]byte, error) {
 			continue
 		}
 		if header.Size > maxBOMSize {
-			return nil, fmt.Errorf("%s in the cached artifact in %s is larger than %d bytes", BOMFileName, cacheDir, maxBOMSize)
+			return nil, werror.Errorf(
+				"%s in the cached artifact in %s is larger than %d bytes",
+				BOMFileName,
+				cacheDir,
+				maxBOMSize,
+			)
 		}
 		data, err := io.ReadAll(io.LimitReader(reader, maxBOMSize+1))
 		if err == nil && len(data) > maxBOMSize {
-			err = fmt.Errorf("the entry is larger than %d bytes", maxBOMSize)
+			err = werror.Errorf("the entry is larger than %d bytes", maxBOMSize)
 		}
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to read %s from the cached artifact in %s", BOMFileName, cacheDir)
@@ -80,7 +86,9 @@ func ReadCachedBOM(cacheDir string) ([]byte, error) {
 // It returns an empty digest when the cache holds no digest, as in a cache from an older CLI.
 // It returns an error when the digest file cannot be read or does not hold a valid digest.
 func ReadCachedDigest(cacheDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(cacheDir, digestFilename)) // #nosec G304 -- digest file in the OCI cache directory of a source
+	data, err := os.ReadFile(
+		filepath.Join(cacheDir, digestFilename),
+	) // #nosec G304 -- digest file in the OCI cache directory of a source
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}

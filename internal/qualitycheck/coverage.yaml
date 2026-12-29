@@ -20,7 +20,7 @@ floors:
   # pkg/composer
   pkg/composer: 0
   # pkg/composer/artifact
-  pkg/composer/artifact: 0
+  pkg/composer/artifact: 80
   # pkg/composer/blueprint
   pkg/composer/blueprint: 0
   # pkg/composer/inventory

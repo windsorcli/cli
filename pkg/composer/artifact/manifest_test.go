@@ -1,10 +1,12 @@
-package artifact
+package artifact_test
 
 import (
 	"archive/tar"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 )
 
 // =============================================================================
@@ -15,7 +17,7 @@ import (
 func writeCachedTar(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	file, err := os.Create(filepath.Join(dir, artifactTarFilename))
+	file, err := os.Create(filepath.Join(dir, "artifact.tar"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +46,13 @@ func writeCachedTar(t *testing.T, files map[string]string) string {
 func TestReadCachedBOM(t *testing.T) {
 	t.Run("ReturnsTheBOMOfTheCachedArtifact", func(t *testing.T) {
 		// Given a cached artifact that holds a BOM
-		dir := writeCachedTar(t, map[string]string{"metadata.yaml": "name: core\n", "./" + BOMFileName: "{\"bomFormat\":\"CycloneDX\"}"})
+		dir := writeCachedTar(
+			t,
+			map[string]string{"metadata.yaml": "name: core\n", "./" + artifact.BOMFileName: "{\"bomFormat\":\"CycloneDX\"}"},
+		)
 
 		// When ReadCachedBOM is called
-		data, err := ReadCachedBOM(dir)
+		data, err := artifact.ReadCachedBOM(dir)
 
 		// Then it returns the BOM
 		if err != nil {
@@ -63,7 +68,7 @@ func TestReadCachedBOM(t *testing.T) {
 		dir := writeCachedTar(t, map[string]string{"metadata.yaml": "name: core\n"})
 
 		// When ReadCachedBOM is called
-		data, err := ReadCachedBOM(dir)
+		data, err := artifact.ReadCachedBOM(dir)
 
 		// Then it returns no BOM and no error
 		if err != nil || data != nil {
@@ -76,7 +81,7 @@ func TestReadCachedBOM(t *testing.T) {
 		dir := t.TempDir()
 
 		// When ReadCachedBOM is called
-		_, err := ReadCachedBOM(dir)
+		_, err := artifact.ReadCachedBOM(dir)
 
 		// Then it returns an error
 		if err == nil {
@@ -90,12 +95,12 @@ func TestReadCachedDigest(t *testing.T) {
 		// Given a cache directory with a digest file
 		dir := t.TempDir()
 		want := "sha256:" + testImageDigestHex
-		if err := os.WriteFile(filepath.Join(dir, digestFilename), []byte(want+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "digest"), []byte(want+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
 		// When ReadCachedDigest is called
-		digest, err := ReadCachedDigest(dir)
+		digest, err := artifact.ReadCachedDigest(dir)
 
 		// Then it returns the digest
 		if err != nil {
@@ -111,7 +116,7 @@ func TestReadCachedDigest(t *testing.T) {
 		dir := t.TempDir()
 
 		// When ReadCachedDigest is called
-		digest, err := ReadCachedDigest(dir)
+		digest, err := artifact.ReadCachedDigest(dir)
 
 		// Then it returns no digest and no error
 		if err != nil || digest != "" {
@@ -122,12 +127,12 @@ func TestReadCachedDigest(t *testing.T) {
 	t.Run("ReturnsErrorForAnInvalidDigest", func(t *testing.T) {
 		// Given a digest file that holds no valid digest
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, digestFilename), []byte("latest"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "digest"), []byte("latest"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
 		// When ReadCachedDigest is called
-		_, err := ReadCachedDigest(dir)
+		_, err := artifact.ReadCachedDigest(dir)
 
 		// Then it fails
 		if err == nil {

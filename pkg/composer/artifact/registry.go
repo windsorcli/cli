@@ -8,8 +8,8 @@ package artifact
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -23,6 +23,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -36,7 +37,12 @@ import (
 // GetCliVersionConstraint can check it without a full Pull.
 const CliVersionAnnotationKey = "windsorcli.dev/cli-version"
 
-const ociRefFormatHint = "Use an OCI reference in the format oci://registry/repository:tag or oci://registry/repository@sha256:digest."
+const ociRefFormatHint = "Use an OCI reference in the format oci://registry/repository:tag " +
+	"or oci://registry/repository@sha256:digest."
+
+const tagRefFormat = "invalid OCI reference format, expected registry/repository:tag"
+
+const digestRefFormat = "invalid OCI reference format, expected registry/repository@sha256:digest"
 
 const blueprintVersionHint = "Add a version to the blueprint reference, for example core:v1.0.0."
 
@@ -55,51 +61,44 @@ type OCIArtifactInfo struct {
 // Public Methods
 // =============================================================================
 
-// ParseOCIRef parses an OCI reference into registry, repository, and tag.
-// It accepts "oci://registry/repository:tag" or "oci://registry/repository@sha256:digest".
+// ParseOCIRef parses "oci://registry/repository:tag" or "oci://registry/repository@sha256:digest".
 // The registry can have a port, so the repository and tag split on the last colon.
 // It rejects a repository with a colon, because the split would be wrong.
-// For a digest reference, tag is the bare "sha256:<hex>" string. FormatOCIRef adds the correct separator again.
+// For a digest reference, tag is the "sha256:<hex>" string, which FormatOCIRef accepts.
 func (a *ArtifactBuilder) ParseOCIRef(ociRef string) (registry, repository, tag string, err error) {
-	if !strings.HasPrefix(ociRef, "oci://") {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format: %s", ociRef), ociRefFormatHint, nil)
+	ref, ok := strings.CutPrefix(ociRef, "oci://")
+	if !ok {
+		return "", "", "", invalidOCIRefError("invalid OCI reference format", ociRef)
 	}
 
-	ref := strings.TrimPrefix(ociRef, "oci://")
-
-	firstSlash := strings.Index(ref, "/")
-	if firstSlash <= 0 {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
+	registry, repoAndVersion, _ := strings.Cut(ref, "/")
+	if registry == "" || repoAndVersion == "" {
+		return "", "", "", invalidOCIRefError(tagRefFormat, ociRef)
 	}
-	registry = ref[:firstSlash]
-	repoAndVersion := ref[firstSlash+1:]
 
 	if atIdx := strings.Index(repoAndVersion, "@sha256:"); atIdx >= 0 {
 		repository = repoAndVersion[:atIdx]
-		tag = repoAndVersion[atIdx+1:]
 		if repository == "" || strings.Contains(repository, ":") {
-			return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository@sha256:digest: %s", ociRef), ociRefFormatHint, nil)
+			return "", "", "", invalidOCIRefError(digestRefFormat, ociRef)
 		}
-		return registry, repository, tag, nil
+		return registry, repository, repoAndVersion[atIdx+1:], nil
 	}
 
 	lastColon := strings.LastIndex(repoAndVersion, ":")
 	if lastColon <= 0 || lastColon == len(repoAndVersion)-1 {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
+		return "", "", "", invalidOCIRefError(tagRefFormat, ociRef)
 	}
 	repository = repoAndVersion[:lastColon]
-	tag = repoAndVersion[lastColon+1:]
 	if strings.Contains(repository, ":") {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
+		return "", "", "", invalidOCIRefError(tagRefFormat, ociRef)
 	}
 
-	return registry, repository, tag, nil
+	return registry, repository, repoAndVersion[lastColon+1:], nil
 }
 
 // ListTags returns the tags of the repository of an OCI reference. It ignores the tag in ociRef.
-// The upgrade of a source uses it to find the latest version.
-// When the context has a mirror for the registry, it lists the tags of the mirror. A mirror holds only the tags that were copied to it.
-// It returns an error if the reference is not valid or the registry is not available.
+// When the context has a mirror for the registry, it lists the tags of the mirror.
+// A mirror holds only the tags that were copied to it.
 func (a *ArtifactBuilder) ListTags(ociRef string) ([]string, error) {
 	registry, repository, _, err := a.ParseOCIRef(ociRef)
 	if err != nil {
@@ -113,7 +112,7 @@ func (a *ArtifactBuilder) ListTags(ociRef string) ([]string, error) {
 	if err != nil {
 		return nil, werror.Wrap(err, "invalid repository %q/%q", registry, repository)
 	}
-	tags, err := a.shims.RemoteList(repo, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	tags, err := a.shims.RemoteList(repo, keychainAuth())
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to list tags for %s/%s", registry, repository)
 	}
@@ -121,29 +120,20 @@ func (a *ArtifactBuilder) ListTags(ociRef string) ([]string, error) {
 }
 
 // ResolveDigest returns the manifest digest that the tag of ociRef points to now, as "sha256:<hex>".
-// It reads the manifest descriptor and does not pull a layer. It does not use the cache.
-// When the context has a mirror for the registry, it resolves the tag on the mirror.
+// It reads the manifest descriptor from the registry or its mirror, and does not use the cache.
 // If the registry rejects the keychain credentials, it tries again without credentials.
-// It returns an error if the reference is not valid or the registry cannot resolve the tag.
 func (a *ArtifactBuilder) ResolveDigest(ociRef string) (string, error) {
 	registry, repository, tag, err := a.ParseOCIRef(ociRef)
 	if err != nil {
 		return "", err
 	}
-	ref, opts, err := a.pullReference(registry, repository, tag)
+	parsedRef, err := a.parsePullReference(registry, repository, tag)
 	if err != nil {
 		return "", err
 	}
-	parsedRef, err := a.shims.ParseReference(ref, opts...)
-	if err != nil {
-		return "", werror.Wrap(err, "failed to parse reference %s", ref)
-	}
-	desc, err := a.shims.RemoteGet(parsedRef, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil && IsAuthenticationError(err) {
-		if anonDesc, anonErr := a.shims.RemoteGet(parsedRef, remote.WithAuth(authn.Anonymous)); anonErr == nil {
-			desc, err = anonDesc, nil
-		}
-	}
+	desc, _, err := withAnonymousRetry(func(auth remote.Option) (*remote.Descriptor, error) {
+		return a.shims.RemoteGet(parsedRef, auth)
+	})
 	if err != nil {
 		return "", werror.Wrap(err, "failed to resolve %s", FormatOCIRef(registry, repository, tag))
 	}
@@ -151,37 +141,27 @@ func (a *ArtifactBuilder) ResolveDigest(ociRef string) (string, error) {
 }
 
 // GetCliVersionConstraint returns the cliVersion constraint of ociRef from the manifest annotation.
-// It reads only the manifest and does not pull the layer. An empty string means the artifact sets no constraint.
-// When the context has a mirror for the registry, it reads the manifest from the mirror.
+// It reads only the manifest from the registry or its mirror, and does not pull the layer.
+// An empty string means the artifact sets no constraint.
 // If the registry rejects the keychain credentials, it tries again without credentials.
 func (a *ArtifactBuilder) GetCliVersionConstraint(ociRef string) (string, error) {
 	registry, repository, tag, err := a.ParseOCIRef(ociRef)
 	if err != nil {
 		return "", err
 	}
-
-	ref, opts, err := a.pullReference(registry, repository, tag)
+	parsedRef, err := a.parsePullReference(registry, repository, tag)
 	if err != nil {
 		return "", err
 	}
-	parsedRef, err := a.shims.ParseReference(ref, opts...)
-	if err != nil {
-		return "", werror.Wrap(err, "failed to parse reference %s", ref)
-	}
 
-	img, err := a.shims.RemoteImage(parsedRef, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil && IsAuthenticationError(err) {
-		if anonImg, anonErr := a.shims.RemoteImage(parsedRef, remote.WithAuth(authn.Anonymous)); anonErr == nil {
-			img, err = anonImg, nil
-		}
-	}
+	img, _, err := a.fetchImage(parsedRef)
 	if err != nil {
-		return "", werror.Wrap(err, "failed to get image manifest for %s", ref)
+		return "", werror.Wrap(err, "failed to get image manifest for %s", parsedRef)
 	}
 
 	manifest, err := img.Manifest()
 	if err != nil {
-		return "", werror.Wrap(err, "failed to read manifest for %s", ref)
+		return "", werror.Wrap(err, "failed to read manifest for %s", parsedRef)
 	}
 
 	return manifest.Annotations[CliVersionAnnotationKey], nil
@@ -189,7 +169,6 @@ func (a *ArtifactBuilder) GetCliVersionConstraint(ociRef string) (string, error)
 
 // VerifyCliVersionCompatibility pulls ociRef and checks the cliVersion constraint in its metadata.yaml.
 // ResolveCompatibleTag uses it when the manifest of a tag has no constraint annotation.
-// The pull reads the mirror of the registry, as Pull does.
 // It returns nil if the running CLI satisfies the constraint or the artifact has no metadata.yaml.
 // Any other error means that the tag is not safe to use.
 func (a *ArtifactBuilder) VerifyCliVersionCompatibility(ociRef string) error {
@@ -204,11 +183,11 @@ func (a *ArtifactBuilder) VerifyCliVersionCompatibility(ociRef string) error {
 	cacheKey := FormatOCIRef(registry, repository, tag)
 	cacheDir, ok := artifacts[cacheKey]
 	if !ok {
-		return fmt.Errorf("failed to retrieve cache directory for %s", ociRef)
+		return werror.Errorf("failed to retrieve cache directory for %s", ociRef)
 	}
 
 	metadataPath := filepath.Join(cacheDir, "metadata.yaml")
-	if _, err := a.shims.Stat(metadataPath); os.IsNotExist(err) {
+	if _, err := a.shims.Stat(metadataPath); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	data, err := a.shims.ReadFile(metadataPath)
@@ -265,54 +244,15 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 		return werror.Wrap(err, "failed to parse repository reference")
 	}
 
-	manifest, err := img.Manifest()
-	if err != nil {
-		return werror.Wrap(err, "failed to get image manifest")
+	if err := a.uploadLayers(ref, img); err != nil {
+		return err
+	}
+	if err := a.uploadConfig(ref, img); err != nil {
+		return err
 	}
 
-	for _, layerDesc := range manifest.Layers {
-		layer, err := img.LayerByDigest(layerDesc.Digest)
-		if err != nil {
-			return werror.Wrap(err, "failed to get layer %s", layerDesc.Digest)
-		}
-
-		blobRef := ref.Context().Digest(layerDesc.Digest.String())
-		_, err = a.shims.RemoteGet(blobRef, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-		if err != nil {
-			err = a.shims.RemoteWriteLayer(ref.Context(), layer, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-			if err != nil {
-				return werror.Wrap(err, "failed to upload layer %s", layerDesc.Digest)
-			}
-		}
-	}
-
-	configDigest, err := img.ConfigName()
-	if err != nil {
-		return werror.Wrap(err, "failed to get config digest")
-	}
-
-	configRef := ref.Context().Digest(configDigest.String())
-	_, err = a.shims.RemoteGet(configRef, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil {
-		configBlob, err := img.RawConfigFile()
-		if err != nil {
-			return werror.Wrap(err, "failed to get config file")
-		}
-
-		configLayer := static.NewLayer(configBlob, types.DockerConfigJSON)
-		err = a.shims.RemoteWriteLayer(ref.Context(), configLayer, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-		if err != nil {
-			return werror.Wrap(err, "failed to upload config")
-		}
-	}
-
-	err = a.shims.RemoteWrite(ref, img, remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithRetryBackoff(remote.Backoff{
-		Duration: 1.0,
-		Factor:   3.0,
-		Jitter:   0.1,
-		Steps:    5,
-	}))
-	if err != nil {
+	backoff := remote.Backoff{Duration: 1.0, Factor: 3.0, Jitter: 0.1, Steps: 5}
+	if err := a.shims.RemoteWrite(ref, img, keychainAuth(), remote.WithRetryBackoff(backoff)); err != nil {
 		return werror.Wrap(err, "failed to push artifact to registry")
 	}
 
@@ -323,12 +263,63 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 // Private Methods
 // =============================================================================
 
-// createOCIArtifactImage makes an OCI image from the layer, with an OCI manifest and a Windsor blueprint config media type.
-// The config sets linux/amd64, and the manifest annotations set the time, source, revision, title, and version.
+// uploadLayers uploads each layer of img that the repository of ref does not have.
+func (a *ArtifactBuilder) uploadLayers(ref name.Reference, img v1.Image) error {
+	manifest, err := img.Manifest()
+	if err != nil {
+		return werror.Wrap(err, "failed to get image manifest")
+	}
+
+	for _, layerDesc := range manifest.Layers {
+		layer, err := img.LayerByDigest(layerDesc.Digest)
+		if err != nil {
+			return werror.Wrap(err, "failed to get layer %s", layerDesc.Digest)
+		}
+		if a.hasBlob(ref, layerDesc.Digest) {
+			continue
+		}
+		if err := a.shims.RemoteWriteLayer(ref.Context(), layer, keychainAuth()); err != nil {
+			return werror.Wrap(err, "failed to upload layer %s", layerDesc.Digest)
+		}
+	}
+	return nil
+}
+
+// uploadConfig uploads the config blob of img if the repository of ref does not have it.
+func (a *ArtifactBuilder) uploadConfig(ref name.Reference, img v1.Image) error {
+	digest, err := img.ConfigName()
+	if err != nil {
+		return werror.Wrap(err, "failed to get config digest")
+	}
+	if a.hasBlob(ref, digest) {
+		return nil
+	}
+
+	blob, err := img.RawConfigFile()
+	if err != nil {
+		return werror.Wrap(err, "failed to get config file")
+	}
+	layer := static.NewLayer(blob, types.DockerConfigJSON)
+	if err := a.shims.RemoteWriteLayer(ref.Context(), layer, keychainAuth()); err != nil {
+		return werror.Wrap(err, "failed to upload config")
+	}
+	return nil
+}
+
+// hasBlob reports whether the repository of ref returns the blob with digest.
+func (a *ArtifactBuilder) hasBlob(ref name.Reference, digest v1.Hash) bool {
+	_, err := a.shims.RemoteGet(ref.Context().Digest(digest.String()), keychainAuth())
+	return err == nil
+}
+
+// createOCIArtifactImage makes an OCI image with a Windsor blueprint config from the layer.
+// The manifest annotations set the time, source, revision, title, and version.
 // The source and revision come from git, and are "unknown" if git cannot supply them.
-// If cliVersionConstraint is set, it also adds CliVersionAnnotationKey to the manifest.
-// GetCliVersionConstraint reads that annotation without a pull.
-func (a *ArtifactBuilder) createOCIArtifactImage(layer v1.Layer, repoName, tagName, cliVersionConstraint string) (v1.Image, error) {
+// GetCliVersionConstraint reads the annotation that a cliVersionConstraint adds.
+func (a *ArtifactBuilder) createOCIArtifactImage(
+	layer v1.Layer,
+	repoName, tagName, cliVersionConstraint string,
+) (v1.Image, error) {
 	gitProvenance, err := a.getGitProvenance()
 	if err != nil {
 		gitProvenance = GitProvenance{}
@@ -393,35 +384,24 @@ func (a *ArtifactBuilder) createOCIArtifactImage(layer v1.Layer, repoName, tagNa
 	return img, nil
 }
 
-// downloadOCIArtifact downloads the OCI artifact at registry/repository:tag and returns the data of its first layer.
-// When the context has a mirror for registry, it downloads the artifact from the mirror.
-// It uses the Docker keychain for private registries. If the registry rejects those credentials, it tries again without credentials.
-// The retry lets a public artifact pull when the Docker config has old or limited tokens.
-// In verbose mode, a successful retry writes a note to stderr that names the registry.
-// If the retry also fails, it returns the keychain error.
+// downloadOCIArtifact returns the data of the first layer and the digest of registry/repository:tag.
+// It downloads from the mirror of registry if the context has one, and uses the Docker keychain.
+// A retry without credentials lets a public artifact pull when the keychain has old tokens.
+// In verbose mode, it reports a successful retry with the name of the registry.
 func (a *ArtifactBuilder) downloadOCIArtifact(registry, repository, tag string) ([]byte, string, error) {
-	ref, opts, err := a.pullReference(registry, repository, tag)
+	parsedRef, err := a.parsePullReference(registry, repository, tag)
 	if err != nil {
 		return nil, "", err
 	}
 
-	parsedRef, err := a.shims.ParseReference(ref, opts...)
-	if err != nil {
-		return nil, "", werror.Wrap(err, "failed to parse reference %s", ref)
-	}
-	registry, _, _ = strings.Cut(ref, "/")
-
-	img, err := a.shims.RemoteImage(parsedRef, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil && IsAuthenticationError(err) {
-		if anonImg, anonErr := a.shims.RemoteImage(parsedRef, remote.WithAuth(authn.Anonymous)); anonErr == nil {
-			if a.shell.IsVerbose() {
-				fmt.Fprintf(os.Stderr, "keychain credentials rejected by %s; pulled anonymously\n", registry)
-			}
-			img, err = anonImg, nil
-		}
-	}
+	img, anonymous, err := a.fetchImage(parsedRef)
 	if err != nil {
 		return nil, "", werror.Wrap(err, "failed to get image")
+	}
+	if anonymous && a.shell.IsVerbose() {
+		presenter.Message(presenter.Background(), fmt.Sprintf(
+			"The registry %s rejected the keychain credentials. Windsor pulled the artifact without credentials.",
+			parsedRef.Context().RegistryStr()))
 	}
 
 	digest, err := a.shims.ImageDigest(img)
@@ -435,7 +415,7 @@ func (a *ArtifactBuilder) downloadOCIArtifact(registry, repository, tag string) 
 	}
 
 	if len(layers) == 0 {
-		return nil, "", fmt.Errorf("no layers found in image")
+		return nil, "", werror.Errorf("no layers found in image")
 	}
 
 	layer := layers[0]
@@ -453,11 +433,27 @@ func (a *ArtifactBuilder) downloadOCIArtifact(registry, repository, tag string) 
 	return data, digest.String(), nil
 }
 
-// pullReference returns the reference that a pull of registry/repository:tag reads, and its parse options.
-// When the context has a mirror for registry, the reference is on the mirror, and an http mirror adds name.Insecure.
+// fetchImage reads the image manifest at ref. If the registry rejects the keychain credentials,
+// it tries again without credentials. The boolean result reports a successful retry.
+func (a *ArtifactBuilder) fetchImage(ref name.Reference) (v1.Image, bool, error) {
+	return withAnonymousRetry(func(auth remote.Option) (v1.Image, error) {
+		return a.shims.RemoteImage(ref, auth)
+	})
+}
+
+// parsePullReference returns the reference that a pull of registry/repository:tag reads.
+// When the context has a mirror for registry, the reference is on the mirror.
 // The cache key of the artifact keeps the upstream reference.
-func (a *ArtifactBuilder) pullReference(registry, repository, tag string) (string, []name.Option, error) {
-	return a.mirrorReference(FormatOCIRef(registry, repository, tag))
+func (a *ArtifactBuilder) parsePullReference(registry, repository, tag string) (name.Reference, error) {
+	ref, opts, err := a.mirrorReference(FormatOCIRef(registry, repository, tag))
+	if err != nil {
+		return nil, err
+	}
+	parsedRef, err := a.shims.ParseReference(ref, opts...)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to parse reference %s", ref)
+	}
+	return parsedRef, nil
 }
 
 // mirrorReference returns ref, or its mirror reference when the context has a mirror for the host of ref.
@@ -483,6 +479,35 @@ func (a *ArtifactBuilder) mirrorReference(ref string) (string, []name.Option, er
 // Helpers
 // =============================================================================
 
+// invalidOCIRefError returns the error for a reference that ParseOCIRef does not accept.
+func invalidOCIRefError(problem, ociRef string) error {
+	return werror.New(fmt.Sprintf("%s: %s", problem, ociRef), ociRefFormatHint, nil)
+}
+
+// missingVersionError returns the error for a blueprint reference that has no tag and no digest.
+func missingVersionError(ociRef string) error {
+	return werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+}
+
+// keychainAuth returns the option that reads registry credentials from the Docker keychain.
+func keychainAuth() remote.Option {
+	return remote.WithAuthFromKeychain(authn.DefaultKeychain)
+}
+
+// withAnonymousRetry calls fetch with the keychain credentials. If the registry rejects them, it
+// calls fetch again without credentials. The boolean result reports a successful retry.
+// If the retry also fails, it returns the keychain error.
+func withAnonymousRetry[T any](fetch func(auth remote.Option) (T, error)) (T, bool, error) {
+	result, err := fetch(keychainAuth())
+	if err == nil || !IsAuthenticationError(err) {
+		return result, false, err
+	}
+	if anonymous, anonErr := fetch(remote.WithAuth(authn.Anonymous)); anonErr == nil {
+		return anonymous, true, nil
+	}
+	return result, false, err
+}
+
 // FormatOCIRef builds "registry/repository:tag", or "registry/repository@tag" when tag is a
 // digest ("sha256:<hex>"). Every ParseOCIRef caller uses this to rebuild a reference or cache
 // key, so a digest round-trips correctly.
@@ -494,10 +519,11 @@ func FormatOCIRef(registry, repository, tag string) string {
 }
 
 // ResolveCompatibleTag returns the highest stable semver tag that the running CLI is compatible with.
-// For each tag, it reads the manifest constraint annotation first. If there is no annotation, it pulls the tag to check.
-// Older tags do not have the annotation, so it cannot think that they are compatible.
+// It reads the constraint annotation of each tag, and pulls a tag that has no annotation to check it.
 // A manifest read error skips that tag. It returns the last error only if no tag is compatible.
-func ResolveCompatibleTag(artifactBuilder Artifact, urlPrefix string, tags []string) (tag string, version *semver.Version, ok bool, err error) {
+func ResolveCompatibleTag(
+	registry Registry, urlPrefix string, tags []string,
+) (tag string, version *semver.Version, ok bool, err error) {
 	type candidate struct {
 		tag string
 		ver *semver.Version
@@ -517,7 +543,7 @@ func ResolveCompatibleTag(artifactBuilder Artifact, urlPrefix string, tags []str
 	var constraintCheckErr error
 	for _, c := range candidates {
 		candidateRef := urlPrefix + ":" + c.tag
-		constraint, err := artifactBuilder.GetCliVersionConstraint(candidateRef)
+		constraint, err := registry.GetCliVersionConstraint(candidateRef)
 		if err != nil {
 			constraintCheckErr = werror.Wrap(err, "failed to check compatibility for %s", candidateRef)
 			continue
@@ -528,7 +554,7 @@ func ResolveCompatibleTag(artifactBuilder Artifact, urlPrefix string, tags []str
 			}
 			continue
 		}
-		if artifactBuilder.VerifyCliVersionCompatibility(candidateRef) == nil {
+		if registry.VerifyCliVersionCompatibility(candidateRef) == nil {
 			return c.tag, c.ver, true, nil
 		}
 	}
@@ -557,12 +583,12 @@ func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 			version = remaining[lastColon+1:]
 			pathPart = remaining[:lastColon]
 		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+			return nil, missingVersionError(ociRef)
 		}
 		if lastSlash := strings.LastIndex(pathPart, "/"); lastSlash >= 0 {
 			name = pathPart[lastSlash+1:]
 		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+			return nil, missingVersionError(ociRef)
 		}
 	} else {
 		var pathPart string
@@ -573,22 +599,22 @@ func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 			version = ociRef[colonIdx+1:]
 			pathPart = ociRef[:colonIdx]
 		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+			return nil, missingVersionError(ociRef)
 		}
 		if strings.Count(pathPart, "/") >= 1 {
 			if lastSlash := strings.LastIndex(pathPart, "/"); lastSlash >= 0 {
 				name = pathPart[lastSlash+1:]
 			} else {
-				return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+				return nil, missingVersionError(ociRef)
 			}
 			fullURL = "oci://ghcr.io/" + ociRef
 		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+			return nil, missingVersionError(ociRef)
 		}
 	}
 
 	if version == "" || name == "" {
-		return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+		return nil, missingVersionError(ociRef)
 	}
 
 	return &OCIArtifactInfo{
@@ -613,7 +639,11 @@ func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, e
 		registryBase = arg[:firstSlash]
 		repoName = arg[firstSlash+1:]
 	} else {
-		return "", "", "", werror.New("invalid registry format: must include repository path", "Use a registry URL with a repository path, for example ghcr.io/namespace/repo.", nil)
+		return "", "", "", werror.New(
+			"invalid registry format: must include repository path",
+			"Use a registry URL with a repository path, for example ghcr.io/namespace/repo.",
+			nil,
+		)
 	}
 
 	return registryBase, repoName, tag, nil
@@ -643,10 +673,9 @@ func IsAuthenticationError(err error) bool {
 }
 
 // ValidateCliVersion checks that cliVersion satisfies the cliVersion constraint of the blueprint metadata.
-// It does not check when the constraint or cliVersion is empty, for the "dev", "main", or "latest" builds, or for a "nightly" build.
-// A nightly build has a snapshot string that is not a semver version.
-// It checks a pre-release version, such as "0.9.0-rc.1", as its release version.
-// Masterminds/semver excludes pre-releases from a range that does not include one, so an rc build would always fail.
+// It skips an empty value, and the "dev", "main", "latest", and "nightly" builds, which have no semver version.
+// It checks a pre-release such as "0.9.0-rc.1" as its release version,
+// because semver excludes a pre-release from a range that does not include one.
 func ValidateCliVersion(cliVersion, constraint string) error {
 	if constraint == "" {
 		return nil
@@ -681,8 +710,12 @@ func ValidateCliVersion(cliVersion, constraint string) error {
 	}
 
 	if !c.Check(&releaseVersion) {
-		return werror.New(fmt.Sprintf("CLI version %s does not satisfy required constraint '%s'", cliVersion, constraint),
-			"Install a Windsor CLI version that satisfies the constraint, or use a blueprint version that supports this CLI version.", nil)
+		return werror.New(
+			fmt.Sprintf("CLI version %s does not satisfy required constraint '%s'", cliVersion, constraint),
+			"Install a Windsor CLI version that satisfies the constraint, "+
+				"or use a blueprint version that supports this CLI version.",
+			nil,
+		)
 	}
 
 	return nil

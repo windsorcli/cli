@@ -1,8 +1,11 @@
-package artifact
+package artifact_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
+
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 )
 
 // The MockArtifactTest is a test suite for the MockArtifact implementation.
@@ -15,11 +18,11 @@ import (
 // =============================================================================
 
 // setupMockArtifactMocks creates a new set of mocks for testing MockArtifact
-func setupMockArtifactMocks(t *testing.T) *MockArtifact {
+func setupMockArtifactMocks(t *testing.T) *artifact.MockArtifact {
 	t.Helper()
 
 	// Create mock artifact
-	mockArtifact := NewMockArtifact()
+	mockArtifact := artifact.NewMockArtifact()
 
 	return mockArtifact
 }
@@ -71,7 +74,7 @@ func TestMockArtifact_Bundle(t *testing.T) {
 		err := mockArtifact.Bundle()
 
 		// Then should return the error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -111,7 +114,7 @@ func TestMockArtifact_Write(t *testing.T) {
 		_, err := mockArtifact.Write("/test", "v1.0.0")
 
 		// Then should return the error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -163,7 +166,7 @@ func TestMockArtifact_Push(t *testing.T) {
 		err := mockArtifact.Push("registry.example.com", "test-repo", "v1.0.0")
 
 		// Then should return the error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -180,7 +183,7 @@ func TestMockArtifact_Push(t *testing.T) {
 		err := mockArtifact.Push("registry.example.com", "test-repo", "v1.0.0")
 
 		// Then should return bundle error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -233,7 +236,7 @@ func TestMockArtifact_Pull(t *testing.T) {
 		_, err := mockArtifact.Pull([]string{"registry.example.com/test-repo:v1.0.0"})
 
 		// Then should return the error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -300,7 +303,7 @@ func TestMockArtifact_ParseOCIRef(t *testing.T) {
 		_, _, _, err := mockArtifact.ParseOCIRef("oci://registry.example.com/test-repo:v1.0.0")
 
 		// Then should return the error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -362,7 +365,7 @@ func TestMockArtifact_GetCacheDir(t *testing.T) {
 		_, err := mockArtifact.GetCacheDir("registry.example.com", "test-repo", "v1.0.0")
 
 		// Then should return the error
-		if err != expectedError {
+		if !errors.Is(err, expectedError) {
 			t.Errorf("Expected error %v, got %v", expectedError, err)
 		}
 	})
@@ -380,6 +383,55 @@ func TestMockArtifact_GetCacheDir(t *testing.T) {
 		}
 		if cacheDir != "" {
 			t.Errorf("Expected empty cache dir, got %s", cacheDir)
+		}
+	})
+}
+
+func TestMockArtifact_RegistryLookups(t *testing.T) {
+	lookups := func(mock *artifact.MockArtifact) map[string]func() (string, error) {
+		return map[string]func() (string, error){
+			"ListTags": func() (string, error) {
+				tags, err := mock.ListTags("oci://registry.example.com/repo")
+				return strings.Join(tags, ","), err
+			},
+			"ResolveDigest": func() (string, error) {
+				return mock.ResolveDigest("oci://registry.example.com/repo:v1.0.0")
+			},
+			"ExtractModulePath": func() (string, error) {
+				return mock.ExtractModulePath("registry.example.com", "repo", "v1.0.0", "module")
+			},
+		}
+	}
+
+	t.Run("ReturnsTheResultOfTheFunc", func(t *testing.T) {
+		// Given a mock with a func for each lookup
+		want := map[string]string{"ListTags": "v1.0.0,v1.1.0", "ResolveDigest": "sha256:abc", "ExtractModulePath": "/m"}
+		mock := setupMockArtifactMocks(t)
+		mock.ListTagsFunc = func(string) ([]string, error) { return []string{"v1.0.0", "v1.1.0"}, nil }
+		mock.ResolveDigestFunc = func(string) (string, error) { return want["ResolveDigest"], nil }
+		mock.ExtractModulePathFunc = func(_, _, _, _ string) (string, error) { return want["ExtractModulePath"], nil }
+
+		for method, lookup := range lookups(mock) {
+			// When the lookup is called
+			got, err := lookup()
+
+			// Then it returns the result of the func
+			if err != nil || got != want[method] {
+				t.Errorf("%s: expected %q, got %q, %v", method, want[method], got, err)
+			}
+		}
+	})
+
+	t.Run("ReturnsNothingWithoutAFunc", func(t *testing.T) {
+		// Given a mock with no func
+		for method, lookup := range lookups(setupMockArtifactMocks(t)) {
+			// When the lookup is called
+			got, err := lookup()
+
+			// Then it returns an empty result
+			if err != nil || got != "" {
+				t.Errorf("%s: expected an empty result, got %q, %v", method, got, err)
+			}
 		}
 	})
 }

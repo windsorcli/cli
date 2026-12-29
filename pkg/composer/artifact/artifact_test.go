@@ -1,4 +1,4 @@
-package artifact
+package artifact_test
 
 import (
 	"archive/tar"
@@ -19,6 +19,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
@@ -46,7 +47,7 @@ func (m *mockFileInfo) Sys() any { return nil }
 
 type ArtifactMocks struct {
 	Shell   *shell.MockShell
-	Shims   *Shims
+	Shims   *artifact.Shims
 	Runtime *runtime.Runtime
 }
 
@@ -204,16 +205,6 @@ func (m *mockTarReader) Read(p []byte) (int, error) {
 	return 0, io.EOF
 }
 
-type mockWriteCloser struct{}
-
-func (m *mockWriteCloser) Write(p []byte) (int, error) {
-	return len(p), nil
-}
-
-func (m *mockWriteCloser) Close() error {
-	return nil
-}
-
 type errorWriteCloser struct{}
 
 func (e *errorWriteCloser) Write(p []byte) (int, error) {
@@ -238,7 +229,7 @@ func (e *errorCloseWriteCloser) Close() error {
 // real implementations so tests whose assertions depend on faithful YAML
 // round-tripping (such as artifact-manifest generation) can operate on actual
 // serialized output.
-func useRealYAMLShims(shims *Shims) {
+func useRealYAMLShims(shims *artifact.Shims) {
 	shims.YamlMarshal = yaml.Marshal
 	shims.YamlUnmarshal = yaml.Unmarshal
 }
@@ -247,8 +238,8 @@ func useRealYAMLShims(shims *Shims) {
 const testImageDigestHex = "0000000000000000000000000000000000000000000000000000000000000001"
 
 // setupDefaultShims creates shims with default test configurations
-func setupDefaultShims() *Shims {
-	shims := NewShims()
+func setupDefaultShims() *artifact.Shims {
+	shims := artifact.NewShims()
 
 	shims.ImageDigest = func(img v1.Image) (v1.Hash, error) {
 		return v1.Hash{Algorithm: "sha256", Hex: testImageDigestHex}, nil
@@ -256,7 +247,7 @@ func setupDefaultShims() *Shims {
 
 	// Standard YAML processing mocks
 	shims.YamlUnmarshal = func(data []byte, v any) error {
-		input := v.(*BlueprintMetadataInput)
+		input := v.(*artifact.BlueprintMetadataInput)
 		input.Name = "test"
 		input.Version = "1.0.0"
 		return nil
@@ -340,13 +331,13 @@ func setupArtifactMocks(t *testing.T, opts ...func(*ArtifactMocks)) *ArtifactMoc
 		switch {
 		case strings.Contains(cmd, "git rev-parse HEAD"):
 			return "abc123def456", nil
-		case strings.Contains(cmd, "git tag --points-at HEAD"):
+		case strings.Contains(cmd, "git describe --tags --exact-match HEAD"):
 			return "v1.0.0", nil
 		case strings.Contains(cmd, "git config --get remote.origin.url"):
 			return "https://github.com/example/repo.git", nil
-		case strings.Contains(cmd, "git config user.name"):
+		case strings.Contains(cmd, "git config --get user.name"):
 			return "Test User", nil
-		case strings.Contains(cmd, "git config user.email"):
+		case strings.Contains(cmd, "git config --get user.email"):
 			return "test@example.com", nil
 		default:
 			return "", nil
@@ -398,35 +389,72 @@ func setupArtifactMocks(t *testing.T, opts ...func(*ArtifactMocks)) *ArtifactMoc
 	return mocks
 }
 
-// createTestTarGz creates a test tar archive with the given files
-func createTestTarGz(t *testing.T, files map[string][]byte) []byte {
+// addProjectFile writes a file below the project root and bundles the project again.
+// It lets the Stat shim see the project root.
+func addProjectFile(
+	t *testing.T, builder *artifact.ArtifactBuilder, mocks *ArtifactMocks, path string, content []byte,
+) {
 	t.Helper()
 
-	var buf bytes.Buffer
-	tarWriter := tar.NewWriter(&buf)
-
-	for path, content := range files {
-		header := &tar.Header{
-			Name: path,
-			Mode: 0644,
-			Size: int64(len(content)),
-		}
-
-		if err := tarWriter.WriteHeader(header); err != nil {
-			t.Fatalf("Failed to write tar header: %v", err)
-		}
-
-		if _, err := tarWriter.Write(content); err != nil {
-			t.Fatalf("Failed to write tar content: %v", err)
-		}
+	fullPath := filepath.Join(mocks.Runtime.ProjectRoot, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
+		t.Fatalf("failed to create the directory of %s: %v", path, err)
+	}
+	if err := os.WriteFile(fullPath, content, 0644); err != nil {
+		t.Fatalf("failed to write %s: %v", path, err)
 	}
 
-	tarWriter.Close()
-
-	return buf.Bytes()
+	stat := builder.Shims().Stat
+	builder.Shims().Stat = func(name string) (os.FileInfo, error) {
+		if strings.HasPrefix(name, mocks.Runtime.ProjectRoot) {
+			return os.Stat(name)
+		}
+		return stat(name)
+	}
+	if err := builder.Bundle(); err != nil {
+		t.Fatalf("failed to bundle the project: %v", err)
+	}
 }
 
-func createTestTarGzForPrivate(t *testing.T, files map[string][]byte) []byte {
+// writtenFiles writes the artifact with the real tar writer and returns its files by archive path.
+func writtenFiles(t *testing.T, builder *artifact.ArtifactBuilder, tag string) map[string]string {
+	t.Helper()
+
+	output := filepath.Join(t.TempDir(), "out.tar.gz")
+	path, err := builder.Write(output, tag)
+	if err != nil {
+		t.Fatalf("failed to write the artifact: %v", err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("failed to open the artifact: %v", err)
+	}
+	defer file.Close()
+	gzipReader, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatalf("failed to read the gzip data: %v", err)
+	}
+
+	files := map[string]string{}
+	tarReader := tar.NewReader(gzipReader)
+	for {
+		header, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			return files
+		}
+		if err != nil {
+			t.Fatalf("failed to read the archive: %v", err)
+		}
+		content, err := io.ReadAll(tarReader)
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", header.Name, err)
+		}
+		files[header.Name] = string(content)
+	}
+}
+
+// createTestTarGz creates a test tar archive with the given files
+func createTestTarGz(t *testing.T, files map[string][]byte) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -457,48 +485,17 @@ func createTestTarGzForPrivate(t *testing.T, files map[string][]byte) []byte {
 // Test Constructor
 // =============================================================================
 
-func TestArtifactBuilder_NewArtifactBuilder(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
+func TestNewArtifactBuilder(t *testing.T) {
+	t.Run("CreatesABuilderWithRealShims", func(t *testing.T) {
+		// Given a runtime
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
 
-	t.Run("CreatesBuilderWithDefaults", func(t *testing.T) {
-		// Given no preconditions
+		// When the test creates a builder
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
 
-		// When creating a new artifact builder
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-
-		// Then the builder should be properly initialized
-		if builder == nil {
-			t.Fatal("Expected non-nil builder")
-		}
-
-		// And basic fields should be set
-		if builder.shims == nil {
-			t.Error("Expected shims to be set")
-		}
-		if builder.files == nil {
-			t.Error("Expected files map to be initialized")
-		}
-
-		// And shell should be set (passed to constructor)
-		if builder.shell == nil {
-			t.Error("Expected shell to be set")
-		}
-	})
-
-	t.Run("Success", func(t *testing.T) {
-		// Given a builder and mocks
-		builder, _ := setup(t)
-
-		// Then shell should be set
-		if builder.shell == nil {
-			t.Error("Expected shell to be set")
+		// Then the builder has shims
+		if builder.Shims() == nil {
+			t.Error("expected shims to be set")
 		}
 	})
 }
@@ -508,11 +505,11 @@ func TestArtifactBuilder_NewArtifactBuilder(t *testing.T) {
 // =============================================================================
 
 func TestArtifactBuilder_Create(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
@@ -539,7 +536,7 @@ func TestArtifactBuilder_Create(t *testing.T) {
 
 	t.Run("CreateWithMetadataFile", func(t *testing.T) {
 		// Given a builder with metadata file
-		builder, _ := setup(t)
+		builder, mocks := setup(t)
 
 		// Add metadata file to builder
 		metadataContent := []byte(`
@@ -547,11 +544,11 @@ name: myproject
 version: v2.0.0
 description: A test project
 `)
-		builder.addFile("_template/metadata.yaml", metadataContent, 0644)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", metadataContent)
 
 		// Override YamlUnmarshal to parse the metadata
-		builder.shims.YamlUnmarshal = func(data []byte, v any) error {
-			if metadata, ok := v.(*BlueprintMetadataInput); ok {
+		builder.Shims().YamlUnmarshal = func(data []byte, v any) error {
+			if metadata, ok := v.(*artifact.BlueprintMetadataInput); ok {
 				metadata.Name = "myproject"
 				metadata.Version = "v2.0.0"
 				metadata.Description = "A test project"
@@ -577,12 +574,12 @@ description: A test project
 
 	t.Run("TagOverridesMetadata", func(t *testing.T) {
 		// Given a builder with metadata file
-		builder, _ := setup(t)
+		builder, mocks := setup(t)
 
 		// Add metadata file with different values
-		builder.addFile("_template/metadata.yaml", []byte("metadata"), 0644)
-		builder.shims.YamlUnmarshal = func(data []byte, v any) error {
-			if metadata, ok := v.(*BlueprintMetadataInput); ok {
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("metadata"))
+		builder.Shims().YamlUnmarshal = func(data []byte, v any) error {
+			if metadata, ok := v.(*artifact.BlueprintMetadataInput); ok {
 				metadata.Name = "frommetadata"
 				metadata.Version = "v1.0.0"
 			}
@@ -649,11 +646,11 @@ description: A test project
 
 	t.Run("ErrorWhenVersionMissing", func(t *testing.T) {
 		// Given a builder with metadata containing only name
-		builder, _ := setup(t)
+		builder, mocks := setup(t)
 
-		builder.addFile("_template/metadata.yaml", []byte("metadata"), 0644)
-		builder.shims.YamlUnmarshal = func(data []byte, v any) error {
-			if metadata, ok := v.(*BlueprintMetadataInput); ok {
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("metadata"))
+		builder.Shims().YamlUnmarshal = func(data []byte, v any) error {
+			if metadata, ok := v.(*artifact.BlueprintMetadataInput); ok {
 				metadata.Name = "testproject"
 				// Version intentionally left empty
 			}
@@ -677,10 +674,10 @@ description: A test project
 
 	t.Run("ErrorWhenMetadataParsingFails", func(t *testing.T) {
 		// Given a builder with invalid metadata
-		builder, _ := setup(t)
+		builder, mocks := setup(t)
 
-		builder.addFile("_template/metadata.yaml", []byte("invalid yaml"), 0644)
-		builder.shims.YamlUnmarshal = func(data []byte, v any) error {
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("invalid yaml"))
+		builder.Shims().YamlUnmarshal = func(data []byte, v any) error {
 			return fmt.Errorf("yaml parse error")
 		}
 
@@ -700,7 +697,7 @@ description: A test project
 		// Given a builder with failing metadata generation
 		builder, _ := setup(t)
 
-		builder.shims.YamlMarshal = func(data any) ([]byte, error) {
+		builder.Shims().YamlMarshal = func(data any) ([]byte, error) {
 			return nil, fmt.Errorf("marshal error")
 		}
 
@@ -720,7 +717,7 @@ description: A test project
 		// Given a builder with failing file creation
 		builder, _ := setup(t)
 
-		builder.shims.Create = func(name string) (io.WriteCloser, error) {
+		builder.Shims().Create = func(name string) (io.WriteCloser, error) {
 			return nil, fmt.Errorf("file creation error")
 		}
 
@@ -740,7 +737,7 @@ description: A test project
 		// Given a builder with failing gzip writer
 		builder, _ := setup(t)
 
-		builder.shims.NewGzipWriter = func(w io.Writer) *gzip.Writer {
+		builder.Shims().NewGzipWriter = func(w io.Writer) *gzip.Writer {
 			// Return a gzip writer that will fail on close
 			gzw := gzip.NewWriter(w)
 			return gzw
@@ -768,7 +765,7 @@ description: A test project
 			},
 		}
 
-		builder.shims.NewTarWriter = func(w io.Writer) TarWriter {
+		builder.Shims().NewTarWriter = func(w io.Writer) artifact.TarWriter {
 			return mockTarWriter
 		}
 
@@ -797,7 +794,7 @@ description: A test project
 			},
 		}
 
-		builder.shims.NewTarWriter = func(w io.Writer) TarWriter {
+		builder.Shims().NewTarWriter = func(w io.Writer) artifact.TarWriter {
 			return mockTarWriter
 		}
 
@@ -815,12 +812,12 @@ description: A test project
 
 	t.Run("ErrorWhenFileHeaderWriteFails", func(t *testing.T) {
 		// Given a builder with files and failing file header write
-		builder, _ := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
+		builder, mocks := setup(t)
+		addProjectFile(t, builder, mocks, "kustomize/test.txt", []byte("content"))
 
 		mockTarWriter := &mockTarWriter{
 			writeHeaderFunc: func(hdr *tar.Header) error {
-				if hdr.Name == "test.txt" {
+				if hdr.Name == "kustomize/test.txt" {
 					return fmt.Errorf("file header error")
 				}
 				return nil
@@ -830,7 +827,7 @@ description: A test project
 			},
 		}
 
-		builder.shims.NewTarWriter = func(w io.Writer) TarWriter {
+		builder.Shims().NewTarWriter = func(w io.Writer) artifact.TarWriter {
 			return mockTarWriter
 		}
 
@@ -841,15 +838,15 @@ description: A test project
 		if err == nil {
 			t.Error("Expected error when file header write fails")
 		}
-		if !strings.Contains(err.Error(), "failed to write header for test.txt") {
+		if !strings.Contains(err.Error(), "failed to write header for kustomize/test.txt") {
 			t.Errorf("Expected file header error, got: %v", err)
 		}
 	})
 
 	t.Run("ErrorWhenFileContentWriteFails", func(t *testing.T) {
 		// Given a builder with files and failing file content write
-		builder, _ := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
+		builder, mocks := setup(t)
+		addProjectFile(t, builder, mocks, "kustomize/test.txt", []byte("content"))
 
 		writeCount := 0
 		mockTarWriter := &mockTarWriter{
@@ -866,7 +863,7 @@ description: A test project
 			},
 		}
 
-		builder.shims.NewTarWriter = func(w io.Writer) TarWriter {
+		builder.Shims().NewTarWriter = func(w io.Writer) artifact.TarWriter {
 			return mockTarWriter
 		}
 
@@ -886,7 +883,9 @@ description: A test project
 		// Given a builder with failing Walk operation
 		builder, mocks := setup(t)
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == filepath.Join(mocks.Runtime.ProjectRoot, "contexts") || name == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") || name == filepath.Join(mocks.Runtime.ProjectRoot, "terraform") {
+			if name == filepath.Join(mocks.Runtime.ProjectRoot, "contexts") ||
+				name == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") ||
+				name == filepath.Join(mocks.Runtime.ProjectRoot, "terraform") {
 				return &mockFileInfo{name: name, isDir: true}, nil
 			}
 			return nil, os.ErrNotExist
@@ -974,9 +973,9 @@ description: A test project
 
 	t.Run("SkipsMetadataFileInFileLoop", func(t *testing.T) {
 		// Given a builder with metadata file and other files
-		builder, _ := setup(t)
-		builder.addFile("_template/metadata.yaml", []byte("metadata content"), 0644)
-		builder.addFile("other.txt", []byte("other content"), 0644)
+		builder, mocks := setup(t)
+		addProjectFile(t, builder, mocks, "contexts/_template/metadata.yaml", []byte("metadata content"))
+		addProjectFile(t, builder, mocks, "kustomize/other.txt", []byte("other content"))
 
 		filesWritten := make(map[string]bool)
 		mockTarWriter := &mockTarWriter{
@@ -989,7 +988,7 @@ description: A test project
 			},
 		}
 
-		builder.shims.NewTarWriter = func(w io.Writer) TarWriter {
+		builder.Shims().NewTarWriter = func(w io.Writer) artifact.TarWriter {
 			return mockTarWriter
 		}
 
@@ -1016,18 +1015,18 @@ description: A test project
 		if count != 1 {
 			t.Errorf("Expected metadata.yaml to be written exactly once, but it appears %d times", count)
 		}
-		if !filesWritten["other.txt"] {
+		if !filesWritten["kustomize/other.txt"] {
 			t.Error("Expected other.txt to be written")
 		}
 	})
 }
 
 func TestArtifactBuilder_Bundle(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		return builder, mocks
 	}
 
@@ -1037,7 +1036,9 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 
 		// Mock directory structure
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == filepath.Join(mocks.Runtime.ProjectRoot, "contexts") || name == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") || name == filepath.Join(mocks.Runtime.ProjectRoot, "terraform") {
+			if name == filepath.Join(mocks.Runtime.ProjectRoot, "contexts") ||
+				name == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") ||
+				name == filepath.Join(mocks.Runtime.ProjectRoot, "terraform") {
 				return &mockFileInfo{name: name, isDir: true}, nil
 			}
 			return nil, os.ErrNotExist
@@ -1046,11 +1047,23 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
 			switch root {
 			case filepath.Join(mocks.Runtime.ProjectRoot, "contexts/_template"):
-				fn(filepath.Join(mocks.Runtime.ProjectRoot, "contexts/_template"), &mockFileInfo{name: "_template", isDir: true}, nil)
-				fn(filepath.Join(mocks.Runtime.ProjectRoot, "contexts/_template/test.yaml"), &mockFileInfo{name: "test.yaml", isDir: false}, nil)
+				fn(
+					filepath.Join(mocks.Runtime.ProjectRoot, "contexts/_template"),
+					&mockFileInfo{name: "_template", isDir: true},
+					nil,
+				)
+				fn(
+					filepath.Join(mocks.Runtime.ProjectRoot, "contexts/_template/test.yaml"),
+					&mockFileInfo{name: "test.yaml", isDir: false},
+					nil,
+				)
 			case filepath.Join(mocks.Runtime.ProjectRoot, "kustomize"):
 				fn(filepath.Join(mocks.Runtime.ProjectRoot, "kustomize"), &mockFileInfo{name: "kustomize", isDir: true}, nil)
-				fn(filepath.Join(mocks.Runtime.ProjectRoot, "kustomize/kustomization.yaml"), &mockFileInfo{name: "kustomization.yaml", isDir: false}, nil)
+				fn(
+					filepath.Join(mocks.Runtime.ProjectRoot, "kustomize/kustomization.yaml"),
+					&mockFileInfo{name: "kustomization.yaml", isDir: false},
+					nil,
+				)
 			case filepath.Join(mocks.Runtime.ProjectRoot, "terraform"):
 				fn(filepath.Join(mocks.Runtime.ProjectRoot, "terraform"), &mockFileInfo{name: "terraform", isDir: true}, nil)
 				fn(filepath.Join(mocks.Runtime.ProjectRoot, "terraform/main.tf"), &mockFileInfo{name: "main.tf", isDir: false}, nil)
@@ -1079,9 +1092,10 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 			t.Errorf("Expected no error, got %v", err)
 		}
 
-		// And should have added files
-		if len(builder.files) == 0 {
-			t.Error("Expected files to be added")
+		// And the artifact has the files
+		files := writtenFiles(t, builder, "test:v1.0.0")
+		if files["kustomize/kustomization.yaml"] != "test content" || files["terraform/main.tf"] != "test content" {
+			t.Errorf("expected the kustomize and terraform files, got %v", files)
 		}
 	})
 
@@ -1100,7 +1114,11 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
 			if root == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") {
 				fn(filepath.Join(mocks.Runtime.ProjectRoot, "kustomize"), &mockFileInfo{name: "kustomize", isDir: true}, nil)
-				fn(filepath.Join(mocks.Runtime.ProjectRoot, "kustomize/kustomization.yaml"), &mockFileInfo{name: "kustomization.yaml", isDir: false}, nil)
+				fn(
+					filepath.Join(mocks.Runtime.ProjectRoot, "kustomize/kustomization.yaml"),
+					&mockFileInfo{name: "kustomization.yaml", isDir: false},
+					nil,
+				)
 			}
 			return nil
 		}
@@ -1152,13 +1170,14 @@ func TestArtifactBuilder_Bundle(t *testing.T) {
 }
 
 func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+	setup := func(t *testing.T) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") || name == filepath.Join(mocks.Runtime.ProjectRoot, "terraform") {
+			if name == filepath.Join(mocks.Runtime.ProjectRoot, "kustomize") ||
+				name == filepath.Join(mocks.Runtime.ProjectRoot, "terraform") {
 				return &mockFileInfo{name: name, isDir: true}, nil
 			}
 			return nil, os.ErrNotExist
@@ -1167,10 +1186,18 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 			switch root {
 			case filepath.Join(mocks.Runtime.ProjectRoot, "kustomize"):
 				fn(filepath.Join(mocks.Runtime.ProjectRoot, "kustomize"), &mockFileInfo{name: "kustomize", isDir: true}, nil)
-				fn(filepath.Join(mocks.Runtime.ProjectRoot, "kustomize/helm-release.yaml"), &mockFileInfo{name: "helm-release.yaml", isDir: false}, nil)
+				fn(
+					filepath.Join(mocks.Runtime.ProjectRoot, "kustomize/helm-release.yaml"),
+					&mockFileInfo{name: "helm-release.yaml", isDir: false},
+					nil,
+				)
 			case filepath.Join(mocks.Runtime.ProjectRoot, "terraform"):
 				fn(filepath.Join(mocks.Runtime.ProjectRoot, "terraform"), &mockFileInfo{name: "terraform", isDir: true}, nil)
-				fn(filepath.Join(mocks.Runtime.ProjectRoot, "terraform/variables.tf"), &mockFileInfo{name: "variables.tf", isDir: false}, nil)
+				fn(
+					filepath.Join(mocks.Runtime.ProjectRoot, "terraform/variables.tf"),
+					&mockFileInfo{name: "variables.tf", isDir: false},
+					nil,
+				)
 			}
 			return nil
 		}
@@ -1192,8 +1219,8 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 	t.Run("WritesTheBOMOfTheArtifactTags", func(t *testing.T) {
 		// Given a builder with a BOM writer and bundled files with a chart tag and an image tag
 		builder, _ := setup(t)
-		var got []ArtifactTag
-		builder.SetBOMWriter(func(name, version string, tags []ArtifactTag, _ []byte) ([]byte, error) {
+		var got []artifact.ArtifactTag
+		builder.SetBOMWriter(func(name, version string, tags []artifact.ArtifactTag, _ []byte) ([]byte, error) {
 			got = tags
 			return []byte("{}"), nil
 		})
@@ -1204,12 +1231,12 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 		}
 
 		// Then the BOM is in the bundle
-		info, ok := builder.files[BOMFileName]
+		bom, ok := writtenFiles(t, builder, "test:v1.0.0")[artifact.BOMFileName]
 		if !ok {
-			t.Fatalf("expected %q in bundle files", BOMFileName)
+			t.Fatalf("expected %q in bundle files", artifact.BOMFileName)
 		}
-		if string(info.Content) != "{}" {
-			t.Errorf("BOM content: got %q", info.Content)
+		if bom != "{}" {
+			t.Errorf("BOM content: got %q", bom)
 		}
 
 		// And the writer received both tags
@@ -1228,1488 +1255,294 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 		}
 
 		// Then the bundle holds no BOM
-		if _, ok := builder.files[BOMFileName]; ok {
-			t.Errorf("expected no %q in bundle files", BOMFileName)
+		if _, ok := writtenFiles(t, builder, "test:v1.0.0")[artifact.BOMFileName]; ok {
+			t.Errorf("expected no %q in bundle files", artifact.BOMFileName)
 		}
 	})
 }
 
-// =============================================================================
-// Test Private Methods
-// =============================================================================
-
-func TestArtifactBuilder_AddFile(t *testing.T) {
-	setup := func(t *testing.T) *ArtifactBuilder {
+func TestArtifactBuilder_Bundle_Files(t *testing.T) {
+	setup := func(t *testing.T, files map[string]string) (*artifact.ArtifactBuilder, *ArtifactMocks) {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder
-	}
-
-	t.Run("AddsFileSuccessfully", func(t *testing.T) {
-		// Given a builder
-		builder := setup(t)
-
-		// When adding a file
-		testPath := "test/file.txt"
-		testContent := []byte("test content")
-		err := builder.addFile(testPath, testContent, 0644)
-
-		// Then no error should be returned
-		if err != nil {
-			t.Errorf("Expected nil error, got %v", err)
-		}
-
-		// And file should be stored in builder
-		if len(builder.files) != 1 {
-			t.Errorf("Expected 1 file, got %d", len(builder.files))
-		}
-		if fileInfo, exists := builder.files[testPath]; !exists {
-			t.Error("Expected file to be stored")
-		} else if string(fileInfo.Content) != string(testContent) {
-			t.Errorf("Expected content %s, got %s", testContent, fileInfo.Content)
-		}
-	})
-
-	t.Run("AddsMultipleFiles", func(t *testing.T) {
-		// Given a builder
-		builder := setup(t)
-
-		// When adding multiple files
-		files := map[string][]byte{
-			"file1.txt":     []byte("content 1"),
-			"file2.txt":     []byte("content 2"),
-			"dir/file3.txt": []byte("content 3"),
-		}
-
+		mocks.Shims.Stat = os.Stat
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
 		for path, content := range files {
-			err := builder.addFile(path, content, 0644)
-			if err != nil {
-				t.Errorf("Unexpected error adding file %s: %v", path, err)
+			writeTestFile(t, filepath.Join(mocks.Runtime.ProjectRoot, filepath.FromSlash(path)), content)
+		}
+		return builder, mocks
+	}
+
+	t.Run("LeavesOutLocalTerraformFiles", func(t *testing.T) {
+		// Given a module with source files and files that belong to one computer
+		kept := []string{"main.tf", "variables.tf", "templates/user.tpl", "overrides.tf", "crash.txt"}
+		skipped := []string{
+			"override.tf", "override.tf.json", "dev_override.tf", "dev_override.tf.json",
+			"terraform.tfstate", "terraform.tfstate.backup", "dev.tfvars", "dev.tfvars.json",
+			"plan.tfplan", ".terraformrc", "terraform.rc", "crash.log", "crash.123.log",
+			".terraform/providers/lock.json",
+		}
+		files := map[string]string{}
+		for _, path := range append(append([]string{}, kept...), skipped...) {
+			files["terraform/module/"+path] = "content"
+		}
+		builder, _ := setup(t, files)
+
+		// When the artifact is written
+		written := writtenFiles(t, builder, "test:v1.0.0")
+
+		// Then it has only the source files
+		for _, path := range kept {
+			if _, ok := written["terraform/module/"+path]; !ok {
+				t.Errorf("expected %s in the artifact", path)
 			}
 		}
-
-		// Then all files should be stored
-		if len(builder.files) != len(files) {
-			t.Errorf("Expected %d files, got %d", len(files), len(builder.files))
-		}
-
-		for path, expectedContent := range files {
-			if actualFileInfo, exists := builder.files[path]; !exists {
-				t.Errorf("Expected file %s to be stored", path)
-			} else if string(actualFileInfo.Content) != string(expectedContent) {
-				t.Errorf("Expected content %s for file %s, got %s", expectedContent, path, actualFileInfo.Content)
+		for _, path := range skipped {
+			if _, ok := written["terraform/module/"+path]; ok {
+				t.Errorf("expected no %s in the artifact", path)
 			}
 		}
 	})
-}
 
-func TestArtifactBuilder_refreshArtifactManifest(t *testing.T) {
-	setup := func(t *testing.T) *ArtifactBuilder {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder
+	for name, tc := range map[string]struct {
+		fault func(*artifact.Shims)
+		want  string
+	}{
+		"ErrorWhenAFileCannotBeRead": {
+			fault: func(s *artifact.Shims) {
+				s.ReadFile = func(string) ([]byte, error) { return nil, errors.New("disk error") }
+			},
+			want: "failed to read file",
+		},
+		"ErrorWhenARelativePathCannotBeFound": {
+			fault: func(s *artifact.Shims) {
+				s.FilepathRel = func(string, string) (string, error) { return "", errors.New("path error") }
+			},
+			want: "failed to get relative path",
+		},
+		"ErrorWhenTheWalkCannotOpenAPath": {
+			fault: func(s *artifact.Shims) {
+				s.Walk = func(root string, fn filepath.WalkFunc) error { return fn(root, nil, errors.New("walk error")) }
+			},
+			want: "walk error",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a project with one file operation that fails
+			builder, mocks := setup(t, map[string]string{"kustomize/app.yaml": "kind: List\n"})
+			tc.fault(mocks.Shims)
+
+			// When the project is bundled
+			err := builder.Bundle()
+
+			// Then it fails
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
 	}
 
-	t.Run("PassesTheTagsOfTagPathsAndTheMetadata", func(t *testing.T) {
-		// Given a builder with a name, a version, a bundled blueprint, a tagged kustomize file and a tagged file outside the tag roots
-		builder := setup(t)
-		builder.metadata.Name = "testbp"
-		builder.metadata.Version = "v1.2.3"
-		builder.files["kustomize/app.yaml"] = FileInfo{Content: []byte("image: ghcr.io/example/app:v1.0.0 # artifact: type=image\n")}
-		builder.files["_template/values.yaml"] = FileInfo{Content: []byte("image: ghcr.io/example/other:v2.0.0 # artifact: type=image\n")}
-		builder.files["metadata.yaml"] = FileInfo{Content: []byte("image: ghcr.io/example/skip:v1.0.0 # artifact: type=image\n")}
-		builder.files["_template/blueprint.yaml"] = FileInfo{Content: []byte("sources: []\n")}
-		var gotName, gotVersion string
-		var gotTags []ArtifactTag
-		var gotBlueprint []byte
-		builder.SetBOMWriter(func(name, version string, tags []ArtifactTag, blueprint []byte) ([]byte, error) {
-			gotName, gotVersion, gotTags, gotBlueprint = name, version, tags, blueprint
-			return []byte("bom"), nil
+	t.Run("GivesTheTagsAndTheMetadataToTheBOMWriter", func(t *testing.T) {
+		// Given tags in the bundled directories and a tag in a file of another type
+		builder, _ := setup(t, map[string]string{
+			"kustomize/app.yaml":                "image: ghcr.io/example/app:v1.0.0 # artifact: type=image\n",
+			"contexts/_template/values.yaml":    "image: ghcr.io/example/other:v2.0.0 # artifact: type=image\n",
+			"contexts/_template/blueprint.yaml": "sources: []\n",
+			"kustomize/notes.txt":               "image: ghcr.io/example/skip:v1.0.0 # artifact: type=image\n",
 		})
-
-		// When the manifest is refreshed
-		if err := builder.refreshArtifactManifest(); err != nil {
-			t.Fatalf("expected no error, got %v", err)
+		var gotName, gotVersion, gotBlueprint string
+		var gotTags []artifact.ArtifactTag
+		writer := func(name, version string, tags []artifact.ArtifactTag, blueprint []byte) ([]byte, error) {
+			gotName, gotVersion, gotTags, gotBlueprint = name, version, tags, string(blueprint)
+			return []byte("bom"), nil
 		}
+		builder.SetBOMWriter(writer)
 
-		// Then the writer gets the name, the version, the blueprint and the tags of the tag roots only
+		// When the artifact is written
+		written := writtenFiles(t, builder, "testbp:v1.2.3")
+
+		// Then the writer gets the metadata, the blueprint, and the two tags
 		if gotName != "testbp" || gotVersion != "v1.2.3" {
-			t.Errorf("metadata: got %q %q", gotName, gotVersion)
+			t.Errorf("expected testbp v1.2.3, got %q %q", gotName, gotVersion)
 		}
 		if len(gotTags) != 2 {
-			t.Errorf("tags: got %d, want 2", len(gotTags))
+			t.Errorf("expected 2 tags, got %v", gotTags)
 		}
-		if string(gotBlueprint) != "sources: []\n" {
-			t.Errorf("blueprint: got %q", gotBlueprint)
+		if gotBlueprint != "sources: []\n" {
+			t.Errorf("expected the bundled blueprint, got %q", gotBlueprint)
 		}
-		if string(builder.files[BOMFileName].Content) != "bom" {
-			t.Errorf("BOM content: got %q", builder.files[BOMFileName].Content)
+		if written[artifact.BOMFileName] != "bom" {
+			t.Errorf("expected the manifest in the artifact, got %q", written[artifact.BOMFileName])
 		}
 	})
 
-	t.Run("MalformedArtifactTag_ReturnsError", func(t *testing.T) {
-		// Given a builder with no BOM writer and a bundled file whose artifact tag has no value to bind to
-		builder := setup(t)
-		builder.files["kustomize/app/values.yaml"] = FileInfo{Content: []byte("# artifact: type=image name=ghcr.io/example/app\n")}
+	t.Run("NamesTheFileOfAMalformedTag", func(t *testing.T) {
+		// Given a tag with no value to bind to
+		builder, _ := setup(t, map[string]string{
+			"kustomize/app/values.yaml": "# artifact: type=image name=ghcr.io/example/app\n",
+		})
 
-		// When the manifest is refreshed
-		err := builder.refreshArtifactManifest()
+		// When the project is bundled
+		err := builder.Bundle()
 
-		// Then the error names the file and line
+		// Then the error names the file and the line
 		if err == nil || !strings.Contains(err.Error(), "kustomize/app/values.yaml:1") {
 			t.Errorf("expected an error that names the file, got %v", err)
 		}
 	})
 
-	t.Run("WriterFailure_ReturnsError", func(t *testing.T) {
-		// Given a builder whose BOM writer fails
-		builder := setup(t)
-		builder.SetBOMWriter(func(string, string, []ArtifactTag, []byte) ([]byte, error) {
+	t.Run("ErrorWhenTheBOMWriterFails", func(t *testing.T) {
+		// Given a BOM writer that fails
+		builder, _ := setup(t, nil)
+		builder.SetBOMWriter(func(string, string, []artifact.ArtifactTag, []byte) ([]byte, error) {
 			return nil, errors.New("boom")
 		})
 
-		// When the manifest is refreshed
-		err := builder.refreshArtifactManifest()
+		// When the project is bundled
+		err := builder.Bundle()
 
-		// Then the writer error is propagated
+		// Then it returns the writer error
 		if err == nil || !strings.Contains(err.Error(), "boom") {
-			t.Errorf("expected writer error, got %v", err)
+			t.Errorf("expected the writer error, got %v", err)
+		}
+	})
+
+	t.Run("ErrorWhenTheBOMWriterFailsAfterTheMetadataIsKnown", func(t *testing.T) {
+		// Given a BOM writer that fails only when the artifact has a name
+		builder, _ := setup(t, nil)
+		builder.SetBOMWriter(func(name, _ string, _ []artifact.ArtifactTag, _ []byte) ([]byte, error) {
+			if name != "" {
+				return nil, errors.New("boom")
+			}
+			return []byte("bom"), nil
+		})
+
+		// When the artifact is written
+		_, err := builder.Write(t.TempDir(), "testbp:v1.2.3")
+
+		// Then it returns the writer error
+		if err == nil || !strings.Contains(err.Error(), "boom") {
+			t.Errorf("expected the writer error, got %v", err)
 		}
 	})
 }
 
-// TestArtifactBuilder_walkAndProcessFiles tests the walkAndProcessFiles method of ArtifactBuilder
-func TestArtifactBuilder_walkAndProcessFiles(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
+func TestArtifactBuilder_Write_Metadata(t *testing.T) {
+	setup := func(t *testing.T, git map[string]string, env map[string]string) *artifact.ArtifactBuilder {
 		t.Helper()
 		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
+		useRealYAMLShims(mocks.Shims)
+		mocks.Shims.Stat = os.Stat
+		mocks.Shims.Getenv = func(key string) string { return env[key] }
+		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+			out, ok := git[strings.Join(args, " ")]
+			if command != "git" || !ok {
+				return "", errors.New("git error")
+			}
+			return out + "\n", nil
+		}
+		builder := artifact.NewArtifactBuilder(mocks.Runtime)
+		builder.SetShims(mocks.Shims)
+		return builder
 	}
 
-	t.Run("SuccessWithMatchingFiles", func(t *testing.T) {
-		// Given a builder with processors
-		builder, mocks := setup(t)
+	const (
+		commitArgs = "rev-parse HEAD"
+		tagArgs    = "describe --tags --exact-match HEAD"
+		remoteArgs = "config --get remote.origin.url"
+		userArgs   = "config --get user.name"
+		emailArgs  = "config --get user.email"
+	)
 
-		processors := []PathProcessor{
-			{
-				Pattern: "test",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("test/"+relPath, data, mode)
-				},
+	for name, tc := range map[string]struct {
+		git         map[string]string
+		env         map[string]string
+		wantGit     artifact.GitProvenance
+		wantBuilder artifact.BuilderInfo
+	}{
+		"RecordsTheCommitAndTheBuilder": {
+			git: map[string]string{
+				commitArgs: "abc123", tagArgs: "v1.0.0", remoteArgs: "https://git.example.com/repo",
+				userArgs: "Test User", emailArgs: "test@example.com",
 			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			if root == "test" {
-				fn("test", &mockFileInfo{name: "test", isDir: true}, nil)
-				fn("test/file.txt", &mockFileInfo{name: "file.txt", isDir: false}, nil)
-			}
-			return nil
-		}
-
-		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
-			return []byte("test content"), nil
-		}
-
-		mocks.Shims.FilepathRel = func(basepath, targpath string) (string, error) {
-			return "file.txt", nil
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should succeed
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-
-		// And should have added files
-		if len(builder.files) == 0 {
-			t.Error("Expected files to be added")
-		}
-	})
-
-	t.Run("SuccessWithNoMatchingFiles", func(t *testing.T) {
-		// Given a builder with processors that don't match
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "other",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("other/"+relPath, data, mode)
-				},
+			wantGit: artifact.GitProvenance{
+				CommitSHA: "abc123", Tag: "v1.0.0", RemoteURL: "https://git.example.com/repo",
 			},
-		}
+			wantBuilder: artifact.BuilderInfo{User: "Test User", Email: "test@example.com"},
+		},
+		"RecordsACommitWithNoTagAndNoRemote": {
+			git:     map[string]string{commitArgs: "abc123"},
+			wantGit: artifact.GitProvenance{CommitSHA: "abc123"},
+		},
+		"RecordsNoProvenanceWithoutACommit": {
+			git: map[string]string{tagArgs: "v1.0.0", remoteArgs: "https://git.example.com/repo"},
+		},
+		"UsesTheEnvironmentWhenGitHasNoUser": {
+			env:         map[string]string{"USER": "env-user", "EMAIL": "env@example.com"},
+			wantBuilder: artifact.BuilderInfo{User: "env-user", Email: "env@example.com"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a repository and an environment
+			builder := setup(t, tc.git, tc.env)
 
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
+			// When the artifact is written
+			content := writtenFiles(t, builder, "testbp:v1.2.3")["metadata.yaml"]
+
+			// Then the metadata has the provenance and the builder
+			var metadata artifact.BlueprintMetadata
+			if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
+				t.Fatalf("failed to parse the metadata: %v", err)
 			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			if root == "test" {
-				fn("test", &mockFileInfo{name: "test", isDir: true}, nil)
-				fn("test/file.txt", &mockFileInfo{name: "file.txt", isDir: false}, nil)
+			if metadata.Name != "testbp" || metadata.Version != "v1.2.3" {
+				t.Errorf("expected testbp v1.2.3, got %q %q", metadata.Name, metadata.Version)
 			}
-			return nil
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should succeed
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-
-		// And should not have added files
-		if len(builder.files) != 0 {
-			t.Error("Expected no files to be added")
-		}
-	})
-
-	t.Run("SuccessWithSkipTerraformDirectory", func(t *testing.T) {
-		// Given a builder with terraform directory
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "terraform",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("terraform/"+relPath, data, mode)
-				},
-			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "terraform" {
-				return &mockFileInfo{name: "terraform", isDir: true}, nil
+			if metadata.Git != tc.wantGit {
+				t.Errorf("expected provenance %+v, got %+v", tc.wantGit, metadata.Git)
 			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function with .terraform directory
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			if root == "terraform" {
-				fn("terraform", &mockFileInfo{name: "terraform", isDir: true}, nil)
-				fn("terraform/.terraform", &mockFileInfo{name: ".terraform", isDir: true}, nil)
-				fn("terraform/main.tf", &mockFileInfo{name: "main.tf", isDir: false}, nil)
+			if metadata.Builder != tc.wantBuilder {
+				t.Errorf("expected builder %+v, got %+v", tc.wantBuilder, metadata.Builder)
 			}
-			return nil
-		}
-
-		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
-			return []byte("test content"), nil
-		}
-
-		mocks.Shims.FilepathRel = func(basepath, targpath string) (string, error) {
-			return "main.tf", nil
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should succeed
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-
-		// And should have added files (but not .terraform contents)
-		if len(builder.files) == 0 {
-			t.Error("Expected files to be added")
-		}
-	})
-
-	t.Run("SuccessWithMissingDirectories", func(t *testing.T) {
-		// Given a builder with missing directories
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "missing",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("missing/"+relPath, data, mode)
-				},
-			},
-		}
-
-		// Mock directory doesn't exist
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			return nil, os.ErrNotExist
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should succeed
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorOnWalkFailure", func(t *testing.T) {
-		// Given a builder with walk error
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "test",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("test/"+relPath, data, mode)
-				},
-			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
+			if strings.Contains(content, "changelogUrl") {
+				t.Errorf("expected no changelogUrl, got %s", content)
 			}
-			return nil, os.ErrNotExist
-		}
-
-		expectedError := fmt.Errorf("walk error")
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			return expectedError
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should return error
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to walk directory") {
-			t.Errorf("Expected walk error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenWalkCallbackFails", func(t *testing.T) {
-		// Given a builder where walk callback returns error
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "test",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("test/"+relPath, data, mode)
-				},
-			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function to call callback with error
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			return fn("test/file.txt", &mockFileInfo{name: "file.txt", isDir: false}, fmt.Errorf("callback error"))
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should return error
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to walk directory") {
-			t.Errorf("Expected walk error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenReadFileFails", func(t *testing.T) {
-		// Given a builder where ReadFile fails
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "test",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("test/"+relPath, data, mode)
-				},
-			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function - should return error from callback
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			if root == "test" {
-				if err := fn("test", &mockFileInfo{name: "test", isDir: true}, nil); err != nil {
-					return err
-				}
-				if err := fn("test/file.txt", &mockFileInfo{name: "file.txt", isDir: false}, nil); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
-			return nil, fmt.Errorf("read file error")
-		}
-
-		mocks.Shims.FilepathRel = func(basepath, targpath string) (string, error) {
-			return "file.txt", nil
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should return error
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to read file") {
-			t.Errorf("Expected read file error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenFilepathRelFails", func(t *testing.T) {
-		// Given a builder where FilepathRel fails
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "test",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return builder.addFile("test/"+relPath, data, mode)
-				},
-			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function - should return error from callback
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			if root == "test" {
-				if err := fn("test", &mockFileInfo{name: "test", isDir: true}, nil); err != nil {
-					return err
-				}
-				if err := fn("test/file.txt", &mockFileInfo{name: "file.txt", isDir: false}, nil); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
-			return []byte("test content"), nil
-		}
-
-		mocks.Shims.FilepathRel = func(basepath, targpath string) (string, error) {
-			return "", fmt.Errorf("filepath rel error")
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should return error
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to get relative path") {
-			t.Errorf("Expected filepath rel error, got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenHandlerFails", func(t *testing.T) {
-		// Given a builder where handler fails
-		builder, mocks := setup(t)
-
-		processors := []PathProcessor{
-			{
-				Pattern: "test",
-				Handler: func(relPath string, data []byte, mode os.FileMode) error {
-					return fmt.Errorf("handler error")
-				},
-			},
-		}
-
-		// Mock directory exists
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == "test" {
-				return &mockFileInfo{name: "test", isDir: true}, nil
-			}
-			return nil, os.ErrNotExist
-		}
-
-		// Mock walk function - should return error from callback
-		mocks.Shims.Walk = func(root string, fn filepath.WalkFunc) error {
-			if root == "test" {
-				if err := fn("test", &mockFileInfo{name: "test", isDir: true}, nil); err != nil {
-					return err
-				}
-				if err := fn("test/file.txt", &mockFileInfo{name: "file.txt", isDir: false}, nil); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
-			return []byte("test content"), nil
-		}
-
-		mocks.Shims.FilepathRel = func(basepath, targpath string) (string, error) {
-			return "file.txt", nil
-		}
-
-		// When walking and processing files
-		err := builder.walkAndProcessFiles(processors)
-
-		// Then should return error
-		if err == nil {
-			t.Error("Expected error, got nil")
-		}
-		if !strings.Contains(err.Error(), "failed to walk directory") {
-			t.Errorf("Expected walk error, got %v", err)
-		}
-	})
-}
-
-func TestArtifactBuilder_findMatchingProcessor(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
+		})
 	}
 
-	t.Run("FindsMatchingProcessor", func(t *testing.T) {
-		// Given a builder with processors
-		builder, _ := setup(t)
-
-		processors := []PathProcessor{
-			{Pattern: "contexts/_template"},
-			{Pattern: "kustomize"},
-			{Pattern: "terraform"},
+	t.Run("WritesIntoADirectoryThatExists", func(t *testing.T) {
+		// Given an output directory whose name has an extension
+		builder := setup(t, nil, nil)
+		dir := filepath.Join(t.TempDir(), "out.d")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatalf("failed to create the directory: %v", err)
 		}
 
-		// When finding matching processor
-		processor := builder.findMatchingProcessor("kustomize/file.yaml", processors)
+		// When the artifact is written
+		path, err := builder.Write(dir, "testbp:v1.2.3")
 
-		// Then should find the kustomize processor
-		if processor == nil {
-			t.Error("Expected to find matching processor")
-		}
-		if processor.Pattern != "kustomize" {
-			t.Errorf("Expected kustomize pattern, got %s", processor.Pattern)
-		}
-	})
-
-	t.Run("ReturnsNilForNoMatch", func(t *testing.T) {
-		// Given a builder with processors
-		builder, _ := setup(t)
-
-		processors := []PathProcessor{
-			{Pattern: "contexts/_template"},
-			{Pattern: "kustomize"},
-			{Pattern: "terraform"},
-		}
-
-		// When finding matching processor for non-matching path
-		processor := builder.findMatchingProcessor("other/file.txt", processors)
-
-		// Then should return nil
-		if processor != nil {
-			t.Error("Expected no matching processor")
-		}
-	})
-
-	t.Run("MatchesFirstProcessor", func(t *testing.T) {
-		// Given a builder with overlapping processors
-		builder, _ := setup(t)
-
-		processors := []PathProcessor{
-			{Pattern: "test"},
-			{Pattern: "test/sub"},
-		}
-
-		// When finding matching processor
-		processor := builder.findMatchingProcessor("test/file.txt", processors)
-
-		// Then should find the first matching processor
-		if processor == nil {
-			t.Error("Expected to find matching processor")
-		}
-		if processor.Pattern != "test" {
-			t.Errorf("Expected test pattern, got %s", processor.Pattern)
-		}
-	})
-}
-
-// TestArtifactBuilder_shouldSkipTerraformFile tests the shouldSkipTerraformFile method of ArtifactBuilder
-func TestArtifactBuilder_shouldSkipTerraformFile(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SkipsTerraformStateFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking terraform state files
-		shouldSkip := builder.shouldSkipTerraformFile("terraform.tfstate")
-		shouldSkipBackup := builder.shouldSkipTerraformFile("terraform.tfstate.backup")
-
-		// Then should skip both
-		if !shouldSkip {
-			t.Error("Expected to skip terraform.tfstate")
-		}
-		if !shouldSkipBackup {
-			t.Error("Expected to skip terraform.tfstate.backup")
-		}
-	})
-
-	t.Run("SkipsTerraformOverrideFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking terraform override files
-		shouldSkip := builder.shouldSkipTerraformFile("override.tf")
-		shouldSkipJson := builder.shouldSkipTerraformFile("override.tf.json")
-		shouldSkipUnderscore := builder.shouldSkipTerraformFile("test_override.tf")
-
-		// Then should skip all
-		if !shouldSkip {
-			t.Error("Expected to skip override.tf")
-		}
-		if !shouldSkipJson {
-			t.Error("Expected to skip override.tf.json")
-		}
-		if !shouldSkipUnderscore {
-			t.Error("Expected to skip test_override.tf")
-		}
-	})
-
-	t.Run("SkipsTerraformVarsFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking terraform vars files
-		shouldSkip := builder.shouldSkipTerraformFile("terraform.tfvars")
-		shouldSkipJson := builder.shouldSkipTerraformFile("terraform.tfvars.json")
-
-		// Then should skip both
-		if !shouldSkip {
-			t.Error("Expected to skip terraform.tfvars")
-		}
-		if !shouldSkipJson {
-			t.Error("Expected to skip terraform.tfvars.json")
-		}
-	})
-
-	t.Run("SkipsTerraformPlanFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking terraform plan files
-		shouldSkip := builder.shouldSkipTerraformFile("terraform.tfplan")
-
-		// Then should skip
-		if !shouldSkip {
-			t.Error("Expected to skip terraform.tfplan")
-		}
-	})
-
-	t.Run("SkipsTerraformConfigFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking terraform config files
-		shouldSkipRc := builder.shouldSkipTerraformFile(".terraformrc")
-		shouldSkipTerraformRc := builder.shouldSkipTerraformFile("terraform.rc")
-
-		// Then should skip both
-		if !shouldSkipRc {
-			t.Error("Expected to skip .terraformrc")
-		}
-		if !shouldSkipTerraformRc {
-			t.Error("Expected to skip terraform.rc")
-		}
-	})
-
-	t.Run("SkipsCrashLogFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking crash log files
-		shouldSkip := builder.shouldSkipTerraformFile("crash.log")
-		shouldSkipPrefixed := builder.shouldSkipTerraformFile("crash.123.log")
-
-		// Then should skip both
-		if !shouldSkip {
-			t.Error("Expected to skip crash.log")
-		}
-		if !shouldSkipPrefixed {
-			t.Error("Expected to skip crash.123.log")
-		}
-	})
-
-	t.Run("DoesNotSkipRegularFiles", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When checking regular terraform files
-		shouldSkip := builder.shouldSkipTerraformFile("main.tf")
-		shouldSkipVar := builder.shouldSkipTerraformFile("variables.tf")
-		shouldSkipOutput := builder.shouldSkipTerraformFile("outputs.tf")
-
-		// Then should not skip any
-		if shouldSkip {
-			t.Error("Expected not to skip main.tf")
-		}
-		if shouldSkipVar {
-			t.Error("Expected not to skip variables.tf")
-		}
-		if shouldSkipOutput {
-			t.Error("Expected not to skip outputs.tf")
-		}
-	})
-}
-
-func TestArtifactBuilder_generateMetadata(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SuccessWithGitProvenanceAndBuilderInfo", func(t *testing.T) {
-		// Given a builder with shell configured
-		builder, mocks := setup(t)
-
-		// Mock successful git operations
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git rev-parse HEAD"):
-				return "abc123def456", nil
-			case strings.Contains(cmd, "git describe --tags --exact-match HEAD"):
-				return "v1.0.0", nil
-			case strings.Contains(cmd, "git config --get remote.origin.url"):
-				return "https://github.com/example/repo.git", nil
-			case strings.Contains(cmd, "git config --get user.name"):
-				return "Test User", nil
-			case strings.Contains(cmd, "git config --get user.email"):
-				return "test@example.com", nil
-			default:
-				return "", nil
-			}
-		}
-
-		// Override YamlMarshal to actually marshal the data
-		mocks.Shims.YamlMarshal = func(data any) ([]byte, error) {
-			return yaml.Marshal(data)
-		}
-
-		input := BlueprintMetadataInput{
-			Description:  "Test description",
-			Author:       "Test Author",
-			Tags:         []string{"test", "example"},
-			Homepage:     "https://example.com",
-			ChangelogUrl: "https://example.com/releases",
-			License:      "MIT",
-			CliVersion:   ">=1.0.0",
-		}
-
-		// When generating metadata
-		metadata, err := builder.generateMetadata(input, "testapp", "1.0.0")
-
-		// Then should succeed
+		// Then the path has the default file name
 		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
+			t.Fatalf("expected no error, got %v", err)
 		}
-		if metadata == nil {
-			t.Error("Expected metadata to be generated")
-		}
-
-		// And cliVersion should be preserved in generated metadata
-		var generatedMetadata BlueprintMetadata
-		if err := yaml.Unmarshal(metadata, &generatedMetadata); err != nil {
-			t.Fatalf("Failed to unmarshal generated metadata: %v", err)
-		}
-		if generatedMetadata.CliVersion != ">=1.0.0" {
-			t.Errorf("Expected cliVersion to be '>=1.0.0', got '%s'", generatedMetadata.CliVersion)
-		}
-		if generatedMetadata.ChangelogUrl != "https://example.com/releases" {
-			t.Errorf("Expected changelogUrl to be 'https://example.com/releases', got '%s'", generatedMetadata.ChangelogUrl)
+		if want := filepath.Join(dir, "testbp-v1.2.3.tar.gz"); path != want {
+			t.Errorf("expected %s, got %s", want, path)
 		}
 	})
 
-	t.Run("OmitsChangelogUrlWhenInputSetsNone", func(t *testing.T) {
-		// Given a builder that marshals real YAML and input metadata with no changelogUrl
-		builder, mocks := setup(t)
-		mocks.Shims.YamlMarshal = func(data any) ([]byte, error) {
-			return yaml.Marshal(data)
+	t.Run("ErrorWhenTheTarWriterCannotBeClosed", func(t *testing.T) {
+		// Given a tar writer that fails when it closes
+		builder := setup(t, nil, nil)
+		builder.Shims().NewTarWriter = func(io.Writer) artifact.TarWriter {
+			return &mockTarWriter{closeFunc: func() error { return errors.New("close error") }}
 		}
 
-		// When generating metadata
-		metadata, err := builder.generateMetadata(BlueprintMetadataInput{Description: "Test description"}, "testapp", "1.0.0")
+		// When the artifact is written
+		_, err := builder.Write(t.TempDir(), "testbp:v1.2.3")
 
-		// Then the generated metadata has no changelogUrl key
-		if err != nil {
-			t.Fatalf("Expected success, got error: %v", err)
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "failed to close tar writer") {
+			t.Errorf("expected a close error, got %v", err)
 		}
-		if strings.Contains(string(metadata), "changelogUrl") {
-			t.Errorf("Expected no changelogUrl key, got:\n%s", metadata)
-		}
-	})
-
-	t.Run("SuccessWithGitProvenanceFailure", func(t *testing.T) {
-		// Given a builder with shell configured to fail git operations
-		builder, mocks := setup(t)
-
-		// Mock git operations to fail
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			return "", fmt.Errorf("git command failed")
-		}
-
-		input := BlueprintMetadataInput{
-			Description: "Test description",
-		}
-
-		// When generating metadata
-		metadata, err := builder.generateMetadata(input, "testapp", "1.0.0")
-
-		// Then should succeed with empty git provenance
-		if err != nil {
-			t.Errorf("Expected success despite git failures, got error: %v", err)
-		}
-		if metadata == nil {
-			t.Error("Expected metadata to be generated")
-		}
-	})
-
-	t.Run("ErrorWhenYamlMarshalFails", func(t *testing.T) {
-		// Given a builder with failing YAML marshal
-		builder, mocks := setup(t)
-		mocks.Shims.YamlMarshal = func(data any) ([]byte, error) {
-			return nil, fmt.Errorf("yaml marshal failed")
-		}
-
-		input := BlueprintMetadataInput{}
-
-		// When generating metadata
-		_, err := builder.generateMetadata(input, "testapp", "1.0.0")
-
-		// Then should get marshal error
-		if err == nil || !strings.Contains(err.Error(), "yaml marshal failed") {
-			t.Errorf("Expected yaml marshal error, got: %v", err)
-		}
-	})
-}
-
-func TestArtifactBuilder_createTarballInMemory(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SuccessWithFiles", func(t *testing.T) {
-		// Given a builder with files and metadata
-		builder, _ := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		builder.addFile("other.txt", []byte("other content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		// When creating tarball in memory
-		result, err := builder.createTarballInMemory(metadata)
-
-		// Then should succeed
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if len(result) == 0 {
-			t.Error("Expected non-empty tarball")
-		}
-	})
-
-	t.Run("SuccessSkipsMetadataFile", func(t *testing.T) {
-		// Given a builder with _template/metadata.yaml file
-		builder, _ := setup(t)
-		builder.addFile("_template/metadata.yaml", []byte("original metadata"), 0644)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		// When creating tarball in memory
-		result, err := builder.createTarballInMemory(metadata)
-
-		// Then should succeed
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if len(result) == 0 {
-			t.Error("Expected non-empty tarball")
-		}
-	})
-
-	t.Run("ErrorWhenTarWriterWriteHeaderFails", func(t *testing.T) {
-		// Given a builder with files
-		builder, mocks := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		// Mock tar writer to fail on WriteHeader for metadata
-		mocks.Shims.NewTarWriter = func(w io.Writer) TarWriter {
-			return &mockTarWriter{
-				writeHeaderFunc: func(*tar.Header) error {
-					return fmt.Errorf("write header failed")
-				},
-			}
-		}
-
-		// When creating tarball in memory
-		_, err := builder.createTarballInMemory(metadata)
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when tar writer header fails")
-		}
-		if !strings.Contains(err.Error(), "failed to write metadata header") {
-			t.Errorf("Expected error to contain 'failed to write metadata header', got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenTarWriterWriteFails", func(t *testing.T) {
-		// Given a builder with files
-		builder, mocks := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		// Mock tar writer to fail on Write for metadata
-		mocks.Shims.NewTarWriter = func(w io.Writer) TarWriter {
-			return &mockTarWriter{
-				writeHeaderFunc: func(*tar.Header) error {
-					return nil
-				},
-				writeFunc: func([]byte) (int, error) {
-					return 0, fmt.Errorf("write failed")
-				},
-			}
-		}
-
-		// When creating tarball in memory
-		_, err := builder.createTarballInMemory(metadata)
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when tar writer write fails")
-		}
-		if !strings.Contains(err.Error(), "failed to write metadata") {
-			t.Errorf("Expected error to contain 'failed to write metadata', got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenFileHeaderWriteFails", func(t *testing.T) {
-		// Given a builder with files
-		builder, mocks := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		headerCount := 0
-		// Mock tar writer to fail on second WriteHeader (for file)
-		mocks.Shims.NewTarWriter = func(w io.Writer) TarWriter {
-			return &mockTarWriter{
-				writeHeaderFunc: func(hdr *tar.Header) error {
-					headerCount++
-					if headerCount > 1 {
-						return fmt.Errorf("file header write failed")
-					}
-					return nil
-				},
-				writeFunc: func([]byte) (int, error) {
-					return 100, nil
-				},
-			}
-		}
-
-		// When creating tarball in memory
-		_, err := builder.createTarballInMemory(metadata)
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when file header write fails")
-		}
-		if !strings.Contains(err.Error(), "failed to write header for test.txt") {
-			t.Errorf("Expected error to contain 'failed to write header for test.txt', got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenFileContentWriteFails", func(t *testing.T) {
-		// Given a builder with files
-		builder, mocks := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		writeCount := 0
-		// Mock tar writer to fail on second Write (for file content)
-		mocks.Shims.NewTarWriter = func(w io.Writer) TarWriter {
-			return &mockTarWriter{
-				writeHeaderFunc: func(*tar.Header) error {
-					return nil
-				},
-				writeFunc: func([]byte) (int, error) {
-					writeCount++
-					if writeCount > 1 {
-						return 0, fmt.Errorf("file content write failed")
-					}
-					return 100, nil
-				},
-			}
-		}
-
-		// When creating tarball in memory
-		_, err := builder.createTarballInMemory(metadata)
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when file content write fails")
-		}
-		if !strings.Contains(err.Error(), "failed to write content for test.txt") {
-			t.Errorf("Expected error to contain 'failed to write content for test.txt', got %v", err)
-		}
-	})
-
-	t.Run("ErrorWhenTarWriterCloseFails", func(t *testing.T) {
-		// Given a builder with files
-		builder, mocks := setup(t)
-		builder.addFile("test.txt", []byte("content"), 0644)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		// Mock tar writer to fail on Close
-		mocks.Shims.NewTarWriter = func(w io.Writer) TarWriter {
-			return &mockTarWriter{
-				writeHeaderFunc: func(*tar.Header) error {
-					return nil
-				},
-				writeFunc: func([]byte) (int, error) {
-					return 100, nil
-				},
-				closeFunc: func() error {
-					return fmt.Errorf("tar writer close failed")
-				},
-			}
-		}
-
-		// When creating tarball in memory
-		_, err := builder.createTarballInMemory(metadata)
-
-		// Then should return error
-		if err == nil {
-			t.Fatal("Expected error when tar writer close fails")
-		}
-		if !strings.Contains(err.Error(), "failed to close tar writer") {
-			t.Errorf("Expected error to contain 'failed to close tar writer', got %v", err)
-		}
-	})
-
-	t.Run("SuccessWithEmptyFiles", func(t *testing.T) {
-		// Given a builder with no files, only metadata
-		builder, _ := setup(t)
-		metadata := []byte("name: test\nversion: v1.0.0\n")
-
-		// When creating tarball in memory
-		result, err := builder.createTarballInMemory(metadata)
-
-		// Then should succeed
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if len(result) == 0 {
-			t.Error("Expected non-empty tarball")
-		}
-	})
-
-}
-
-func TestArtifactBuilder_resolveOutputPath(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("GeneratesFilenameInCurrentDirectory", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When resolving path for current directory
-		actualPath := builder.resolveOutputPath(".", "testproject", "v1.0.0")
-
-		// Then filename should be generated in current directory
-		expectedPath := "testproject-v1.0.0.tar.gz"
-		if actualPath != expectedPath {
-			t.Errorf("Expected path %s, got %s", expectedPath, actualPath)
-		}
-	})
-
-	t.Run("GeneratesFilenameInSpecifiedDirectory", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When resolving path for directory without extension
-		actualPath := builder.resolveOutputPath("output", "testproject", "v1.0.0")
-
-		// Then filename should be generated in that directory
-		expectedPath := filepath.Join("output", "testproject-v1.0.0.tar.gz")
-		if actualPath != expectedPath {
-			t.Errorf("Expected path %s, got %s", expectedPath, actualPath)
-		}
-	})
-
-	t.Run("GeneratesFilenameWithTrailingSlash", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When resolving path with trailing slash
-		actualPath := builder.resolveOutputPath("output/", "testproject", "v1.0.0")
-
-		// Then filename should be generated in that directory
-		expectedPath := filepath.Join("output", "testproject-v1.0.0.tar.gz")
-		if actualPath != expectedPath {
-			t.Errorf("Expected path %s, got %s", expectedPath, actualPath)
-		}
-	})
-
-	t.Run("UsesExplicitFilename", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When resolving path with explicit filename
-		explicitPath := "custom-name.tar.gz"
-		actualPath := builder.resolveOutputPath(explicitPath, "testproject", "v1.0.0")
-
-		// Then explicit filename should be used
-		if actualPath != explicitPath {
-			t.Errorf("Expected path %s, got %s", explicitPath, actualPath)
-		}
-	})
-
-	t.Run("UsesExplicitPathWithFilename", func(t *testing.T) {
-		// Given a builder
-		builder, _ := setup(t)
-
-		// When resolving path with directory and filename
-		explicitPath := filepath.Join("output", "custom-name.tar.gz")
-		actualPath := builder.resolveOutputPath(explicitPath, "testproject", "v1.0.0")
-
-		// Then explicit path should be used
-		if actualPath != explicitPath {
-			t.Errorf("Expected path %s, got %s", explicitPath, actualPath)
-		}
-	})
-}
-
-func TestArtifactBuilder_getGitProvenance(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SuccessWithAllGitInfo", func(t *testing.T) {
-		// Given a builder with successful git operations
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git rev-parse HEAD"):
-				return "  abc123def456  ", nil // With whitespace to test trimming
-			case strings.Contains(cmd, "git describe --tags --exact-match HEAD"):
-				return "  v1.0.0  ", nil // With whitespace to test trimming
-			case strings.Contains(cmd, "git config --get remote.origin.url"):
-				return "  https://github.com/example/repo.git  ", nil // With whitespace
-			default:
-				return "", fmt.Errorf("unexpected command: %s", cmd)
-			}
-		}
-
-		// When getting git provenance
-		provenance, err := builder.getGitProvenance()
-
-		// Then should succeed with trimmed values
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		if provenance.CommitSHA != "abc123def456" {
-			t.Errorf("Expected commit SHA 'abc123def456', got '%s'", provenance.CommitSHA)
-		}
-		if provenance.Tag != "v1.0.0" {
-			t.Errorf("Expected tag 'v1.0.0', got '%s'", provenance.Tag)
-		}
-		if provenance.RemoteURL != "https://github.com/example/repo.git" {
-			t.Errorf("Expected remote URL 'https://github.com/example/repo.git', got '%s'", provenance.RemoteURL)
-		}
-	})
-
-	t.Run("ErrorWhenCommitSHAFails", func(t *testing.T) {
-		// Given a builder with failing commit SHA command
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			if strings.Contains(cmd, "git rev-parse HEAD") {
-				return "", fmt.Errorf("not a git repository")
-			}
-			return "", nil
-		}
-
-		// When getting git provenance
-		_, err := builder.getGitProvenance()
-
-		// Then should get commit SHA error
-		if err == nil || !strings.Contains(err.Error(), "failed to get commit SHA") {
-			t.Errorf("Expected commit SHA error, got: %v", err)
-		}
-	})
-
-	t.Run("SuccessWithMissingTag", func(t *testing.T) {
-		// Given a builder where tag command fails but others succeed
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git rev-parse HEAD"):
-				return "abc123def456", nil
-			case strings.Contains(cmd, "git describe --tags --exact-match HEAD"):
-				return "", fmt.Errorf("no tag found") // Tag command fails
-			case strings.Contains(cmd, "git config --get remote.origin.url"):
-				return "https://github.com/example/repo.git", nil
-			default:
-				return "", fmt.Errorf("unexpected command: %s", cmd)
-			}
-		}
-
-		// When getting git provenance
-		provenance, err := builder.getGitProvenance()
-
-		// Then should succeed with empty tag
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		if provenance.CommitSHA != "abc123def456" {
-			t.Errorf("Expected commit SHA 'abc123def456', got '%s'", provenance.CommitSHA)
-		}
-		if provenance.Tag != "" {
-			t.Errorf("Expected empty tag, got '%s'", provenance.Tag)
-		}
-		if provenance.RemoteURL != "https://github.com/example/repo.git" {
-			t.Errorf("Expected remote URL, got '%s'", provenance.RemoteURL)
-		}
-	})
-
-	t.Run("SuccessWithMissingRemoteURL", func(t *testing.T) {
-		// Given a builder where remote URL command fails
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git rev-parse HEAD"):
-				return "abc123def456", nil
-			case strings.Contains(cmd, "git describe --tags --exact-match HEAD"):
-				return "v1.0.0", nil
-			case strings.Contains(cmd, "git config --get remote.origin.url"):
-				return "", fmt.Errorf("no remote configured") // Remote URL fails
-			default:
-				return "", fmt.Errorf("unexpected command: %s", cmd)
-			}
-		}
-
-		// When getting git provenance
-		provenance, err := builder.getGitProvenance()
-
-		// Then should succeed with empty remote URL
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		if provenance.CommitSHA != "abc123def456" {
-			t.Errorf("Expected commit SHA 'abc123def456', got '%s'", provenance.CommitSHA)
-		}
-		if provenance.Tag != "v1.0.0" {
-			t.Errorf("Expected tag 'v1.0.0', got '%s'", provenance.Tag)
-		}
-		if provenance.RemoteURL != "" {
-			t.Errorf("Expected empty remote URL, got '%s'", provenance.RemoteURL)
-		}
-	})
-}
-
-func TestArtifactBuilder_getBuilderInfo(t *testing.T) {
-	setup := func(t *testing.T) (*ArtifactBuilder, *ArtifactMocks) {
-		t.Helper()
-		mocks := setupArtifactMocks(t)
-		builder := NewArtifactBuilder(mocks.Runtime)
-		builder.shims = mocks.Shims
-		return builder, mocks
-	}
-
-	t.Run("SuccessWithUserAndEmail", func(t *testing.T) {
-		// Given a builder with configured git user info
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git config --get user.name"):
-				return "  Test User  ", nil // With whitespace to test trimming
-			case strings.Contains(cmd, "git config --get user.email"):
-				return "  test@example.com  ", nil // With whitespace to test trimming
-			default:
-				return "", fmt.Errorf("unexpected command: %s", cmd)
-			}
-		}
-
-		// When getting builder info
-		builderInfo, err := builder.getBuilderInfo()
-
-		// Then should succeed with trimmed values
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		if builderInfo.User != "Test User" {
-			t.Errorf("Expected user 'Test User', got '%s'", builderInfo.User)
-		}
-		if builderInfo.Email != "test@example.com" {
-			t.Errorf("Expected email 'test@example.com', got '%s'", builderInfo.Email)
-		}
-	})
-
-	t.Run("SuccessWithMissingUserName", func(t *testing.T) {
-		// Given a builder where user name is not configured in git
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git config --get user.name"):
-				return "", fmt.Errorf("user.name not configured")
-			case strings.Contains(cmd, "git config --get user.email"):
-				return "test@example.com", nil
-			default:
-				return "", fmt.Errorf("unexpected command: %s", cmd)
-			}
-		}
-
-		// When getting builder info
-		builderInfo, err := builder.getBuilderInfo()
-
-		// Then should succeed (may have user from env vars if present, or empty)
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		if builderInfo.Email != "test@example.com" {
-			t.Errorf("Expected email 'test@example.com', got '%s'", builderInfo.Email)
-		}
-		// User may be empty or from environment variables - both are valid
-	})
-
-	t.Run("SuccessWithMissingEmail", func(t *testing.T) {
-		// Given a builder where email is not configured
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			cmd := strings.Join(append([]string{command}, args...), " ")
-			switch {
-			case strings.Contains(cmd, "git config --get user.name"):
-				return "Test User", nil
-			case strings.Contains(cmd, "git config --get user.email"):
-				return "", fmt.Errorf("user.email not configured")
-			default:
-				return "", fmt.Errorf("unexpected command: %s", cmd)
-			}
-		}
-
-		// When getting builder info
-		builderInfo, err := builder.getBuilderInfo()
-
-		// Then should succeed with empty email
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		if builderInfo.User != "Test User" {
-			t.Errorf("Expected user 'Test User', got '%s'", builderInfo.User)
-		}
-		if builderInfo.Email != "" {
-			t.Errorf("Expected empty email, got '%s'", builderInfo.Email)
-		}
-	})
-
-	t.Run("SuccessWithBothMissing", func(t *testing.T) {
-		// Given a builder where both user and email are not configured in git
-		builder, mocks := setup(t)
-
-		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-			return "", fmt.Errorf("git config not found")
-		}
-
-		// When getting builder info
-		builderInfo, err := builder.getBuilderInfo()
-
-		// Then should succeed (values may be empty or from environment variables)
-		if err != nil {
-			t.Errorf("Expected success, got error: %v", err)
-		}
-		// User and email may be empty or populated from environment variables - both are valid
-		// The function should not error regardless
-		_ = builderInfo.User
-		_ = builderInfo.Email
 	})
 }

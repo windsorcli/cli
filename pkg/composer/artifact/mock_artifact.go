@@ -88,7 +88,7 @@ func (m *MockArtifact) ResolveDigest(ociRef string) (string, error) {
 	return "", nil
 }
 
-// GetCliVersionConstraint calls the mock GetCliVersionConstraintFunc if set, otherwise returns empty string and nil error
+// GetCliVersionConstraint calls GetCliVersionConstraintFunc if set, otherwise returns an empty string and nil
 func (m *MockArtifact) GetCliVersionConstraint(ociRef string) (string, error) {
 	if m.GetCliVersionConstraintFunc != nil {
 		return m.GetCliVersionConstraintFunc(ociRef)

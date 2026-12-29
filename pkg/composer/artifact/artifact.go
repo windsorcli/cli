@@ -8,8 +8,11 @@ package artifact
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,15 +115,30 @@ type ArtifactBuilder struct {
 // Interfaces
 // =============================================================================
 
-// Artifact defines the interface for artifact creation operations
+// Artifact builds, caches, and looks up blueprint artifacts.
 type Artifact interface {
+	Builder
+	Cache
+	Registry
+}
+
+// Builder packages the project files and writes or pushes the artifact.
+type Builder interface {
 	Bundle() error
 	Write(outputPath string, tag string) (string, error)
 	Push(registryBase string, repoName string, tag string) error
+}
+
+// Cache pulls artifacts and finds their files on disk.
+type Cache interface {
 	Pull(ociRefs []string) (map[string]string, error)
 	ExtractModulePath(registry, repository, tag, modulePath string) (string, error)
-	ParseOCIRef(ociRef string) (registry, repository, tag string, err error)
 	GetCacheDir(registry, repository, tag string) (string, error)
+}
+
+// Registry parses OCI references and reads tags, digests, and version constraints from a registry.
+type Registry interface {
+	ParseOCIRef(ociRef string) (registry, repository, tag string, err error)
 	ListTags(ociRef string) ([]string, error)
 	ResolveDigest(ociRef string) (string, error)
 	GetCliVersionConstraint(ociRef string) (string, error)
@@ -131,9 +149,8 @@ type Artifact interface {
 // Constructor
 // =============================================================================
 
-// NewArtifactBuilder creates a new ArtifactBuilder instance with the provided shell dependency.
-// If overrides are provided, any non-nil component in the override ArtifactBuilder will be used instead of creating a default.
-// The shell is used for retrieving git provenance and builder information during metadata generation.
+// NewArtifactBuilder returns an ArtifactBuilder for the project of rt. It panics if rt or its shell is nil.
+// The builder uses the shell to read the git provenance and the builder information.
 func NewArtifactBuilder(rt *runtime.Runtime) *ArtifactBuilder {
 	if rt == nil {
 		panic("runtime is required")
@@ -199,14 +216,16 @@ func (a *ArtifactBuilder) Bundle() error {
 			Pattern: filepath.Join(base, "contexts", "_template"),
 			Handler: func(relPath string, data []byte, mode os.FileMode) error {
 				artifactPath := "_template/" + filepath.ToSlash(relPath)
-				return a.addFile(artifactPath, data, mode)
+				a.addFile(artifactPath, data, mode)
+				return nil
 			},
 		},
 		{
 			Pattern: filepath.Join(base, "kustomize"),
 			Handler: func(relPath string, data []byte, mode os.FileMode) error {
 				artifactPath := "kustomize/" + filepath.ToSlash(relPath)
-				return a.addFile(artifactPath, data, mode)
+				a.addFile(artifactPath, data, mode)
+				return nil
 			},
 		},
 		{
@@ -216,7 +235,8 @@ func (a *ArtifactBuilder) Bundle() error {
 					return nil
 				}
 				artifactPath := "terraform/" + filepath.ToSlash(relPath)
-				return a.addFile(artifactPath, data, mode)
+				a.addFile(artifactPath, data, mode)
+				return nil
 			},
 		},
 	}
@@ -265,7 +285,8 @@ func (a *ArtifactBuilder) refreshArtifactManifest() error {
 	if err != nil {
 		return werror.Wrap(err, "failed to generate artifact manifest")
 	}
-	return a.addFile(BOMFileName, bom, 0644)
+	a.addFile(BOMFileName, bom, 0644)
+	return nil
 }
 
 // walkAndProcessFiles walks the top directory of each processor pattern and sends each file to its processor.
@@ -279,7 +300,7 @@ func (a *ArtifactBuilder) walkAndProcessFiles(processors []PathProcessor) error 
 	}
 
 	for dir := range dirSet {
-		if _, err := a.shims.Stat(dir); os.IsNotExist(err) {
+		if _, err := a.shims.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 
@@ -372,38 +393,19 @@ func (a *ArtifactBuilder) shouldSkipTerraformFile(filename string) bool {
 	return false
 }
 
-// parseTagAndResolveMetadata resolves the artifact name and version and generates metadata.yaml.
-// When repoName is empty (Write), the tag is "name:version" or a version. When repoName is set (Push), the tag is a version.
-// A tag value overrides the metadata.yaml value. If no name is set, repoName is the name.
-// It returns an error if the metadata cliVersion constraint excludes the running CLI.
-// It returns the name, the version, the cliVersion constraint, and the metadata.
+// parseTagAndResolveMetadata returns the artifact name, version, cliVersion constraint, and metadata.yaml.
+// Write has no repoName, so its tag is "name:version" or a version. The tag of Push is a version.
+// A tag value overrides the metadata.yaml value, and repoName is the name if no other name is set.
+// It returns an error if the cliVersion constraint excludes the running CLI.
 func (a *ArtifactBuilder) parseTagAndResolveMetadata(repoName, tag string) (string, string, string, []byte, error) {
-	var tagName, tagVersion string
-
-	if repoName == "" {
-		if tag != "" {
-			if strings.Contains(tag, ":") {
-				parts := strings.Split(tag, ":")
-				if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-					return "", "", "", nil, werror.New(fmt.Sprintf("tag must be in format 'name:version', got: %s", tag), "Pass the tag in the format name:version, for example core:v1.0.0.", nil)
-				}
-				tagName = parts[0]
-				tagVersion = parts[1]
-			} else {
-				tagVersion = tag
-			}
-		}
-	} else {
-		if tag != "" {
-			tagVersion = tag
-		}
+	tagName, tagVersion, err := splitTag(repoName, tag)
+	if err != nil {
+		return "", "", "", nil, err
 	}
 
-	metadataFileInfo, hasMetadata := a.files["_template/metadata.yaml"]
 	var input BlueprintMetadataInput
-
-	if hasMetadata {
-		if err := a.shims.YamlUnmarshal(metadataFileInfo.Content, &input); err != nil {
+	if file, ok := a.files["_template/metadata.yaml"]; ok {
+		if err := a.shims.YamlUnmarshal(file.Content, &input); err != nil {
 			return "", "", "", nil, werror.Wrap(err, "failed to parse metadata.yaml")
 		}
 		if err := ValidateCliVersion(constants.Version, input.CliVersion); err != nil {
@@ -411,29 +413,15 @@ func (a *ArtifactBuilder) parseTagAndResolveMetadata(repoName, tag string) (stri
 		}
 	}
 
-	finalName := input.Name
-	finalVersion := input.Version
-
-	if tagName != "" {
-		finalName = tagName
-	}
-	if tagVersion != "" {
-		finalVersion = tagVersion
-	}
-
-	if finalName == "" && repoName != "" {
-		finalName = repoName
-	}
-
+	finalName := cmp.Or(tagName, input.Name, repoName)
+	finalVersion := cmp.Or(tagVersion, input.Version)
 	if finalName == "" {
-		if repoName == "" {
-			return "", "", "", nil, werror.New("name is required", "Pass a tag in the format name:version, or set name in metadata.yaml.", nil)
-		} else {
-			return "", "", "", nil, werror.New("name is required", "Set name in metadata.yaml.", nil)
-		}
+		return "", "", "", nil, werror.New("name is required",
+			"Pass a tag in the format name:version, or set name in metadata.yaml.", nil)
 	}
 	if finalVersion == "" {
-		return "", "", "", nil, werror.New("version is required", "Pass a tag in the format name:version, or set version in metadata.yaml.", nil)
+		return "", "", "", nil, werror.New("version is required",
+			"Pass a tag in the format name:version, or set version in metadata.yaml.", nil)
 	}
 
 	metadata, err := a.generateMetadata(input, finalName, finalVersion)
@@ -444,19 +432,13 @@ func (a *ArtifactBuilder) parseTagAndResolveMetadata(repoName, tag string) (stri
 	return finalName, finalVersion, input.CliVersion, metadata, nil
 }
 
-// generateMetadata creates enriched metadata by merging input metadata with generated values.
-// Input metadata from _template/metadata.yaml provides base values, which are then enriched with git provenance,
-// builder info, and timestamp. Generated values (name, version, timestamp, git, builder) overwrite input values.
-// Returns marshaled YAML bytes ready for inclusion in tar archives as metadata.yaml at the root.
+// generateMetadata returns the metadata.yaml content for the artifact. It keeps the input values and
+// adds the name, version, build time, git provenance, and builder information.
+// The git provenance is empty if git cannot supply it.
 func (a *ArtifactBuilder) generateMetadata(input BlueprintMetadataInput, name, version string) ([]byte, error) {
 	gitProvenance, err := a.getGitProvenance()
 	if err != nil {
 		gitProvenance = GitProvenance{}
-	}
-
-	builderInfo, err := a.getBuilderInfo()
-	if err != nil {
-		builderInfo = BuilderInfo{}
 	}
 
 	metadata := BlueprintMetadata{
@@ -470,11 +452,8 @@ func (a *ArtifactBuilder) generateMetadata(input BlueprintMetadataInput, name, v
 		License:      input.License,
 		Timestamp:    time.Now().UTC().Format(time.RFC3339),
 		Git:          gitProvenance,
-		Builder:      builderInfo,
-	}
-
-	if input.CliVersion != "" {
-		metadata.CliVersion = input.CliVersion
+		Builder:      a.getBuilderInfo(),
+		CliVersion:   input.CliVersion,
 	}
 
 	return a.shims.YamlMarshal(metadata)
@@ -538,11 +517,7 @@ func (a *ArtifactBuilder) createTarball(w io.Writer, metadata []byte) error {
 	return nil
 }
 
-// createTarballInMemory builds a compressed tar.gz archive in memory and returns the complete content as bytes.
-// Creates a gzip-compressed tar archive containing all stored files from a.files.
-// Writes metadata.yaml at the root of the archive (generated from _template/metadata.yaml if present).
-// All files are written with their stored permissions in the archive.
-// Returns the complete archive as a byte slice for in-memory operations like OCI push.
+// createTarballInMemory returns the tar.gz archive that createTarball writes.
 func (a *ArtifactBuilder) createTarballInMemory(metadata []byte) ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -564,26 +539,14 @@ func (a *ArtifactBuilder) createTarballToDisk(outputPath string, metadata []byte
 	return a.createTarball(outputFile, metadata)
 }
 
-// resolveOutputPath determines the final output file path based on the provided path and artifact metadata.
-// If outputPath is a directory or ends with slash, generates filename from name and version in that directory.
-// If outputPath appears to be a directory path (no extension), generates filename from name and version.
-// Otherwise uses outputPath as-is for the filename (user provided explicit filename).
-// Generated filenames follow the pattern: {name}-{version}.tar.gz.
+// resolveOutputPath returns the path of the archive file. If outputPath is a directory, ends with a
+// slash, or has no file extension, it adds the file name <name>-<version>.tar.gz.
 func (a *ArtifactBuilder) resolveOutputPath(outputPath, name, version string) string {
-	filename := fmt.Sprintf("%s-%s.tar.gz", name, version)
-
-	if stat, err := a.shims.Stat(outputPath); err == nil && stat.IsDir() {
-		return filepath.Join(outputPath, filename)
+	stat, err := a.shims.Stat(outputPath)
+	isDir := err == nil && stat.IsDir()
+	if isDir || strings.HasSuffix(outputPath, "/") || filepath.Ext(outputPath) == "" {
+		return filepath.Join(outputPath, fmt.Sprintf("%s-%s.tar.gz", name, version))
 	}
-
-	if strings.HasSuffix(outputPath, "/") {
-		return filepath.Join(outputPath, filename)
-	}
-
-	if filepath.Ext(outputPath) == "" {
-		return filepath.Join(outputPath, filename)
-	}
-
 	return outputPath
 }
 
@@ -598,10 +561,7 @@ func (a *ArtifactBuilder) getGitProvenance() (GitProvenance, error) {
 
 	tag, _ := a.shell.ExecSilent("git", "describe", "--tags", "--exact-match", "HEAD")
 
-	remoteURL, err := a.shell.ExecSilent("git", "config", "--get", "remote.origin.url")
-	if err != nil {
-		remoteURL = ""
-	}
+	remoteURL, _ := a.shell.ExecSilent("git", "config", "--get", "remote.origin.url")
 
 	return GitProvenance{
 		CommitSHA: strings.TrimSpace(commitSHA),
@@ -610,56 +570,51 @@ func (a *ArtifactBuilder) getGitProvenance() (GitProvenance, error) {
 	}, nil
 }
 
-// getBuilderInfo retrieves information about the current user building the artifact.
-// Extracts information about who/what built the artifact using git configuration or environment variables.
-// First attempts to get user.name and user.email from git config (checks local config first, then global).
-// If git config is not available (common in CI/CD environments), falls back to common environment variables:
-// - USER, USERNAME, or GIT_AUTHOR_NAME for user name
-// - EMAIL, GIT_AUTHOR_EMAIL, or GIT_COMMITTER_EMAIL for email
-// Returns empty strings for missing configuration rather than errors for optional builder info.
-// Used for audit trails and artifact attribution in generated metadata.
-func (a *ArtifactBuilder) getBuilderInfo() (BuilderInfo, error) {
-	var user, email string
-
-	getEnvVar := func(vars ...string) string {
-		for _, v := range vars {
-			if val := a.shims.Getenv(v); val != "" {
-				return strings.TrimSpace(val)
-			}
-		}
-		return ""
-	}
-
-	gitUser, err := a.shell.ExecSilent("git", "config", "--get", "user.name")
-	if err == nil && strings.TrimSpace(gitUser) != "" {
-		user = strings.TrimSpace(gitUser)
-	} else {
-		user = getEnvVar("USER", "USERNAME", "GIT_AUTHOR_NAME")
-	}
-
-	gitEmail, err := a.shell.ExecSilent("git", "config", "--get", "user.email")
-	if err == nil && strings.TrimSpace(gitEmail) != "" {
-		email = strings.TrimSpace(gitEmail)
-	} else {
-		email = getEnvVar("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL")
-	}
-
+// getBuilderInfo returns the name and email of the person or CI job that builds the artifact.
+// It reads user.name and user.email from the git config, then the usual environment variables.
+// A value that neither source has is empty.
+func (a *ArtifactBuilder) getBuilderInfo() BuilderInfo {
 	return BuilderInfo{
-		User:  user,
-		Email: email,
-	}, nil
+		User:  a.gitConfigOrEnv("user.name", "USER", "USERNAME", "GIT_AUTHOR_NAME"),
+		Email: a.gitConfigOrEnv("user.email", "EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
+	}
 }
 
-// addFile stores a file with the specified path and content in the artifact for later packaging.
-// Files are held in memory until create() or Push() is called. The path becomes the relative
-// path within the generated tar.gz archive. Multiple calls with the same path will overwrite
-// the previous content. Special handling exists for "_template/metadata.yaml" during packaging.
-func (a *ArtifactBuilder) addFile(path string, content []byte, mode os.FileMode) error {
-	a.files[path] = FileInfo{
-		Content: content,
-		Mode:    mode,
+// gitConfigOrEnv returns the git config value of key, or the first environment variable that is set.
+func (a *ArtifactBuilder) gitConfigOrEnv(key string, envVars ...string) string {
+	if value, err := a.shell.ExecSilent("git", "config", "--get", key); err == nil {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
 	}
-	return nil
+	for _, envVar := range envVars {
+		if value := a.shims.Getenv(envVar); value != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// addFile stores a file for the archive at path. It replaces a file with the same path.
+func (a *ArtifactBuilder) addFile(path string, content []byte, mode os.FileMode) {
+	a.files[path] = FileInfo{Content: content, Mode: mode}
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// splitTag returns the name and version in tag. The tag of a push to repoName is only a version.
+func splitTag(repoName, tag string) (string, string, error) {
+	if repoName != "" || !strings.Contains(tag, ":") {
+		return "", tag, nil
+	}
+	name, version, _ := strings.Cut(tag, ":")
+	if name == "" || version == "" || strings.Contains(version, ":") {
+		return "", "", werror.New(fmt.Sprintf("tag must be in format 'name:version', got: %s", tag),
+			"Pass the tag in the format name:version, for example core:v1.0.0.", nil)
+	}
+	return name, version, nil
 }
 
 // =============================================================================
