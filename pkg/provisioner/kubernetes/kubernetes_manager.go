@@ -37,6 +37,12 @@ type KustomizationReporter interface {
 	Fail(name string, err error)
 }
 
+// WorkloadRoller restarts the workloads that read a Secret or a ConfigMap with new data.
+type WorkloadRoller interface {
+	RollWorkloadsForSecret(ctx context.Context, namespace, secretName, digest string) error
+	RollWorkloadsForConfigMap(ctx context.Context, namespace, configMapName, digest string) error
+}
+
 // KubernetesManager defines methods for Kubernetes resource management
 type KubernetesManager interface {
 	DeleteKustomization(ctx context.Context, name, namespace string) error
@@ -138,6 +144,14 @@ func NewKubernetesManager(kubernetesClient client.KubernetesClient, configHandle
 		client:        kubernetesClient,
 		configHandler: configHandler,
 	}
+}
+
+// NewWorkloadRoller returns a WorkloadRoller that needs no project configuration. It panics on a nil client.
+func NewWorkloadRoller(kubernetesClient client.KubernetesClient) WorkloadRoller {
+	if kubernetesClient == nil {
+		panic("kubernetes client is required")
+	}
+	return &BaseKubernetesManager{Shims: NewShims(), Timing: DefaultTiming(), client: kubernetesClient}
 }
 
 // DefaultTiming returns the poll intervals, timeouts, and retry limits that Windsor uses in production.
