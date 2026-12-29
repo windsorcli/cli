@@ -96,7 +96,7 @@ func (k *BaseKubernetesManager) GetRun(name string) (Run, error) {
 	namespace := k.gitopsNamespace()
 	obj, err := k.client.GetResource(runsGVR, namespace, name)
 	if err != nil {
-		if apierrors.HasStatusCause(err, metav1.CauseTypeUnexpectedServerResponse) {
+		if apierrors.IsNotFound(err) && apierrors.HasStatusCause(err, metav1.CauseTypeUnexpectedServerResponse) {
 			return Run{}, ErrNoRunResource
 		}
 		if apierrors.IsNotFound(err) {

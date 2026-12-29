@@ -7,6 +7,7 @@ package provisioner
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
@@ -42,7 +43,7 @@ func (i *Provisioner) ReadRun(name string) (kubernetes.Run, error) {
 
 // ApproveRun creates an Approval for the plan of shown and returns the name of the Approval. It
 // reads the run again first. It returns an error, and creates nothing, when the run is no longer
-// held or when its plan has a different digest.
+// held, when its plan has a different digest, or when its holds differ.
 func (i *Provisioner) ApproveRun(shown kubernetes.Run) (string, error) {
 	current, err := i.ReadRun(shown.Name)
 	if err != nil {
@@ -54,6 +55,9 @@ func (i *Provisioner) ApproveRun(shown kubernetes.Run) (string, error) {
 	}
 	if current.PlanDigest != shown.PlanDigest {
 		return "", werror.New(fmt.Sprintf("the plan of run %q changed after windsor showed it", shown.Name), again, nil)
+	}
+	if !slices.Equal(current.Holds, shown.Holds) {
+		return "", werror.New(fmt.Sprintf("the holds of run %q changed after windsor showed them", shown.Name), again, nil)
 	}
 	name, err := i.KubernetesManager.CreateApproval(shown.Name, shown.PlanDigest)
 	if err != nil {

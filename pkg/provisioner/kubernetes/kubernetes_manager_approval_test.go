@@ -97,6 +97,24 @@ func TestBaseKubernetesManager_GetRun(t *testing.T) {
 			t.Errorf("expected ErrNoRunResource, got %v", err)
 		}
 	})
+
+	t.Run("KeepsTheCauseOfAnUnavailableProxy", func(t *testing.T) {
+		// Given a proxy that answers with plain text and the status 503
+		f := newFixture(t)
+		unavailable := apierrors.NewServiceUnavailable("upstream connect error")
+		unavailable.ErrStatus.Details = &metav1.StatusDetails{
+			Causes: []metav1.StatusCause{{Type: metav1.CauseTypeUnexpectedServerResponse}},
+		}
+		f.cluster.fail = func(string, schema.GroupVersionResource, string, string) error { return unavailable }
+
+		// When a run is read
+		_, err := f.manager.GetRun("prod-7k2fd")
+
+		// Then the error keeps the cause
+		if errors.Is(err, kubernetes.ErrNoRunResource) || !errors.Is(err, unavailable) {
+			t.Errorf("expected the cause of the proxy, got %v", err)
+		}
+	})
 }
 
 func TestBaseKubernetesManager_CreateApproval(t *testing.T) {

@@ -75,6 +75,32 @@ func TestProvisioner_ApproveRun(t *testing.T) {
 		}
 	})
 
+	t.Run("RefusesHoldsThatTheUserDidNotSee", func(t *testing.T) {
+		// Given a run with one more hold and the same plan digest
+		mocks := setupProvisionerMocks(t)
+		first := kubernetes.RunHold{Reason: kubernetes.HoldReasonDeleteNotShown, Kind: "Namespace", Name: "a"}
+		second := kubernetes.RunHold{Reason: kubernetes.HoldReasonDeleteNotShown, Kind: "Namespace", Name: "b"}
+		shown := kubernetes.Run{Name: "prod-7k2fd", Phase: kubernetes.RunPhaseHeld, PlanDigest: "sha256:abc", Holds: []kubernetes.RunHold{first}}
+		mocks.KubernetesManager.GetRunFunc = func(string) (kubernetes.Run, error) {
+			current := shown
+			current.Holds = []kubernetes.RunHold{first, second}
+			return current, nil
+		}
+		mocks.KubernetesManager.CreateApprovalFunc = func(string, string) (string, error) {
+			t.Error("expected no approval")
+			return "", nil
+		}
+		p := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
+
+		// When the shown run is approved
+		_, err := p.ApproveRun(shown)
+
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "holds of run") {
+			t.Errorf("expected a changed-holds error, got %v", err)
+		}
+	})
+
 	t.Run("ReportsARefusedCreate", func(t *testing.T) {
 		// Given a cluster that refuses the Approval
 		mocks := setupProvisionerMocks(t)
