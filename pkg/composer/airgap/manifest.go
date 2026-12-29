@@ -64,6 +64,16 @@ type File struct {
 }
 
 // =============================================================================
+// Private Methods
+// =============================================================================
+
+// matches reports whether entry names a. A digest in entry must be the digest of a or of its chart archive.
+func (a Artifact) matches(entry inventory.Entry) bool {
+	return a.Kind == entry.Kind && a.Reference == entry.Reference && a.Name == entry.Name && a.Version == entry.Version &&
+		(entry.Digest == "" || entry.Digest == a.Digest || entry.Digest == a.ArchiveDigest)
+}
+
+// =============================================================================
 // Helpers
 // =============================================================================
 

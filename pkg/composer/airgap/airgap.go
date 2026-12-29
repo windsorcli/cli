@@ -2,6 +2,7 @@ package airgap
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -121,6 +122,7 @@ func (b *Builder) Check(options Options) error {
 // Build writes the bundle for the artifacts of result to the output directory.
 // A file that is already in the directory with the correct digest stays, so a second build copies only changes.
 // Build fails when result lacks the artifacts of a source, because the bundle would be incomplete.
+// When a build fails, the files of an older bundle in the directory stay as they were.
 func (b *Builder) Build(ctx context.Context, result *inventory.Result, options Options) (*Summary, error) {
 	if err := b.Check(options); err != nil {
 		return nil, err
@@ -133,37 +135,18 @@ func (b *Builder) Build(ctx context.Context, result *inventory.Result, options O
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to find %s", options.Output)
 	}
+	if err := checkOlderBundle(root, result.Inventory.Artifacts); err != nil {
+		return nil, err
+	}
 	run, err := b.start(root)
 	if err != nil {
 		return nil, err
 	}
-	artifacts, err := run.addArtifacts(ctx, result.Inventory.Artifacts, cachedDigests(result.Tree))
+	summary, err := b.write(ctx, run, result, options)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, run.files.restoreReplaced())
 	}
-	if err := b.checkUnlisted(run.files); err != nil {
-		return nil, err
-	}
-	if err := b.addBinaries(ctx, run.files, run.remote, options.Binaries); err != nil {
-		return nil, err
-	}
-	if err := b.addContextFiles(ctx, run.files); err != nil {
-		return nil, err
-	}
-	if err := run.layout.writeIndex(ctx); err != nil {
-		return nil, err
-	}
-	if err := run.addBOM(ctx, result.Tree); err != nil {
-		return nil, err
-	}
-	files := run.files.list()
-	manifest := Manifest{
-		Version: ManifestVersion, Context: result.Inventory.Context, Created: timestamp(b.Now()),
-		Development: options.Binaries != "", Versions: componentVersions(b.Version, artifacts),
-		Platforms: []string{"linux/" + run.layout.architecture}, Artifacts: artifacts, Files: files,
-	}
-	summary, err := finish(ctx, run.files, manifest)
-	if err != nil || !options.Archive {
+	if err := run.files.discardReplaced(); err != nil || !options.Archive {
 		return summary, err
 	}
 	summary.Archives, err = writeArchive(ctx, root, run.files.list(), options.Split)
@@ -241,6 +224,38 @@ func (b *Builder) start(root string) (*build, error) {
 	}, nil
 }
 
+// write adds every file of the bundle, and writes the manifest last.
+func (b *Builder) write(
+	ctx context.Context, run *build, result *inventory.Result, options Options,
+) (*Summary, error) {
+	artifacts, err := run.addArtifacts(ctx, result.Inventory.Artifacts, cachedDigests(result.Tree))
+	if err != nil {
+		return nil, err
+	}
+	if err := b.checkUnlisted(run.files); err != nil {
+		return nil, err
+	}
+	if err := b.addBinaries(ctx, run.files, run.remote, options.Binaries); err != nil {
+		return nil, err
+	}
+	if err := b.addContextFiles(ctx, run.files); err != nil {
+		return nil, err
+	}
+	if err := run.layout.writeIndex(ctx); err != nil {
+		return nil, err
+	}
+	if err := run.addBOM(ctx, result.Tree); err != nil {
+		return nil, err
+	}
+	files := run.files.list()
+	manifest := Manifest{
+		Version: ManifestVersion, Context: result.Inventory.Context, Created: timestamp(b.Now()),
+		Development: options.Binaries != "", Versions: componentVersions(b.Version, artifacts),
+		Platforms: []string{"linux/" + run.layout.architecture}, Artifacts: artifacts, Files: files,
+	}
+	return finish(ctx, run.files, manifest)
+}
+
 // architecture returns the CPU architecture of the nodes of the context.
 func (b *Builder) architecture() (string, error) {
 	handler := b.runtime.ConfigHandler
@@ -261,8 +276,7 @@ func (b *Builder) architecture() (string, error) {
 }
 
 // checkUnlisted fails when the directory has a file that this build does not list, such as a layer of an older
-// build. It runs before the build writes a file that every bundle has, and it removes the new files when it fails,
-// so an older bundle in the directory stays complete.
+// build. It removes the new files when it fails, so an older bundle in the directory stays complete.
 func (b *Builder) checkUnlisted(files *store) error {
 	names, err := b.contextFiles()
 	if err != nil {
@@ -277,6 +291,9 @@ func (b *Builder) checkUnlisted(files *store) error {
 	}
 	for _, file := range files.list() {
 		listed[file.Path] = true
+	}
+	for _, path := range slices.Collect(maps.Keys(listed)) {
+		listed[path+replacedSuffix] = true
 	}
 	if err := checkListed(files.root, listed); err != nil {
 		files.removeCreated()
@@ -408,8 +425,38 @@ func checkDirectory(output string) error {
 	}
 	known := []string{"bin", "boot", "context", layoutDir, bomName, ManifestName}
 	for _, entry := range entries {
-		if !slices.Contains(known, entry.Name()) {
+		if !slices.Contains(known, strings.TrimSuffix(entry.Name(), replacedSuffix)) {
 			return unlistedError(output, entry.Name(), 1)
+		}
+	}
+	return nil
+}
+
+// checkOlderBundle fails when the bundle in root has an artifact that entries lack, because its files would stay in
+// the directory. It uses no network. A boot file with the same path is not an error, because the build replaces it.
+// It accepts a damaged bundle.json, because the build writes that file again.
+func checkOlderBundle(root string, entries []inventory.Entry) error {
+	data, err := os.ReadFile(filepath.Join(root, ManifestName)) // #nosec G304 -- the output directory of the caller
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return werror.Wrap(err, "failed to read %s", ManifestName)
+	}
+	var older Manifest
+	if json.Unmarshal(data, &older) != nil {
+		return nil
+	}
+	names := bootNames(entries)
+	for _, artifact := range older.Artifacts {
+		kept := slices.ContainsFunc(names, func(name string) bool {
+			return name != "" && bootPath(name) == artifact.Path
+		})
+		if !kept && !slices.ContainsFunc(entries, artifact.matches) {
+			return werror.New(
+				fmt.Sprintf("%s has an older bundle with the %s %s %s, which this context does not use",
+					root, artifact.Kind, artifact.Reference, artifact.Version),
+				"Set --output to a new directory, or delete the older bundle.", nil)
 		}
 	}
 	return nil

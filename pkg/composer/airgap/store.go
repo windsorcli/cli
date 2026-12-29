@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 
@@ -31,6 +32,9 @@ const maxAttempts = 3
 // partialSuffix marks a file that the store has not verified.
 const partialSuffix = ".partial"
 
+// replacedSuffix marks the older content of a file that the build replaced.
+const replacedSuffix = ".old"
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -44,12 +48,14 @@ type source struct {
 }
 
 // store holds the files that one build added, by slash-separated path under root.
-// The created list has the full name of each file that was not there before.
+// The created list has the full name of each file that was not there before. The replaced list has the full name of
+// each file whose older content the store keeps until the build ends.
 type store struct {
-	root    string
-	mu      sync.Mutex
-	files   map[string]*storedFile
-	created []string
+	root     string
+	mu       sync.Mutex
+	files    map[string]*storedFile
+	created  []string
+	replaced []string
 }
 
 // storedFile is the result of one add. The once field makes concurrent adds of one path share the work.
@@ -132,10 +138,69 @@ func (s *store) removeCreated() {
 	s.created = nil
 }
 
+// restoreReplaced gives each replaced file its older content again.
+func (s *store) restoreReplaced() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var failed error
+	for _, name := range s.replaced {
+		if err := os.Rename(name+replacedSuffix, name); err != nil {
+			failed = errors.Join(failed, werror.Wrap(err, "failed to restore %s", name))
+		}
+	}
+	s.replaced = nil
+	return failed
+}
+
+// discardReplaced deletes the older content of each replaced file.
+func (s *store) discardReplaced() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var failed error
+	for _, name := range s.replaced {
+		if err := os.Remove(name + replacedSuffix); err != nil {
+			failed = errors.Join(failed, werror.Wrap(err, "failed to delete the older content of %s", name))
+		}
+	}
+	s.replaced = nil
+	return failed
+}
+
+// publish renames the verified file at partial to target, and keeps the older content of target. Content that a
+// stopped build left is older than the content of target, so publish keeps that.
+func (s *store) publish(partial, target string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.Contains(s.replaced, target) {
+		return os.Rename(partial, target)
+	}
+	err := os.Rename(target, target+replacedSuffix)
+	switch {
+	case err == nil:
+		s.replaced = append(s.replaced, target)
+	case errors.Is(err, os.ErrNotExist):
+		s.created = append(s.created, target)
+	default:
+		return err
+	}
+	return os.Rename(partial, target)
+}
+
+// adoptReplaced records the older content of target that a stopped build left.
+func (s *store) adoptReplaced(target string) {
+	if _, err := os.Lstat(target + replacedSuffix); err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.replaced = append(s.replaced, target)
+}
+
 // write returns the record of the existing file when its digest is correct. Otherwise it downloads the file,
 // and it tries again when a read fails or a digest is wrong.
 func (s *store) write(ctx context.Context, src source) (File, error) {
 	target := filepath.Join(s.root, filepath.FromSlash(src.path))
+	s.adoptReplaced(target)
 	if src.digest != "" {
 		size, digest, err := hashFile(target)
 		if err == nil && digest == src.digest {
@@ -161,7 +226,7 @@ func (s *store) write(ctx context.Context, src source) (File, error) {
 	return File{}, err
 }
 
-// download copies the content of src to a partial file, checks its digest and size, and renames it to target.
+// download copies the content of src to a partial file, checks its digest and size, and publishes it as target.
 func (s *store) download(ctx context.Context, src source, target string) (File, error) {
 	reader, err := src.open(ctx)
 	if err != nil {
@@ -180,14 +245,8 @@ func (s *store) download(ctx context.Context, src source, target string) (File, 
 		_ = os.Remove(partial)
 		return File{}, err
 	}
-	_, statErr := os.Lstat(target)
-	if err := os.Rename(partial, target); err != nil {
+	if err := s.publish(partial, target); err != nil {
 		return File{}, werror.Wrap(err, "failed to write %s", src.path)
-	}
-	if errors.Is(statErr, os.ErrNotExist) {
-		s.mu.Lock()
-		s.created = append(s.created, target)
-		s.mu.Unlock()
 	}
 	return newFile(src.path, size, digest), nil
 }
