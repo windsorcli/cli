@@ -219,6 +219,40 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 	return halted, err
 }
 
+// WarnDisabledComponentState warns in ctx about each disabled terraform component whose local state
+// has resources. Apply, plan, and destroy skip a disabled component, so its resources stay. It reads
+// local state only, because a remote check needs terraform init and credentials for each component.
+// A failure to read state is also a warning. It does nothing when terraform is off. The
+// operations that run checkOrphanedLocalState give this warning too, so a caller does not need both.
+func (i *Provisioner) WarnDisabledComponentState(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint) error {
+	if blueprint == nil {
+		return fmt.Errorf("blueprint not provided")
+	}
+	if err := i.ensureTerraformStack(); err != nil {
+		return err
+	}
+	if i.TerraformStack == nil {
+		return nil
+	}
+
+	for _, c := range blueprint.TerraformComponents {
+		if c.Enabled == nil || c.Enabled.IsEnabled() {
+			continue
+		}
+		componentID := c.GetID()
+		hasLocal, err := i.HasLocalStateWithResources(componentID)
+		if err != nil {
+			presenter.Warn(ctx, fmt.Sprintf("could not inspect local terraform state for %q: %v", componentID, err))
+			continue
+		}
+		if !hasLocal {
+			continue
+		}
+		presenter.Warn(ctx, fmt.Sprintf("terraform component %q is disabled but its local terraform state has resources. Windsor skips it, so the resources stay. To destroy them, enable the component, run \"windsor destroy terraform %s\", then disable it again.", componentID, componentID))
+	}
+	return nil
+}
+
 // Apply runs terraform init, plan, and apply for a single component identified by componentID.
 // Returns an error if terraform is disabled, the stack cannot be initialized, the component is
 // not found, its state is still in another backend, or any terraform operation fails. It also
@@ -495,7 +529,8 @@ func (i *Provisioner) applyDirect(ctx context.Context, blueprint *blueprintv1alp
 }
 
 // checkOrphanedLocalState warns in ctx about local terraform state under a component ID that the
-// blueprint no longer has. A rename is the usual cause. Pass the full blueprint, once per operation.
+// blueprint no longer has. A rename is the usual cause. It also warns about disabled components with
+// state, as WarnDisabledComponentState describes. Pass the full blueprint, once per operation.
 // The check ignores the backend type and any backend override in effect. A disabled terraform stack
 // has no local state, so the check does nothing then.
 func (i *Provisioner) checkOrphanedLocalState(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint) error {
@@ -514,7 +549,7 @@ func (i *Provisioner) checkOrphanedLocalState(ctx context.Context, blueprint *bl
 		currentIDs[c.GetID()] = true
 	}
 	i.warnAboutOrphanedLocalState(ctx, currentIDs)
-	return nil
+	return i.WarnDisabledComponentState(ctx, blueprint)
 }
 
 // warnAboutOrphanedLocalState warns in ctx about each component ID that has local state with
