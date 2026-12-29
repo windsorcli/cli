@@ -498,6 +498,23 @@ terraform:
 			t.Error("Expected component to be nil when not found")
 		}
 	})
+
+	t.Run("PrefersTheComponentWhoseIDMatches", func(t *testing.T) {
+		// Given a named component and an unnamed component with the same path
+		mocks := setupMocks(t)
+		mocks.Provider.SetTerraformComponents([]blueprintv1alpha1.TerraformComponent{
+			{Name: "edge", Path: "network"},
+			{Path: "network"},
+		})
+
+		// When getting the component by the ID of the unnamed one
+		component := mocks.Provider.GetTerraformComponent("network")
+
+		// Then the unnamed component is returned
+		if component == nil || component.GetID() != "network" {
+			t.Errorf("Expected the component with ID 'network', got %+v", component)
+		}
+	})
 }
 
 func TestTerraformProvider_GetTerraformComponentForPath(t *testing.T) {

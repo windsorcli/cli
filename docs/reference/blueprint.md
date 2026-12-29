@@ -315,7 +315,7 @@ shared across them.
 | `path` | `string` | Path of the module within the source. **(required)** |
 | `dependsOn` | `array<string>` | IDs of components that must apply before this one. |
 | `destroy` | `boolean / string` | Whether to destroy this component during 'windsor down' / 'windsor destroy'. Boolean (true/false) or expression (e.g. '${cluster.destroy ?? true}'). Defaults to true. |
-| `enabled` | `boolean / string` | Whether to include this component in the final blueprint. Boolean (true/false) or expression. Defaults to true. |
+| `enabled` | `boolean / string` | Whether to include this component in the final blueprint. Boolean (true/false) or expression. Defaults to true. Apply, plan, and destroy skip a disabled component, so its resources stay. Windsor warns when the local state of a disabled component has resources. It does not check remote state. |
 | `inputs` | `object` | Module input values. Plain values pass through as literals; values using '${expr}' syntax are evaluated against facet config at apply time. Used to generate tfvars and not written to the final context blueprint.yaml. |
 | `name` | `string` | Optional name. When set, becomes the unique identifier for the component (used by dependsOn and context variables) instead of path. |
 | `parallelism` | `integer / string` | Caps concurrent operations during 'terraform apply' / 'terraform destroy' for this component (the -parallelism flag). Integer or expression (e.g. '${cluster.parallelism ?? 10}'). |
