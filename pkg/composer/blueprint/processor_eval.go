@@ -195,35 +195,10 @@ func (p *BaseBlueprintProcessor) evaluateStringSlice(slice []string, facetPath s
 	return result, nil
 }
 
-// evaluateBooleanExpression evaluates a boolean expression string. When scope is non-nil, it is
-// merged into the evaluation environment (e.g. facet config). Uses evaluateDeferred=true to
-// disallow deferred expressions (they will error). Returns the evaluated boolean value, or an error
-// if evaluation fails or the result is not a boolean.
+// evaluateBooleanExpression evaluates a boolean expression string with the processor's evaluator.
+// See evaluateBooleanWith for the rules.
 func (p *BaseBlueprintProcessor) evaluateBooleanExpression(expr string, facetPath string, scope map[string]any) (*bool, error) {
-	if expr == "" {
-		return nil, nil
-	}
-	evaluated, err := p.evaluator.Evaluate(expr, facetPath, scope, true)
-	if err != nil {
-		return nil, err
-	}
-	var result bool
-	switch v := evaluated.(type) {
-	case bool:
-		result = v
-	case string:
-		switch v {
-		case "true":
-			result = true
-		case "false":
-			result = false
-		default:
-			return nil, fmt.Errorf("expected boolean, got string %q", v)
-		}
-	default:
-		return nil, fmt.Errorf("expected boolean, got %T", evaluated)
-	}
-	return &result, nil
+	return evaluateBooleanWith(p.evaluator, expr, facetPath, scope)
 }
 
 // evaluateIntegerExpression evaluates an integer expression string. When scope is non-nil, it is
@@ -541,4 +516,48 @@ func writeMissingPaths(b *strings.Builder, pathOrder []string, pathMessages map[
 		}
 		b.WriteByte('\n')
 	}
+}
+
+// evaluateBooleanWith evaluates a boolean expression string. When scope is non-nil, it is merged
+// into the evaluation environment (e.g. facet config). Uses evaluateDeferred=true to disallow
+// deferred expressions (they will error). Returns nil for an empty expression, and an error if
+// evaluation fails or the result is not a boolean.
+func evaluateBooleanWith(eval evaluator.ExpressionEvaluator, expr string, facetPath string, scope map[string]any) (*bool, error) {
+	if expr == "" {
+		return nil, nil
+	}
+	evaluated, err := eval.Evaluate(expr, facetPath, scope, true)
+	if err != nil {
+		return nil, err
+	}
+	var result bool
+	switch v := evaluated.(type) {
+	case bool:
+		result = v
+	case string:
+		switch v {
+		case "true":
+			result = true
+		case "false":
+			result = false
+		default:
+			return nil, fmt.Errorf("expected boolean, got string %q", v)
+		}
+	default:
+		return nil, fmt.Errorf("expected boolean, got %T", evaluated)
+	}
+	return &result, nil
+}
+
+// resolveBooleanExpression replaces an expression in value with its evaluated literal. It returns
+// value unchanged when value is nil or already a literal.
+func resolveBooleanExpression(eval evaluator.ExpressionEvaluator, value *blueprintv1alpha1.BoolExpression, path string, scope map[string]any) (*blueprintv1alpha1.BoolExpression, error) {
+	if value == nil || !value.IsExpr {
+		return value, nil
+	}
+	evaluated, err := evaluateBooleanWith(eval, value.Expr, path, scope)
+	if err != nil {
+		return nil, err
+	}
+	return &blueprintv1alpha1.BoolExpression{Value: evaluated, IsExpr: false}, nil
 }
