@@ -23,7 +23,8 @@ import (
 
 // The signature code reads and writes the signature of a bundle and the public key that checks it.
 // It provides a Sigstore bundle that cosign verify-blob accepts, and one fixed form of each file.
-// A file in another form is an error, so that a change to any byte of these files is visible.
+// A file in another form is an error. One change stays valid: a person with no key can turn an ECDSA signature (r, s)
+// into (r, n-s), which proves the same manifest and key.
 
 // =============================================================================
 // Constants
