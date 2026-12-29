@@ -148,7 +148,9 @@ Kustomizations, and waits until each Kustomization is ready. It deletes
 objects after the Kustomizations are ready. When a Kustomization does
 not become ready, Windsor deletes nothing that left the blueprint.
 
-Windsor needs no permission to watch objects or to list Secrets.
+A plan reads each Secret by its name, and needs no permission to list
+Secrets. An apply lists Secrets. Neither command needs permission to
+watch objects.
 
 ## Errors and exit codes
 

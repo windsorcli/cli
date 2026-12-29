@@ -17,6 +17,7 @@ const (
 
 var (
 	ApplyCmd                  = applyCmd
+	ApplyFromDirectory        = &applyFromDirectory
 	ApplyKustomizeCmd         = applyKustomizeCmd
 	ApplyPruneFlag            = &applyPruneFlag
 	ApplyTerraformCmd         = applyTerraformCmd
@@ -60,11 +61,13 @@ var (
 	InitVmDriver              = &initVmDriver
 	InstallCmd                = installCmd
 	K8sEndpoint               = &k8sEndpoint
+	KustomizeFrom             = &kustomizeFrom
 	NodeHealthNodes           = &nodeHealthNodes
 	NodeHealthTimeout         = &nodeHealthTimeout
 	NodeHealthVersion         = &nodeHealthVersion
 	NodeHealthWaitForReboot   = &nodeHealthWaitForReboot
 	PlanCmd                   = planCmd
+	PlanFromDirectory         = &planFromDirectory
 	PlanJSON                  = &planJSON
 	PlanKustomizeCmd          = planKustomizeCmd
 	PlanOutput                = &planOutput

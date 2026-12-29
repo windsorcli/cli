@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -517,7 +518,8 @@ func TestPlan_OutcomeFile(t *testing.T) {
 		s.plan(t)
 
 		// Then only the owner can read the new file
-		if info, err := os.Stat(s.path("plan.json")); err != nil || info.Mode().Perm() != 0o600 {
+		info, err := os.Stat(s.path("plan.json"))
+		if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 			t.Errorf("expected the mode 0600, got %v (%v)", info, err)
 		}
 	})
