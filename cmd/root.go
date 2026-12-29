@@ -188,6 +188,24 @@ func prepareProjectPinned(cmd *cobra.Command, reqs tools.Requirements) (*project
 	return proj, nil
 }
 
+// prepareProjectForPlan is prepareProjectPinned for the plan commands. It deletes the saved plan record
+// before Initialize, so a plan that fails leaves no record of an earlier plan.
+func prepareProjectForPlan(cmd *cobra.Command, reqs tools.Requirements) (*project.Project, error) {
+	proj, err := configureProject(cmd)
+	if err != nil {
+		return nil, err
+	}
+	if err := proj.Provisioner.ClearPlanRecord(); err != nil {
+		return nil, err
+	}
+	proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
+	proj.SetToolRequirements(reqs)
+	if err := proj.Initialize(false); err != nil {
+		return nil, err
+	}
+	return proj, nil
+}
+
 // prepareProjectSkipValidation is prepareProject without blueprint structural validation.
 // Teardown and read commands (destroy, down, env) use it, so an operator can destroy a deployed blueprint
 // that the validator rejects. reqs still sets the tool requirements of each command.

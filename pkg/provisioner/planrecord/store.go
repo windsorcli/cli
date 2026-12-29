@@ -52,13 +52,23 @@ func NewStore(directory string, systemShims *shims.Shims) *Store {
 // =============================================================================
 
 // Load returns the saved record, or nil when there is no record.
+// A record with another format version comes back with only its version.
 func (s *Store) Load() (*Record, error) {
+	if s.directory == "" {
+		return nil, nil
+	}
 	data, err := s.shims.ReadFile(s.path(Filename))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, werror.Wrap(err, "error reading the saved plan")
+	}
+	var format struct {
+		Version int `json:"formatVersion"`
+	}
+	if err := json.Unmarshal(data, &format); err == nil && format.Version != FormatVersion {
+		return &Record{Header: Header{FormatVersion: format.Version}}, nil
 	}
 	var record Record
 	if err := json.Unmarshal(data, &record); err != nil {
@@ -69,6 +79,9 @@ func (s *Store) Load() (*Record, error) {
 
 // Save writes the record and replaces the earlier one.
 func (s *Store) Save(record *Record) error {
+	if s.directory == "" {
+		return werror.Errorf("the scratch directory of the context is not set")
+	}
 	data, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return werror.Wrap(err, "error encoding the plan record")
@@ -90,6 +103,9 @@ func (s *Store) Save(record *Record) error {
 
 // Delete removes the record. It does nothing when there is no record.
 func (s *Store) Delete() error {
+	if s.directory == "" {
+		return nil
+	}
 	return s.remove(Filename)
 }
 

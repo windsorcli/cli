@@ -18,6 +18,7 @@ import (
 	"github.com/windsorcli/cli/pkg/project"
 	"github.com/windsorcli/cli/pkg/provisioner"
 	fluxinfra "github.com/windsorcli/cli/pkg/provisioner/flux"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	"github.com/windsorcli/cli/pkg/provisioner/stacklock"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
 	"github.com/windsorcli/cli/pkg/runtime/tools"
@@ -43,6 +44,8 @@ With no argument, prints a compact summary across all components. Components tha
 
 With a component name, runs a full streaming plan for every layer (Terraform and/or Kustomize) that contains that component. Use a subcommand to restrict to a single layer.
 
+Each run saves a record of the planned changes for the next 'windsor apply', which stops when its own plan is different.
+
 The --summary, --json, and --no-color flags are persistent and apply to all subcommands.`,
 	Example: `# Compact summary across both layers
 windsor plan
@@ -63,7 +66,7 @@ windsor plan terraform cluster`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		proj, err := prepareProject(cmd, tools.Requirements{Terraform: true, Secrets: true, Kubelogin: true})
+		proj, err := prepareProjectForPlan(cmd, tools.Requirements{Terraform: true, Secrets: true, Kubelogin: true})
 		if err != nil {
 			return err
 		}
@@ -80,10 +83,12 @@ windsor plan terraform cluster`,
 			return stacklock.With(cmd.Context(), proj.Runtime, "plan", lockTimeout, func() error {
 				describeBackendMove(cmd, proj, blueprint)
 				var summary *provisioner.PlanSummary
-				if err := presenter.Track(cmd.Context(), "plan", "Generating plan", func(context.Context) error {
-					var planErr error
-					summary, planErr = proj.Provisioner.PlanAll(blueprint)
-					return planErr
+				if err := proj.Provisioner.RecordPlan(cmd.Context(), blueprint, planrecord.Scope{Kind: planrecord.ScopeAll}, func() error {
+					return presenter.Track(cmd.Context(), "plan", "Generating plan", func(context.Context) error {
+						var planErr error
+						summary, planErr = proj.Provisioner.PlanAll(blueprint)
+						return planErr
+					})
 				}); err != nil {
 					return werror.Wrap(err, "error running plan")
 				}
@@ -111,14 +116,15 @@ windsor plan terraform cluster`,
 			}
 		}
 
+		scope := planrecord.Scope{Kind: planrecord.ScopeComponent, Name: componentID}
 		runPlan := func(fn func() error) error {
 			if inTerraform {
 				return stacklock.With(cmd.Context(), proj.Runtime, "plan", lockTimeout, func() error {
 					describeBackendMove(cmd, proj, blueprint)
-					return fn()
+					return proj.Provisioner.RecordPlan(cmd.Context(), blueprint, scope, fn)
 				})
 			}
-			return fn()
+			return proj.Provisioner.RecordPlan(cmd.Context(), blueprint, scope, fn)
 		}
 
 		if planSummary || planJSON {
@@ -192,7 +198,7 @@ windsor plan terraform --output=json-plan`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		proj, err := prepareProject(cmd, tools.Requirements{Terraform: true, Secrets: true})
+		proj, err := prepareProjectForPlan(cmd, tools.Requirements{Terraform: true, Secrets: true})
 		if err != nil {
 			return err
 		}
@@ -220,63 +226,66 @@ windsor plan terraform --output=json-plan`,
 				return werror.Wrap(err, "error checking disabled terraform components")
 			}
 			describeBackendMove(cmd, proj, blueprint)
-			if planOutput != "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), "This output can include sensitive values in plaintext. Handle it as sensitive data.")
-				if len(args) == 0 {
-					if err := proj.Provisioner.PlanTerraformAllResourceChangesJSON(blueprint); err != nil {
-						return werror.Wrap(err, "error running plan")
+			scope := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: strings.Join(args, "")}
+			return proj.Provisioner.RecordPlan(cmd.Context(), blueprint, scope, func() error {
+				if planOutput != "" {
+					fmt.Fprintln(cmd.ErrOrStderr(), "This output can include sensitive values in plaintext. Handle it as sensitive data.")
+					if len(args) == 0 {
+						if err := proj.Provisioner.PlanTerraformAllResourceChangesJSON(blueprint); err != nil {
+							return werror.Wrap(err, "error running plan")
+						}
+						return nil
+					}
+					if err := proj.Provisioner.PlanTerraformResourceChangesJSON(blueprint, args[0]); err != nil {
+						return werror.Wrap(err, "error planning terraform for %s", args[0])
 					}
 					return nil
 				}
-				if err := proj.Provisioner.PlanTerraformResourceChangesJSON(blueprint, args[0]); err != nil {
-					return werror.Wrap(err, "error planning terraform for %s", args[0])
-				}
-				return nil
-			}
 
-			if len(args) == 0 {
+				if len(args) == 0 {
+					if planJSON && !planSummary {
+						return proj.Provisioner.PlanTerraformAllJSON(blueprint)
+					}
+					if planSummary {
+						summary, err := proj.Provisioner.PlanTerraformSummary(blueprint)
+						if err != nil {
+							return werror.Wrap(err, "error running plan")
+						}
+						if planJSON {
+							return tuiplan.SummaryJSON(os.Stdout, summary.Terraform, nil)
+						}
+						tuiplan.Summary(os.Stdout, summary.Terraform, nil, nil, planNoColor || os.Getenv("NO_COLOR") != "")
+						return nil
+					}
+					return proj.Provisioner.PlanTerraformAll(blueprint)
+				}
+
+				componentID := args[0]
+
 				if planJSON && !planSummary {
-					return proj.Provisioner.PlanTerraformAllJSON(blueprint)
+					if err := proj.Provisioner.PlanTerraformJSON(blueprint, componentID); err != nil {
+						return werror.Wrap(err, "error planning terraform for %s", componentID)
+					}
+					return nil
 				}
 				if planSummary {
-					summary, err := proj.Provisioner.PlanTerraformSummary(blueprint)
+					result, err := proj.Provisioner.PlanTerraformComponentSummary(blueprint, componentID)
 					if err != nil {
 						return werror.Wrap(err, "error running plan")
 					}
 					if planJSON {
-						return tuiplan.SummaryJSON(os.Stdout, summary.Terraform, nil)
+						return tuiplan.SummaryJSON(os.Stdout, []terraforminfra.TerraformComponentPlan{result}, nil)
 					}
-					tuiplan.Summary(os.Stdout, summary.Terraform, nil, nil, planNoColor || os.Getenv("NO_COLOR") != "")
+					tuiplan.Summary(os.Stdout, []terraforminfra.TerraformComponentPlan{result}, nil, nil, planNoColor || os.Getenv("NO_COLOR") != "")
 					return nil
 				}
-				return proj.Provisioner.PlanTerraformAll(blueprint)
-			}
 
-			componentID := args[0]
-
-			if planJSON && !planSummary {
-				if err := proj.Provisioner.PlanTerraformJSON(blueprint, componentID); err != nil {
+				fmt.Fprintf(os.Stderr, "\n%s\n", tui.SectionHeader("Terraform: "+componentID))
+				if err := proj.Provisioner.Plan(blueprint, componentID); err != nil {
 					return werror.Wrap(err, "error planning terraform for %s", componentID)
 				}
 				return nil
-			}
-			if planSummary {
-				result, err := proj.Provisioner.PlanTerraformComponentSummary(blueprint, componentID)
-				if err != nil {
-					return werror.Wrap(err, "error running plan")
-				}
-				if planJSON {
-					return tuiplan.SummaryJSON(os.Stdout, []terraforminfra.TerraformComponentPlan{result}, nil)
-				}
-				tuiplan.Summary(os.Stdout, []terraforminfra.TerraformComponentPlan{result}, nil, nil, planNoColor || os.Getenv("NO_COLOR") != "")
-				return nil
-			}
-
-			fmt.Fprintf(os.Stderr, "\n%s\n", tui.SectionHeader("Terraform: "+componentID))
-			if err := proj.Provisioner.Plan(blueprint, componentID); err != nil {
-				return werror.Wrap(err, "error planning terraform for %s", componentID)
-			}
-			return nil
+			})
 		})
 	},
 }
@@ -300,52 +309,55 @@ windsor plan kustomize --summary`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		proj, err := prepareProject(cmd, tools.Requirements{Secrets: true, Kubelogin: true})
+		proj, err := prepareProjectForPlan(cmd, tools.Requirements{Secrets: true, Kubelogin: true})
 		if err != nil {
 			return err
 		}
 
 		blueprint := proj.Composer.BlueprintHandler.Generate()
 
-		if len(args) == 0 {
+		scope := planrecord.Scope{Kind: planrecord.ScopeKustomize, Name: strings.Join(args, "")}
+		return proj.Provisioner.RecordPlan(cmd.Context(), blueprint, scope, func() error {
+			if len(args) == 0 {
+				if planJSON && !planSummary {
+					return proj.Provisioner.PlanKustomizeAllJSON(blueprint)
+				}
+				if planSummary {
+					summary, err := proj.Provisioner.PlanKustomizeSummary(blueprint)
+					if err != nil {
+						return werror.Wrap(err, "error running plan")
+					}
+					if planJSON {
+						return tuiplan.SummaryJSON(os.Stdout, nil, summary.Kustomize)
+					}
+					tuiplan.Summary(os.Stdout, nil, summary.Kustomize, summary.Hints, planNoColor || os.Getenv("NO_COLOR") != "")
+					return nil
+				}
+				return proj.Provisioner.PlanKustomizeAll(blueprint)
+			}
+
+			componentID := args[0]
+
 			if planJSON && !planSummary {
-				return proj.Provisioner.PlanKustomizeAllJSON(blueprint)
+				return proj.Provisioner.PlanKustomizeJSON(blueprint, componentID)
 			}
 			if planSummary {
-				summary, err := proj.Provisioner.PlanKustomizeSummary(blueprint)
+				result, err := proj.Provisioner.PlanKustomizeComponentSummary(blueprint, componentID)
 				if err != nil {
 					return werror.Wrap(err, "error running plan")
 				}
 				if planJSON {
-					return tuiplan.SummaryJSON(os.Stdout, nil, summary.Kustomize)
+					return tuiplan.SummaryJSON(os.Stdout, nil, []fluxinfra.KustomizePlan{result})
 				}
-				tuiplan.Summary(os.Stdout, nil, summary.Kustomize, summary.Hints, planNoColor || os.Getenv("NO_COLOR") != "")
+				tuiplan.Summary(os.Stdout, nil, []fluxinfra.KustomizePlan{result}, nil, planNoColor || os.Getenv("NO_COLOR") != "")
 				return nil
 			}
-			return proj.Provisioner.PlanKustomizeAll(blueprint)
-		}
 
-		componentID := args[0]
-
-		if planJSON && !planSummary {
-			return proj.Provisioner.PlanKustomizeJSON(blueprint, componentID)
-		}
-		if planSummary {
-			result, err := proj.Provisioner.PlanKustomizeComponentSummary(blueprint, componentID)
-			if err != nil {
-				return werror.Wrap(err, "error running plan")
+			if err := proj.Provisioner.PlanKustomization(blueprint, componentID); err != nil {
+				return err
 			}
-			if planJSON {
-				return tuiplan.SummaryJSON(os.Stdout, nil, []fluxinfra.KustomizePlan{result})
-			}
-			tuiplan.Summary(os.Stdout, nil, []fluxinfra.KustomizePlan{result}, nil, planNoColor || os.Getenv("NO_COLOR") != "")
 			return nil
-		}
-
-		if err := proj.Provisioner.PlanKustomization(blueprint, componentID); err != nil {
-			return err
-		}
-		return nil
+		})
 	},
 }
 

@@ -5,12 +5,19 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/project"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	"github.com/windsorcli/cli/pkg/provisioner/stacklock"
 	"github.com/windsorcli/cli/pkg/runtime/tools"
+	tuiplan "github.com/windsorcli/cli/pkg/tui/plan"
 )
 
 var applyPruneFlag bool // Remove kustomizations the blueprint disables or no longer declares
@@ -30,6 +37,8 @@ var applyCmd = &cobra.Command{
 For workstation contexts, prefer 'windsor up' — it does the same work plus VM management.
 
 Waits until every kustomization is Ready. Apply fails when a kustomization fails: a BuildFailed or ArtifactFailed condition, or a failed HelmRelease. Apply also fails when a kustomization is still in progress at the end of the wait. If the blueprint declares post-run notes and --prune is not set, apply gives a warning for a kustomization in progress, and does not fail.
+
+When 'windsor plan' saved a record of its changes, apply plans again first. Apply stops before it changes anything when the two plans are different. Each run uses the record one time, and on a terminal a record is valid for one hour.
 
 Pass --prune to also remove kustomizations the blueprint disables or no longer declares, once the new set is Ready.`,
 	Example: `# Apply everything
@@ -72,6 +81,9 @@ windsor apply kustomize dns`,
 		}
 
 		return stacklock.With(cmd.Context(), proj.Runtime, "apply", lockTimeout, func() error {
+			if err := usePlanRecord(cmd, proj, blueprint, planrecord.Scope{Kind: planrecord.ScopeAll}); err != nil {
+				return err
+			}
 			if _, err := proj.Provisioner.Up(cmd.Context(), blueprint); err != nil {
 				return werror.Wrap(err, "error applying terraform")
 			}
@@ -128,7 +140,7 @@ windsor apply tf cluster`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		componentID := args[0]
 
-		proj, err := prepareProject(cmd, tools.Requirements{Terraform: true, Secrets: true})
+		proj, err := prepareProjectPinned(cmd, tools.Requirements{Terraform: true, Secrets: true})
 		if err != nil {
 			return err
 		}
@@ -139,6 +151,10 @@ windsor apply tf cluster`,
 
 		blueprint := proj.Composer.BlueprintHandler.Generate()
 		return stacklock.With(cmd.Context(), proj.Runtime, "apply", lockTimeout, func() error {
+			scope := planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: componentID}
+			if err := usePlanRecord(cmd, proj, blueprint, scope); err != nil {
+				return err
+			}
 			if err := proj.Provisioner.Apply(cmd.Context(), blueprint, componentID); err != nil {
 				return werror.Wrap(err, "error applying terraform for %s", componentID)
 			}
@@ -202,6 +218,10 @@ windsor apply k8s dns`,
 		}
 
 		return stacklock.With(cmd.Context(), proj.Runtime, "apply", lockTimeout, func() error {
+			recordScope := planrecord.Scope{Kind: planrecord.ScopeKustomize, Name: strings.Join(args, "")}
+			if err := usePlanRecord(cmd, proj, blueprint, recordScope); err != nil {
+				return err
+			}
 			if len(args) == 0 {
 				if err := proj.Provisioner.ApplyKustomizeAll(cmd.Context(), blueprint); err != nil {
 					return werror.Wrap(err, "error applying kustomize")
@@ -216,6 +236,23 @@ windsor apply k8s dns`,
 			return nil
 		})
 	},
+}
+
+// usePlanRecord compares the current state with the saved plan record, and stops the run when they differ.
+// On a match it prints the age of the record and the plan summary. It deletes the record before work starts.
+func usePlanRecord(cmd *cobra.Command, proj *project.Project, blueprint *blueprintv1alpha1.Blueprint, scope planrecord.Scope) error {
+	check, err := proj.Provisioner.CheckPlanRecord(cmd.Context(), blueprint, scope, presenter.CanPrompt())
+	if err != nil {
+		return err
+	}
+	if check != nil {
+		if err := check.Err(); err != nil {
+			return err
+		}
+		presenter.Message(cmd.Context(), fmt.Sprintf("The current state matches the plan that Windsor saved %s ago.", check.Age.Round(time.Second)))
+		tuiplan.Summary(cmd.OutOrStdout(), check.Summary.Terraform, check.Summary.Kustomize, check.Summary.Hints, os.Getenv("NO_COLOR") != "")
+	}
+	return proj.Provisioner.ClearPlanRecord()
 }
 
 // init registers the apply command, its subcommands and its flags with the root command.

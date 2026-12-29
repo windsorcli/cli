@@ -20,7 +20,7 @@ func Compare(saved, current *Record) []string {
 	if narrowed {
 		saved = saved.narrow(current)
 	}
-	differences := compareSources(saved.Sources, current.Sources)
+	differences := compareSources(current.sourcesInScope(saved), current.sourcesInScope(current))
 	differences = append(differences, compareTerraform(saved.Terraform, current.Terraform, narrowed)...)
 	return append(differences, compareKustomizations(saved, current)...)
 }
@@ -43,6 +43,26 @@ func (r *Record) narrow(current *Record) *Record {
 		result.Shared = ""
 	}
 	return &result
+}
+
+// sourcesInScope returns the sources of a record that the scope of this record compares.
+// A run of the whole blueprint compares every source, and a Terraform run those of its components.
+// A run of only kustomizations keeps the digests that the cluster runs, so it compares none.
+func (r *Record) sourcesInScope(record *Record) []Source {
+	switch r.Scope.Kind {
+	case ScopeAll:
+		return record.Sources
+	case ScopeKustomize:
+		return nil
+	}
+	used := make(map[string]bool, len(r.Terraform)+len(r.Kustomizations))
+	for _, component := range r.Terraform {
+		used[component.Source] = true
+	}
+	for _, item := range r.Kustomizations {
+		used[item.Source] = true
+	}
+	return slices.DeleteFunc(slices.Clone(record.Sources), func(source Source) bool { return !used[source.Name] })
 }
 
 // =============================================================================
