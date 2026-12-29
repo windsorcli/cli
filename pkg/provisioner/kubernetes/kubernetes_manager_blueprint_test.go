@@ -1472,7 +1472,6 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 
 	t.Run("DeleteTimeoutOverrideSurvivesDeleteLongerThanSpecTimeout", func(t *testing.T) {
 		// Given a kustomization that outlives its 30ms spec.timeout but sets a 150ms DeleteTimeout
-
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
 			return nil
