@@ -578,8 +578,14 @@ func TestRecorder_Build(t *testing.T) {
 		address string
 		want    string
 	}{
-		"KeepsAForcedGetter":          {"git::https://user:pass@example.com/r.git//m?ref=v1", "git::https://example.com/r.git//m?ref=v1"},
-		"KeepsOnlyTheRefOfAQuery":     {"https://example.com/r.zip?token=abc&ref=v1&sig=x", "https://example.com/r.zip?ref=v1"},
+		"KeepsAForcedGetter": {
+			address: "git::https://user:pass@example.com/r.git//m?ref=v1",
+			want:    "git::https://example.com/r.git//m?ref=v1",
+		},
+		"KeepsOnlyTheRefOfAQuery": {
+			address: "https://example.com/r.zip?token=abc&ref=v1&sig=x",
+			want:    "https://example.com/r.zip?ref=v1",
+		},
 		"RemovesAFragment":            {"https://example.com/r.git#pass", "https://example.com/r.git"},
 		"RemovesTheUserOfAnSCPURL":    {"user:pass@example.com:org/r.git?ref=v1&token=abc", "example.com:org/r.git?ref=v1"},
 		"KeepsTheDigestOfAPlainURL":   {"user:pass@example.com/r@sha256:aaa", "example.com/r@sha256:aaa"},

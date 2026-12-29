@@ -42,10 +42,8 @@ func sourceDigest(source blueprintv1alpha1.Source) string {
 	if !ok {
 		return ""
 	}
-	if end := strings.IndexFunc(pinned, func(r rune) bool { return !strings.ContainsRune("0123456789abcdef", r) }); end >= 0 {
-		pinned = pinned[:end]
-	}
-	return "sha256:" + pinned
+	rest := strings.TrimLeft(pinned, "0123456789abcdef")
+	return "sha256:" + strings.TrimSuffix(pinned, rest)
 }
 
 // withoutCredentials returns a module address without user information, a fragment, or a query.
