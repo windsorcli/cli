@@ -83,6 +83,8 @@ type TerraformProvider interface {
 	GetEnvVars(componentID string, interactive bool) (map[string]string, []string, *TerraformArgs, error)
 	FormatArgsForEnv(args []string) string
 	SharedBackendContexts() []string
+	RegisterScopedSecrets() error
+	ClearOutputs()
 	ClearCache()
 }
 

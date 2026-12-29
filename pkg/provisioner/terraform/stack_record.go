@@ -43,12 +43,12 @@ func (s *TerraformStack) recordReferences(component *blueprintv1alpha1.Terraform
 
 // recordPlan records the plan file that the last plan of the component wrote.
 func (s *TerraformStack) recordPlan(component *blueprintv1alpha1.TerraformComponent, planEnv map[string]string, terraformArgs *envvars.TerraformArgs) {
-	if s.planRecorder == nil || s.planRecorder.IsUnknown(component.GetID()) {
+	if s.planRecorder == nil {
 		return
 	}
 	document, err := s.showPlan(component, planEnv, terraformArgs)
 	if err != nil {
-		s.planRecorder.AddFailure(component.GetID(), err)
+		s.planRecorder.AddUnreadablePlan(component.GetID(), err)
 		return
 	}
 	s.recordPlanDocument(component, document)
@@ -56,25 +56,25 @@ func (s *TerraformStack) recordPlan(component *blueprintv1alpha1.TerraformCompon
 
 // recordPlanDocument records the JSON form of the plan of a component.
 func (s *TerraformStack) recordPlanDocument(component *blueprintv1alpha1.TerraformComponent, document string) {
-	if s.planRecorder == nil || s.planRecorder.IsUnknown(component.GetID()) {
+	if s.planRecorder == nil {
 		return
 	}
 	if err := s.planRecorder.AddPlan(component.GetID(), []byte(document)); err != nil {
-		s.planRecorder.AddFailure(component.GetID(), err)
+		s.planRecorder.AddUnreadablePlan(component.GetID(), err)
 	}
 }
 
 // recordNewComponent plans a component that has no state and records the plan. It prints nothing.
+// It deletes the plan file, because no later step reads it.
 func (s *TerraformStack) recordNewComponent(component *blueprintv1alpha1.TerraformComponent, planEnv map[string]string, terraformArgs *envvars.TerraformArgs) {
-	if s.planRecorder == nil || s.planRecorder.IsUnknown(component.GetID()) {
+	if s.planRecorder == nil {
 		return
 	}
-	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan", "-json", "-no-color"}
-	planArgs = append(planArgs, terraformArgs.PlanArgs...)
-	output, err := s.runtime.Shell.ExecCaptureWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), planEnv, planArgs...)
-	if err != nil {
-		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-		s.recordFailure(component, wrapPlanError(wrapped, extractPlanErrorDiagnostics(output)))
+	if planPath := planOutputPath(terraformArgs.PlanArgs); planPath != "" {
+		defer func() { _ = s.shims.Remove(planPath) }()
+	}
+	if _, err := s.capturePlan(component, planEnv, terraformArgs); err != nil {
+		s.recordFailure(component, err)
 		return
 	}
 	s.recordPlan(component, planEnv, terraformArgs)
@@ -88,11 +88,11 @@ func (s *TerraformStack) recordFailure(component *blueprintv1alpha1.TerraformCom
 }
 
 // showPlan returns the JSON form of the plan file of a component. The document can hold sensitive values,
-// so it uses ExecCaptureWithEnv, which does not print the output in verbose mode.
+// so the caller MUST NOT print it. The scrub of the shell would make the JSON unreadable.
 func (s *TerraformStack) showPlan(component *blueprintv1alpha1.TerraformComponent, planEnv map[string]string, terraformArgs *envvars.TerraformArgs) (string, error) {
 	planPath := filepath.ToSlash(filepath.Join(terraformArgs.TFDataDir, "terraform.tfplan"))
 	showArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "show", "-json", planPath}
-	output, err := s.runtime.Shell.ExecCaptureWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), planEnv, showArgs...)
+	output, err := s.runtime.Shell.ExecCaptureUnscrubbedWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), planEnv, showArgs...)
 	if err != nil {
 		return "", werror.Wrap(err, "error reading terraform plan JSON for %s", component.Path)
 	}

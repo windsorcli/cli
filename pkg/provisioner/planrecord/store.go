@@ -6,10 +6,12 @@
 package planrecord
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/windsorcli/cli/internal/shims"
 	"github.com/windsorcli/cli/internal/werror"
@@ -24,7 +26,6 @@ const (
 	Filename        = "plan.json"
 	fileMode        = 0o600
 	directoryMode   = 0o755
-	temporaryFile   = Filename + ".tmp"
 	planAgainAdvice = "Run windsor plan again."
 )
 
@@ -78,6 +79,7 @@ func (s *Store) Load() (*Record, error) {
 }
 
 // Save writes the record and replaces the earlier one.
+// Two runs at the same time each write their own temporary file, so the last one wins.
 func (s *Store) Save(record *Record) error {
 	if s.directory == "" {
 		return werror.Errorf("the scratch directory of the context is not set")
@@ -89,14 +91,12 @@ func (s *Store) Save(record *Record) error {
 	if err := s.shims.MkdirAll(s.directory, directoryMode); err != nil {
 		return werror.Wrap(err, "error creating the directory of the plan record")
 	}
-	if err := s.remove(temporaryFile); err != nil {
-		return err
+	temporary := Filename + "." + strings.ToLower(rand.Text()) + ".tmp"
+	if err := s.shims.WriteFile(s.path(temporary), append(data, '\n'), fileMode); err != nil {
+		return errors.Join(werror.Wrap(err, "error writing the plan record"), s.remove(temporary))
 	}
-	if err := s.shims.WriteFile(s.path(temporaryFile), append(data, '\n'), fileMode); err != nil {
-		return errors.Join(werror.Wrap(err, "error writing the plan record"), s.remove(temporaryFile))
-	}
-	if err := s.shims.Rename(s.path(temporaryFile), s.path(Filename)); err != nil {
-		return errors.Join(werror.Wrap(err, "error replacing the plan record"), s.remove(temporaryFile))
+	if err := s.shims.Rename(s.path(temporary), s.path(Filename)); err != nil {
+		return errors.Join(werror.Wrap(err, "error replacing the plan record"), s.remove(temporary))
 	}
 	return nil
 }

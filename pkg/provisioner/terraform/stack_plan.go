@@ -12,6 +12,7 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
+	envvars "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -25,6 +26,9 @@ const (
 	ActionDelete
 	ActionReplace
 )
+
+// hiddenDiagnostic replaces a plan diagnostic that holds a secret.
+const hiddenDiagnostic = "Windsor does not show one error message, because it holds a sensitive value."
 
 // =============================================================================
 // Types
@@ -190,8 +194,7 @@ func (s *TerraformStack) PlanJSON(blueprint *blueprintv1alpha1.Blueprint, compon
 	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
 	planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
 	if err != nil {
-		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-		return wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
+		return s.planFailure(component, err, planOutput)
 	}
 	if planOutput != "" {
 		fmt.Fprint(os.Stdout, planOutput)
@@ -386,8 +389,7 @@ func (s *TerraformStack) planComponent(component *blueprintv1alpha1.TerraformCom
 	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
 	planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
 	if err != nil {
-		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-		return wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
+		return s.planFailure(component, err, planOutput)
 	}
 	if planOutput != "" {
 		fmt.Fprint(os.Stdout, planOutput)
@@ -436,22 +438,40 @@ func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.Te
 		return result
 	}
 
-	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-	// -json emits a machine-parseable event stream we use to extract both the
-	// summary counts and the per-resource change list in one invocation; -no-color
-	// is required by terraform alongside -json.
-	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan", "-json", "-no-color"}
-	planArgs = append(planArgs, terraformArgs.PlanArgs...)
-	planOutput, err := s.runtime.Shell.ExecCaptureWithEnv(terraformCommand, planEnv, planArgs...)
+	planOutput, err := s.capturePlan(component, planEnv, terraformArgs)
 	if err != nil {
-		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-		result.Err = wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
+		result.Err = err
 		return result
 	}
 
 	result.Add, result.Change, result.Destroy, result.NoChanges, result.Resources = parseTerraformPlanJSON(planOutput)
 	s.recordPlan(component, planEnv, terraformArgs)
 	return result
+}
+
+// capturePlan runs terraform plan for one component and returns the JSON lines of the plan.
+// It prints nothing. The error holds each error diagnostic of the plan.
+func (s *TerraformStack) capturePlan(component *blueprintv1alpha1.TerraformComponent, planEnv map[string]string, terraformArgs *envvars.TerraformArgs) (string, error) {
+	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan", "-json", "-no-color"}
+	planArgs = append(planArgs, terraformArgs.PlanArgs...)
+	output, err := s.runtime.Shell.ExecCaptureWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), planEnv, planArgs...)
+	if err != nil {
+		return "", s.planFailure(component, err, output)
+	}
+	return output, nil
+}
+
+// planFailure returns the error of a failed plan with the error diagnostics in its output.
+// The JSON of the output can hide a secret from the scrub of the shell, so it scrubs each decoded message.
+func (s *TerraformStack) planFailure(component *blueprintv1alpha1.TerraformComponent, err error, output string) error {
+	messages := extractPlanErrorDiagnostics(output)
+	for index, message := range messages {
+		messages[index] = s.runtime.Shell.ScrubSecrets(message)
+		if s.runtime.Shell.HoldsSecret(messages[index]) {
+			messages[index] = hiddenDiagnostic
+		}
+	}
+	return wrapPlanError(werror.Wrap(err, "error running terraform plan for %s", component.Path), messages)
 }
 
 // planOneTerraformDestroySummary computes the destroy plan for one component.

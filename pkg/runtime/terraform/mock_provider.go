@@ -24,6 +24,8 @@ type MockTerraformProvider struct {
 	GetEnvVarsFunc                   func(componentID string, interactive bool) (map[string]string, []string, *TerraformArgs, error)
 	FormatArgsForEnvFunc             func(args []string) string
 	SharedBackendContextsFunc        func() []string
+	RegisterScopedSecretsFunc        func() error
+	ClearOutputsFunc                 func()
 	ClearCacheFunc                   func()
 }
 
@@ -167,6 +169,21 @@ func (m *MockTerraformProvider) SharedBackendContexts() []string {
 		return m.SharedBackendContextsFunc()
 	}
 	return nil
+}
+
+// RegisterScopedSecrets implements TerraformProvider.
+func (m *MockTerraformProvider) RegisterScopedSecrets() error {
+	if m.RegisterScopedSecretsFunc != nil {
+		return m.RegisterScopedSecretsFunc()
+	}
+	return nil
+}
+
+// ClearOutputs implements TerraformProvider.
+func (m *MockTerraformProvider) ClearOutputs() {
+	if m.ClearOutputsFunc != nil {
+		m.ClearOutputsFunc()
+	}
 }
 
 // ClearCache implements TerraformProvider.

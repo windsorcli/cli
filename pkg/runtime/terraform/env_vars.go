@@ -285,6 +285,13 @@ func (p *DefaultTerraformProvider) FormatArgsForEnv(args []string) string {
 	return strings.Join(formatted, " ")
 }
 
+// RegisterScopedSecrets registers each value in the .env file of the terraform directory with the shell.
+// A run that plans no Terraform component calls it to know the same secrets as a run that does.
+func (p *DefaultTerraformProvider) RegisterScopedSecrets() error {
+	_, err := p.loadTerraformScopedEnv()
+	return err
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================

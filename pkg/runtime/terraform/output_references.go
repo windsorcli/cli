@@ -87,10 +87,7 @@ func (p *DefaultTerraformProvider) stopOutputReads() {
 
 // trackOutputRead adds a read to the tracked reads. It does nothing when no tracking is active.
 func (p *DefaultTerraformProvider) trackOutputRead(componentID string, missing bool) {
-	id := componentID
-	if component := p.GetTerraformComponent(componentID); component != nil {
-		id = component.GetID()
-	}
+	id := p.canonicalID(componentID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.outputReads == nil {

@@ -126,6 +126,14 @@ func (s *DefaultShell) ExecSilentWithEnv(command string, env map[string]string, 
 // sensitive material such as cluster PKI — unlike ExecSilentWithEnv, which echoes captured output
 // under verbose.
 func (s *DefaultShell) ExecCaptureWithEnv(command string, env map[string]string, args ...string) (string, error) {
+	output, err := s.ExecCaptureUnscrubbedWithEnv(command, env, args...)
+	return s.scrubString(output), err
+}
+
+// ExecCaptureUnscrubbedWithEnv is ExecCaptureWithEnv with secrets left in the returned stdout.
+// Use it only for a document that the scrub can make invalid, such as a JSON plan with a numeric secret.
+// The caller must not print or save the output. The error text has no registered secrets.
+func (s *DefaultShell) ExecCaptureUnscrubbedWithEnv(command string, env map[string]string, args ...string) (string, error) {
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd := s.shims.Command(command, args...)
 	if cmd == nil {
@@ -135,9 +143,9 @@ func (s *DefaultShell) ExecCaptureWithEnv(command string, env map[string]string,
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
 	if err := s.shims.CmdRun(cmd); err != nil {
-		return s.scrubString(stdoutBuf.String()), execError(err, s.scrubString(stderrBuf.String()))
+		return stdoutBuf.String(), execError(err, s.scrubString(stderrBuf.String()))
 	}
-	return s.scrubString(stdoutBuf.String()), nil
+	return stdoutBuf.String(), nil
 }
 
 // ExecProgress is a method of the DefaultShell struct that executes a command for a progress step.

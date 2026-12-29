@@ -6,8 +6,9 @@
 package planrecord
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/windsorcli/cli/internal/werror"
 )
@@ -29,17 +30,8 @@ const (
 // Private Methods
 // =============================================================================
 
-// parsePlan returns the changes in a plan document, in address order.
-func (d *digester) parsePlan(document []byte) ([]Change, error) {
-	decoded, err := decodeJSON(document)
-	if err != nil {
-		return nil, err
-	}
-	root, ok := decoded.(map[string]any)
-	if !ok || root["format_version"] == nil {
-		return nil, werror.Errorf("the output of terraform show is not a plan document")
-	}
-
+// planChanges returns the changes in a plan document, in address order.
+func (d *digester) planChanges(root map[string]any) ([]Change, error) {
 	var changes []Change
 	resources, _ := root["resource_changes"].([]any)
 	for _, item := range resources {
@@ -66,8 +58,7 @@ func (d *digester) parsePlan(document []byte) ([]Change, error) {
 		changes = appendChange(changes, entry)
 	}
 
-	slices.SortFunc(changes, func(a, b Change) int { return strings.Compare(a.Address, b.Address) })
-	return changes, nil
+	return withUniqueAddresses(changes), nil
 }
 
 // change returns the record entry of one change.
@@ -81,12 +72,12 @@ func (d *digester) change(address, action string, change map[string]any) (Change
 	planned := values.apply(change["after"], marks, "")
 	unknown := (&redaction{digester: d}).apply(change["after_unknown"], marks, "")
 
-	name := d.scrub(address)
+	name := d.address(address)
 	digest, err := d.sum(map[string]any{
 		"address":   name,
 		"values":    planned,
 		"unknown":   unknown,
-		"replace":   change["replace_paths"],
+		"replace":   (&redaction{digester: d}).replacePaths(change["replace_paths"], marks),
 		"sensitive": values.names,
 	})
 	if err != nil {
@@ -98,6 +89,37 @@ func (d *digester) change(address, action string, change map[string]any) (Change
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// decodePlan decodes the JSON form of a plan file.
+func decodePlan(document []byte) (map[string]any, error) {
+	decoded, err := decodeJSON(document)
+	if err != nil {
+		return nil, err
+	}
+	root, ok := decoded.(map[string]any)
+	if !ok || root["format_version"] == nil {
+		return nil, werror.Errorf("the output of terraform show is not a plan document")
+	}
+	return root, nil
+}
+
+// withUniqueAddresses sorts the changes, and adds a number to each address that occurs again.
+// Two addresses can be the same after the removal of their secrets.
+func withUniqueAddresses(changes []Change) []Change {
+	slices.SortFunc(changes, func(a, b Change) int {
+		return cmp.Or(cmp.Compare(a.Address, b.Address), cmp.Compare(a.Action, b.Action),
+			cmp.Compare(a.Digest, b.Digest))
+	})
+	count := make(map[string]int, len(changes))
+	for i := range changes {
+		address := changes[i].Address
+		count[address]++
+		if count[address] > 1 {
+			changes[i].Address = fmt.Sprintf("%s (%d)", address, count[address])
+		}
+	}
+	return changes
+}
 
 // appendChange adds an entry unless apply makes no change for it.
 func appendChange(changes []Change, entry Change) []Change {
