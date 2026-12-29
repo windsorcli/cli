@@ -1,0 +1,13 @@
+kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: plan-record
+  description: Plan record fixture with two components that need no provider download
+terraform:
+  - path: network
+    inputs:
+      size: small
+  - path: app
+    inputs:
+      network_id: ${terraform_output("network", "id")}
+      token: first-token-value

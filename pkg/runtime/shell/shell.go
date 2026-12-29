@@ -43,6 +43,7 @@ type DefaultShell struct {
 	sessionToken string
 	shims        *Shims
 	secrets      []string
+	forms        secretForms
 	secretsMu    sync.Mutex
 }
 
@@ -62,6 +63,7 @@ type Shell interface {
 	ExecSilent(command string, args ...string) (string, error)
 	ExecSilentWithEnv(command string, env map[string]string, args ...string) (string, error)
 	ExecCaptureWithEnv(command string, env map[string]string, args ...string) (string, error)
+	ExecCaptureUnscrubbedWithEnv(command string, env map[string]string, args ...string) (string, error)
 	ExecSilentWithTimeout(command string, args []string, timeout time.Duration) (string, error)
 	ExecSilentWithEnvAndTimeout(command string, env map[string]string, args []string, timeout time.Duration) (string, error)
 	ExecSilentWithEnvAndIdleTimeout(command string, env map[string]string, args []string, idleTimeout, absoluteTimeout, gracePeriod time.Duration) (string, error)
@@ -80,6 +82,8 @@ type Shell interface {
 	RegisterSecret(value string)
 	RegisterResolvedSecret(value string)
 	ScrubSecrets(value string) string
+	RegisterSensitiveValue(value string)
+	HoldsSecret(text string) bool
 }
 
 // =============================================================================

@@ -60,6 +60,37 @@ func TestStack_PlanResourceChangesJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("HidesARegisteredSecret", func(t *testing.T) {
+		// Given a plan document that holds a registered secret
+		stack, mocks := setup(t)
+		mocks.Shell.ExecCaptureUnscrubbedWithEnvFunc = func(string, map[string]string, ...string) (string, error) {
+			return `{"variables":{"token":{"value":"s3cret"}}}`, nil
+		}
+		mocks.Shell.ScrubSecretsFunc = func(text string) string {
+			return strings.ReplaceAll(text, "s3cret", "********")
+		}
+		r, w, pipeErr := os.Pipe()
+		if pipeErr != nil {
+			t.Fatalf("Pipe failed: %v", pipeErr)
+		}
+		origStdout := os.Stdout
+		os.Stdout = w
+		defer func() { os.Stdout = origStdout }()
+
+		// When PlanResourceChangesJSON is called
+		err := stack.PlanResourceChangesJSON(createTestBlueprint(), "local/path")
+		w.Close()
+		printed, _ := io.ReadAll(r)
+
+		// Then the printed document does not hold the secret
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got := string(printed); got != "{\"variables\":{\"token\":{\"value\":\"********\"}}}\n" {
+			t.Errorf("unexpected stdout: %q", got)
+		}
+	})
+
 	t.Run("RunsPlanBeforeShowOnThePlanFile", func(t *testing.T) {
 		// Given a stack that records the order and args of plan/show invocations
 		stack, mocks := setup(t)

@@ -12,6 +12,7 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
+	envvars "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -25,6 +26,9 @@ const (
 	ActionDelete
 	ActionReplace
 )
+
+// hiddenDiagnostic replaces a plan diagnostic that holds a secret.
+const hiddenDiagnostic = "Windsor does not show one error message, because it holds a sensitive value."
 
 // =============================================================================
 // Types
@@ -132,6 +136,7 @@ func (s *TerraformStack) Plan(blueprint *blueprintv1alpha1.Blueprint, componentI
 	}
 	defer cleanup()
 	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
 
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return err
@@ -148,6 +153,7 @@ func (s *TerraformStack) Plan(blueprint *blueprintv1alpha1.Blueprint, componentI
 	if planOutput != "" {
 		fmt.Fprint(os.Stdout, planOutput)
 	}
+	s.recordPlan(component, planEnv, terraformArgs)
 
 	return nil
 }
@@ -176,6 +182,7 @@ func (s *TerraformStack) PlanJSON(blueprint *blueprintv1alpha1.Blueprint, compon
 	}
 	defer cleanup()
 	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
 
 	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
 		return err
@@ -187,12 +194,12 @@ func (s *TerraformStack) PlanJSON(blueprint *blueprintv1alpha1.Blueprint, compon
 	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
 	planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
 	if err != nil {
-		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-		return wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
+		return s.planFailure(component, err, planOutput)
 	}
 	if planOutput != "" {
 		fmt.Fprint(os.Stdout, planOutput)
 	}
+	s.recordPlan(component, planEnv, terraformArgs)
 
 	return nil
 }
@@ -348,38 +355,46 @@ func (s *TerraformStack) planComponents(blueprint *blueprintv1alpha1.Blueprint, 
 	components := s.resolveTerraformComponents(blueprint, projectRoot)
 
 	for i := range components {
-		component := &components[i]
-
-		s.printComponentHeader(component.Path)
-
-		terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentEnv(component)
-		if err != nil {
+		if err := s.planComponent(&components[i], jsonMode); err != nil {
 			return err
-		}
-		terraformVars["TF_VAR_operation"] = "apply"
-
-		if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
-			cleanup()
-			return err
-		}
-
-		terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-		planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan"}
-		if jsonMode {
-			planArgs = append(planArgs, "-json", "-no-color")
-		}
-		planArgs = append(planArgs, terraformArgs.PlanArgs...)
-		planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
-		planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
-		cleanup()
-		if err != nil {
-			wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-			return wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
-		}
-		if planOutput != "" {
-			fmt.Fprint(os.Stdout, planOutput)
 		}
 	}
+
+	return nil
+}
+
+// planComponent runs terraform init and plan for one component and prints the plan.
+// When jsonMode is true, the output is JSON lines.
+func (s *TerraformStack) planComponent(component *blueprintv1alpha1.TerraformComponent, jsonMode bool) error {
+	s.printComponentHeader(component.Path)
+
+	terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentEnv(component)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	terraformVars["TF_VAR_operation"] = "apply"
+	s.recordReferences(component)
+
+	if err := s.runTerraformInitReadOnly(component, terraformVars, scopedKeys, terraformArgs, defaultInitFlags...); err != nil {
+		return err
+	}
+
+	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
+	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan"}
+	if jsonMode {
+		planArgs = append(planArgs, "-json", "-no-color")
+	}
+	planArgs = append(planArgs, terraformArgs.PlanArgs...)
+	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
+	planOutput, err := s.runtime.Shell.ExecSilentWithEnv(terraformCommand, planEnv, planArgs...)
+	if err != nil {
+		return s.planFailure(component, err, planOutput)
+	}
+	if planOutput != "" {
+		fmt.Fprint(os.Stdout, planOutput)
+	}
+	s.recordPlan(component, planEnv, terraformArgs)
 
 	return nil
 }
@@ -393,8 +408,10 @@ func (s *TerraformStack) planComponents(blueprint *blueprintv1alpha1.Blueprint, 
 // has never been applied — IsNew is set and plan is skipped, since plan would either
 // produce a misleading "all creates" picture or fail when `data "terraform_remote_state"`
 // references upstream layers that are also empty.
-func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.TerraformComponent) TerraformComponentPlan {
-	result := TerraformComponentPlan{ComponentID: component.GetID(), Path: component.Path}
+func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.TerraformComponent) (result TerraformComponentPlan) {
+	result = TerraformComponentPlan{ComponentID: component.GetID(), Path: component.Path}
+	defer func() { s.recordFailure(component, result.Err) }()
+	s.recordReferences(component)
 
 	terraformVars, scopedKeys, terraformArgs, cleanup, err := s.prepareComponentEnv(component)
 	if err != nil {
@@ -414,27 +431,47 @@ func (s *TerraformStack) planOneTerraformSummary(component *blueprintv1alpha1.Te
 		result.Err = err
 		return result
 	}
+	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
 	if !hasState {
 		result.IsNew = true
+		s.recordNewComponent(component, planEnv, terraformArgs)
 		return result
 	}
 
-	terraformCommand := s.runtime.ToolsManager.GetTerraformCommand()
-	// -json emits a machine-parseable event stream we use to extract both the
-	// summary counts and the per-resource change list in one invocation; -no-color
-	// is required by terraform alongside -json.
-	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan", "-json", "-no-color"}
-	planArgs = append(planArgs, terraformArgs.PlanArgs...)
-	planEnv := selectTerraformCommandEnv(terraformVars, true, scopedKeys)
-	planOutput, err := s.runtime.Shell.ExecCaptureWithEnv(terraformCommand, planEnv, planArgs...)
+	planOutput, err := s.capturePlan(component, planEnv, terraformArgs)
 	if err != nil {
-		wrapped := werror.Wrap(err, "error running terraform plan for %s", component.Path)
-		result.Err = wrapPlanError(wrapped, extractPlanErrorDiagnostics(planOutput))
+		result.Err = err
 		return result
 	}
 
 	result.Add, result.Change, result.Destroy, result.NoChanges, result.Resources = parseTerraformPlanJSON(planOutput)
+	s.recordPlan(component, planEnv, terraformArgs)
 	return result
+}
+
+// capturePlan runs terraform plan for one component and returns the JSON lines of the plan.
+// It prints nothing. The error holds each error diagnostic of the plan.
+func (s *TerraformStack) capturePlan(component *blueprintv1alpha1.TerraformComponent, planEnv map[string]string, terraformArgs *envvars.TerraformArgs) (string, error) {
+	planArgs := []string{fmt.Sprintf("-chdir=%s", component.FullPath), "plan", "-json", "-no-color"}
+	planArgs = append(planArgs, terraformArgs.PlanArgs...)
+	output, err := s.runtime.Shell.ExecCaptureWithEnv(s.runtime.ToolsManager.GetTerraformCommand(), planEnv, planArgs...)
+	if err != nil {
+		return "", s.planFailure(component, err, output)
+	}
+	return output, nil
+}
+
+// planFailure returns the error of a failed plan with the error diagnostics in its output.
+// The JSON of the output can hide a secret from the scrub of the shell, so it scrubs each decoded message.
+func (s *TerraformStack) planFailure(component *blueprintv1alpha1.TerraformComponent, err error, output string) error {
+	messages := extractPlanErrorDiagnostics(output)
+	for index, message := range messages {
+		messages[index] = s.runtime.Shell.ScrubSecrets(message)
+		if s.runtime.Shell.HoldsSecret(messages[index]) {
+			messages[index] = hiddenDiagnostic
+		}
+	}
+	return wrapPlanError(werror.Wrap(err, "error running terraform plan for %s", component.Path), messages)
 }
 
 // planOneTerraformDestroySummary computes the destroy plan for one component.

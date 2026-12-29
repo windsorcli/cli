@@ -113,6 +113,23 @@ func ExpressionBody(value string) (string, bool) {
 	return trimmed, false
 }
 
+// ExpressionSegments returns each closed "${...}" segment of value, in order and with its delimiters.
+func ExpressionSegments(value string) []string {
+	var segments []string
+	for {
+		start := strings.Index(value, "${")
+		if start == -1 {
+			return segments
+		}
+		end := findExpressionEnd(value, start)
+		if end == -1 {
+			return segments
+		}
+		segments = append(segments, value[start:end+1])
+		value = value[end+1:]
+	}
+}
+
 // =============================================================================
 // Interfaces
 // =============================================================================

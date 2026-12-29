@@ -35,6 +35,7 @@ type DefaultTerraformProvider struct {
 	components    []blueprintv1alpha1.TerraformComponent
 	configScope   map[string]any
 	warningWriter io.Writer
+	outputReads   *outputReads
 	mu            sync.RWMutex
 }
 
@@ -74,6 +75,7 @@ type TerraformProvider interface {
 	SetTerraformComponents(components []blueprintv1alpha1.TerraformComponent)
 	SetConfigScope(scope map[string]any)
 	GetTerraformOutputs(componentID string) (map[string]any, error)
+	GetOutputReferences(componentID string) (OutputReferences, error)
 	CacheOutputs(componentID string) error
 	GetTFDataDir(componentID string) (string, error)
 	GetStatePath(componentID string) (string, error)
@@ -81,6 +83,8 @@ type TerraformProvider interface {
 	GetEnvVars(componentID string, interactive bool) (map[string]string, []string, *TerraformArgs, error)
 	FormatArgsForEnv(args []string) string
 	SharedBackendContexts() []string
+	RegisterScopedSecrets() error
+	ClearOutputs()
 	ClearCache()
 }
 

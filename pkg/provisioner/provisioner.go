@@ -23,6 +23,7 @@ import (
 	fluxinfra "github.com/windsorcli/cli/pkg/provisioner/flux"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	k8sclient "github.com/windsorcli/cli/pkg/provisioner/kubernetes/client"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -192,6 +193,9 @@ func (i *Provisioner) Up(ctx context.Context, blueprint *blueprintv1alpha1.Bluep
 	if err := i.checkBackendMoveReachable(blueprint); err != nil {
 		return false, err
 	}
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeTerraform}); err != nil {
+		return false, err
+	}
 	plan := i.runPlan
 	i.runPlan = nil
 	applyBlueprint := blueprint
@@ -285,6 +289,9 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 	}
 	if from != "" {
 		return werror.New(fmt.Sprintf("the terraform state of %s is in the %s backend, not the configured %s backend", componentID, from, to), "Run windsor apply to move the state of every component.", nil)
+	}
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeTerraform, Name: componentID}); err != nil {
+		return err
 	}
 	if slices.Contains(i.backendTierIDs(blueprint), componentID) {
 		moves, err := i.namespaceMoves(blueprint)

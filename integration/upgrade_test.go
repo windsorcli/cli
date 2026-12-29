@@ -542,9 +542,10 @@ func writeCoreArtifact(t *testing.T, cacheDir, tag, variable string) {
 	defer f.Close()
 	tw := tar.NewWriter(f)
 	files := map[string]string{
-		"metadata.yaml":                   "name: core\nversion: " + tag + "\n",
-		"terraform/cni/demo/variables.tf": "variable \"" + variable + "\" {\n  type    = string\n  default = \"\"\n}\n",
-		"terraform/cni/demo/main.tf":      "output \"value\" {\n  value = var." + variable + "\n}\n",
+		"metadata.yaml":                          "name: core\nversion: " + tag + "\n",
+		"terraform/cni/demo/.terraform.lock.hcl": "# The module has no providers.\n",
+		"terraform/cni/demo/variables.tf":        "variable \"" + variable + "\" {\n  type    = string\n  default = \"\"\n}\n",
+		"terraform/cni/demo/main.tf":             "output \"value\" {\n  value = var." + variable + "\n}\n",
 	}
 	for name, content := range files {
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: int64(len(content))}); err != nil {

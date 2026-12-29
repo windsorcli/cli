@@ -18,6 +18,7 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/debug"
 	"github.com/windsorcli/cli/pkg/project"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
@@ -162,25 +163,50 @@ func configureProject(cmd *cobra.Command) (*project.Project, error) {
 // A command that needs a step between Configure and Initialize calls configureProject directly.
 // A teardown or read command uses prepareProjectSkipValidation.
 func prepareProject(cmd *cobra.Command, reqs tools.Requirements) (*project.Project, error) {
-	proj, err := configureProject(cmd)
-	if err != nil {
-		return nil, err
-	}
-	proj.SetToolRequirements(reqs)
-	if err := proj.Initialize(false); err != nil {
-		return nil, err
-	}
-	return proj, nil
+	return prepareProjectWith(cmd, reqs, func(*project.Project) error { return nil })
 }
 
 // prepareProjectPinned is prepareProject with digest pinning on. The blueprint handler resolves the tag
 // of each OCI source to a digest during Initialize, so a deploy command reads and applies the same artifact.
 func prepareProjectPinned(cmd *cobra.Command, reqs tools.Requirements) (*project.Project, error) {
+	return prepareProjectWith(cmd, reqs, func(proj *project.Project) error {
+		proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
+		return nil
+	})
+}
+
+// prepareProjectForPlan is prepareProjectPinned for the plan commands. It deletes the saved plan record
+// before Initialize, so a plan that fails leaves no record of an earlier plan.
+func prepareProjectForPlan(cmd *cobra.Command, reqs tools.Requirements) (*project.Project, error) {
+	return prepareProjectWith(cmd, reqs, func(proj *project.Project) error {
+		proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
+		return proj.Provisioner.ClearPlanRecord()
+	})
+}
+
+// prepareProjectForRecord is prepareProject with digest pinning on only when a saved plan record counts
+// for the scope. The digests let the run compare its sources with the record.
+func prepareProjectForRecord(
+	cmd *cobra.Command, reqs tools.Requirements, scope planrecord.Scope,
+) (*project.Project, error) {
+	return prepareProjectWith(cmd, reqs, func(proj *project.Project) error {
+		pin := proj.Provisioner.HasPlanRecord(scope, presenter.CanPrompt())
+		proj.Composer.BlueprintHandler.SetPinSourceDigests(pin)
+		return nil
+	})
+}
+
+// prepareProjectWith configures a project, runs the step, and then runs Initialize with reqs.
+func prepareProjectWith(
+	cmd *cobra.Command, reqs tools.Requirements, step func(*project.Project) error,
+) (*project.Project, error) {
 	proj, err := configureProject(cmd)
 	if err != nil {
 		return nil, err
 	}
-	proj.Composer.BlueprintHandler.SetPinSourceDigests(true)
+	if err := step(proj); err != nil {
+		return nil, err
+	}
 	proj.SetToolRequirements(reqs)
 	if err := proj.Initialize(false); err != nil {
 		return nil, err

@@ -25,11 +25,12 @@ const minRegisteredSecretLength = 8
 // =============================================================================
 
 // RegisterSecret adds a secret value to the internal list of secrets that will be scrubbed from all
-// command output. Values shorter than minRegisteredSecretLength are ignored, since scrubbing a short
-// common substring mangles unrelated output while providing no real confidentiality. Duplicate values
-// are automatically filtered out to maintain list efficiency. Safe for concurrent use with scrubString.
+// command output. The scrub ignores a value shorter than minRegisteredSecretLength, because it would
+// mangle unrelated output. HoldsSecret still finds such a value when it is the whole text.
+// Safe for concurrent use with scrubString.
 func (s *DefaultShell) RegisterSecret(value string) {
 	if len(value) < minRegisteredSecretLength {
+		s.RegisterSensitiveValue(value)
 		return
 	}
 	s.addSecret(value)
@@ -55,7 +56,7 @@ func (s *DefaultShell) ScrubSecrets(value string) string {
 // Private Methods
 // =============================================================================
 
-// addSecret appends value to the scrub list unless it is already present.
+// addSecret appends value to the scrub list and to the detected forms, unless it is already present.
 func (s *DefaultShell) addSecret(value string) {
 	s.secretsMu.Lock()
 	defer s.secretsMu.Unlock()
@@ -65,6 +66,7 @@ func (s *DefaultShell) addSecret(value string) {
 	}
 
 	s.secrets = append(s.secrets, value)
+	s.forms.add(value)
 }
 
 // scrubString replaces all registered secret values with fixed "********" strings for security.

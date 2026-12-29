@@ -22,6 +22,7 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/debug"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	"github.com/windsorcli/cli/pkg/runtime"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
@@ -67,6 +68,7 @@ type TerraformStack struct {
 	terraformEnv           *envvars.TerraformEnvPrinter
 	postApply              []func(ctx context.Context, id string) error
 	applyStarted           bool
+	planRecorder           *planrecord.Recorder
 	initCache              map[initCacheKey]struct{}
 	initCacheMu            sync.Mutex
 	sharedBackendWarning   sync.Once
@@ -130,6 +132,7 @@ type Stack interface {
 	KubernetesStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string, location KubernetesLocation) (*StateSnapshot, error)
 	ReconfigureBackend(blueprint *blueprintv1alpha1.Blueprint, componentID string) error
 	PostApply(fns ...func(ctx context.Context, id string) error)
+	SetPlanRecorder(recorder *planrecord.Recorder)
 	ApplyStarted() bool
 	DestroyAll(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, continueOnError bool, excludeIDs ...string) (DestroyOutcome, error)
 	Plan(blueprint *blueprintv1alpha1.Blueprint, componentID string) error

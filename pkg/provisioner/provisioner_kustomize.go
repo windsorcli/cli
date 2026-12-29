@@ -18,6 +18,7 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
 	fluxinfra "github.com/windsorcli/cli/pkg/provisioner/flux"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 )
 
 // =============================================================================
@@ -103,6 +104,10 @@ func (i *Provisioner) ApplyKustomize(ctx context.Context, blueprint *blueprintv1
 		return werror.Wrap(err, "error resolving ConfigMaps")
 	}
 
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeKustomize, Name: componentID}); err != nil {
+		return err
+	}
+
 	var placeErr, waitErr error
 	if err := presenter.Track(ctx, "kustomize:"+componentID, fmt.Sprintf("Applying kustomization %s", componentID), func(ctx context.Context) error {
 		if err := i.KubernetesManager.ApplyBlueprint(&filtered, i.fluxNamespace()); err != nil {
@@ -160,6 +165,10 @@ func (i *Provisioner) Install(ctx context.Context, blueprint *blueprintv1alpha1.
 	resolvedConfigMaps, err := i.ResolveConfigMaps(blueprint)
 	if err != nil {
 		return werror.Wrap(err, "error resolving ConfigMaps")
+	}
+
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeKustomize}); err != nil {
+		return err
 	}
 
 	applied := withCrdLayer(blueprint)
@@ -222,6 +231,9 @@ func (i *Provisioner) Prune(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 
 	blueprint = withCrdLayer(blueprint)
 
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeKustomize}); err != nil {
+		return err
+	}
 	if err := i.KubernetesManager.PruneBlueprint(ctx, blueprint, i.fluxNamespace()); err != nil {
 		return werror.Wrap(err, "failed to prune blueprint")
 	}
@@ -265,6 +277,10 @@ func (i *Provisioner) Uninstall(ctx context.Context, blueprint *blueprintv1alpha
 
 	if !i.kubeconfigPresent() {
 		return nil
+	}
+
+	if err := i.clearChangedRecord(planrecord.Scope{Kind: planrecord.ScopeKustomize}); err != nil {
+		return err
 	}
 
 	blueprint = withTierDeleteOrder(withCrdLayer(blueprint), blueprint.FluxSystems)

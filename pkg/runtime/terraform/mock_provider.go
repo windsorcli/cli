@@ -16,6 +16,7 @@ type MockTerraformProvider struct {
 	SetTerraformComponentsFunc       func(components []blueprintv1alpha1.TerraformComponent)
 	SetConfigScopeFunc               func(scope map[string]any)
 	GetTerraformOutputsFunc          func(componentID string) (map[string]any, error)
+	GetOutputReferencesFunc          func(componentID string) (OutputReferences, error)
 	CacheOutputsFunc                 func(componentID string) error
 	GetTFDataDirFunc                 func(componentID string) (string, error)
 	GetStatePathFunc                 func(componentID string) (string, error)
@@ -23,6 +24,8 @@ type MockTerraformProvider struct {
 	GetEnvVarsFunc                   func(componentID string, interactive bool) (map[string]string, []string, *TerraformArgs, error)
 	FormatArgsForEnvFunc             func(args []string) string
 	SharedBackendContextsFunc        func() []string
+	RegisterScopedSecretsFunc        func() error
+	ClearOutputsFunc                 func()
 	ClearCacheFunc                   func()
 }
 
@@ -104,6 +107,14 @@ func (m *MockTerraformProvider) GetTerraformOutputs(componentID string) (map[str
 	return make(map[string]any), nil
 }
 
+// GetOutputReferences implements TerraformProvider.
+func (m *MockTerraformProvider) GetOutputReferences(componentID string) (OutputReferences, error) {
+	if m.GetOutputReferencesFunc != nil {
+		return m.GetOutputReferencesFunc(componentID)
+	}
+	return OutputReferences{}, nil
+}
+
 // CacheOutputs implements TerraformProvider.
 func (m *MockTerraformProvider) CacheOutputs(componentID string) error {
 	if m.CacheOutputsFunc != nil {
@@ -158,6 +169,21 @@ func (m *MockTerraformProvider) SharedBackendContexts() []string {
 		return m.SharedBackendContextsFunc()
 	}
 	return nil
+}
+
+// RegisterScopedSecrets implements TerraformProvider.
+func (m *MockTerraformProvider) RegisterScopedSecrets() error {
+	if m.RegisterScopedSecretsFunc != nil {
+		return m.RegisterScopedSecretsFunc()
+	}
+	return nil
+}
+
+// ClearOutputs implements TerraformProvider.
+func (m *MockTerraformProvider) ClearOutputs() {
+	if m.ClearOutputsFunc != nil {
+		m.ClearOutputsFunc()
+	}
 }
 
 // ClearCache implements TerraformProvider.

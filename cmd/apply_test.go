@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,12 +17,14 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/project"
 	"github.com/windsorcli/cli/pkg/provisioner"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
+	"github.com/windsorcli/cli/pkg/provisioner/planrecord"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -1224,6 +1227,181 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "blueprint is not available") {
 			t.Errorf("Expected blueprint error, got: %v", err)
+		}
+	})
+}
+
+func TestApplyCmd_PlanRecord(t *testing.T) {
+	suppressProcessStdout(t)
+	suppressProcessStderr(t)
+
+	setup := func(t *testing.T) (*ApplyMocks, func(source *cobra.Command, args ...string) error, string) {
+		t.Helper()
+		mocks := setupApplyTest(t)
+		mocks.Runtime.WindsorScratchPath = t.TempDir()
+		proj := newApplyAllProject(mocks)
+		run := func(source *cobra.Command, args ...string) error {
+			cmd := makeApplyTestCmd(source)
+			cmd.SetArgs(args)
+			cmd.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
+			return cmd.Execute()
+		}
+		return mocks, run, filepath.Join(mocks.Runtime.WindsorScratchPath, "plan.json")
+	}
+
+	t.Run("AppliesAMatchingPlanAndDeletesTheRecord", func(t *testing.T) {
+		// Given a saved plan
+		mocks, run, record := setup(t)
+		applied := false
+		mocks.TerraformStack.ApplyFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+			applied = true
+			_, err := os.Stat(record)
+			if !os.IsNotExist(err) {
+				t.Errorf("expected no record when the work starts, got %v", err)
+			}
+			return nil
+		}
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		if _, err := os.Stat(record); err != nil {
+			t.Fatalf("expected a record, got %v", err)
+		}
+
+		// When a component is applied with no change to the blueprint
+		err := run(cliCmd.ApplyTerraformCmd, "cluster")
+
+		// Then the work runs
+		if err != nil || !applied {
+			t.Errorf("expected the component to apply, got applied=%v and %v", applied, err)
+		}
+	})
+
+	t.Run("KeepsATerraformRecordWhenItAppliesAKustomization", func(t *testing.T) {
+		// Given a saved plan of the Terraform components
+		mocks, run, record := setup(t)
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{
+				TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Path: "cluster"}},
+				Kustomizations:      []blueprintv1alpha1.Kustomization{{Name: "dns", Path: "dns"}},
+			}
+		}
+		var recorder *planrecord.Recorder
+		plan := func() error { return recorder.AddPlan("cluster", []byte(`{"format_version":"1.2"}`)) }
+		mocks.TerraformStack.SetPlanRecorderFunc = func(r *planrecord.Recorder) { recorder = r }
+		mocks.TerraformStack.PlanAllFunc = func(*blueprintv1alpha1.Blueprint) error { return plan() }
+		mocks.TerraformStack.PlanComponentSummaryFunc = func(
+			*blueprintv1alpha1.Blueprint, string,
+		) terraforminfra.TerraformComponentPlan {
+			return terraforminfra.TerraformComponentPlan{ComponentID: "cluster", Err: plan()}
+		}
+		if err := run(cliCmd.PlanTerraformCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		if _, err := os.Stat(record); err != nil {
+			t.Fatalf("expected a record, got %v", err)
+		}
+
+		// When a kustomization is applied and then a Terraform component
+		first := run(cliCmd.ApplyKustomizeCmd, "dns")
+		_, afterKustomize := os.Stat(record)
+		second := run(cliCmd.ApplyTerraformCmd, "cluster")
+		_, afterTerraform := os.Stat(record)
+
+		// Then only the Terraform run deletes the record
+		if first != nil || second != nil {
+			t.Fatalf("expected no errors, got %v and %v", first, second)
+		}
+		if afterKustomize != nil || !os.IsNotExist(afterTerraform) {
+			t.Errorf("expected a record and then none, got %v and %v", afterKustomize, afterTerraform)
+		}
+	})
+
+	t.Run("PinsTheSourcesOfAComponentOnlyWithARecord", func(t *testing.T) {
+		// Given a run that reports if the blueprint handler pins the source digests
+		mocks, run, record := setup(t)
+		pinned := false
+		mocks.BlueprintHandler.SetPinSourceDigestsFunc = func(pin bool) { pinned = pin }
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+
+		// When a component is applied with the record and then without it
+		first := run(cliCmd.ApplyTerraformCmd, "cluster")
+		withRecord := pinned
+		second := run(cliCmd.ApplyTerraformCmd, "cluster")
+		withoutRecord := pinned
+
+		// Then only the first run pins the digests
+		if first != nil || second != nil {
+			t.Fatalf("expected no errors, got %v and %v", first, second)
+		}
+		if !withRecord || withoutRecord {
+			t.Errorf("expected true and false, got %v and %v (record %s)", withRecord, withoutRecord, record)
+		}
+	})
+
+	t.Run("WarnsAboutTheComponentsThatItDidNotCompare", func(t *testing.T) {
+		// Given a component that Terraform cannot plan because an output does not exist
+		mocks, _, _ := setup(t)
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{TerraformComponents: []blueprintv1alpha1.TerraformComponent{{Path: "cluster"}}}
+		}
+		var recorder *planrecord.Recorder
+		mocks.TerraformStack.SetPlanRecorderFunc = func(r *planrecord.Recorder) { recorder = r }
+		mocks.TerraformStack.PlanSummaryFunc = func(*blueprintv1alpha1.Blueprint) []terraforminfra.TerraformComponentPlan {
+			recorder.AddReferences("cluster", []string{"network"}, []string{"network.id"})
+			recorder.AddFailure("cluster", errors.New("no value for a required variable"))
+			return []terraforminfra.TerraformComponentPlan{{ComponentID: "cluster"}}
+		}
+		events := &eventRecorder{}
+		run := func(source *cobra.Command) error {
+			cmd := makeApplyTestCmd(source)
+			cmd.SetArgs([]string{})
+			ctx := context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, newApplyAllProject(mocks))
+			cmd.SetContext(presenter.NewContext(ctx, events))
+			return cmd.Execute()
+		}
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+
+		// When the blueprint is applied
+		err := run(cliCmd.ApplyCmd)
+
+		// Then a warning names the component
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		text := strings.Join(events.messages(), "\n")
+		if !strings.Contains(text, "did not compare the changes of these components") || !strings.Contains(text, ": cluster.") {
+			t.Errorf("expected a warning about cluster, got %q", text)
+		}
+	})
+
+	t.Run("StopsWhenThePlanIsDifferent", func(t *testing.T) {
+		// Given a saved plan and a kustomization that the blueprint gets after it
+		mocks, run, record := setup(t)
+		mocks.TerraformStack.ApplyFunc = func(*blueprintv1alpha1.Blueprint, string) error {
+			t.Error("expected no apply")
+			return nil
+		}
+		if err := run(cliCmd.PlanCmd); err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "dns", Path: "dns"}}}
+		}
+
+		// When the blueprint is applied
+		err := run(cliCmd.ApplyCmd)
+
+		// Then the run names the kustomization and keeps the record
+		if err == nil || !strings.Contains(err.Error(), "dns") {
+			t.Errorf("expected an error about dns, got %v", err)
+		}
+		if _, statErr := os.Stat(record); statErr != nil {
+			t.Errorf("expected the record to stay, got %v", statErr)
 		}
 	})
 }

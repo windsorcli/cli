@@ -3,6 +3,7 @@ package evaluator_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2194,4 +2195,31 @@ func TestExpressionEvaluator_SetConfigScope(t *testing.T) {
 			t.Errorf("Expected context config used when no config scope, got %v", got)
 		}
 	})
+}
+
+func TestExpressionSegments(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  []string
+	}{
+		{name: "FindsNoneInPlainText", value: "plain"},
+		{name: "FindsEachSegmentInOrder", value: "a-${x}-${y.z}-b", want: []string{"${x}", "${y.z}"}},
+		{name: "KeepsBracesInsideASegment", value: `${ {"a": 1} }/${b}`, want: []string{`${ {"a": 1} }`, "${b}"}},
+		{name: "StopsAtAnUnclosedSegment", value: "${x} ${y", want: []string{"${x}"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a value with zero or more expressions
+			value := tt.value
+
+			// When its segments are read
+			got := evaluator.ExpressionSegments(value)
+
+			// Then each closed segment is returned
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("expected %q, got %q", tt.want, got)
+			}
+		})
+	}
 }
