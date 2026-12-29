@@ -44,7 +44,7 @@ With no argument, prints a compact summary across all components. Components tha
 
 With a component name, runs a full streaming plan for every layer (Terraform and/or Kustomize) that contains that component. Use a subcommand to restrict to a single layer.
 
-Each run saves a record of the planned changes for the next 'windsor apply', which stops when its own plan is different.
+Each run saves a record of the planned changes and replaces the earlier record. The next 'windsor apply' plans again, and stops when its own plan is different from the record.
 
 The --summary, --json, and --no-color flags are persistent and apply to all subcommands.`,
 	Example: `# Compact summary across both layers
