@@ -405,6 +405,29 @@ func TestComposer_resolveTierDependencies(t *testing.T) {
 		}
 	})
 
+	t.Run("RewritesBareVendorNameToResourcesTiersWhenInstallIsDisabled", func(t *testing.T) {
+		// Given a system with a disabled install tier and a consumer that depends on it by name
+		composer := &BaseBlueprintComposer{}
+		disabled := false
+		bp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app", DependsOn: []string{"cdn"}}},
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "cdn",
+				Path:      "cdn",
+				Install:   &blueprintv1alpha1.Kustomization{Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+				Resources: []blueprintv1alpha1.FluxVariant{{}},
+			}},
+		}
+
+		// When resolving tier dependencies
+		composer.resolveTierDependencies(bp)
+
+		// Then the consumer depends on the resources tier
+		if got := depsOf(bp, "app"); !slices.Equal(got, []string{"cdn-resources"}) {
+			t.Errorf("Expected app to depend on cdn-resources, got %v", got)
+		}
+	})
+
 	t.Run("ExactNameMatchWins", func(t *testing.T) {
 		// Given both a flat "foo" and a "foo-install" exist
 		composer := &BaseBlueprintComposer{}
@@ -672,6 +695,27 @@ func TestComposer_validateDependencies(t *testing.T) {
 
 		if err != nil {
 			t.Errorf("Expected no error when dependency matches by name, got %v", err)
+		}
+	})
+
+	t.Run("ReturnsErrorForDependencyOnDisabledKustomization", func(t *testing.T) {
+		// Given an enabled kustomization that depends on a disabled one
+		mocks := setupComposerMocks(t)
+		composer := NewBlueprintComposer(mocks.Runtime)
+		value := false
+		bp := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "database", Enabled: &blueprintv1alpha1.BoolExpression{Value: &value}},
+				{Name: "app", DependsOn: []string{"database"}},
+			},
+		}
+
+		// When validating dependencies
+		err := composer.validateDependencies(bp)
+
+		// Then the error names both
+		if err == nil || !strings.Contains(err.Error(), `"app" depends on "database", which is disabled`) {
+			t.Errorf("Expected a disabled dependency error, got %v", err)
 		}
 	})
 }

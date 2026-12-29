@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -610,6 +611,43 @@ func TestFluxStack_PlanAll(t *testing.T) {
 		// Then an error is returned
 		if err == nil {
 			t.Fatal("expected error for nil blueprint, got nil")
+		}
+	})
+
+	t.Run("SkipsDisabledKustomizationsAndRefusesToPlanOne", func(t *testing.T) {
+		// Given a blueprint whose only kustomization is disabled
+		m := setupFluxMocks(t)
+		calls := 0
+		m.shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if slices.Contains(args, "kustomization") {
+				calls++
+			}
+			return "", nil
+		}
+		s := newTestFluxStack(m)
+		disabled := false
+		bp := &blueprintv1alpha1.Blueprint{
+			Metadata:       blueprintv1alpha1.Metadata{Name: "test"},
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "off", Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}}},
+		}
+
+		// When planning all, then that one by name
+		allErr := s.PlanAll(bp)
+		oneErr := s.Plan(bp, "off")
+		summary := s.PlanComponentSummary(bp, "off")
+
+		// Then nothing is planned and a plan by name reports that it is disabled
+		if allErr != nil {
+			t.Fatalf("expected no error, got %v", allErr)
+		}
+		if calls != 0 {
+			t.Errorf("expected no flux diff, got %d calls", calls)
+		}
+		if oneErr == nil || !strings.Contains(oneErr.Error(), "is disabled") {
+			t.Errorf("expected a disabled error from Plan, got %v", oneErr)
+		}
+		if summary.Err == nil || !strings.Contains(summary.Err.Error(), "is disabled") {
+			t.Errorf("expected a disabled error from PlanComponentSummary, got %v", summary.Err)
 		}
 	})
 }

@@ -72,7 +72,9 @@ func BuildBootstrapSummary(blueprint *blueprintv1alpha1.Blueprint, contextName, 
 		})
 	}
 	for _, k := range withCrdLayer(blueprint).Kustomizations {
-		summary.Kustomize = append(summary.Kustomize, k.Name)
+		if !k.IsDisabled() {
+			summary.Kustomize = append(summary.Kustomize, k.Name)
+		}
 	}
 	return summary
 }

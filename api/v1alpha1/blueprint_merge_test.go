@@ -2,6 +2,7 @@ package v1alpha1_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -2508,6 +2509,71 @@ func TestBlueprint_UpsertFluxSystem(t *testing.T) {
 		}
 	})
 
+	t.Run("MergesEnabledAndDestroyWhenTheOverlaySetsThem", func(t *testing.T) {
+		ptrBool := func(v bool) *bool { return &v }
+		off := v1alpha1.BoolExpression{Value: ptrBool(false)}
+		on := v1alpha1.BoolExpression{Value: ptrBool(true)}
+		unevaluated := v1alpha1.BoolExpression{Expr: "${feature.on}", IsExpr: true}
+		cases := []struct {
+			name    string
+			base    *v1alpha1.BoolExpression
+			overlay *v1alpha1.BoolExpression
+			want    *v1alpha1.BoolExpression
+		}{
+			{"OverlayTurnsOff", nil, &off, &off},
+			{"OverlayTurnsOn", &off, &on, &on},
+			{"UnsetOverlayKeepsBase", &off, nil, &off},
+			{"UnevaluatedOverlayKeepsBase", &off, &unevaluated, &off},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a base system
+				b := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{
+					{Name: "telemetry", Enabled: tc.base, Destroy: tc.base},
+				}}
+
+				// When an overlay with the same name is upserted
+				err := b.UpsertFluxSystem(v1alpha1.FluxSystem{Name: "telemetry", Enabled: tc.overlay, Destroy: tc.overlay})
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				// Then the overlay wins only when it sets the field
+				got := b.FluxSystems[0]
+				if !reflect.DeepEqual(got.Enabled, tc.want) {
+					t.Errorf("expected enabled %+v, got %+v", tc.want, got.Enabled)
+				}
+				if !reflect.DeepEqual(got.Destroy, tc.want) {
+					t.Errorf("expected destroy %+v, got %+v", tc.want, got.Destroy)
+				}
+			})
+		}
+	})
+
+	t.Run("DisabledSystemTurnsOffEveryLayer", func(t *testing.T) {
+		ptrBool := func(v bool) *bool { return &v }
+		// Given a disabled system whose install layer sets enabled: true
+		b := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
+			Name:      "telemetry",
+			Enabled:   &v1alpha1.BoolExpression{Value: ptrBool(false)},
+			Install:   &v1alpha1.Kustomization{Enabled: &v1alpha1.BoolExpression{Value: ptrBool(true)}},
+			Resources: []v1alpha1.FluxVariant{{Kustomization: v1alpha1.Kustomization{Name: "extra"}}},
+		}}}
+
+		// When the layers are compiled
+		layers := b.AllKustomizations()
+
+		// Then every layer is off
+		if len(layers) != 2 {
+			t.Fatalf("expected two layers, got %+v", layers)
+		}
+		for _, k := range layers {
+			if k.Enabled.IsEnabled() {
+				t.Errorf("expected %s to be off", k.Name)
+			}
+		}
+	})
+
 	t.Run("PreservesSecretsContributedToAnExistingSystem", func(t *testing.T) {
 		// Given a blueprint already carrying a telemetry system with no secrets (as if from a base source)
 		b := &v1alpha1.Blueprint{
@@ -3147,6 +3213,24 @@ func TestBlueprint_StrategicMerge_SourceSecretName(t *testing.T) {
 		// Then the overlay secret wins
 		if base.Sources[0].SecretName != "new" {
 			t.Errorf("expected secretName new, got %q", base.Sources[0].SecretName)
+		}
+	})
+}
+
+func TestMergeKustomizationFields_UnevaluatedBoolean(t *testing.T) {
+	t.Run("KeepsAnEvaluatedValue", func(t *testing.T) {
+		// Given a base that a facet evaluated to false and an overlay with a raw expression
+		value := false
+		expression := &v1alpha1.BoolExpression{Expr: "${feature}", IsExpr: true}
+		base := v1alpha1.Kustomization{Enabled: &v1alpha1.BoolExpression{Value: &value}, Destroy: &v1alpha1.BoolExpression{Value: &value}}
+		overlay := v1alpha1.Kustomization{Enabled: expression, Destroy: expression}
+
+		// When merging
+		merged := v1alpha1.MergeKustomizationFields(base, overlay)
+
+		// Then the evaluated values stay
+		if merged.Enabled.IsEnabled() || merged.Destroy.IsExpr {
+			t.Errorf("Expected evaluated values, got enabled %+v destroy %+v", merged.Enabled, merged.Destroy)
 		}
 	})
 }

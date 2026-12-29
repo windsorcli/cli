@@ -13,14 +13,14 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/tools"
 )
 
-var applyPruneFlag bool // Remove kustomizations the blueprint no longer declares
+var applyPruneFlag bool // Remove kustomizations the blueprint disables or no longer declares
 
 // applyCmd applies all terraform components and installs all Flux kustomizations of the blueprint.
 // It requests all tool requirements, and the config gates in CheckRequirements decide which tools to check.
 // It reconciles at each blueprint version. When an upgrade did not finish, or a gate check fails, it warns and continues.
 // It ignores the halted result of Up, because apply does not register the apply hook.
 // After the Up step, it generates the blueprint again with the terraform outputs.
-// With --prune, it deletes the kustomizations that the blueprint no longer declares, after the declared set is Ready.
+// With --prune, it deletes the kustomizations that the blueprint disables or no longer declares, after the declared set is Ready.
 // Without --prune, it only reports them.
 var applyCmd = &cobra.Command{
 	Use:   "apply",
@@ -31,11 +31,11 @@ For workstation contexts, prefer 'windsor up' — it does the same work plus VM 
 
 Waits until every kustomization is Ready. Apply fails when a kustomization fails: a BuildFailed or ArtifactFailed condition, or a failed HelmRelease. Apply also fails when a kustomization is still in progress at the end of the wait. If the blueprint declares post-run notes and --prune is not set, apply gives a warning for a kustomization in progress, and does not fail.
 
-Pass --prune to also remove kustomizations the blueprint no longer declares, once the new set is Ready.`,
+Pass --prune to also remove kustomizations the blueprint disables or no longer declares, once the new set is Ready.`,
 	Example: `# Apply everything
 windsor apply
 
-# Apply and remove kustomizations no longer declared
+# Apply and remove kustomizations that are disabled or no longer declared
 windsor apply --prune
 
 # Apply only the cluster terraform component
@@ -97,7 +97,7 @@ windsor apply kustomize dns`,
 				return werror.Wrap(err, "error listing kustomizations to prune")
 			}
 			if len(prunable) > 0 && !applyPruneFlag {
-				fmt.Fprintf(cmd.OutOrStdout(), "The following kustomizations are no longer declared; re-run with --prune to remove them:\n  %s\n", strings.Join(prunable, "\n  "))
+				fmt.Fprintf(cmd.OutOrStdout(), "The following kustomizations are disabled or no longer declared; re-run with --prune to remove them:\n  %s\n", strings.Join(prunable, "\n  "))
 			}
 			if len(prunable) == 0 || !applyPruneFlag {
 				return nil
@@ -189,7 +189,7 @@ windsor apply k8s dns`,
 		scope := make(map[string]bool)
 		if len(args) == 0 {
 			for _, k := range blueprint.Kustomizations {
-				if k.DestroyOnly != nil && *k.DestroyOnly {
+				if !k.IsInstallable() {
 					continue
 				}
 				scope[k.Name] = true
@@ -221,7 +221,7 @@ windsor apply k8s dns`,
 // init registers the apply command, its subcommands and its flags with the root command.
 func init() {
 	addDeprecatedWaitFlag(applyCmd)
-	applyCmd.Flags().BoolVar(&applyPruneFlag, "prune", false, "Remove kustomizations the blueprint no longer declares.")
+	applyCmd.Flags().BoolVar(&applyPruneFlag, "prune", false, "Remove kustomizations the blueprint disables or no longer declares.")
 	addDeprecatedWaitFlag(applyKustomizeCmd)
 	applyCmd.AddCommand(applyTerraformCmd)
 	applyCmd.AddCommand(applyKustomizeCmd)

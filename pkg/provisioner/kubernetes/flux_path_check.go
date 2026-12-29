@@ -20,7 +20,7 @@ import (
 // Public Methods
 // =============================================================================
 
-// CheckKustomizePaths returns one message for each kustomization of bp whose directory or component
+// CheckKustomizePaths returns one message for each enabled kustomization of bp whose directory or component
 // directory is missing from the project. It checks only kustomizations that read the project itself
 // (the default source, a GitRepository named bp.Metadata.Name). It skips every other source, because
 // a remote OCI or Git source holds its own files. The skipped list names the kustomizations it skipped.
@@ -30,6 +30,9 @@ func CheckKustomizePaths(bp *blueprintv1alpha1.Blueprint, projectRoot, basePrefi
 	defaultSourceName := bp.Metadata.Name
 	for _, k := range bp.AllKustomizations() {
 		k := k
+		if k.IsDisabled() {
+			continue
+		}
 		flux := FluxKustomization(&k, basePrefix, "", defaultSourceName, bp.Sources, constants.GitopsMode(""), bp.ConfigMaps)
 		if flux.Spec.SourceRef.Kind != "GitRepository" || flux.Spec.SourceRef.Name != defaultSourceName {
 			skipped = append(skipped, fmt.Sprintf("kustomization %q reads source %q", k.Name, flux.Spec.SourceRef.Name))

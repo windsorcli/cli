@@ -76,6 +76,7 @@ type pendingPlacement struct {
 // =============================================================================
 
 // CheckSecrets resolves every secret reference of the blueprint and discards the values.
+// It ignores a disabled kustomization.
 // It runs before the first terraform apply, so an unreachable provider or a missing item fails the
 // command before Windsor changes anything. A reference that resolves to nil or to an empty string
 // fails here, as in ResolveSecrets, unless it has a ?? default. It keeps each resolved value in memory,
@@ -88,6 +89,9 @@ func (i *Provisioner) CheckSecrets(blueprint *blueprintv1alpha1.Blueprint) error
 	}
 	var errs []error
 	for _, k := range withCrdLayer(blueprint).Kustomizations {
+		if k.IsDisabled() {
+			continue
+		}
 		for secretName, entry := range k.Secrets {
 			for key, ref := range entry.Data {
 				if callsApplyTimeHelper(ref) {
@@ -112,7 +116,7 @@ func (i *Provisioner) CheckSecrets(blueprint *blueprintv1alpha1.Blueprint) error
 	return errors.Join(errs...)
 }
 
-// ResolveSecrets resolves the secrets of every flux system to plaintext before Install.
+// ResolveSecrets resolves the secrets of every enabled flux system to plaintext before Install.
 // A misconfigured secret then fails the command before Windsor applies anything to the cluster.
 // A reference that resolves to nil or to an empty string returns an error with a remediation hint,
 // unless it has a ?? default. A ?? default makes the key optional. Windsor does not create a secret
@@ -126,7 +130,7 @@ func (i *Provisioner) ResolveSecrets(blueprint *blueprintv1alpha1.Blueprint) (Re
 	resolved := make(ResolvedSecrets)
 	bp := withCrdLayer(blueprint)
 	for _, k := range bp.Kustomizations {
-		if len(k.Secrets) == 0 {
+		if k.IsDisabled() || len(k.Secrets) == 0 {
 			continue
 		}
 		for secretName, entry := range k.Secrets {

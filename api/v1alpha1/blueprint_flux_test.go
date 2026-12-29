@@ -1,6 +1,7 @@
 package v1alpha1_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -1262,4 +1263,59 @@ func TestCompileFluxSystemTiers_ConfigMaps(t *testing.T) {
 			t.Errorf("Expected resources tier to carry ConfigMaps, got %v", resources.ConfigMaps)
 		}
 	})
+}
+
+func TestCompileFluxSystemTiers_Disabled(t *testing.T) {
+	disabled := func() *v1alpha1.BoolExpression {
+		value := false
+		return &v1alpha1.BoolExpression{Value: &value}
+	}
+
+	t.Run("MovesDependenciesAndSecretsPastADisabledInstallTier", func(t *testing.T) {
+		// Given a system that disables its install tier and keeps its resources tier
+		bp := &v1alpha1.Blueprint{FluxSystems: []v1alpha1.FluxSystem{{
+			Name:      "cdn",
+			DependsOn: []string{"base"},
+			Install:   &v1alpha1.Kustomization{Enabled: disabled()},
+			Resources: []v1alpha1.FluxVariant{{Kustomization: v1alpha1.Kustomization{Components: []string{"tunnel"}}}},
+			Secrets:   map[string]v1alpha1.SecretEntry{"creds": {Data: map[string]string{"token": "x"}}},
+		}}}
+
+		// When compiling all kustomizations
+		all := bp.AllKustomizations()
+
+		// Then the resources tier takes the system dependencies and the secrets
+		install := findKustomizationByName(all, "cdn-install")
+		resources := findKustomizationByName(all, "cdn-resources")
+		if install == nil || resources == nil {
+			t.Fatalf("Expected both tiers, got %v", kustomizationNames(all))
+		}
+		if !reflect.DeepEqual(resources.DependsOn, []string{"base"}) {
+			t.Errorf("Expected resources to depend on base, got %v", resources.DependsOn)
+		}
+		if len(resources.Secrets) != 1 || len(install.Secrets) != 0 {
+			t.Errorf("Expected secrets on resources only, got install %v, resources %v", install.Secrets, resources.Secrets)
+		}
+	})
+}
+
+func TestKustomization_IsInstallable(t *testing.T) {
+	value, hook := false, true
+
+	cases := map[string]struct {
+		kustomization v1alpha1.Kustomization
+		want          bool
+	}{
+		"Default":     {v1alpha1.Kustomization{}, true},
+		"Disabled":    {v1alpha1.Kustomization{Enabled: &v1alpha1.BoolExpression{Value: &value}}, false},
+		"DestroyOnly": {v1alpha1.Kustomization{DestroyOnly: &hook}, false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.kustomization.IsInstallable(); got != tc.want {
+				t.Errorf("Expected %v, got %v", tc.want, got)
+			}
+		})
+	}
 }

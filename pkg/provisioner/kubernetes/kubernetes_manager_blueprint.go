@@ -33,8 +33,8 @@ import (
 // =============================================================================
 
 // ApplyBlueprint applies a blueprint in this order: the namespace, the repository and the remote sources,
-// the blueprint ConfigMaps, then each Kustomization with its values ConfigMap. It skips destroy-only
-// Kustomizations, the local template source, and any source with no URL. It then resumes each Kustomization that
+// the blueprint ConfigMaps, then each Kustomization with its values ConfigMap. It skips disabled and
+// destroy-only Kustomizations, the local template source, and any source with no URL. It then resumes each Kustomization that
 // run-once mode suspended. Each Kustomization and, through CommonMetadata, each
 // resource it manages gets the context ownership labels. It stops at the first step that fails.
 func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
@@ -80,7 +80,7 @@ func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blue
 	}
 
 	for _, kustomization := range blueprint.Kustomizations {
-		if kustomization.DestroyOnly != nil && *kustomization.DestroyOnly {
+		if !kustomization.IsInstallable() {
 			continue
 		}
 		if len(kustomization.Substitutions) > 0 {
@@ -105,6 +105,7 @@ func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blue
 }
 
 // DeleteBlueprint runs the destroy-only Kustomizations, then deletes the regular ones, dependents first.
+// It deletes a disabled Kustomization too, because one can still run, but it does not run a disabled hook.
 // Each delete waits under spec.deletionPolicy=WaitForTermination, so cloud resources release first.
 // It first resumes each Kustomization that run-once mode suspended.
 // It waits for the load balancers that an earlier destroy left behind, before it deletes a regular one.
@@ -113,13 +114,13 @@ func (k *BaseKubernetesManager) ApplyBlueprint(blueprint *blueprintv1alpha1.Blue
 func (k *BaseKubernetesManager) DeleteBlueprint(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
 	defaultSourceName := blueprint.Metadata.Name
 
-	if err := k.resumeSuspended(blueprint, namespace); err != nil {
+	if err := k.resumeNamed(deletableNames(blueprint), namespace); err != nil {
 		return werror.Wrap(err, "destroy aborted")
 	}
 
 	destroyOnly := []blueprintv1alpha1.Kustomization{}
 	for _, kustomization := range blueprint.Kustomizations {
-		if kustomization.DestroyOnly == nil || !*kustomization.DestroyOnly {
+		if kustomization.IsDisabled() || kustomization.DestroyOnly == nil || !*kustomization.DestroyOnly {
 			continue
 		}
 		destroy := kustomization.Destroy.ToBool()
@@ -304,7 +305,7 @@ func (k *BaseKubernetesManager) abortDestroy(eligible []blueprintv1alpha1.Kustom
 // contextOrphanKustomizations lists the live Kustomizations belonging to this context (by the
 // windsorcli.dev/context-id label) that the blueprint no longer declares — the set Prune deletes and
 // ListPrunableKustomizations reports. It scopes strictly to this context, so kustomizations owned by
-// other contexts (or by no Windsor context) are never returned. DestroyOnly entries are not desired.
+// other contexts (or by no Windsor context) are never returned. Disabled and destroy-only entries are not desired.
 // Each orphan carries its live spec.dependsOn for reverse-dependency ordering.
 func (k *BaseKubernetesManager) contextOrphanKustomizations(blueprint *blueprintv1alpha1.Blueprint, namespace string) ([]blueprintv1alpha1.Kustomization, error) {
 	contextID := k.configHandler.GetString("id")
@@ -315,7 +316,7 @@ func (k *BaseKubernetesManager) contextOrphanKustomizations(blueprint *blueprint
 
 	desired := make(map[string]bool, len(blueprint.Kustomizations))
 	for _, kustomization := range blueprint.Kustomizations {
-		if kustomization.DestroyOnly != nil && *kustomization.DestroyOnly {
+		if !kustomization.IsInstallable() {
 			continue
 		}
 		desired[kustomization.Name] = true

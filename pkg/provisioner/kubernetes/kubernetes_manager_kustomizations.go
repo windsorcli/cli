@@ -157,7 +157,7 @@ func (k *BaseKubernetesManager) WaitForKustomizations(ctx context.Context, bluep
 	ownTimeouts := make(map[string]time.Duration, len(blueprint.Kustomizations))
 	seenNames := make(map[string]bool, len(blueprint.Kustomizations))
 	for _, kustomization := range blueprint.Kustomizations {
-		if kustomization.DestroyOnly != nil && *kustomization.DestroyOnly {
+		if !kustomization.IsInstallable() {
 			continue
 		}
 		if seenNames[kustomization.Name] {
@@ -716,6 +716,9 @@ func (k *BaseKubernetesManager) calculateTotalWaitTime(blueprint *blueprintv1alp
 
 	maxTimeout := time.Duration(0)
 	for i := range blueprint.Kustomizations {
+		if blueprint.Kustomizations[i].IsDisabled() {
+			continue
+		}
 		timeout := calculateChainTimeout(i, make(map[int]bool))
 		if timeout > maxTimeout {
 			maxTimeout = timeout

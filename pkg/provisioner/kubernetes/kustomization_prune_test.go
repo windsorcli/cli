@@ -219,6 +219,38 @@ func TestBaseKubernetesManager_PruneBlueprint(t *testing.T) {
 			t.Error("Expected error when listing kustomizations fails")
 		}
 	})
+
+	t.Run("PrunesLiveDisabledKustomization", func(t *testing.T) {
+		// Given a live kustomization that the blueprint now disables
+		manager, deleted := wire(t,
+			kustomizationObj("app", "test-context-id"),
+			kustomizationObj("old-thing", "test-context-id"),
+		)
+		enabled := false
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "app"},
+				{Name: "old-thing", Enabled: &blueprintv1alpha1.BoolExpression{Value: &enabled}},
+			},
+		}
+
+		// When listing and pruning, as apply, apply --prune, and upgrade do
+		listed, err := manager.ListPrunableKustomizations(blueprint, "system-gitops")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if err := manager.PruneBlueprint(context.Background(), blueprint, "system-gitops"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the disabled kustomization is listed and deleted
+		if len(listed) != 1 || listed[0] != "old-thing" {
+			t.Errorf("Expected 'old-thing' listed, got %v", listed)
+		}
+		if len(*deleted) != 1 || (*deleted)[0] != "old-thing" {
+			t.Errorf("Expected only 'old-thing' pruned, got %v", *deleted)
+		}
+	})
 }
 
 func TestBaseKubernetesManager_ListPrunableKustomizations(t *testing.T) {

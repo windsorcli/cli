@@ -548,7 +548,7 @@ type FluxSystem struct {
 	// Source is the blueprint source that provides the tier bases.
 	Source string `yaml:"source,omitempty"`
 
-	// Enabled includes or excludes the whole system. Defaults to true.
+	// Enabled includes or excludes the whole system. False overrides the Enabled of each tier. Windsor does not install a disabled tier. Defaults to true.
 	Enabled *BoolExpression `yaml:"enabled,omitempty"`
 
 	// Destroy governs whether the system's kustomizations are removed on teardown. Defaults to true.
@@ -743,6 +743,18 @@ func (b *Blueprint) DeepCopy() *Blueprint {
 		Config:              deepCopyMapStringAny(b.Config),
 		Exports:             slices.Clone(b.Exports),
 	}
+}
+
+// IsDisabled reports whether enabled is false. Windsor does not install a disabled Kustomization.
+// An expression that has not resolved counts as enabled.
+func (k *Kustomization) IsDisabled() bool {
+	return !k.Enabled.IsEnabled()
+}
+
+// IsInstallable reports whether an apply installs the Kustomization.
+// It returns false for a disabled Kustomization and for a destroy-only one.
+func (k *Kustomization) IsInstallable() bool {
+	return !k.IsDisabled() && (k.DestroyOnly == nil || !*k.DestroyOnly)
 }
 
 // DeepCopy creates a deep copy of the Kustomization object.

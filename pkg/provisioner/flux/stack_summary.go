@@ -74,7 +74,7 @@ type ResourceChange struct {
 // Public Methods
 // =============================================================================
 
-// PlanSummary runs a best-effort plan for every non-destroyOnly kustomization in
+// PlanSummary runs a best-effort plan for every installable kustomization in
 // the blueprint, returning per-component counts without printing raw output.
 // The second return value carries upgrade hints to display to the user when a
 // required CLI tool is absent. Missing tools degrade gracefully: each component
@@ -108,7 +108,7 @@ func (s *FluxStack) PlanSummary(blueprint *blueprintv1alpha1.Blueprint) ([]Kusto
 
 	var results []KustomizePlan
 	for _, k := range blueprint.Kustomizations {
-		if k.DestroyOnly != nil && *k.DestroyOnly {
+		if !k.IsInstallable() {
 			continue
 		}
 		results = append(results, s.planOneKustomizeSummary(blueprint, k, namespace, fluxMissing, kustomizeMissing))
@@ -131,6 +131,10 @@ func (s *FluxStack) PlanComponentSummary(blueprint *blueprintv1alpha1.Blueprint,
 	k, ok := findKustomization(blueprint, name)
 	if !ok {
 		result.Err = fmt.Errorf("kustomization %q not found in blueprint", name)
+		return result
+	}
+	if k.IsDisabled() {
+		result.Err = fmt.Errorf("kustomization %q is disabled", name)
 		return result
 	}
 

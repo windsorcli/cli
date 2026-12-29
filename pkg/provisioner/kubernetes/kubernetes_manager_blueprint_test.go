@@ -1374,6 +1374,42 @@ func TestBaseKubernetesManager_ApplyBlueprint(t *testing.T) {
 			t.Errorf("expected Reference.Tag 'latest', got %+v", appliedRepo.Spec.Reference)
 		}
 	})
+
+	t.Run("SkipsDisabledKustomization", func(t *testing.T) {
+		// Given one enabled and one disabled kustomization
+		kubernetesClient := client.NewMockKubernetesClient()
+		var applied []string
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "kustomizations" {
+				applied = append(applied, obj.GetName())
+			}
+			return obj, nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("the server could not find the requested resource")
+		}
+		mocks := setupKubernetesMocks(t)
+		manager := kubernetes.NewKubernetesManager(kubernetesClient, mocks.ConfigHandler)
+		disabled := false
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Metadata: blueprintv1alpha1.Metadata{Name: "test-blueprint"},
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "on"},
+				{Name: "off", Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+			},
+		}
+
+		// When the blueprint is applied
+		err := manager.ApplyBlueprint(blueprint, "test-namespace")
+
+		// Then only the enabled kustomization is applied
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(applied) != 1 || applied[0] != "on" {
+			t.Errorf("Expected only 'on' applied, got %v", applied)
+		}
+	})
 }
 
 func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
@@ -3249,6 +3285,47 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 		}
 		if strings.Contains(output, "dependencies") {
 			t.Errorf("expected no plural wording for 1 skipped, got: %s", output)
+		}
+	})
+
+	t.Run("DeletesDisabledKustomizationButSkipsDisabledHook", func(t *testing.T) {
+		// Given a disabled kustomization that may still run, and a disabled destroy-only hook
+		kubernetesClient := client.NewMockKubernetesClient()
+		var deleted, applied []string
+		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
+			deleted = append(deleted, name)
+			return nil
+		}
+		kubernetesClient.GetResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+			return nil, fmt.Errorf("the server could not find the requested resource")
+		}
+		kubernetesClient.ApplyResourceFunc = func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, opts metav1.ApplyOptions) (*unstructured.Unstructured, error) {
+			applied = append(applied, obj.GetName())
+			return obj, nil
+		}
+		manager := setup(t, kubernetesClient)
+		disabled := false
+		hook := true
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Metadata: blueprintv1alpha1.Metadata{Name: "test-blueprint"},
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "off", Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+				{Name: "off-hook", DestroyOnly: &hook, Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+			},
+		}
+
+		// When the blueprint is deleted
+		err := manager.DeleteBlueprint(context.Background(), blueprint, "test-namespace")
+
+		// Then the disabled kustomization is deleted and the hook does not run
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if len(deleted) != 1 || deleted[0] != "off" {
+			t.Errorf("Expected only 'off' deleted, got %v", deleted)
+		}
+		if len(applied) != 0 {
+			t.Errorf("Expected no apply, got %v", applied)
 		}
 	})
 }

@@ -70,7 +70,7 @@ var upgradeStdinIsTerminal = func() bool {
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade",
 	Short: "Move sources to their latest version and reconcile the blueprint.",
-	Long: `With no arguments, move every declared OCI source to its latest stable version, then reconcile: apply terraform and the Flux blueprint, wait, and prune kustomizations this context no longer declares. Use --source name=url to move named sources to specific versions instead. In a terminal, upgrade first prints the source moves and the kustomizations it would prune, then asks to proceed; --yes skips the prompt. Without a terminal, --yes is required.
+	Long: `With no arguments, move every declared OCI source to its latest stable version, then reconcile: apply terraform and the Flux blueprint, wait, and prune kustomizations this context disables or no longer declares. Use --source name=url to move named sources to specific versions instead. In a terminal, upgrade first prints the source moves and the kustomizations it would prune, then asks to proceed; --yes skips the prompt. Without a terminal, --yes is required.
 
 Use the 'cluster' or 'node' subcommand to upgrade Talos nodes instead. Use the 'bootstrap-manifests' subcommand after a Kubernetes version change.`,
 	Example: `# Review the plan, confirm at the prompt, then move all sources to their latest stable version and reconcile
@@ -225,7 +225,7 @@ windsor upgrade cluster --nodes=10.0.0.5 --image=ghcr.io/siderolabs/installer:v1
 				return werror.Wrap(err, "error listing kustomizations to prune")
 			}
 			if extras := unconfirmedPrunes(prunable, confirmedPrune); len(extras) > 0 {
-				fmt.Fprintf(cmd.ErrOrStderr(), "Skipping the prune: these kustomizations are no longer declared but were not in the plan you confirmed:\n  %s\nRun `windsor apply --prune` to remove them.\n", strings.Join(extras, "\n  "))
+				fmt.Fprintf(cmd.ErrOrStderr(), "Skipping the prune: these kustomizations are disabled or no longer declared but were not in the plan you confirmed:\n  %s\nRun `windsor apply --prune` to remove them.\n", strings.Join(extras, "\n  "))
 				prunable = nil
 			}
 			if err := pruneOrphaned(cmd, proj, blueprint, prunable); err != nil {
@@ -439,7 +439,7 @@ func parseRebootMode(mode string) (bool, error) {
 	}
 }
 
-// pruneOrphaned prints the kustomizations that the blueprint no longer declares, then deletes them.
+// pruneOrphaned prints the kustomizations that the blueprint disables or no longer declares, then deletes them.
 // The prunable argument is the prune set that the caller computed. An empty set does nothing.
 // The caller must wait until the desired set is Ready, so that migrated resources are adopted before a deletion.
 // Apply calls it when --prune is set. Upgrade always calls it, because the operator confirms the upgrade or sets --yes.
@@ -447,7 +447,7 @@ func pruneOrphaned(cmd *cobra.Command, proj *project.Project, blueprint *bluepri
 	if len(prunable) == 0 {
 		return nil
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Pruning kustomizations no longer declared:\n  %s\n", strings.Join(prunable, "\n  "))
+	fmt.Fprintf(cmd.OutOrStdout(), "Pruning disabled or undeclared kustomizations:\n  %s\n", strings.Join(prunable, "\n  "))
 	if err := proj.Provisioner.Prune(cmd.Context(), blueprint); err != nil {
 		return werror.Wrap(err, "error pruning orphaned kustomizations")
 	}

@@ -253,6 +253,9 @@ func (b *Blueprint) RemoveFluxSystem(removal FluxSystem) error {
 // UpsertFluxSystem merges sys into the FluxSystem with the same Name, or appends sys when none exists.
 // On a match, DependsOn is the union of both lists, and Secrets and ConfigMaps merge per data key.
 // Install and Resources deep-merge through MergeFluxInstall and MergeFluxVariants.
+// Enabled and Destroy take the value of sys when sys sets them. The merge ignores an unevaluated
+// expression in sys, so that it cannot replace a boolean that a facet already evaluated.
+// The merge keeps the Source and Path of the existing entry.
 // StrategicMerge uses this to combine FluxSystems from different sources without losing either side.
 func (b *Blueprint) UpsertFluxSystem(sys FluxSystem) error {
 	for i, existing := range b.FluxSystems {
@@ -267,6 +270,12 @@ func (b *Blueprint) UpsertFluxSystem(sys FluxSystem) error {
 			merged.Resources = MergeFluxVariants(existing.Resources, sys.Resources)
 			merged.Secrets = mergeSecretData(existing.Secrets, sys.Secrets)
 			merged.ConfigMaps = MergeConfigMapEntries(existing.ConfigMaps, sys.ConfigMaps)
+			if sys.Enabled != nil && !sys.Enabled.IsExpr {
+				merged.Enabled = sys.Enabled
+			}
+			if sys.Destroy != nil && !sys.Destroy.IsExpr {
+				merged.Destroy = sys.Destroy
+			}
 			b.FluxSystems[i] = merged
 			return nil
 		}
@@ -329,6 +338,7 @@ func MergeFluxVariants(existing, overlay []FluxVariant) []FluxVariant {
 // the new overlay components in overlay order. Kustomize applies components in this order. A duplicate
 // component keeps its first position. Patches accumulate.
 // Substitutions copy in. For every other field, a value that overlay sets replaces the base value.
+// An unevaluated Enabled or Destroy expression in overlay does not replace a value that base has.
 // HealthCheckExprs and HealthChecks accumulate. An overlay HealthCheckExpr replaces a base entry with
 // the same APIVersion and Kind, and an overlay HealthCheck replaces one with the same APIVersion, Kind,
 // and Name. Namespace is not part of the match, because it defaults to the kustomization's namespace.
@@ -362,10 +372,10 @@ func MergeKustomizationFields(base, overlay Kustomization) Kustomization {
 	if overlay.TargetNamespace != "" {
 		existing.TargetNamespace = overlay.TargetNamespace
 	}
-	if overlay.Destroy != nil {
+	if overlay.Destroy != nil && (existing.Destroy == nil || !overlay.Destroy.IsExpr) {
 		existing.Destroy = overlay.Destroy
 	}
-	if overlay.Enabled != nil {
+	if overlay.Enabled != nil && (existing.Enabled == nil || !overlay.Enabled.IsExpr) {
 		existing.Enabled = overlay.Enabled
 	}
 	if overlay.DestroyOnly != nil {

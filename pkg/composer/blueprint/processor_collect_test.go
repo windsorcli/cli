@@ -1690,6 +1690,85 @@ func TestProcessor_ProcessGlobally_StripsFluxSystemWhen(t *testing.T) {
 	})
 }
 
+func TestProcessor_ProcessGlobally_FluxSystemBoolExpressions(t *testing.T) {
+	t.Run("ExpressionIsEvaluatedBeforeTheMerge", func(t *testing.T) {
+		// Given a system that one facet turns off, and a second facet that uses expressions
+		mocks := setupProcessorMocks(t)
+		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
+		target := &blueprintv1alpha1.Blueprint{}
+		off := false
+		expr := &blueprintv1alpha1.BoolExpression{Expr: "${false}", IsExpr: true}
+		facets := []blueprintv1alpha1.Facet{
+			{
+				Metadata: blueprintv1alpha1.Metadata{Name: "a"},
+				FluxSystems: []blueprintv1alpha1.FluxSystem{{
+					Name:    "telemetry",
+					Enabled: &blueprintv1alpha1.BoolExpression{Value: &off},
+					Install: &blueprintv1alpha1.Kustomization{},
+				}},
+			},
+			{
+				Metadata:    blueprintv1alpha1.Metadata{Name: "b"},
+				FluxSystems: []blueprintv1alpha1.FluxSystem{{Name: "telemetry", Enabled: expr, Destroy: expr}},
+			},
+		}
+
+		// When the blueprint is composed
+		if _, err := processFacets(processor, target, facets); err != nil {
+			t.Fatalf("ProcessGlobally: %v", err)
+		}
+
+		// Then both fields hold the result of the expression
+		layers := target.AllKustomizations()
+		if len(layers) != 1 {
+			t.Fatalf("expected one layer, got %+v", layers)
+		}
+		if layers[0].Enabled.IsEnabled() {
+			t.Errorf("expected the layer to be off, got %+v", layers[0].Enabled)
+		}
+		if destroy := layers[0].Destroy.ToBool(); destroy == nil || *destroy {
+			t.Errorf("expected destroy false, got %+v", layers[0].Destroy)
+		}
+	})
+
+	t.Run("EvaluatesEnabledAndDestroyExpressionsOnTiers", func(t *testing.T) {
+		// Given a system whose install tier and resources tier use expressions
+		mocks := setupProcessorMocks(t)
+		processor := blueprint.NewBlueprintProcessor(mocks.Runtime)
+		target := &blueprintv1alpha1.Blueprint{}
+		expr := &blueprintv1alpha1.BoolExpression{Expr: "${false}", IsExpr: true}
+		tier := blueprintv1alpha1.Kustomization{Enabled: expr, Destroy: expr}
+		install := tier
+		facets := []blueprintv1alpha1.Facet{{
+			Metadata: blueprintv1alpha1.Metadata{Name: "a"},
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "telemetry",
+				Install:   &install,
+				Resources: []blueprintv1alpha1.FluxVariant{{Kustomization: tier}},
+			}},
+		}}
+
+		// When the blueprint is composed
+		if _, err := processFacets(processor, target, facets); err != nil {
+			t.Fatalf("ProcessGlobally: %v", err)
+		}
+
+		// Then both tiers hold the result of the expression
+		layers := target.AllKustomizations()
+		if len(layers) != 2 {
+			t.Fatalf("expected two layers, got %+v", layers)
+		}
+		for _, layer := range layers {
+			if layer.Enabled.IsEnabled() {
+				t.Errorf("expected %s to be off, got %+v", layer.Name, layer.Enabled)
+			}
+			if destroy := layer.Destroy.ToBool(); destroy == nil || *destroy {
+				t.Errorf("expected %s destroy false, got %+v", layer.Name, layer.Destroy)
+			}
+		}
+	})
+}
+
 func TestProcessor_ProcessGlobally_SecretsExpression(t *testing.T) {
 	const routinesExpr = "${fromPairs(map(filter(keys(automation.routines ?? {}), automation.routines[#].token != nil), " +
 		"['automation-' + #, {namespaces: ['system-automation'], data: {token: 'automation.routines.' + # + '.token'}}]))}"

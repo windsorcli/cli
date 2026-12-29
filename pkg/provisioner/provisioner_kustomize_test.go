@@ -249,6 +249,32 @@ func TestProvisioner_ApplyKustomize(t *testing.T) {
 			t.Errorf("Expected hcloud placed into system-lb, got name=%q ns=%q", placedName, placedNs)
 		}
 	})
+
+	t.Run("ErrorDisabledKustomization", func(t *testing.T) {
+		// Given a blueprint whose kustomization is disabled
+		mocks := setupProvisionerMocks(t)
+		applied := false
+		mocks.KubernetesManager.ApplyBlueprintFunc = func(bp *blueprintv1alpha1.Blueprint, namespace string) error {
+			applied = true
+			return nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager})
+		value := false
+		blueprint := &blueprintv1alpha1.Blueprint{Kustomizations: []blueprintv1alpha1.Kustomization{
+			{Name: "off", Enabled: &blueprintv1alpha1.BoolExpression{Value: &value}},
+		}}
+
+		// When applying it by name
+		err := prov.ApplyKustomize(context.Background(), blueprint, "off")
+
+		// Then an error reports that it is disabled and nothing is applied
+		if err == nil || !strings.Contains(err.Error(), "is disabled") {
+			t.Errorf("Expected a disabled error, got %v", err)
+		}
+		if applied {
+			t.Error("Expected no apply")
+		}
+	})
 }
 
 func TestProvisioner_ApplyKustomizeAll(t *testing.T) {
@@ -852,6 +878,44 @@ func TestProvisioner_Uninstall(t *testing.T) {
 		// Then no error is returned
 		if err != nil {
 			t.Errorf("Expected no error, got: %v", err)
+		}
+	})
+
+	t.Run("OrdersResourcesBeforeDisabledInstallTier", func(t *testing.T) {
+		// Given a system with a disabled install tier in a blueprint with a CRD layer
+		mocks := setupProvisionerMocks(t)
+		var deleted *blueprintv1alpha1.Blueprint
+		mocks.KubernetesManager.DeleteBlueprintFunc = func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error {
+			deleted = blueprint
+			return nil
+		}
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
+			KubernetesManager: mocks.KubernetesManager,
+		})
+		disabled := false
+		blueprint := createTestBlueprint()
+		blueprint.Crds = []string{"cert-manager"}
+		blueprint.FluxSystems = []blueprintv1alpha1.FluxSystem{{
+			Name:      "cdn",
+			Path:      "cdn",
+			Install:   &blueprintv1alpha1.Kustomization{Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+			Resources: []blueprintv1alpha1.FluxVariant{{}},
+		}}
+
+		// When Uninstall is called
+		if err := prov.Uninstall(context.Background(), blueprint); err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+
+		// Then the resources tier depends on the install tier for the delete order
+		found := false
+		for _, k := range deleted.Kustomizations {
+			if k.Name == "cdn-resources" {
+				found = slices.Contains(k.DependsOn, "cdn-install")
+			}
+		}
+		if !found {
+			t.Errorf("Expected cdn-resources to depend on cdn-install, got %+v", deleted.Kustomizations)
 		}
 	})
 

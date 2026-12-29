@@ -13,13 +13,13 @@ For workstation contexts, prefer 'windsor up' — it does the same work plus VM 
 
 Waits until every kustomization is Ready. Apply fails when a kustomization fails: a BuildFailed or ArtifactFailed condition, or a failed HelmRelease. Apply also fails when a kustomization is still in progress at the end of the wait. If the blueprint declares post-run notes and --prune is not set, apply gives a warning for a kustomization in progress, and does not fail.
 
-Pass --prune to also remove kustomizations the blueprint no longer declares, once the new set is Ready.
+Pass --prune to also remove kustomizations the blueprint disables or no longer declares, once the new set is Ready.
 
 ## Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--prune` | `false` | Remove kustomizations the blueprint no longer declares. |
+| `--prune` | `false` | Remove kustomizations the blueprint disables or no longer declares. |
 
 ## Subcommands
 
@@ -32,7 +32,7 @@ Pass --prune to also remove kustomizations the blueprint no longer declares, onc
 # Apply everything
 windsor apply
 
-# Apply and remove kustomizations no longer declared
+# Apply and remove kustomizations that are disabled or no longer declared
 windsor apply --prune
 
 # Apply only the cluster terraform component

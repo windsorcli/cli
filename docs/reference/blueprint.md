@@ -48,7 +48,7 @@ shared across them.
 | `configMaps` | `map<object>` | Kubernetes ConfigMaps for this system, keyed by ConfigMap name. The CLI applies each ConfigMap before the owning kustomization. Removing an entry prunes the cluster ConfigMap on the next apply. A change to the data rolls the workloads that read the ConfigMap. |
 | `dependsOn` | `array<string>` | Cross-layer edges to other systems (a bare '<other>' resolves to '<other>-install'). Attached to the install tier when present (resources reach them transitively), otherwise to each variant. |
 | `destroy` | `boolean / string` | Whether the system's kustomizations are removed on teardown. Defaults to true. |
-| `enabled` | `boolean / string` | Include or exclude the whole system. Defaults to true. |
+| `enabled` | `boolean / string` | Include or exclude the whole system. If false, Windsor marks every tier disabled, even a tier that sets enabled to true. windsor apply does not install a disabled tier. Defaults to true. |
 | `globalDependency` | `boolean` | When true, every kustomization and system outside this system's own dependency closure is wired to depend on its terminal tier (resources if present, else install). Declares a cluster-wide precondition (e.g. admission policies that must be enforcing before any workload lands) once, instead of repeating it as dependsOn on every consumer. |
 | `install` | `object` | Controller/operator tier. Reuses the Kustomization shape — its components/substitute and operational properties (interval, timeout, wait, prune, patches, namespace, …) flow to '<name>-install'; its name/path/dependsOn are derived. When every component prunes to empty, no install Kustomization is emitted. |
 | `ordinal` | `integer` | Overrides the facet ordinal for this system's merge precedence. |
@@ -77,7 +77,7 @@ shared across them.
 | `deleteTimeout` | `string` | Delete-wait timeout override for destroy. Set it when delete outlasts install. Falls back to a timeout-derived heuristic when unset. |
 | `destroy` | `boolean / string` | Whether to delete this tier during 'windsor down'. Boolean or expression. Defaults to true. |
 | `destroyOnly` | `boolean` | When true, this tier only runs during destroy operations. |
-| `enabled` | `boolean / string` | Whether to include this tier in the final blueprint. Boolean or expression. Defaults to true. |
+| `enabled` | `boolean / string` | Whether to include this tier in the final blueprint. Boolean or expression. If false, Windsor does not install it. Defaults to true. |
 | `force` | `boolean` | Force-apply resources Flux would otherwise refuse to update. |
 | `healthCheckExprs` | `array<object>` | CEL health checks for custom resources kstatus cannot evaluate — those exposing no status.observedGeneration and no Reconciling/Stalled condition, which kstatus reports healthy the moment they are applied. Each entry gates 'wait' on the named resource kind, and with it any dependsOn edge pointing at this kustomization. |
 | `healthChecks` | `array<object>` | External resources to wait on before Ready, such as one a HelmRelease this kustomization applies creates indirectly. Any entry here disables 'wait' over this kustomization's own applied resources; it waits only on the resources named here instead. |
@@ -143,7 +143,7 @@ shared across them.
 | `dependsOn` | `array<string>` | Extra cross-layer edges, appended to the implicit install edge. |
 | `destroy` | `boolean / string` | Whether to delete this variant during 'windsor down'. Boolean or expression. Defaults to true. |
 | `destroyOnly` | `boolean` | When true, this variant only runs during destroy operations. |
-| `enabled` | `boolean / string` | Whether to include this variant in the final blueprint. Boolean or expression. Defaults to true. |
+| `enabled` | `boolean / string` | Whether to include this variant in the final blueprint. Boolean or expression. If false, Windsor does not install it. Defaults to true. |
 | `force` | `boolean` | Force-apply resources Flux would otherwise refuse to update. |
 | `healthCheckExprs` | `array<object>` | CEL health checks for custom resources kstatus cannot evaluate — those exposing no status.observedGeneration and no Reconciling/Stalled condition, which kstatus reports healthy the moment they are applied. Each entry gates 'wait' on the named resource kind, and with it any dependsOn edge pointing at this kustomization. |
 | `healthChecks` | `array<object>` | External resources to wait on before Ready, such as one a HelmRelease this kustomization applies creates indirectly. Any entry here disables 'wait' over this kustomization's own applied resources; it waits only on the resources named here instead. |
@@ -220,7 +220,7 @@ shared across them.
 | `dependsOn` | `array<string>` | Names of kustomizations that must reconcile before this one. |
 | `destroy` | `boolean / string` | Whether to delete this kustomization during 'windsor down' / 'windsor destroy'. Boolean or expression. Defaults to true. |
 | `destroyOnly` | `boolean` | When true, the kustomization only runs during destroy. Useful for teardown-only resources (e.g. cleanup jobs). |
-| `enabled` | `boolean / string` | Whether to include this kustomization in the final blueprint. Boolean or expression. Defaults to true. |
+| `enabled` | `boolean / string` | Whether to include this kustomization in the final blueprint. Boolean or expression. If false, Windsor does not install it. Defaults to true. |
 | `force` | `boolean` | Force-apply resources Flux would otherwise refuse to update. |
 | `healthCheckExprs` | `array<object>` | CEL health checks for custom resources kstatus cannot evaluate — those exposing no status.observedGeneration and no Reconciling/Stalled condition, which kstatus reports healthy the moment they are applied. Each entry gates 'wait' on the named resource kind, and with it any dependsOn edge pointing at this kustomization. |
 | `healthChecks` | `array<object>` | External resources to wait on before Ready, such as one a HelmRelease this kustomization applies creates indirectly. Any entry here disables 'wait' over this kustomization's own applied resources; it waits only on the resources named here instead. |

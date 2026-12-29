@@ -406,7 +406,7 @@ func enabledTerraformIDs(bp *blueprintv1alpha1.Blueprint) []string {
 func kustomizationNames(bp *blueprintv1alpha1.Blueprint) []string {
 	var names []string
 	for _, k := range bp.AllKustomizations() {
-		if k.DestroyOnly != nil && *k.DestroyOnly {
+		if !k.IsInstallable() {
 			continue
 		}
 		if !slices.Contains(names, k.Name) {
