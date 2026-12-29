@@ -156,6 +156,13 @@ func TestComposer_Compose(t *testing.T) {
 				{Path: "cluster"},
 			},
 			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app", Destroy: off()}},
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "dns",
+				Enabled:   off(),
+				Destroy:   off(),
+				Install:   &blueprintv1alpha1.Kustomization{Enabled: off(), Destroy: off()},
+				Resources: []blueprintv1alpha1.FluxVariant{{Kustomization: blueprintv1alpha1.Kustomization{Enabled: off(), Destroy: off()}}},
+			}},
 		}
 		userBp := &blueprintv1alpha1.Blueprint{
 			Sources: []blueprintv1alpha1.Source{
@@ -183,7 +190,14 @@ func TestComposer_Compose(t *testing.T) {
 		}
 		got["app enabled"] = result.Kustomizations[0].Enabled
 		got["app destroy"] = result.Kustomizations[0].Destroy
-		for _, key := range []string{"vpc enabled", "cluster destroy", "app enabled", "app destroy"} {
+		sys := result.FluxSystems[0]
+		got["dns enabled"], got["dns destroy"] = sys.Enabled, sys.Destroy
+		got["install enabled"], got["install destroy"] = sys.Install.Enabled, sys.Install.Destroy
+		got["resources enabled"], got["resources destroy"] = sys.Resources[0].Enabled, sys.Resources[0].Destroy
+		for _, key := range []string{
+			"vpc enabled", "cluster destroy", "app enabled", "app destroy", "dns enabled", "dns destroy",
+			"install enabled", "install destroy", "resources enabled", "resources destroy",
+		} {
 			if value := got[key].ToBool(); value == nil || *value {
 				t.Errorf("Expected %s to be false, got %v", key, got[key])
 			}

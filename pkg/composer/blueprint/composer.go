@@ -344,8 +344,8 @@ func pruneEmptyValue(v any) any {
 }
 
 // resolveBooleanExpressions evaluates the enabled and destroy expressions that a source or context
-// blueprint.yaml sets on a Terraform component or kustomization. Facet processing evaluates only
-// facet entries, and an unevaluated expression counts as true. It does nothing without an evaluator.
+// blueprint.yaml sets on a Terraform component, kustomization, or flux system and its tiers. Facet
+// processing evaluates only facet entries, and an unevaluated expression counts as true. It does nothing without an evaluator.
 func (c *BaseBlueprintComposer) resolveBooleanExpressions(result *blueprintv1alpha1.Blueprint, sourceFilePath string, configScope map[string]any) error {
 	if c.runtime == nil || c.runtime.Evaluator == nil {
 		return nil
@@ -374,6 +374,33 @@ func (c *BaseBlueprintComposer) resolveBooleanExpressions(result *blueprintv1alp
 		}
 		if err := resolve(&kustomization.Destroy, "destroy", "kustomization", kustomization.Name); err != nil {
 			return err
+		}
+	}
+	for i := range result.FluxSystems {
+		system := &result.FluxSystems[i]
+		if err := resolve(&system.Enabled, "enabled", "flux system", system.Name); err != nil {
+			return err
+		}
+		if err := resolve(&system.Destroy, "destroy", "flux system", system.Name); err != nil {
+			return err
+		}
+		if system.Install != nil {
+			if err := resolve(&system.Install.Enabled, "enabled", "flux install tier", system.InstallTierName()); err != nil {
+				return err
+			}
+			if err := resolve(&system.Install.Destroy, "destroy", "flux install tier", system.InstallTierName()); err != nil {
+				return err
+			}
+		}
+		for j := range system.Resources {
+			variant := &system.Resources[j]
+			tier := system.ResourcesTierName(variant.Name)
+			if err := resolve(&variant.Enabled, "enabled", "flux resources tier", tier); err != nil {
+				return err
+			}
+			if err := resolve(&variant.Destroy, "destroy", "flux resources tier", tier); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
