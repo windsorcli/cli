@@ -417,6 +417,7 @@ func TestCopier_Copy(t *testing.T) {
 		change func(path string, data []byte) error
 	}{
 		{"ALongerLayer", func(path string, data []byte) error { return os.WriteFile(path, append(data, 'x'), 0600) }},
+		{"AMuchLongerLayer", func(path string, _ []byte) error { return os.Truncate(path, 256<<20) }},
 		{"AShorterLayer", func(path string, data []byte) error { return os.WriteFile(path, data[:len(data)/2], 0600) }},
 		{"AMissingLayer", func(path string, _ []byte) error { return os.Remove(path) }},
 	} {
@@ -438,8 +439,12 @@ func TestCopier_Copy(t *testing.T) {
 			// When the copy runs
 			_, err := s.copyTo(context.Background(), "http://"+r.host)
 
-			// Then the error names the file
+			// Then the error names the file, and the registry does not have the layer
 			expectError(t, err, layer, "damaged")
+			r.restart(t)
+			if slices.Contains(r.blobs, manifest.Layers[0].Digest) {
+				t.Errorf("Expected the registry not to have %s", layer)
+			}
 		})
 	}
 

@@ -54,11 +54,17 @@ func (b *blobFile) DiffID() (v1.Hash, error) {
 	return v1.Hash{}, werror.Errorf("%s has no diff ID", b.path)
 }
 
-// Compressed opens the blob.
+// Compressed opens the blob. It refuses a file whose size is not the size in the manifest, because the client
+// sends only that many bytes and can finish before it reads the rest of a longer file.
 func (b *blobFile) Compressed() (io.ReadCloser, error) {
 	b.opened.Store(true)
 	file, err := os.Open(b.path)
 	if err != nil {
+		return nil, damagedError(blobPath(b.descriptor.Digest.String()), err)
+	}
+	info, err := file.Stat()
+	if err != nil || info.Size() != b.descriptor.Size {
+		_ = file.Close()
 		return nil, damagedError(blobPath(b.descriptor.Digest.String()), err)
 	}
 	return &checkedReader{file: file, path: blobPath(b.descriptor.Digest.String()),
