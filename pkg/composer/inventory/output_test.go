@@ -49,6 +49,22 @@ func TestEntry_Upstream(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("ReturnsThePlainURLOfAFile", func(t *testing.T) {
+		// Given a file with a digest
+		entry := inventory.Entry{
+			Kind: inventory.KindFile, Transport: inventory.TransportHTTP, Name: "node.ova",
+			Reference: "https://files.example.com/v1/node.ova", Digest: "sha256:abc",
+		}
+
+		// When Upstream is called
+		got := entry.Upstream()
+
+		// Then the reference is a URL that an HTTP client can fetch
+		if got != "https://files.example.com/v1/node.ova" {
+			t.Errorf("expected the plain URL, got %q", got)
+		}
+	})
 }
 
 func TestFluxMirror(t *testing.T) {

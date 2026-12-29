@@ -426,6 +426,7 @@ func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, defe
 		e.jsonStringFunction(facetPath, deferred, scope),
 		e.toJSONFunction(facetPath, deferred, scope),
 		e.splitFunction(),
+		e.sha256Function(deferred),
 		e.cidrHostFunction(),
 		e.cidrSubnetFunction(),
 		e.cidrSubnetsFunction(),

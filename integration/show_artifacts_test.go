@@ -124,6 +124,7 @@ func TestShowArtifacts_ListsTheArtifactTagsOfTheProject(t *testing.T) {
 			Kind        string `yaml:"kind"`
 			Reference   string `yaml:"reference"`
 			Version     string `yaml:"version"`
+			Digest      string `yaml:"digest"`
 			Destination string `yaml:"destination"`
 			NoReferrers bool   `yaml:"noReferrers"`
 		} `yaml:"artifacts"`
@@ -137,12 +138,16 @@ func TestShowArtifacts_ListsTheArtifactTagsOfTheProject(t *testing.T) {
 		if want := a.Reference == "ghcr.io/example/tooling"; a.NoReferrers != want {
 			t.Errorf("expected noReferrers %v for %s, got %v", want, a.Reference, a.NoReferrers)
 		}
+		if want := "sha256:" + strings.Repeat("0a", 32); a.Kind == "file" && a.Digest != want {
+			t.Errorf("expected digest %s for the file, got %q", want, a.Digest)
+		}
 	}
 	want := map[string]string{
-		"chart https://charts.jetstack.io v1.17.0": "registry.example.com/windsor/cert-manager:v1.17.0",
-		"image ghcr.io/example/worker 1.2.3":       "",
-		"image ghcr.io/example/tooling 2.0.0":      "",
-		"image ghcr.io/example/vars 2.5.0":         "",
+		"chart https://charts.jetstack.io v1.17.0":    "registry.example.com/windsor/cert-manager:v1.17.0",
+		"image ghcr.io/example/worker 1.2.3":          "",
+		"image ghcr.io/example/tooling 2.0.0":         "",
+		"image ghcr.io/example/vars 2.5.0":            "",
+		"file https://files.example.com/v1/node.ova ": "",
 	}
 	if len(got) != len(want) {
 		t.Errorf("expected %v, got %v", want, got)

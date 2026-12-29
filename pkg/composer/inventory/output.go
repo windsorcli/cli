@@ -56,7 +56,11 @@ type FluxMirrorSelector struct {
 
 // Upstream returns the pull reference of e. An OCI chart has the oci:// scheme, an HTTP or Git chart
 // is its repository URL followed by /<name>:<version>, and an image or blueprint has no scheme.
+// The pull reference of a file is its URL with no digest, so that an HTTP client can fetch it.
 func (e Entry) Upstream() string {
+	if e.Kind == KindFile {
+		return e.Reference
+	}
 	ref := e.Reference
 	if e.Kind == KindChart && e.Transport != TransportOCI {
 		ref += "/" + e.Name

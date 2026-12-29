@@ -7,6 +7,7 @@ package inventory
 
 import (
 	"bytes"
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -369,6 +370,9 @@ func bomComponent(e Entry) cdx.Component {
 		componentName = e.Name
 	case KindBlueprint:
 		componentType = cdx.ComponentTypeData
+	case KindFile:
+		componentType = cdx.ComponentTypeFile
+		componentName = cmp.Or(e.Name, e.Reference)
 	}
 	componentVersion := e.Version
 	if componentVersion == "" {
@@ -391,7 +395,12 @@ func bomComponent(e Entry) cdx.Component {
 // packageURL returns the package URL of e. An OCI artifact is pkg:oci/<name> with repository_url and
 // tag qualifiers, and the digest as the version. An HTTP or Git chart is pkg:generic/<name>@<version>
 // with the repository as its download_url, because the package URL specification has no chart type.
+// A file is pkg:generic/<name> with its URL as the download_url and its digest as the checksum.
 func packageURL(e Entry) string {
+	if e.Kind == KindFile {
+		qualifiers := packageurl.QualifiersFromMap(map[string]string{"checksum": e.Digest, "download_url": e.Reference})
+		return packageurl.NewPackageURL(packageurl.TypeGeneric, "", cmp.Or(e.Name, "file"), "", qualifiers, "").ToString()
+	}
 	if e.Transport != TransportOCI {
 		qualifiers := packageurl.QualifiersFromMap(map[string]string{"download_url": e.Reference})
 		return packageurl.NewPackageURL(packageurl.TypeGeneric, "", e.Name, e.Version, qualifiers, "").ToString()
