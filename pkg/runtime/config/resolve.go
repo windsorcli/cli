@@ -16,6 +16,8 @@ import (
 
 // GetContextValues returns the current config data merged over the schema defaults.
 // Without a schema, it returns only the loaded data.
+// The result is a deep copy, so a change to it does not change the stored config.
+// It sets workstation.arch from this machine only for a local cluster, as applyWorkstationDefaults describes.
 // It sets cluster.controlplanes.nodes and cluster.workers.nodes to empty maps, so expressions can read them.
 // When the data sets only docker.registries, it also sets registries to a copy of that map.
 // A test context gets no schema defaults, unless SetApplySchemaDefaults(true) was called.
@@ -31,7 +33,7 @@ func (c *configHandler) GetContextValues() (map[string]any, error) {
 		}
 	}
 
-	result = c.deepMerge(result, c.data)
+	result = deepCopyValue(c.deepMerge(result, c.data)).(map[string]any)
 	c.applyPlatformDerivedDefaults(result)
 	c.applyWorkstationDefaults(result)
 	c.ensureClusterStructure(result)
@@ -83,6 +85,10 @@ func (c *configHandler) setDerivedValueIfMissing(values map[string]any, path str
 }
 
 // applyWorkstationDefaults materializes workstation defaults required by runtime consumers.
+// It adds the workstation map when the values have none, so expressions can read it.
+// It sets workstation.arch to the CPU architecture of this machine only for a local cluster.
+// A cluster is local when the platform is docker or incus, or when workstation.runtime is set.
+// A remote cluster can have a different CPU architecture, so the value stays unset. An explicit value stays.
 func (c *configHandler) applyWorkstationDefaults(values map[string]any) {
 	workstationMap, _ := values["workstation"].(map[string]any)
 	if workstationMap == nil {
@@ -90,6 +96,11 @@ func (c *configHandler) applyWorkstationDefaults(values map[string]any) {
 		values["workstation"] = workstationMap
 	}
 	if _, exists := workstationMap["arch"]; exists {
+		return
+	}
+	platform, _ := values["platform"].(string)
+	workstationRuntime, _ := workstationMap["runtime"].(string)
+	if platform != "docker" && platform != "incus" && workstationRuntime == "" {
 		return
 	}
 

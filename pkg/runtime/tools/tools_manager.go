@@ -117,7 +117,7 @@ func (t *BaseToolsManager) CheckRequirements(reqs Requirements) error {
 		if err := t.checkDocker(); err != nil {
 			return err
 		}
-		if t.configHandler.GetString("cluster.driver", "") == "talos" {
+		if t.clusterDriver() == "talos" {
 			if err := checkCPUMicroarchitecture(); err != nil {
 				return err
 			}
@@ -221,6 +221,19 @@ func (t *BaseToolsManager) GetTerraformCommand() string {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// clusterDriver returns the effective cluster.driver, which includes the value that the platform derives.
+// It returns the stored cluster.driver when the effective values are not available.
+func (t *BaseToolsManager) clusterDriver() string {
+	if values, err := t.configHandler.GetContextValues(); err == nil {
+		if cluster, ok := values["cluster"].(map[string]any); ok {
+			if driver, ok := cluster["driver"].(string); ok {
+				return driver
+			}
+		}
+	}
+	return t.configHandler.GetString("cluster.driver", "")
+}
 
 // getTerraformDriver returns terraform.driver from the merged context config, or detects which CLI
 // is available. Detection checks for "terraform" first, then "tofu", and defaults to "terraform".
