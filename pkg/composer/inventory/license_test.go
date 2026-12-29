@@ -159,6 +159,59 @@ func TestRegistryDigests_License(t *testing.T) {
 		}
 	})
 
+	t.Run("ReadsAnIndexWithNoAmd64Image", func(t *testing.T) {
+		// Given an index with an attestation and an arm64 image that has a license label
+		ref := startRegistry(t) + "/example/app"
+		pushIndex(t, ref+":1.0.0", mutate.AppendManifests(empty.Index,
+			mutate.IndexAddendum{Add: labeledImage(t, "GPL-3.0-only"),
+				Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "unknown", Architecture: "unknown"}}},
+			mutate.IndexAddendum{Add: labeledImage(t, "MIT"),
+				Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "arm64"}}}))
+
+		// When its license is read
+		got, err := inventory.NewRegistryDigests().License(inventory.Entry{Kind: inventory.KindImage,
+			Transport: inventory.TransportOCI, Reference: ref, Version: "1.0.0"})
+
+		// Then it is the label of the arm64 image
+		if err != nil || got != "MIT" {
+			t.Errorf("expected MIT, got %q, %v", got, err)
+		}
+	})
+
+	t.Run("PrefersTheAmd64ImageOfAnIndex", func(t *testing.T) {
+		// Given an index whose arm64 image comes before its amd64 image
+		ref := startRegistry(t) + "/example/app"
+		pushIndex(t, ref+":1.0.0", mutate.AppendManifests(empty.Index,
+			mutate.IndexAddendum{Add: labeledImage(t, "MIT"),
+				Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "arm64"}}},
+			mutate.IndexAddendum{Add: labeledImage(t, "Apache-2.0"),
+				Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "amd64"}}}))
+
+		// When its license is read
+		got, err := inventory.NewRegistryDigests().License(inventory.Entry{Kind: inventory.KindImage,
+			Transport: inventory.TransportOCI, Reference: ref, Version: "1.0.0"})
+
+		// Then it is the label of the amd64 image
+		if err != nil || got != "Apache-2.0" {
+			t.Errorf("expected Apache-2.0, got %q, %v", got, err)
+		}
+	})
+
+	t.Run("ReportsAnIndexWithNoImage", func(t *testing.T) {
+		// Given an index with no image
+		ref := startRegistry(t) + "/example/app"
+		pushIndex(t, ref+":1.0.0", empty.Index)
+
+		// When its license is read
+		_, err := inventory.NewRegistryDigests().License(inventory.Entry{Kind: inventory.KindImage,
+			Transport: inventory.TransportOCI, Reference: ref, Version: "1.0.0"})
+
+		// Then the error says that the index has no image
+		if err == nil || !strings.Contains(err.Error(), "the index has no image") {
+			t.Errorf("expected an error for an index with no image, got %v", err)
+		}
+	})
+
 	t.Run("ReadsThePinnedDigestAndNotTheTag", func(t *testing.T) {
 		// Given a tag that moved to an image with another license
 		ref := startRegistry(t) + "/example/app"
