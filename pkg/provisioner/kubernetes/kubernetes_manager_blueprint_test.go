@@ -1420,6 +1420,9 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 		manager.Timing.KustomizationWaitPollInterval = 50 * time.Millisecond
 		manager.Timing.KustomizationReconcileTimeout = 100 * time.Millisecond
 		manager.Timing.KustomizationReconcileSleep = 50 * time.Millisecond
+		clock := newFakeClock()
+		manager.Shims.TimeNow = clock.Now
+		manager.Shims.TimeSleep = clock.Sleep
 		return manager
 	}
 
@@ -1469,7 +1472,6 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 
 	t.Run("DeleteTimeoutOverrideSurvivesDeleteLongerThanSpecTimeout", func(t *testing.T) {
 		// Given a kustomization that outlives its 30ms spec.timeout but sets a 150ms DeleteTimeout
-		clock := newFakeClock()
 
 		kubernetesClient := client.NewMockKubernetesClient()
 		kubernetesClient.DeleteResourceFunc = func(gvr schema.GroupVersionResource, namespace, name string, opts metav1.DeleteOptions) error {
@@ -1489,8 +1491,6 @@ func TestBaseKubernetesManager_DeleteBlueprint(t *testing.T) {
 		manager.Timing.KustomizationReconcileTimeout = 20 * time.Millisecond
 		manager.Timing.KustomizationWaitPollInterval = 10 * time.Millisecond
 		manager.Timing.KustomizationReconcileSleep = 0
-		manager.Shims.TimeNow = clock.Now
-		manager.Shims.TimeSleep = clock.Sleep
 
 		blueprint := &blueprintv1alpha1.Blueprint{
 			Metadata: blueprintv1alpha1.Metadata{Name: "test-blueprint"},
