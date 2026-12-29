@@ -274,11 +274,14 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 		up.pushSignature(t, "example/app", digest, s.sigstore.Layer(t, publisher, issuer, digest))
 
 		// When building the bundle
-		_, err := s.build(image)
+		summary, err := s.build(image)
 
 		// Then windsor verifies the signature of the index, and the bundle has one architecture
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := artifact(t, summary, image); got.Digest != architectures["amd64"] || got.OriginalDigest != digest {
+			t.Errorf("Expected the amd64 image with the digest of the index, got %+v", got)
 		}
 		if !s.hasBlob(architectures["amd64"]) || s.hasBlob(architectures["arm64"]) {
 			t.Error("Expected oci/ to have only the amd64 image")
@@ -383,6 +386,25 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 			t.Errorf("Expected a remedy with the publisher and the flag, got %+v", found)
 		}
 		s.expectNoBundle(t)
+	})
+
+	t.Run("NamesTheSourceDigestOfAnUnverifiedImageWithNoTag", func(t *testing.T) {
+		// Given an image with no signature that the project names by the digest of its index
+		up := startUpstream(t)
+		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+		image, architectures := up.pinnedIndex(t, "example/app")
+		image.Version = ""
+
+		// When building the bundle for one architecture
+		_, err := s.build(image)
+
+		// Then the error has the digest that the publisher can sign
+		expectError(t, err, image.Reference+"@"+image.Digest+": the image has no signature")
+		for architecture, digest := range architectures {
+			if strings.Contains(err.Error(), digest) {
+				t.Errorf("Expected no digest of the %s image, got %v", architecture, err)
+			}
+		}
 	})
 
 	t.Run("RecordsAnUnverifiedImageThatTheBuilderAllows", func(t *testing.T) {

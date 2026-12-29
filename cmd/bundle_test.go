@@ -215,6 +215,7 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		cmd.Flags().String("split", "", "")
 		cmd.Flags().String("bin", "", "")
 		cmd.Flags().String("key", "", "")
+		cmd.Flags().String("arch", "", "")
 		cmd.SetOut(io.Discard)
 		cmd.SetErr(io.Discard)
 		ctx := context.WithValue(context.Background(), cliCmd.RuntimeOverridesKey, mocks.Runtime.Runtime)
@@ -235,6 +236,8 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		{"KeyNeedsAirGap", []string{"--key", "cosign.key"}, "--key needs --air-gap"},
 		{"KeyNeedsAValue", []string{"--air-gap", "--key", ""}, "key"},
 		{"KeyNeedsAFile", []string{"--air-gap", "--key", "missing.key"}, "missing.key"},
+		{"ArchNeedsAirGap", []string{"--arch", "arm64"}, "--arch needs --air-gap"},
+		{"ArchNeedsAKnownName", []string{"--air-gap", "--arch", "x86"}, "the architecture x86 is not supported"},
 		{"TagDoesNotWork", []string{"--air-gap", "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
 		{"SplitNeedsArchive", []string{"--air-gap", "--split", "1GB"}, "--split needs --archive"},
 		{"SplitNeedsASize", []string{"--air-gap", "--archive", "--split", "lots"}, "lots"},

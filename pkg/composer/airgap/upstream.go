@@ -1,6 +1,7 @@
 package airgap
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -358,12 +359,17 @@ func (m Manifest) checkUnverified() error {
 	)
 }
 
-// image returns the repository of a with its tag, or with its digest when it has no tag.
+// image returns the repository of a with its tag, or with its digest in that repository when it has no tag.
 func (a Artifact) image() string {
 	if a.Version == "" {
-		return a.Reference + "@" + a.Digest
+		return a.Reference + "@" + a.sourceDigest()
 	}
 	return a.Reference + ":" + a.Version
+}
+
+// sourceDigest returns the digest of a in its source registry.
+func (a Artifact) sourceDigest() string {
+	return cmp.Or(a.OriginalDigest, a.Digest)
 }
 
 // =============================================================================

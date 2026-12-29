@@ -19,7 +19,9 @@ var bundleCopyCmd = &cobra.Command{
 	Long: "Copy the images, charts, and blueprints of an air-gapped bundle to the registries of the context. " +
 		"Images and blueprints go to the registries endpoints, and charts go to charts.registry. " +
 		"With --to, everything goes to one registry, and the command needs no project. " +
-		"Each artifact keeps its digest. Run the command again after a break: it skips what the registry has.",
+		"Each artifact keeps the digest that it has in the bundle. " +
+		"The command stops when a tag in the registry has an image or a blueprint for another architecture. " +
+		"Run the command again after a break: it skips what the registry has.",
 	Example: `# Fill the registries of the context
 windsor bundle copy ./bundle
 

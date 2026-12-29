@@ -218,7 +218,7 @@ func sheetID(root string) string {
 // replaceFile gives the file at name the content data in one step.
 func replaceFile(name string, data []byte) error {
 	partial := name + partialSuffix
-	if err := os.WriteFile(partial, data, 0o644); err != nil { // #nosec G306 -- the file has no secret
+	if err := os.WriteFile(partial, data, 0o644); err != nil { // #nosec G306 G703 -- no secret, and a constant name
 		return errors.Join(err, os.Remove(partial))
 	}
 	if err := os.Rename(partial, name); err != nil {

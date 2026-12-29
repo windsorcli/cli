@@ -57,19 +57,22 @@ type Manifest struct {
 }
 
 // Artifact is one entry of the inventory of the context and its place in the bundle.
-// Digest names an OCI manifest in oci/, or the content of the file at Path. Only an image has a Signature.
+// Digest names an OCI manifest in oci/, or the content of the file at Path. OriginalDigest is the digest in the
+// source registry, when the artifact in the bundle has another one because it is for one architecture. Only an
+// image has a Signature, which is for OriginalDigest when that is set, and for Digest when it is not.
 type Artifact struct {
-	Kind          inventory.Kind `json:"kind"`
-	Reference     string         `json:"reference"`
-	Name          string         `json:"name,omitempty"`
-	Version       string         `json:"version,omitempty"`
-	Digest        string         `json:"digest"`
-	MediaType     string         `json:"mediaType,omitempty"`
-	Manifests     []string       `json:"manifests,omitempty"`
-	ArchiveDigest string         `json:"archiveDigest,omitempty"`
-	Destination   string         `json:"destination,omitempty"`
-	Path          string         `json:"path,omitempty"`
-	Signature     *Signature     `json:"signature,omitempty"`
+	Kind           inventory.Kind `json:"kind"`
+	Reference      string         `json:"reference"`
+	Name           string         `json:"name,omitempty"`
+	Version        string         `json:"version,omitempty"`
+	Digest         string         `json:"digest"`
+	OriginalDigest string         `json:"originalDigest,omitempty"`
+	MediaType      string         `json:"mediaType,omitempty"`
+	Manifests      []string       `json:"manifests,omitempty"`
+	ArchiveDigest  string         `json:"archiveDigest,omitempty"`
+	Destination    string         `json:"destination,omitempty"`
+	Path           string         `json:"path,omitempty"`
+	Signature      *Signature     `json:"signature,omitempty"`
 }
 
 // File is one file of a bundle, by slash-separated path.
@@ -83,10 +86,11 @@ type File struct {
 // Private Methods
 // =============================================================================
 
-// matches reports whether entry names a. A digest in entry must be the digest of a or of its chart archive.
+// matches reports whether entry names a. A digest in entry must be the digest of a, of its source or of its chart
+// archive.
 func (a Artifact) matches(entry inventory.Entry) bool {
 	return a.Kind == entry.Kind && a.Reference == entry.Reference && a.Name == entry.Name && a.Version == entry.Version &&
-		(entry.Digest == "" || entry.Digest == a.Digest || entry.Digest == a.ArchiveDigest)
+		slices.Contains([]string{"", a.Digest, a.OriginalDigest, a.ArchiveDigest}, entry.Digest)
 }
 
 // contents returns the version of each blueprint and the number of images, charts and files.

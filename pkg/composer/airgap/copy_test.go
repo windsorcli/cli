@@ -18,6 +18,9 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
@@ -559,46 +562,223 @@ func TestCopier_Copy(t *testing.T) {
 		expectError(t, err, path, "damaged")
 	})
 
-	t.Run("SendsOnlyThePlatformOfTheBundle", func(t *testing.T) {
-		// Given a multi-platform image and a registry that accepts an index with missing images
+	t.Run("SendsTheImageOfOneArchitecture", func(t *testing.T) {
+		// Given a bundle for amd64 with a multi-platform image
 		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
 		index, children := u.pushIndex(t, "library/redis", "2.0.0", "amd64", "arm64")
 		s.mustBuild(t, index)
-		var accepted atomic.Int64
-		r.answer = func(q *http.Request) (int, string) {
-			if q.Method == http.MethodPut && strings.Contains(q.Header.Get("Content-Type"), "index") {
-				accepted.Add(1)
-				return http.StatusCreated, ""
-			}
-			return 0, ""
-		}
 
 		// When the copy runs
 		_, err := s.copyTo(context.Background(), "http://"+r.host)
 
-		// Then the registry gets the index by digest and by tag, and only the amd64 image
-		if err != nil || accepted.Load() != 2 {
-			t.Fatalf("Expected the index twice and no error, got %d and %v", accepted.Load(), err)
+		// Then the tag in the registry names the amd64 image, and the registry has no arm64 image
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
 		}
-		if got := r.digest(t, "library/redis@"+children["amd64"]); got != children["amd64"] {
-			t.Errorf("Expected the amd64 image in the registry, got %q", got)
+		if got := r.digest(t, "library/redis:2.0.0"); got != children["amd64"] {
+			t.Errorf("Expected %s, got %q", children["amd64"], got)
 		}
 		if got := r.digest(t, "library/redis@"+children["arm64"]); got != "" {
 			t.Errorf("Expected no arm64 image in the registry, got %q", got)
 		}
 	})
 
-	t.Run("ExplainsARegistryThatNeedsEveryPlatform", func(t *testing.T) {
-		// Given a multi-platform image and a registry that refuses an index with missing images
+	t.Run("RefusesToReplaceTheImageOfAnotherArchitecture", func(t *testing.T) {
+		// Given a registry with the arm64 image from another bundle, under a tag that no digest pins
 		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
-		index, _ := u.pushIndex(t, "library/redis", "2.0.0", "amd64", "arm64")
+		index, children := u.pushIndex(t, "library/redis", "2.0.0", "amd64", "arm64")
+		s.options.Arch = "arm64"
+		s.mustBuild(t, index)
+		if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		s.options.Arch, s.options.Output = "amd64", filepath.Join(t.TempDir(), "second")
+		s.mustBuild(t, index)
+
+		// When the copy of a bundle for amd64 runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the copy stops, and the tag still names the arm64 image
+		expectError(t, err, "library/redis", "linux/arm64", "linux/amd64")
+		if got := r.digest(t, "library/redis:2.0.0"); got != children["arm64"] {
+			t.Errorf("Expected %s, got %q", children["arm64"], got)
+		}
+	})
+
+	t.Run("KeepsTheTagThatHasEveryPlatformOfTheImage", func(t *testing.T) {
+		// Given a registry with the image from a bundle for all architectures
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, _ := u.pinnedIndex(t, "library/redis")
+		untagged := index
+		untagged.Digest = ""
+		s.options.Arch = airgap.AllArchitectures
+		s.mustBuild(t, untagged)
+		if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		s.options.Arch, s.options.Output = "amd64", filepath.Join(t.TempDir(), "second")
+		s.mustBuild(t, untagged)
+
+		// When the copy of a bundle for amd64 runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the copy succeeds, and the tag still names the index
+		if got := r.digest(t, "library/redis:1.0.0"); err != nil || got != index.Digest {
+			t.Errorf("Expected %s, got %q and %v", index.Digest, got, err)
+		}
+	})
+
+	t.Run("RefusesToReplaceTheCompleteBlueprintOfAnotherVersion", func(t *testing.T) {
+		// Given a registry whose tag names a blueprint that no build changed
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, _ := u.pinnedIndex(t, "library/redis")
+		old := u.pushArchive(t, inventory.KindBlueprint, "example/core", map[string]string{"values.yaml": "old"})
+		s.mustBuildSource(t, old)
+		if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		core := u.pushArchive(t, inventory.KindBlueprint, "example/core", map[string]string{"values.yaml": index.Digest})
+		s.options.Output = filepath.Join(t.TempDir(), "second")
+		s.mustBuildSource(t, core, index)
+
+		// When the copy of a bundle for amd64 runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the copy stops, and the tag still names the old blueprint
+		expectError(t, err, "example/core", "every platform", "linux/amd64")
+		if got := r.digest(t, "example/core:v1.0.0"); got != old.Digest {
+			t.Errorf("Expected %s, got %q", old.Digest, got)
+		}
+	})
+
+	t.Run("QuotesThePlatformOfTheImageInTheRegistry", func(t *testing.T) {
+		// Given a registry whose image has a platform with a terminal control sequence
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, _ := u.pushIndex(t, "library/redis", "1.0.0", "amd64", "arm64")
+		s.options.Arch = "amd64"
+		s.mustBuild(t, index)
+		hostile, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: "\x1b[2Jarm64"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tag, err := name.NewTag(r.host+"/library/redis:1.0.0", name.Insecure)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.Write(tag, hostile); err != nil {
+			t.Fatal(err)
+		}
+
+		// When the copy runs
+		_, err = s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the error has the platform with no control character
+		expectError(t, err, `"linux/\x1b[2Jarm64"`, "linux/amd64")
+		if strings.Contains(err.Error(), "\x1b") {
+			t.Errorf("Expected no control character, got %q", err)
+		}
+	})
+
+	t.Run("RefusesABlueprintDigestThatIsAPath", func(t *testing.T) {
+		// Given a bundle whose manifest gives a path as the digest of a changed blueprint
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, _ := u.pinnedIndex(t, "library/redis")
+		core := u.pushArchive(t, inventory.KindBlueprint, "example/core", map[string]string{"values.yaml": index.Digest})
+		digest := artifact(t, s.mustBuildSource(t, core, index), core).Digest
+		if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		manifest := strings.ReplaceAll(string(s.read(t, airgap.ManifestName)), digest, "sha256:../../../outside")
+		if err := os.WriteFile(filepath.Join(s.options.Output, airgap.ManifestName), []byte(manifest), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the error names the manifest
+		expectError(t, err, airgap.ManifestName, "invalid digest")
+	})
+
+	t.Run("SendsEveryPlatformOfAnIndex", func(t *testing.T) {
+		// Given a bundle for all architectures with a multi-platform image
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		s.options.Arch = airgap.AllArchitectures
+		index, children := u.pinnedIndex(t, "library/redis")
 		s.mustBuild(t, index)
 
 		// When the copy runs
 		_, err := s.copyTo(context.Background(), "http://"+r.host)
 
-		// Then the error gives the cause
-		expectError(t, err, "library/redis", "only one platform")
+		// Then the registry has the index with its digest, and each image
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := r.digest(t, "library/redis:1.0.0"); got != index.Digest {
+			t.Errorf("Expected %s, got %q", index.Digest, got)
+		}
+		for architecture, digest := range children {
+			if got := r.digest(t, "library/redis@"+digest); got != digest {
+				t.Errorf("Expected the %s image in the registry, got %q", architecture, got)
+			}
+		}
+	})
+
+	for first, name := range map[string]string{
+		"arm64":                 "RefusesToReplaceTheBlueprintOfAnotherArchitecture",
+		airgap.AllArchitectures: "RefusesToReplaceTheCompleteBlueprint",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a registry with a blueprint from a bundle for other architectures
+			u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+			index, children := u.pinnedIndex(t, "library/redis")
+			index.Version = ""
+			core := u.pushArchive(t, inventory.KindBlueprint, "example/core", map[string]string{"values.yaml": index.Digest})
+			s.options.Arch = first
+			s.mustBuildSource(t, core, index)
+			if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			before := r.digest(t, "example/core:v1.0.0")
+			s.options.Arch, s.options.Output = "amd64", filepath.Join(t.TempDir(), "second")
+			s.mustBuildSource(t, core, index)
+
+			// When the copy of a bundle for amd64 runs
+			_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+			// Then the copy stops before it changes the registry
+			expectError(t, err, "example/core", "linux/amd64")
+			expectRemedy(t, err, "--arch all")
+			if got := r.digest(t, "example/core:v1.0.0"); got != before {
+				t.Errorf("Expected the tag to stay at %s, got %s", before, got)
+			}
+			if first == "arm64" && r.digest(t, "library/redis@"+children["amd64"]) != "" {
+				t.Error("Expected no amd64 image in the registry")
+			}
+		})
+	}
+
+	t.Run("ReplacesTheBlueprintOfOneArchitectureWithTheCompleteOne", func(t *testing.T) {
+		// Given a registry with a blueprint for amd64, and a bundle for all architectures
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, _ := u.pinnedIndex(t, "library/redis")
+		core := u.pushArchive(t, inventory.KindBlueprint, "example/core", map[string]string{"values.yaml": index.Digest})
+		s.mustBuildSource(t, core, index)
+		for range 2 {
+			if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+		}
+		s.options.Arch, s.options.Output = airgap.AllArchitectures, filepath.Join(t.TempDir(), "second")
+		s.mustBuildSource(t, core, index)
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the tag names the original blueprint
+		if got := r.digest(t, "example/core:v1.0.0"); err != nil || got != core.Digest {
+			t.Errorf("Expected %s, got %s and %v", core.Digest, got, err)
+		}
 	})
 
 	t.Run("NamesTheRegistryThatRefusesTheCredentials", func(t *testing.T) {
