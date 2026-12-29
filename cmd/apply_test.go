@@ -978,6 +978,37 @@ func TestApplyKustomizeCmd(t *testing.T) {
 		}
 	})
 
+	t.Run("ScopesFluxTiersForDeferredSubstitutions", func(t *testing.T) {
+		// Given a blueprint that declares its kustomizations only through a flux system
+		mocks := setupApplyTest(t)
+		testBlueprint := &blueprintv1alpha1.Blueprint{
+			Metadata:    blueprintv1alpha1.Metadata{Name: "test"},
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{Name: "pki", Install: &blueprintv1alpha1.Kustomization{}}},
+		}
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint { return testBlueprint }
+		var seen map[string]bool
+		mocks.BlueprintHandler.DeferredSubstitutionsInScopeFunc = func(scope map[string]bool) bool {
+			seen = scope
+			return true
+		}
+		proj := newApplyKustomizeProject(mocks)
+
+		// When executing apply kustomize with no name
+		cmd := createTestApplyKustomizeCmd()
+		ctx := context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj)
+		cmd.SetArgs([]string{})
+		cmd.SetContext(ctx)
+		err := cmd.Execute()
+
+		// Then the tier is in the scope that the gate checks
+		if err == nil {
+			t.Fatal("Expected error, got nil")
+		}
+		if !seen["pki-install"] {
+			t.Errorf("Expected pki-install in scope, got %v", seen)
+		}
+	})
+
 	t.Run("SuccessWhenNoDeferredSubstitutionInScope", func(t *testing.T) {
 		// Given a blueprint handler reporting no deferred substitution in scope
 		mocks := setupApplyTest(t)

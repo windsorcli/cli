@@ -655,8 +655,7 @@ func hasEnabledTerraformComponent(blueprint *blueprintv1alpha1.Blueprint) bool {
 
 // withTierDeleteOrder makes each resources tier depend on its install tier when the install tier is
 // disabled. A disabled install tier can still run, so its custom resources must be deleted first.
-// It changes bp, which must be the flattened copy that withCrdLayer returns. When bp has not been
-// flattened, it holds no tiers and stays unchanged.
+// It changes bp, which must be the flattened copy that withCrdLayer returns.
 func withTierDeleteOrder(bp *blueprintv1alpha1.Blueprint, systems []blueprintv1alpha1.FluxSystem) *blueprintv1alpha1.Blueprint {
 	for _, sys := range systems {
 		if sys.Install == nil || sys.Install.Enabled.IsEnabled() {
@@ -674,16 +673,18 @@ func withTierDeleteOrder(bp *blueprintv1alpha1.Blueprint, systems []blueprintv1a
 	return bp
 }
 
-// withCrdLayer returns a copy of the blueprint with synthesized CRD kustomizations prepended ahead of
-// the stack. Pruning is disabled (pruning a CRD deletes every custom resource of that kind cluster-wide)
-// and wait is enabled so dependents block until the CRDs are Established. Returns the blueprint unchanged
-// when it implies no CRD layers.
+// withCrdLayer returns a copy of the blueprint that lists every kustomization in Kustomizations, because
+// the Kubernetes manager and the flux stack read only that list. The synthesized CRD kustomizations come
+// first, then the plain entries and the flux system tiers. A CRD kustomization has pruning disabled,
+// because pruning a CRD deletes every custom resource of that kind in the cluster. It has wait enabled, so
+// dependents block until the CRDs are Established. Returns the blueprint unchanged when it has no CRD
+// layers and no flux systems.
 func withCrdLayer(bp *blueprintv1alpha1.Blueprint) *blueprintv1alpha1.Blueprint {
 	if bp == nil {
 		return bp
 	}
 	layers := blueprint.CrdLayers(bp)
-	if len(layers) == 0 {
+	if len(layers) == 0 && len(bp.FluxSystems) == 0 {
 		return bp
 	}
 	prune := false

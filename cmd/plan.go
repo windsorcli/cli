@@ -428,13 +428,13 @@ func blueprintDisablesKustomization(blueprint *blueprintv1alpha1.Blueprint, comp
 }
 
 // blueprintHasKustomization reports whether the blueprint contains a Kustomization with the given
-// name, including the synthesized CRD layers (crds / crds-<source>) the provisioner materializes
-// from crds: at plan time — so those layers are valid `windsor plan <name>` targets.
+// name. It includes the flux system tiers and the synthesized CRD layers (crds / crds-<source>) that the
+// provisioner materializes from crds: at plan time, so each is a valid `windsor plan <name>` target.
 func blueprintHasKustomization(blueprint *blueprintv1alpha1.Blueprint, componentID string) bool {
 	if blueprint == nil {
 		return false
 	}
-	for _, k := range blueprint.Kustomizations {
+	for _, k := range blueprint.AllKustomizations() {
 		if k.Name == componentID {
 			return true
 		}
