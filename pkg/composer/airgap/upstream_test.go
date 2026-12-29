@@ -39,6 +39,9 @@ import (
 const (
 	publisher = "https://github.com/example/app/.github/workflows/release.yaml@refs/heads/main"
 	issuer    = "https://token.actions.githubusercontent.com"
+
+	// simpleSigning is the media type of a signature layer in the simple signing format.
+	simpleSigning = "application/vnd.dev.cosign.simplesigning.v1+json"
 )
 
 // listedSite is a site whose blueprint has a signer list, and the certificate authority of its publishers.
@@ -86,7 +89,7 @@ func (u *upstream) pushSignature(t *testing.T, repository, digest string, candid
 		u.pushReferrer(t, repository, digest, candidate.Bundle)
 		return
 	}
-	layer := static.NewLayer(candidate.Payload, "application/vnd.dev.cosign.simplesigning.v1+json")
+	layer := static.NewLayer(candidate.Payload, simpleSigning)
 	img, err := mutate.Append(mutate.MediaType(empty.Image, types.OCIManifestSchema1),
 		mutate.Addendum{Layer: layer, Annotations: candidate.Annotations})
 	if err != nil {
@@ -103,6 +106,13 @@ func (u *upstream) pushReferrer(t *testing.T, repository, digest string, bundle 
 	u.pushManifest(t, repository, digest, map[string]string{
 		"dev.sigstore.bundle.content": "dsse-envelope", "dev.sigstore.bundle.predicateType": signertest.SignPredicate,
 	}, mutate.Addendum{Layer: static.NewLayer(bundle, signertest.BundleType)})
+}
+
+// pushReferrerLayer pushes a layer in the simple signing format in a manifest that refers to digest.
+func (u *upstream) pushReferrerLayer(t *testing.T, repository, digest string, candidate signers.Candidate) {
+	t.Helper()
+	u.pushManifest(t, repository, digest, nil, mutate.Addendum{
+		Layer: static.NewLayer(candidate.Payload, simpleSigning), Annotations: candidate.Annotations})
 }
 
 // pushManifest pushes a manifest with layers that refers to digest, and returns its reference.
@@ -196,12 +206,16 @@ func (s *listedSite) expectNoBundle(t *testing.T) {
 
 func TestBuilder_Build_Signatures(t *testing.T) {
 	t.Run("RecordsTheSignerOfAnImage", func(t *testing.T) {
-		for format, sign := range map[string]func(*testing.T, *signertest.Sigstore, string) signers.Candidate{
-			"SignatureTag": func(t *testing.T, s *signertest.Sigstore, digest string) signers.Candidate {
-				return s.Layer(t, publisher, issuer, digest)
+		for format, push := range map[string]func(*testing.T, *upstream, *signertest.Sigstore, string){
+			"SignatureTag": func(t *testing.T, up *upstream, s *signertest.Sigstore, digest string) {
+				up.pushSignature(t, "example/app", digest, s.Layer(t, publisher, issuer, digest))
 			},
-			"Referrer": func(t *testing.T, s *signertest.Sigstore, digest string) signers.Candidate {
-				return s.Bundle(t, publisher, issuer, digest, signertest.SignPredicate)
+			"BundleInReferrer": func(t *testing.T, up *upstream, s *signertest.Sigstore, digest string) {
+				up.pushSignature(t, "example/app", digest,
+					s.Bundle(t, publisher, issuer, digest, signertest.SignPredicate))
+			},
+			"LayerInReferrer": func(t *testing.T, up *upstream, s *signertest.Sigstore, digest string) {
+				up.pushReferrerLayer(t, "example/app", digest, s.Layer(t, publisher, issuer, digest))
 			},
 		} {
 			t.Run(format, func(t *testing.T) {
@@ -209,7 +223,7 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 				up := startUpstream(t)
 				s := newListedSite(t, keyless(up.registry+"/example/", publisher))
 				image, digest := up.pushImage(t, "example/app", "1.0.0")
-				up.pushSignature(t, "example/app", digest, sign(t, s.sigstore, digest))
+				push(t, up, s.sigstore, digest)
 
 				// When building the bundle
 				summary, err := s.build(image)
@@ -527,6 +541,38 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 		s.expectNoBundle(t)
 	})
 
+	t.Run("StopsForAnotherSignerInAReferrer", func(t *testing.T) {
+		// Given an image whose referrer has a signature layer of an identity that the list does not have
+		up := startUpstream(t)
+		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+		image, digest := up.pushImage(t, "example/app", "1.0.0")
+		other := "https://github.com/attacker/app/.github/workflows/release.yaml@refs/heads/main"
+		up.pushReferrerLayer(t, "example/app", digest, s.sigstore.Layer(t, other, issuer, digest))
+
+		// When building the bundle
+		_, err := s.build(image)
+
+		// Then the error names the image and both signers, and there is no bundle
+		expectError(t, err, image.Reference, "different signer", other, publisher)
+		s.expectNoBundle(t)
+	})
+
+	t.Run("StopsForTheSignatureOfAnotherImageInAReferrer", func(t *testing.T) {
+		// Given an image whose referrer has a signature layer of the listed publisher for another digest
+		up := startUpstream(t)
+		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+		image, digest := up.pushImage(t, "example/app", "1.0.0")
+		_, older := up.pushImage(t, "example/app", "0.9.0")
+		up.pushReferrerLayer(t, "example/app", digest, s.sigstore.Layer(t, publisher, issuer, older))
+
+		// When building the bundle
+		_, err := s.build(image)
+
+		// Then the error has both digests, and there is no bundle
+		expectError(t, err, image.Reference, digest, older)
+		s.expectNoBundle(t)
+	})
+
 	t.Run("StopsForAConflictBeforeItCopiesAnImage", func(t *testing.T) {
 		// Given a list that loosens the rule of its source
 		up := startUpstream(t)
@@ -549,7 +595,7 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 		up := startUpstream(t)
 		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
 		image, digest := up.pushImage(t, "example/app", "1.0.0")
-		layer := static.NewLayer([]byte("{}"), "application/vnd.dev.cosign.simplesigning.v1+json")
+		layer := static.NewLayer([]byte("{}"), simpleSigning)
 		layers := make([]mutate.Addendum, 101)
 		for i := range layers {
 			layers[i] = mutate.Addendum{Layer: layer}
@@ -570,19 +616,42 @@ func TestBuilder_Build_Signatures(t *testing.T) {
 		expectError(t, err, "more than 100 layers")
 	})
 
-	t.Run("StopsForTooManySigstoreBundles", func(t *testing.T) {
-		// Given a referrer with more bundles than windsor reads
+	t.Run("StopsForTooManySignaturesInReferrers", func(t *testing.T) {
+		bundle := mutate.Addendum{Layer: static.NewLayer([]byte("{}"), signertest.BundleType)}
+		layer := mutate.Addendum{Layer: static.NewLayer([]byte("{}"), simpleSigning)}
+		for name, layers := range map[string][]mutate.Addendum{
+			"Bundles": slices.Repeat([]mutate.Addendum{bundle}, 101),
+			"Layers":  slices.Repeat([]mutate.Addendum{layer}, 101),
+			"Both":    append(slices.Repeat([]mutate.Addendum{bundle}, 50), slices.Repeat([]mutate.Addendum{layer}, 51)...),
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a referrer with more signatures than windsor reads
+				up := startUpstream(t)
+				s := newListedSite(t, keyless(up.registry+"/example/", publisher))
+				image, digest := up.pushImage(t, "example/app", "1.0.0")
+				up.pushManifest(t, "example/app", digest, nil, layers...)
+
+				// When building the bundle
+				_, err := s.build(image)
+
+				// Then the error has the limit
+				expectError(t, err, "more than 100 signatures")
+			})
+		}
+	})
+
+	t.Run("StopsForASignatureThatIsTooLargeInAReferrer", func(t *testing.T) {
+		// Given a referrer with a signature layer that is larger than windsor reads
 		up := startUpstream(t)
 		s := newListedSite(t, keyless(up.registry+"/example/", publisher))
 		image, digest := up.pushImage(t, "example/app", "1.0.0")
-		bundle := static.NewLayer([]byte("{}"), signertest.BundleType)
-		up.pushManifest(t, "example/app", digest, nil, slices.Repeat([]mutate.Addendum{{Layer: bundle}}, 101)...)
+		up.pushReferrerLayer(t, "example/app", digest, signers.Candidate{Payload: make([]byte, 4<<20+1)})
 
 		// When building the bundle
 		_, err := s.build(image)
 
 		// Then the error has the limit
-		expectError(t, err, "more than 100 signatures")
+		expectError(t, err, "larger than 4194304 bytes")
 	})
 
 	t.Run("IgnoresReferrersThatAreNotSignatures", func(t *testing.T) {

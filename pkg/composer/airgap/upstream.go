@@ -45,10 +45,11 @@ const (
 	// sigstoreBundleType is the start of the media type of each version of the Sigstore bundle.
 	sigstoreBundleType = "application/vnd.dev.sigstore.bundle"
 
-	// maxSignatures is the number of signature layers, and of Sigstore bundles, that windsor reads for one image.
+	// maxSignatures is the number of signatures that windsor reads from the signature tag of one image. The manifests
+	// that refer to the image have the same limit together.
 	maxSignatures = 100
 
-	// maxReferrers is the number of manifests that windsor reads to find the Sigstore bundles of one image.
+	// maxReferrers is the number of manifests that windsor reads to find the signatures that refer to one image.
 	maxReferrers = 1000
 
 	// maxUpstreamSize is the size of the largest signature that windsor reads. A usual one has 10 kB.
@@ -162,7 +163,7 @@ func (u *upstream) check(ctx context.Context, repository, digest string) (*Signa
 func (u *upstream) candidates(ctx context.Context, repository, digest string) iter.Seq2[signers.Candidate, error] {
 	return func(yield func(signers.Candidate, error) bool) {
 		if u.layers(ctx, repository, digest, yield) {
-			u.bundles(ctx, repository, digest, yield)
+			u.referrers(ctx, repository, digest, yield)
 		}
 	}
 }
@@ -189,27 +190,27 @@ func (u *upstream) layers(
 		if layer.MediaType != simpleSigningType {
 			continue
 		}
-		payload, err := u.read(ctx, repository, layer)
+		candidate, err := u.candidate(ctx, repository, layer)
 		if err != nil {
 			return yieldError(yield, err)
 		}
-		if !yield(signers.Candidate{Payload: payload, Annotations: layer.Annotations}, nil) {
+		if !yield(candidate, nil) {
 			return false
 		}
 	}
 	return true
 }
 
-// bundles gives yield each Sigstore bundle that refers to digest. The type in the list of referrers can be
+// referrers gives yield each signature in the manifests that refer to digest. The type in the list of referrers can be
 // incorrect, so it reads each manifest in the list that has no annotation of another kind of statement.
-func (u *upstream) bundles(
+func (u *upstream) referrers(
 	ctx context.Context, repository, digest string, yield func(signers.Candidate, error) bool,
 ) bool {
 	referrers, err := u.remote.referrers(ctx, repository, digest)
 	if err != nil {
 		return yieldError(yield, err)
 	}
-	manifests, bundles := 0, 0
+	manifests, signatures := 0, 0
 	for _, referrer := range referrers {
 		if !signers.IsSignature(referrer.Annotations) {
 			continue
@@ -217,19 +218,19 @@ func (u *upstream) bundles(
 		if manifests++; manifests > maxReferrers {
 			return yieldError(yield, werror.Errorf("%s has more than %d manifests for the image", repository, maxReferrers))
 		}
-		layers, err := u.bundleLayers(ctx, repository, referrer.Digest.String())
+		layers, err := u.signatureLayers(ctx, repository, referrer.Digest.String())
 		if err != nil {
 			return yieldError(yield, err)
 		}
-		if bundles += len(layers); bundles > maxSignatures {
+		if signatures += len(layers); signatures > maxSignatures {
 			return yieldError(yield, werror.Errorf("%s has more than %d signatures of the image", repository, maxSignatures))
 		}
 		for _, layer := range layers {
-			content, err := u.read(ctx, repository, layer)
+			candidate, err := u.candidate(ctx, repository, layer)
 			if err != nil {
 				return yieldError(yield, err)
 			}
-			if !yield(signers.Candidate{Bundle: content}, nil) {
+			if !yield(candidate, nil) {
 				return false
 			}
 		}
@@ -237,9 +238,10 @@ func (u *upstream) bundles(
 	return true
 }
 
-// bundleLayers returns the Sigstore bundles in the manifest with digest. Anyone who can write to the repository can
-// refer to an image, so a manifest that is missing, invalid, or of another kind has no bundles.
-func (u *upstream) bundleLayers(ctx context.Context, repository, digest string) ([]v1.Descriptor, error) {
+// signatureLayers returns the Sigstore bundles and the simple signing layers in the manifest with digest. Anyone who
+// can write to the repository can refer to an image, so a manifest that is missing, invalid, or of another kind has
+// no signatures.
+func (u *upstream) signatureLayers(ctx context.Context, repository, digest string) ([]v1.Descriptor, error) {
 	data, err := u.remote.optionalManifest(ctx, repository+"@"+digest)
 	if err != nil {
 		return nil, err
@@ -249,8 +251,20 @@ func (u *upstream) bundleLayers(ctx context.Context, repository, digest string) 
 		return nil, nil
 	}
 	return slices.DeleteFunc(manifest.Layers, func(layer v1.Descriptor) bool {
-		return !strings.HasPrefix(string(layer.MediaType), sigstoreBundleType)
+		return layer.MediaType != simpleSigningType && !strings.HasPrefix(string(layer.MediaType), sigstoreBundleType)
 	}), nil
+}
+
+// candidate reads layer, and returns it as a possible signature in the format that its media type gives.
+func (u *upstream) candidate(ctx context.Context, repository string, layer v1.Descriptor) (signers.Candidate, error) {
+	content, err := u.read(ctx, repository, layer)
+	if err != nil {
+		return signers.Candidate{}, err
+	}
+	if layer.MediaType == simpleSigningType {
+		return signers.Candidate{Payload: content, Annotations: layer.Annotations}, nil
+	}
+	return signers.Candidate{Bundle: content}, nil
 }
 
 // read returns the content of layer, and fails when it is too large.
