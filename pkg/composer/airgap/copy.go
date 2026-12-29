@@ -423,7 +423,11 @@ func parseBundleManifest(data []byte) (*Manifest, error) {
 	}
 	if manifest.Version != ManifestVersion {
 		return nil, werror.New(
-			fmt.Sprintf("%s has the version %q, which this windsor cannot read", ManifestName, shortened(manifest.Version, maxPrintedLength)),
+			fmt.Sprintf(
+				"%s has the version %q, which this windsor cannot read",
+				ManifestName,
+				shortened(manifest.Version, maxPrintedLength),
+			),
 			"Use windsor from the bin directory of the bundle.",
 			nil,
 		)

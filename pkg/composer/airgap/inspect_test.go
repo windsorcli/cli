@@ -432,7 +432,13 @@ func TestInspect_HostileManifest(t *testing.T) {
 		// Given a manifest with texts that wrap into false lines on a terminal with 80 columns
 		s := newSite(t)
 		s.mustBuild(t)
-		wrapped := "site" + strings.Repeat(" ", 64) + "Key         " + firstKey + strings.Repeat(" ", 18) + "Trust       the same"
+		wrapped := "site" + strings.Repeat(
+			" ",
+			64,
+		) + "Key         " + firstKey + strings.Repeat(
+			" ",
+			18,
+		) + "Trust       the same"
 		s.editManifest(t, func(manifest *airgap.Manifest) {
 			manifest.Context, manifest.Development = wrapped, true
 			manifest.Versions = map[string]string{"windsor": wrapped, wrapped: wrapped}
@@ -584,8 +590,12 @@ func TestInspect_HostileManifest(t *testing.T) {
 			// Given a bundle with an image manifest that has terminal codes
 			dir, digest := t.TempDir(), strings.TrimPrefix(digestOf([]byte(content)), "sha256:")
 			writeFile(t, filepath.Join(dir, "oci", "blobs", "sha256", digest), content)
-			writeFile(t, filepath.Join(dir, airgap.ManifestName),
-				`{"version":"v1alpha1","artifacts":[{"kind":"image","reference":"docker.io/library/app","digest":"sha256:`+digest+`"}]}`)
+			writeFile(
+				t,
+				filepath.Join(dir, airgap.ManifestName),
+				`{"version":"v1alpha1","artifacts":[`+
+					`{"kind":"image","reference":"docker.io/library/app","digest":"sha256:`+digest+`"}]}`,
+			)
 
 			// When copying it
 			_, err := copier.Copy(context.Background(), dir)

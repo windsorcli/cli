@@ -505,8 +505,11 @@ func olderFiles(root string, options Options) []string {
 	}
 	sheet := filepath.Join(filepath.Dir(root), trustSheetName)
 	if own, err := isSheetOf(root, sheet); err == nil && own && options.Signer == nil {
-		warnings = append(warnings,
-			"this build did not write "+sheet+", because --key is not set. Do not send an older trust sheet with the new bundle.")
+		warnings = append(
+			warnings,
+			"this build did not write "+sheet+", because --key is not set. "+
+				"Do not send an older trust sheet with the new bundle.",
+		)
 	}
 	return warnings
 }

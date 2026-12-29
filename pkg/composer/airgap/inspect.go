@@ -193,9 +193,12 @@ func (o InspectOptions) check() error {
 			"Remove --allow-unsigned to check the key, or remove --trust-key.", nil)
 	}
 	if o.RecordedKey != "" && o.AllowUnsigned {
-		return werror.New("--allow-unsigned does not work in this context, because the context recorded a key in "+TrustedKeyName,
+		return werror.New(
+			"--allow-unsigned does not work in this context, because the context recorded a key in "+TrustedKeyName,
 			"Remove --allow-unsigned to check the bundle with that key. "+
-				"To check a bundle with no signature, run the command in a directory outside of the project.", nil)
+				"To check a bundle with no signature, run the command in a directory outside of the project.",
+			nil,
+		)
 	}
 	for _, key := range []string{o.TrustedKey, o.RecordedKey} {
 		if key == "" {
@@ -467,7 +470,10 @@ func problemsError(root string, problems map[string]string) error {
 		lines = append(lines, "and "+strconv.Itoa(more)+" more")
 	}
 	message := "the bundle is not the one that " + ManifestName + " describes:\n  " + strings.Join(lines, "\n  ")
-	remedy := cmp.Or(macOSRemedy(root, problems), "Do not use this bundle. Copy it again from its source, or get a new copy.")
+	remedy := cmp.Or(
+		macOSRemedy(root, problems),
+		"Do not use this bundle. Copy it again from its source, or get a new copy.",
+	)
 	return werror.New(message, remedy, nil)
 }
 
