@@ -240,6 +240,51 @@ func TestCopier_Copy(t *testing.T) {
 		}
 	})
 
+	t.Run("WritesNoTagThatAlreadyNamesTheArtifact", func(t *testing.T) {
+		// Given a registry with immutable tags that has the bundle
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, digest := u.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, image)
+		if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		r.answer = func(req *http.Request) (int, string) {
+			if req.Method == http.MethodPut && strings.HasSuffix(req.URL.Path, "/manifests/1.0.0") {
+				return http.StatusBadRequest, ""
+			}
+			return 0, ""
+		}
+
+		// When the copy runs again
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then it succeeds and the tag names the image
+		if got := r.digest(t, "library/nginx:1.0.0"); err != nil || got != digest {
+			t.Errorf("Expected the tag %s and no error, got %q and %v", digest, got, err)
+		}
+	})
+
+	t.Run("MovesATagThatNamesAnotherImage", func(t *testing.T) {
+		// Given a registry whose tag names an older image
+		u, r := startUpstream(t), startSiteRegistry(t)
+		older, newer := newSite(t), newSite(t)
+		image, _ := u.pushImage(t, "library/nginx", "1.0.0")
+		older.mustBuild(t, image)
+		if _, err := older.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		image, digest := u.pushImage(t, "library/nginx", "1.0.0")
+		newer.mustBuild(t, image)
+
+		// When the newer bundle is copied
+		_, err := newer.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the tag names the newer image
+		if got := r.digest(t, "library/nginx:1.0.0"); err != nil || got != digest {
+			t.Errorf("Expected the tag %s and no error, got %q and %v", digest, got, err)
+		}
+	})
+
 	t.Run("UsesTheRegistriesOfTheContext", func(t *testing.T) {
 		// Given a context with an endpoint for every registry and one for charts
 		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)

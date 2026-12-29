@@ -76,6 +76,7 @@ type target struct {
 type transfer struct {
 	content   *layout
 	pusher    *remote.Pusher
+	puller    *remote.Puller
 	mu        sync.Mutex
 	blobs     map[string]*sentBlob
 	sent      atomic.Int64
@@ -150,7 +151,12 @@ func (c *Copier) Copy(ctx context.Context, directory string) (*CopySummary, erro
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to start the copy")
 	}
-	run := &transfer{content: &layout{store: &store{root: directory}}, pusher: pusher, blobs: map[string]*sentBlob{}}
+	puller, err := remote.NewPuller(remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to start the copy")
+	}
+	run := &transfer{content: &layout{store: &store{root: directory}}, pusher: pusher, puller: puller,
+		blobs: map[string]*sentBlob{}}
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(maxArtifacts)
 	var done atomic.Int64
@@ -280,13 +286,18 @@ func (c *Copier) isMirror(host string) bool {
 	return false
 }
 
-// copyTarget sends one artifact and then gives it its tag.
+// copyTarget sends one artifact and then gives it its tag. It does not write a tag that already names the
+// artifact, because a registry with immutable tags refuses each write of a tag.
 func (r *transfer) copyTarget(ctx context.Context, t target) error {
 	data, err := r.copyManifest(ctx, t, t.artifact.Digest)
 	if err != nil || t.tag == "" {
 		return err
 	}
-	return r.pusher.Put(ctx, t.repository.Tag(t.tag), data)
+	tag := t.repository.Tag(t.tag)
+	if current, err := r.puller.Head(ctx, tag); err == nil && current.Digest.String() == t.artifact.Digest {
+		return nil
+	}
+	return r.pusher.Put(ctx, tag, data)
 }
 
 // copyManifest sends the manifest with digest after the content that it names, so that a manifest in the registry
