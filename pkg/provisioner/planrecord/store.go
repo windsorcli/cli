@@ -93,10 +93,10 @@ func (s *Store) Save(record *Record) error {
 		return err
 	}
 	if err := s.shims.WriteFile(s.path(temporaryFile), append(data, '\n'), fileMode); err != nil {
-		return werror.Wrap(err, "error writing the plan record")
+		return errors.Join(werror.Wrap(err, "error writing the plan record"), s.remove(temporaryFile))
 	}
 	if err := s.shims.Rename(s.path(temporaryFile), s.path(Filename)); err != nil {
-		return werror.Wrap(err, "error replacing the plan record")
+		return errors.Join(werror.Wrap(err, "error replacing the plan record"), s.remove(temporaryFile))
 	}
 	return nil
 }
