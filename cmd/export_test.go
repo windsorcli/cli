@@ -17,6 +17,8 @@ const (
 
 var (
 	ApplyCmd                  = applyCmd
+	ApproveCanAsk             = &approveCanAsk
+	ApproveCmd                = approveCmd
 	ApplyKustomizeCmd         = applyKustomizeCmd
 	ApplyPruneFlag            = &applyPruneFlag
 	ApplyTerraformCmd         = applyTerraformCmd

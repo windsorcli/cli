@@ -47,6 +47,8 @@ type MockKubernetesManager struct {
 	DeleteBlueprintFunc                 func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	PruneBlueprintFunc                  func(blueprint *blueprintv1alpha1.Blueprint, namespace string) error
 	ListPrunableKustomizationsFunc      func(blueprint *blueprintv1alpha1.Blueprint, namespace string) ([]string, error)
+	GetRunFunc                          func(name string) (Run, error)
+	CreateApprovalFunc                  func(runName, planDigest string) (string, error)
 }
 
 // =============================================================================
@@ -292,6 +294,22 @@ func (m *MockKubernetesManager) ListPrunableKustomizations(blueprint *blueprintv
 		return m.ListPrunableKustomizationsFunc(blueprint, namespace)
 	}
 	return nil, nil
+}
+
+// GetRun implements KubernetesManager interface
+func (m *MockKubernetesManager) GetRun(name string) (Run, error) {
+	if m.GetRunFunc != nil {
+		return m.GetRunFunc(name)
+	}
+	return Run{}, nil
+}
+
+// CreateApproval implements KubernetesManager interface
+func (m *MockKubernetesManager) CreateApproval(runName, planDigest string) (string, error) {
+	if m.CreateApprovalFunc != nil {
+		return m.CreateApprovalFunc(runName, planDigest)
+	}
+	return "", nil
 }
 
 // =============================================================================
