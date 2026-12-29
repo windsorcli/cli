@@ -48,7 +48,7 @@ func TestSensitiveValues_HiddenInOutput(t *testing.T) {
 			if !strings.Contains(string(stdout), tt.want) {
 				t.Errorf("expected stdout to contain %q, got:\n%s", tt.want, stdout)
 			}
-			assertNoSensitiveValue(t, string(stdout)+string(stderr))
+			assertNoSensitiveValue(t, dir, string(stdout)+string(stderr))
 		})
 	}
 }
@@ -114,7 +114,7 @@ func TestSensitiveValues_HiddenInErrors(t *testing.T) {
 			if !strings.Contains(string(stderr), "<sensitive> should be at most 100") {
 				t.Errorf("expected a redacted validation warning, got:\n%s", stderr)
 			}
-			assertNoSensitiveValue(t, string(stdout)+string(stderr))
+			assertNoSensitiveValue(t, dir, string(stdout)+string(stderr))
 		}
 	})
 
@@ -128,7 +128,7 @@ func TestSensitiveValues_HiddenInErrors(t *testing.T) {
 			if !strings.Contains(string(stderr), "<sensitive>") {
 				t.Errorf("windsor %s: expected a redacted error, got:\n%s", strings.Join(args, " "), stderr)
 			}
-			assertNoSensitiveValue(t, string(stdout)+string(stderr))
+			assertNoSensitiveValue(t, dir, string(stdout)+string(stderr))
 		}
 	})
 }
@@ -155,15 +155,19 @@ func assertHidden(t *testing.T, dir string, args, env []string, secrets ...strin
 }
 
 // assertNoSensitiveValue fails the test when output contains a secret of the show-sensitive fixture, also in base64.
-func assertNoSensitiveValue(t *testing.T, output string) {
+// It ignores the temp path of dir, because the random digits in that path can contain the numeric secret.
+// It also ignores the random directory name alone, for output that resolves or escapes the path.
+func assertNoSensitiveValue(t *testing.T, dir, output string) {
 	t.Helper()
+	tempRoot := filepath.Dir(dir)
+	checked := strings.NewReplacer(tempRoot, "<temp>", filepath.Base(tempRoot), "<temp>").Replace(output)
 	for _, secret := range []string{
 		"invented-registry-password",
 		"invented-build-token",
 		"7391",
 		base64.StdEncoding.EncodeToString([]byte("invented-user:invented-registry-password")),
 	} {
-		if strings.Contains(output, secret) {
+		if strings.Contains(checked, secret) {
 			t.Errorf("sensitive value %q leaked:\n%s", secret, output)
 		}
 	}
