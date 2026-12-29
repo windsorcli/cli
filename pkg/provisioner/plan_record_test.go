@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +139,7 @@ func TestProvisioner_RecordPlan(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected a record, got %v", err)
 		}
-		if info.Mode().Perm() != 0o600 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("expected mode 0600, got %o", info.Mode().Perm())
 		}
 		data, _ := os.ReadFile(h.path())
