@@ -290,14 +290,47 @@ func TestInspect_Trust(t *testing.T) {
 		s.mustBuild(t)
 
 		// When inspecting it with and without the option
-		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{RecordedKey: firstKey})
-		report := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true, RecordedKey: firstKey})
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{})
+		report := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true})
 
 		// Then only the option accepts it, and the report says so
 		expectError(t, err, "has no signature")
 		expectRemedy(t, err, "--allow-unsigned")
 		if !strings.Contains(report.String(), "--allow-unsigned accepted this bundle") || report.Key != "" {
 			t.Errorf("Expected a report with no key, got %s", report)
+		}
+	})
+
+	t.Run("RefusesABundleWithNoSignatureWhenThereIsATrustedKey", func(t *testing.T) {
+		// Given a bundle with no signature
+		s := newSite(t)
+		s.mustBuild(t)
+
+		for _, options := range []airgap.InspectOptions{{RecordedKey: firstKey}, {TrustedKey: firstKey}} {
+			// When inspecting it with a trusted key
+			_, err := airgap.Inspect(context.Background(), s.options.Output, options)
+
+			// Then the error does not name an option that also fails
+			expectError(t, err, "has no signature")
+			expectRemedy(t, err, "Get a bundle that the trusted key signed.")
+			if strings.Contains(werror.Find(err).Remediation, "--allow-unsigned") {
+				t.Errorf("Expected a remedy that works with a trusted key, got %v", werror.Find(err).Remediation)
+			}
+		}
+	})
+
+	t.Run("RefusesAllowUnsignedWithARecordedKey", func(t *testing.T) {
+		for _, s := range []*site{newSite(t), newSignedSite(t)} {
+			// Given a bundle and a context with a recorded key
+			s.mustBuild(t)
+
+			// When inspecting it with --allow-unsigned
+			_, err := airgap.Inspect(context.Background(), s.options.Output,
+				airgap.InspectOptions{AllowUnsigned: true, RecordedKey: firstKey})
+
+			// Then the error says how to continue
+			expectError(t, err, "--allow-unsigned does not work", airgap.TrustedKeyName)
+			expectRemedy(t, err, "outside of the project")
 		}
 	})
 

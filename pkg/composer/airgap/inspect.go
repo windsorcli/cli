@@ -104,7 +104,7 @@ func Inspect(ctx context.Context, directory string, options InspectOptions) (*Re
 	if err != nil {
 		return nil, err
 	}
-	top, err := readTopFiles(root, options.AllowUnsigned)
+	top, err := readTopFiles(root, options)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +188,11 @@ func (o InspectOptions) check() error {
 		return werror.New("--trust-key does not work with --allow-unsigned",
 			"Remove --allow-unsigned to check the key, or remove --trust-key.", nil)
 	}
+	if o.RecordedKey != "" && o.AllowUnsigned {
+		return werror.New("--allow-unsigned does not work in this context, because the context recorded a key in "+TrustedKeyName,
+			"Remove --allow-unsigned to check the bundle with that key. "+
+				"To check a bundle with no signature, run the command in a directory outside of the project.", nil)
+	}
 	for _, key := range []string{o.TrustedKey, o.RecordedKey} {
 		if key == "" {
 			continue
@@ -246,18 +251,21 @@ func bundleRoot(directory string) (string, error) {
 
 // readTopFiles returns the manifest, and the key when its signature is correct. It reads each file one time, so
 // the caller parses the same bytes that the signature covers. A signature that is there must be correct.
-func readTopFiles(root string, allowUnsigned bool) (*topFiles, error) {
+func readTopFiles(root string, options InspectOptions) (*topFiles, error) {
 	manifest, err := readTopFile(root, ManifestName, maxManifestSize)
 	if err != nil {
 		return nil, err
 	}
 	top := &topFiles{manifest: manifest, size: int64(len(manifest)), names: []string{ManifestName}}
 	if _, err := os.Lstat(filepath.Join(root, SignatureName)); errors.Is(err, fs.ErrNotExist) {
-		if allowUnsigned {
+		if options.AllowUnsigned {
 			return top, nil
 		}
-		return nil, werror.New("the bundle has no signature, because "+SignatureName+" is missing",
-			"Get a signed bundle. To accept this bundle one time with no proof of its source, add --allow-unsigned.", nil)
+		remedy := "Get a signed bundle. To accept this bundle one time with no proof of its source, add --allow-unsigned."
+		if options.TrustedKey != "" || options.RecordedKey != "" {
+			remedy = "Get a bundle that the trusted key signed."
+		}
+		return nil, werror.New("the bundle has no signature, because "+SignatureName+" is missing", remedy, nil)
 	}
 	signed, err := readTopFile(root, SignatureName, maxSignatureSize)
 	if err != nil {

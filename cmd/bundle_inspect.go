@@ -28,7 +28,8 @@ var bundleInspectCmd = &cobra.Command{
 		"It reads that file only when the project directory itself is trusted, and is not inside the bundle. " +
 		"The command fails when another key signed the bundle. " +
 		"When there is no trusted key, compare the fingerprint in the report with the trust sheet.\n\n" +
-		"The command refuses a bundle with no signature. --allow-unsigned accepts one for this run. " +
+		"The command refuses a bundle with no signature. --allow-unsigned accepts one for this run, " +
+		"but not with --trust-key or in a context with a recorded key. " +
 		"No flag accepts a wrong signature or a changed file.",
 	Example: `# Check a bundle with the fingerprint from the trust sheet
 windsor bundle inspect ./bundle --trust-key SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU

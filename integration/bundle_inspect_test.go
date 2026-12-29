@@ -201,6 +201,11 @@ func TestBundleInspect_UsesTheKeyOfATrustedContext(t *testing.T) {
 		t.Errorf("the report does not name the recorded key:\n%s", stdout)
 	}
 
+	_, stderr, err = helpers.RunCLI(project, []string{"bundle", "inspect", out, "--allow-unsigned"}, env)
+	if err == nil || !strings.Contains(string(stderr), "--allow-unsigned does not work") {
+		t.Errorf("expected an error about --allow-unsigned, got %v\nstderr: %s", err, stderr)
+	}
+
 	writeProjectFile(t, recorded, airgap.TrustedKeyName, another+"\n")
 	_, stderr, err = helpers.RunCLI(project, []string{"bundle", "inspect", out}, env)
 	if err == nil || !strings.Contains(string(stderr), another) || !strings.Contains(string(stderr), fingerprint) {
