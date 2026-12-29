@@ -138,7 +138,7 @@ func decodeManifest(data []byte) (*Manifest, error) {
 			break
 		}
 		if err != nil {
-			return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+			return nil, werror.Wrap(safeCause(err), "failed to read %s", ManifestName)
 		}
 		if count == maxManifestTokens {
 			return nil, signatureError(ManifestName+" has too many entries", nil)
@@ -146,7 +146,7 @@ func decodeManifest(data []byte) (*Manifest, error) {
 	}
 	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
+		return nil, werror.Wrap(safeCause(err), "failed to read %s", ManifestName)
 	}
 	return &manifest, nil
 }

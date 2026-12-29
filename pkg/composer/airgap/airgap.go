@@ -511,8 +511,9 @@ func checkOlderBundle(root string, entries []inventory.Entry) error {
 		})
 		if !kept && !slices.ContainsFunc(entries, artifact.matches) {
 			return werror.New(
-				fmt.Sprintf("%s has an older bundle with the %s %s %s, which this context does not use",
-					root, artifact.Kind, artifact.Reference, artifact.Version),
+				fmt.Sprintf("%s has an older bundle with the %s, which this context does not use", root,
+					printable(strings.TrimSpace(strings.Join(
+						[]string{string(artifact.Kind), artifact.Reference, artifact.Version}, " ")))),
 				"Set --output to a new directory, or delete the older bundle.", nil)
 		}
 	}
@@ -546,6 +547,7 @@ func checkListed(root string, listed map[string]bool) error {
 
 // unlistedError returns the error for count files that do not belong to the bundle, with the name of the first one.
 func unlistedError(root, name string, count int) error {
+	name = printable(name)
 	message := fmt.Sprintf("%s has a file that does not belong to this bundle: %s", root, name)
 	if count > 1 {
 		message = fmt.Sprintf("%s has %d files that do not belong to this bundle, such as %s", root, count, name)

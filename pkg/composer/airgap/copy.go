@@ -220,8 +220,8 @@ func (c *Copier) targets(artifacts []Artifact) ([]target, error) {
 		}
 		place := t.repository.Name() + ":" + t.tag
 		if other, ok := tags[place]; ok && t.tag != "" && other.Digest != a.Digest {
-			return nil, werror.New(fmt.Sprintf("%s and %s have the same destination %s", other.Reference, a.Reference, place),
-				c.conflictRemedy(other, a), nil)
+			return nil, werror.New(fmt.Sprintf("%s and %s have the same destination %s",
+				printable(other.Reference), printable(a.Reference), printable(place)), c.conflictRemedy(other, a), nil)
 		}
 		tags[place] = a
 		targets = append(targets, *t)
@@ -269,8 +269,8 @@ func (c *Copier) targetOf(a Artifact) (*target, error) {
 	repository, err := name.NewRepository(path, options...)
 	parts := strings.Split(path, "/")
 	if err != nil || slices.Contains(parts, ".") || slices.Contains(parts, "..") {
-		return nil, werror.New(fmt.Sprintf("%s has an invalid destination %s", a.Reference, path),
-			"Use a registry host with a domain or a port, such as registry.example.com.", err)
+		return nil, werror.New(fmt.Sprintf("%s has an invalid destination %s", printable(a.Reference), printable(path)),
+			"Use a registry host with a domain or a port, such as registry.example.com.", safeCause(err))
 	}
 	return &target{artifact: a, repository: repository, tag: tag}, nil
 }
@@ -335,7 +335,7 @@ func (r *transfer) copyManifest(ctx context.Context, t target, digest string) (*
 // has it, the registry can take it from there.
 func (r *transfer) copyBlob(ctx context.Context, repository name.Repository, blob v1.Descriptor) error {
 	if _, err := v1.NewHash(blob.Digest.String()); err != nil {
-		return werror.Wrap(err, "the manifest has an invalid digest")
+		return werror.Wrap(safeCause(err), "the manifest has an invalid digest")
 	}
 	key := repository.RegistryStr() + "/" + blob.Digest.String()
 	r.mu.Lock()
@@ -372,7 +372,7 @@ func (r *transfer) copyBlob(ctx context.Context, repository name.Repository, blo
 // readManifest returns the manifest with digest, and fails when the bundle has other content under that digest.
 func (r *transfer) readManifest(digest string) ([]byte, error) {
 	if _, err := v1.NewHash(digest); err != nil {
-		return nil, werror.Wrap(err, "%s has an invalid digest", ManifestName)
+		return nil, werror.Wrap(safeCause(err), "%s has an invalid digest", ManifestName)
 	}
 	data, err := r.content.readBlob(digest)
 	if err != nil {
@@ -423,7 +423,7 @@ func parseBundleManifest(data []byte) (*Manifest, error) {
 	}
 	if manifest.Version != ManifestVersion {
 		return nil, werror.New(
-			fmt.Sprintf("%s has the version %q, which this windsor cannot read", ManifestName, manifest.Version),
+			fmt.Sprintf("%s has the version %q, which this windsor cannot read", ManifestName, shortened(manifest.Version, maxPrintedLength)),
 			"Use windsor from the bin directory of the bundle.",
 			nil,
 		)
@@ -434,12 +434,13 @@ func parseBundleManifest(data []byte) (*Manifest, error) {
 // missingRegistryError returns the error for artifacts that have no registry.
 func missingRegistryError(missing []Artifact) error {
 	first := missing[0]
-	message := fmt.Sprintf("the context has no registry for the %s %s", first.Kind, first.Reference)
+	name := printable(string(first.Kind)) + " " + printable(first.Reference)
+	message := "the context has no registry for the " + name
 	if len(missing) > 1 {
-		message = fmt.Sprintf("the context has no registry for %d artifacts, such as the %s %s",
-			len(missing), first.Kind, first.Reference)
+		message = fmt.Sprintf("the context has no registry for %d artifacts, such as the %s", len(missing), name)
 	}
-	remedy := fmt.Sprintf("Set registries.%q.endpoint in values.yaml, or set --to.", registryHost(first.Reference))
+	remedy := fmt.Sprintf("Set registries.%q.endpoint in values.yaml, or set --to.",
+		shortened(registryHost(first.Reference), maxPrintedLength))
 	if first.Kind == inventory.KindChart {
 		remedy = "Set " + chartsRegistryKey + " in values.yaml, or set --to."
 	}
@@ -454,7 +455,8 @@ func damagedError(path string, cause error) error {
 
 // copyError returns err with the artifact and the registry of t, and with a remedy for an error that the user can fix.
 func copyError(err error, t target) error {
-	message := fmt.Sprintf("failed to copy the %s %s to %s", t.artifact.Kind, t.artifact.Reference, t.repository.Name())
+	message := fmt.Sprintf("failed to copy the %s %s to %s",
+		printable(string(t.artifact.Kind)), printable(t.artifact.Reference), t.repository.Name())
 	var refused *transport.Error
 	switch {
 	case artifact.IsAuthenticationError(err):
