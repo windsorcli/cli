@@ -32,12 +32,13 @@ import (
 
 // siteRegistry is the registry of a site. It records each blob that it stores.
 type siteRegistry struct {
-	host   string
-	active sync.RWMutex
-	mu     sync.Mutex
-	blobs  []string
-	onBlob func(count int)
-	answer func(r *http.Request) (status int, body string)
+	host    string
+	handler http.Handler
+	server  *httptest.Server
+	mu      sync.Mutex
+	blobs   []string
+	onBlob  func(count int)
+	answer  func(r *http.Request) (status int, body string)
 }
 
 // startSiteRegistry starts an empty registry.
@@ -45,9 +46,7 @@ func startSiteRegistry(t *testing.T) *siteRegistry {
 	t.Helper()
 	s := &siteRegistry{}
 	content := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.active.RLock()
-		defer s.active.RUnlock()
+	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.answer != nil {
 			if status, body := s.answer(r); status != 0 {
 				w.WriteHeader(status)
@@ -66,10 +65,25 @@ func startSiteRegistry(t *testing.T) *siteRegistry {
 				s.onBlob(len(s.blobs))
 			}
 		}
-	}))
-	t.Cleanup(server.Close)
-	s.host = strings.TrimPrefix(server.URL, "http://")
+	})
+	s.serve(t)
 	return s
+}
+
+// serve starts a server for the registry.
+func (s *siteRegistry) serve(t *testing.T) {
+	t.Helper()
+	s.server = httptest.NewServer(s.handler)
+	t.Cleanup(s.server.Close)
+	s.host = strings.TrimPrefix(s.server.URL, "http://")
+}
+
+// restart closes the server and starts a new one on the same content. Close waits for the requests in
+// progress, so a request that the client canceled cannot store a blob after restart returns.
+func (s *siteRegistry) restart(t *testing.T) {
+	t.Helper()
+	s.server.Close()
+	s.serve(t)
 }
 
 // statusRecorder keeps the status of a response.
@@ -81,12 +95,6 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
-}
-
-// settle waits for the requests in progress. A request that the client cancels can continue in the registry.
-func (s *siteRegistry) settle() {
-	s.active.Lock()
-	defer s.active.Unlock()
 }
 
 // digest returns the digest that the registry has for reference, or an empty string.
@@ -220,7 +228,7 @@ func TestCopier_Copy(t *testing.T) {
 		if _, err := s.copyTo(ctx, "http://"+r.host); err == nil {
 			t.Fatal("Expected the first copy to stop")
 		}
-		r.settle()
+		r.restart(t)
 		first := len(r.blobs)
 		r.onBlob = nil
 
