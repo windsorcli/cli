@@ -134,7 +134,9 @@ func commandPreflight(cmd *cobra.Command, args []string) error {
 	if err := setupGlobalContext(cmd); err != nil {
 		return err
 	}
-	printMigrationNotice(cmd)
+	if !runsFromDirectory(cmd) {
+		printMigrationNotice(cmd)
+	}
 	return nil
 }
 
@@ -316,7 +318,7 @@ func silenceErrorsOnAncestors(cmd *cobra.Command) {
 // --context builds a runtime through NewRuntime and injects it under both override keys.
 // Without --context, WINDSOR_CONTEXT_OVERRIDE gives the override, and a debug log line records it.
 // Windsor exports the override to its environment, so every subprocess and nested windsor call uses
-// the same context.
+// the same context. A run with --from reads no context, so it ignores the override.
 func setupGlobalContext(cmd *cobra.Command) error {
 	ctx := cmd.Root().Context()
 	if ctx == nil {
@@ -339,7 +341,7 @@ func setupGlobalContext(cmd *cobra.Command) error {
 			logging.FromContext(ctx).Debug("using context from "+contextOverrideEnvVar, "context", contextOverride)
 		}
 	}
-	if contextOverride != "" {
+	if contextOverride != "" && !runsFromDirectory(cmd) {
 		if err := os.Setenv(contextOverrideEnvVar, contextOverride); err != nil {
 			return werror.Wrap(err, "failed to set "+contextOverrideEnvVar+" environment variable")
 		}

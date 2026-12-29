@@ -171,7 +171,9 @@ var applyKustomizeCmd = &cobra.Command{
 	Short:   "Apply Flux kustomization(s) to the cluster.",
 	Long: `Apply a single Flux kustomization to the cluster by name, or all kustomizations when no argument is given.
 
-Waits until the applied kustomizations are Ready, and fails when one does not become Ready.`,
+Waits until the applied kustomizations are Ready, and fails when one does not become Ready.
+
+With --from, apply the blueprint in a directory when the plan in the --plan file still agrees with the cluster. This mode is experimental.`,
 	Example: `# Apply all kustomizations
 windsor apply kustomize
 
@@ -179,14 +181,23 @@ windsor apply kustomize
 windsor apply kustomize dns
 
 # Same, using the 'k8s' alias
-windsor apply k8s dns`,
+windsor apply k8s dns
+
+# Apply the blueprint in a directory (experimental)
+windsor apply kustomize --from ./input --plan ./plan.json --outcome ./outcome.json`,
 	Annotations: map[string]string{
-		"docs.seealso": "[`apply`](apply.md), [`plan kustomize`](plan-kustomize.md), [`destroy kustomize`](destroy-kustomize.md)",
+		"docs.seealso": "[`apply`](apply.md), [`plan kustomize`](plan-kustomize.md), [`destroy kustomize`](destroy-kustomize.md), [Plan and apply from a directory](../plan-from-directory.md)",
 		"docs.source":  "cmd/apply.go",
 	},
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkFromFlags(cmd, args); err != nil {
+			return err
+		}
+		if runsFromDirectory(cmd) {
+			return runFromDirectory(cmd, applyFromDirectory)
+		}
 		proj, err := configureProject(cmd)
 		if err != nil {
 			return err
@@ -264,6 +275,7 @@ func init() {
 	addDeprecatedWaitFlag(applyCmd)
 	applyCmd.Flags().BoolVar(&applyPruneFlag, "prune", false, "Remove kustomizations the blueprint disables or no longer declares.")
 	addDeprecatedWaitFlag(applyKustomizeCmd)
+	addFromFlags(applyKustomizeCmd, true)
 	applyCmd.AddCommand(applyTerraformCmd)
 	applyCmd.AddCommand(applyKustomizeCmd)
 	rootCmd.AddCommand(applyCmd)

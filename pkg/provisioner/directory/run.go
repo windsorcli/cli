@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,7 @@ import (
 	outcomev1 "github.com/windsorcli/cli/api/outcome/v1"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes/client"
+	"k8s.io/klog/v2"
 )
 
 // =============================================================================
@@ -91,13 +93,13 @@ func newEngine(options Options) *engine {
 // Plan plans the input directory and writes the outcome document. It returns an error when the plan
 // fails. It writes that error to the progress first.
 func Plan(ctx context.Context, options Options) error {
-	return newEngine(options).run(ctx, outcomev1.CommandPlan)
+	return start(options).run(ctx, outcomev1.CommandPlan)
 }
 
 // Apply applies the input directory when the plan file still agrees with the cluster, and writes the
 // outcome document. It returns an error when the apply fails. It writes that error to the progress first.
 func Apply(ctx context.Context, options Options) error {
-	return newEngine(options).run(ctx, outcomev1.CommandApply)
+	return start(options).run(ctx, outcomev1.CommandApply)
 }
 
 // =============================================================================
@@ -301,6 +303,13 @@ func writeDocument(path string, document *outcomev1.Document) (err error) {
 		return err
 	}
 	return os.Rename(file.Name(), path)
+}
+
+// start returns the engine of one run and sends the log lines of the Kubernetes client through its mask.
+func start(options Options) *engine {
+	e := newEngine(options)
+	klog.SetSlogLogger(slog.New(slog.NewTextHandler(e.out, nil)))
+	return e
 }
 
 // moduleVersion returns the version that "go install" recorded in the binary.

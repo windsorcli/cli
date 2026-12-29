@@ -296,19 +296,30 @@ var planKustomizeCmd = &cobra.Command{
 	Use:     "kustomize [component]",
 	Aliases: []string{"k8s"},
 	Short:   "Plan Flux kustomization changes.",
-	Long:    `Stream 'flux diff' for a specific kustomization, or all kustomizations when no argument is given. Inherits --summary, --json, and --no-color from the parent 'plan' command.`,
+	Long: `Stream 'flux diff' for a specific kustomization, or all kustomizations when no argument is given. Inherits --summary, --json, and --no-color from the parent 'plan' command.
+
+With --from, plan the blueprint in a directory and write the result to the --outcome file. This mode is experimental.`,
 	Example: `# Stream the diff for one kustomization
 windsor plan kustomize dns
 
 # Compact summary across all kustomizations
-windsor plan kustomize --summary`,
+windsor plan kustomize --summary
+
+# Plan the blueprint in a directory (experimental)
+windsor plan kustomize --from ./input --outcome ./plan.json`,
 	Annotations: map[string]string{
-		"docs.seealso": "[`plan`](plan.md), [`apply kustomize`](apply-kustomize.md), [`destroy kustomize`](destroy-kustomize.md)",
+		"docs.seealso": "[`plan`](plan.md), [`apply kustomize`](apply-kustomize.md), [`destroy kustomize`](destroy-kustomize.md), [Plan and apply from a directory](../plan-from-directory.md)",
 		"docs.source":  "cmd/plan.go",
 	},
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkFromFlags(cmd, args); err != nil {
+			return err
+		}
+		if runsFromDirectory(cmd) {
+			return runFromDirectory(cmd, planFromDirectory)
+		}
 		proj, err := prepareProjectForPlan(cmd, tools.Requirements{Secrets: true, Kubelogin: true})
 		if err != nil {
 			return err
@@ -367,6 +378,7 @@ func init() {
 	planCmd.PersistentFlags().BoolVar(&planSummary, "summary", false, "Show a compact summary table instead of streaming output.")
 	planCmd.PersistentFlags().BoolVar(&planJSON, "json", false, "Output as JSON. Streams full plan JSON on subcommands; emits the summary as JSON on root 'plan'.")
 	planTerraformCmd.Flags().StringVar(&planOutput, "output", "", "Set to 'json-plan' to print the plan document from 'terraform show -json', instead of the progress log.")
+	addFromFlags(planKustomizeCmd, false)
 	planCmd.AddCommand(planTerraformCmd)
 	planCmd.AddCommand(planKustomizeCmd)
 	rootCmd.AddCommand(planCmd)

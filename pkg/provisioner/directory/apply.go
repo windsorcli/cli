@@ -49,7 +49,7 @@ func (e *engine) readPlan() (*outcomev1.Document, *failure) {
 		return nil, invalid("The plan file is not valid JSON for this schema.")
 	}
 	if approved.SchemaVersion != outcomev1.SchemaVersion {
-		return nil, invalid("The plan file has the schema version %d. This version of windsor reads the schema version %d.", approved.SchemaVersion, outcomev1.SchemaVersion)
+		return nil, invalid("The plan file has the schema version %d, but this version of windsor reads the schema version %d.", approved.SchemaVersion, outcomev1.SchemaVersion)
 	}
 	if approved.Command != outcomev1.CommandPlan || approved.Result != outcomev1.ResultSucceeded || approved.Context == nil {
 		return nil, invalid("The plan file is not the outcome of a plan that succeeded.")

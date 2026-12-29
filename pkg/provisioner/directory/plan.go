@@ -520,9 +520,9 @@ func placeFromBuild(p placement, owner *layer) ([]string, *failure) {
 	case 1:
 		return namespaces, nil
 	case 0:
-		return nil, invalid("windsor cannot find the namespace of the %s %s for the Kustomization %s. Set its namespaces.", p.kind.kind, p.name, p.owner).on(object)
+		return nil, invalid("windsor cannot find the namespace of the %s %s for the Kustomization %s because the input does not set it.", p.kind.kind, p.name, p.owner).on(object)
 	}
-	return nil, invalid("The Kustomization %s has more than one namespace. Set the namespaces of the %s %s.", p.owner, p.kind.kind, p.name).on(object)
+	return nil, invalid("The Kustomization %s has more than one namespace, and the input does not set the namespaces of the %s %s.", p.owner, p.kind.kind, p.name).on(object)
 }
 
 // inventoryEntries returns the objects that Flux recorded for the layer.

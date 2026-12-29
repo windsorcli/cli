@@ -86,7 +86,7 @@ func readRequest(dir string, mask *masker) (*request, *failure) {
 		return nil, invalid("%s is not valid JSON for this schema: %s", outcomev1.InputFile, oneLine(err))
 	}
 	if r.input.SchemaVersion != outcomev1.SchemaVersion {
-		return nil, invalid("%s has the schema version %d. This version of windsor reads the schema version %d.", outcomev1.InputFile, r.input.SchemaVersion, outcomev1.SchemaVersion)
+		return nil, invalid("%s has the schema version %d, but this version of windsor reads the schema version %d.", outcomev1.InputFile, r.input.SchemaVersion, outcomev1.SchemaVersion)
 	}
 	if r.input.Context.Name == "" || r.input.Context.ID == "" {
 		return nil, invalid("%s has no context name or no context ID.", outcomev1.InputFile)
@@ -101,7 +101,7 @@ func readRequest(dir string, mask *masker) (*request, *failure) {
 	}
 	if rawSecrets != nil {
 		if secrets.SchemaVersion != outcomev1.SchemaVersion {
-			return nil, invalid("%s has the schema version %d. This version of windsor reads the schema version %d.", outcomev1.SecretsFile, secrets.SchemaVersion, outcomev1.SchemaVersion)
+			return nil, invalid("%s has the schema version %d, but this version of windsor reads the schema version %d.", outcomev1.SecretsFile, secrets.SchemaVersion, outcomev1.SchemaVersion)
 		}
 		if len(secrets.Salt) != outcomev1.SaltSize {
 			return nil, invalid("The salt in %s does not have %d bytes.", outcomev1.SecretsFile, outcomev1.SaltSize)
@@ -150,7 +150,7 @@ func (r *request) checkSources() *failure {
 			return invalid("The URL of the source %s is not valid.", source.Name)
 		}
 		if hasPassword(source.URL) {
-			return invalid("The URL of the source %s has a user and a password. Put them in a Secret, and set secretName.", source.Name)
+			return invalid("The URL of the source %s has a user and a password, which must be in the Secret that secretName names.", source.Name)
 		}
 		if strings.HasPrefix(source.URL, ociScheme) {
 			if source.Digest == "" {
@@ -218,7 +218,7 @@ func (r *request) checkPlaced() *failure {
 			at := key{kind, namespace, name}
 			if seen[at] {
 				if namespace == "" {
-					return invalid("Two Kustomizations have the %s %s without namespaces. Set the namespaces of each one.", kind, name)
+					return invalid("Two Kustomizations have the %s %s, and one of them does not set its namespaces.", kind, name)
 				}
 				return invalid("Two Kustomizations have the %s %s in the namespace %s.", kind, name, namespace)
 			}
