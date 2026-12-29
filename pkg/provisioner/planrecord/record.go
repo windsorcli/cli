@@ -65,13 +65,15 @@ type Header struct {
 
 // Record is the content of the record file.
 // Shared is the digest of the substitutions and the ConfigMaps that all kustomizations use.
+// SharedSensitive names the fields that this digest leaves out.
 type Record struct {
 	Header
-	Salt           string          `json:"salt"`
-	Sources        []Source        `json:"sources"`
-	Terraform      []Component     `json:"terraform"`
-	Kustomizations []Kustomization `json:"kustomizations"`
-	Shared         string          `json:"shared,omitempty"`
+	Salt            string          `json:"salt"`
+	Sources         []Source        `json:"sources"`
+	Terraform       []Component     `json:"terraform"`
+	Kustomizations  []Kustomization `json:"kustomizations"`
+	Shared          string          `json:"shared,omitempty"`
+	SharedSensitive []string        `json:"sharedSensitive,omitempty"`
 }
 
 // Source is one blueprint source. Digest is empty for a source that has no OCI digest.

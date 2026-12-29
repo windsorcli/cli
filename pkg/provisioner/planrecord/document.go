@@ -31,13 +31,14 @@ const (
 // =============================================================================
 
 // planChanges returns the changes in a plan document, in address order.
-func (d *digester) planChanges(root map[string]any) ([]Change, error) {
+// saved holds the changes of the same component in the saved record.
+func (d *digester) planChanges(root map[string]any, saved []Change) ([]Change, error) {
 	var changes []Change
 	resources, _ := root["resource_changes"].([]any)
 	for _, item := range resources {
 		resource, _ := item.(map[string]any)
 		change, _ := resource["change"].(map[string]any)
-		entry, err := d.change(resourceAddress(resource), resourceAction(resource, change), change)
+		entry, err := d.change(resourceAddress(resource), resourceAction(resource, change), change, saved)
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +52,7 @@ func (d *digester) planChanges(root map[string]any) ([]Change, error) {
 		for _, field := range []string{"after", "after_unknown", "after_sensitive", "before_sensitive"} {
 			wrapped[field] = map[string]any{"value": change[field]}
 		}
-		entry, err := d.change("output."+name, changeAction(change), wrapped)
+		entry, err := d.change("output."+name, changeAction(change), wrapped, saved)
 		if err != nil {
 			return nil, err
 		}
@@ -63,27 +64,34 @@ func (d *digester) planChanges(root map[string]any) ([]Change, error) {
 
 // change returns the record entry of one change.
 // The digest covers the address, the planned values, and the attributes that Terraform knows only after apply.
-func (d *digester) change(address, action string, change map[string]any) (Change, error) {
+func (d *digester) change(address, action string, change map[string]any, saved []Change) (Change, error) {
 	if action == actionNoOp || action == actionRead {
 		return Change{Action: action}, nil
 	}
 	marks := masks{exact: change["after_sensitive"], loose: []any{change["before_sensitive"]}}
-	values := &redaction{digester: d}
-	planned := values.apply(change["after"], marks, "")
-	unknown := (&redaction{digester: d}).apply(change["after_unknown"], marks, "")
-
 	name := d.address(address)
-	digest, err := d.sum(map[string]any{
-		"address":   name,
-		"values":    planned,
-		"unknown":   unknown,
-		"replace":   (&redaction{digester: d}).replacePaths(change["replace_paths"], marks),
-		"sensitive": values.names,
+	content := map[string]any{
+		"address": name,
+		"unknown": (&redaction{digester: d}).apply(change["after_unknown"], marks, ""),
+		"replace": (&redaction{digester: d}).replacePaths(change["replace_paths"], marks),
+	}
+	var candidates []savedDigest
+	for _, item := range saved {
+		if item.Address == name {
+			candidates = append(candidates, savedDigest{digest: item.Digest, hidden: item.Sensitive})
+		}
+	}
+	digest, names, err := matchSaved(candidates, func(hidden []string) (string, []string, error) {
+		values := &redaction{digester: d, hidden: hidden}
+		content["values"] = values.apply(change["after"], marks, "")
+		content["sensitive"] = values.names
+		digest, err := d.sum(content)
+		return digest, values.names, err
 	})
 	if err != nil {
 		return Change{}, err
 	}
-	return Change{Address: name, Action: action, Digest: digest, Sensitive: values.names}, nil
+	return Change{Address: name, Action: action, Digest: digest, Sensitive: names}, nil
 }
 
 // =============================================================================

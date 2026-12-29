@@ -51,10 +51,21 @@ type masks struct {
 }
 
 // redaction collects the names of the attributes that one digest leaves out.
+// hidden names the attributes that it removes without a mark or a secret.
 type redaction struct {
 	digester *digester
+	hidden   []string
 	names    []string
 }
+
+// savedDigest is a digest of the saved record and the names of the attributes that it leaves out.
+type savedDigest struct {
+	digest string
+	hidden []string
+}
+
+// digestFunc makes a digest without the hidden attributes, and returns the names of all the removed ones.
+type digestFunc func(hidden []string) (string, []string, error)
 
 // =============================================================================
 // Private Methods
@@ -141,7 +152,7 @@ func (d *digester) holdsSecret(value any, depth int) bool {
 // apply returns value without its sensitive parts, and adds the name of each removed part.
 // A mark that does not fit the structure of the value removes the whole value.
 func (r *redaction) apply(value any, marks masks, path string) any {
-	if marks.coverAll(value) {
+	if marks.coverAll(value) || slices.Contains(r.hidden, path) {
 		return r.remove(path)
 	}
 	switch typed := value.(type) {
@@ -253,6 +264,29 @@ func (m masks) step(step any) (masks, string) {
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// matchSaved returns the digest of a value. A run with a narrow scope can know fewer secrets than the saved run.
+// It thus tries again without the attributes that a saved digest leaves out, when the first digest is not saved.
+// It uses the second digest only when that one is equal to the saved digest.
+func matchSaved(saved []savedDigest, sum digestFunc) (string, []string, error) {
+	digest, names, err := sum(nil)
+	if err != nil || slices.ContainsFunc(saved, func(item savedDigest) bool { return item.digest == digest }) {
+		return digest, names, err
+	}
+	for _, item := range saved {
+		if len(item.hidden) == 0 {
+			continue
+		}
+		again, hidden, err := sum(item.hidden)
+		if err != nil {
+			return "", nil, err
+		}
+		if again == item.digest {
+			return again, hidden, nil
+		}
+	}
+	return digest, names, nil
+}
 
 // newSalt returns a random salt in hexadecimal form.
 func newSalt() (string, error) {
