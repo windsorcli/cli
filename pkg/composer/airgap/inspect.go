@@ -44,6 +44,13 @@ const maxProblems = 20
 // maxPrintedLength is the number of characters of one text from the bundle that windsor prints.
 const maxPrintedLength = 200
 
+// maxValueLength is the number of characters of one text from the bundle in the report. A line of the report with
+// the longest text fits in 80 columns. maxSources is the number of blueprints that the report names.
+const (
+	maxValueLength = 48
+	maxSources     = 10
+)
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -134,24 +141,10 @@ func (r *contextReader) Read(data []byte) (int, error) {
 	return r.reader.Read(data)
 }
 
-// String returns the contents of the bundle, its digest and its key, and how windsor trusted the key.
-// It makes each text from the bundle safe to print.
+// String returns the key and how windsor trusted it, the digest, and then the contents of the bundle.
+// The texts from the bundle come last, so that none of them can look like the lines about the key.
 func (r *Report) String() string {
 	var text strings.Builder
-	version := printable(r.Manifest.Versions["windsor"])
-	if r.Manifest.Development {
-		version += " (development build)"
-	}
-	contents := r.Manifest.contents()
-	for i := range contents {
-		contents[i] = printable(contents[i])
-	}
-	fmt.Fprintf(&text, "Context     %s\n", printable(r.Manifest.Context))
-	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(contents, ", "))
-	fmt.Fprintf(&text, "Windsor     %s\n", version)
-	fmt.Fprintf(&text, "Files       %d, all correct\n", r.Files)
-	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(r.Size, 0))))
-	fmt.Fprintf(&text, "Digest      %s\n", r.Digest)
 	switch {
 	case r.Key == "":
 		text.WriteString("Signature   none. --allow-unsigned accepted this bundle, and nothing proves who built it.\n")
@@ -163,6 +156,24 @@ func (r *Report) String() string {
 	default:
 		fmt.Fprintf(&text, "Key         %s\n", r.Key)
 		fmt.Fprintf(&text, "Trust       %s\n", r.Trust)
+	}
+	version := reportValue(r.Manifest.Versions["windsor"])
+	if r.Manifest.Development {
+		version += " (development build)"
+	}
+	fmt.Fprintf(&text, "Digest      %s\n", r.Digest)
+	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(r.Size, 0))))
+	fmt.Fprintf(&text, "Files       %d, all correct\n", r.Files)
+	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(r.Manifest.counts(), ", "))
+	fmt.Fprintf(&text, "Context     %s\n", reportValue(r.Manifest.Context))
+	fmt.Fprintf(&text, "Windsor     %s\n", version)
+	label, sources := "Sources", r.Manifest.sources()
+	for _, source := range sources[:min(len(sources), maxSources)] {
+		fmt.Fprintf(&text, "%-11s %s\n", label, reportValue(source))
+		label = ""
+	}
+	if more := len(sources) - maxSources; more > 0 {
+		fmt.Fprintf(&text, "            and %d more\n", more)
 	}
 	return text.String()
 }
@@ -462,24 +473,37 @@ func foldPath(name string) string {
 	return norm.NFC.String(cases.Fold().String(norm.NFC.String(path.Clean(name))))
 }
 
-// printable returns text from a bundle in a form that cannot control a terminal. It cuts a long text.
+// printable returns text from a bundle in a form that cannot control a terminal. It cuts a long text. It quotes
+// a text with a run of spaces, because the terminal can wrap that text into a line that looks like another line.
 func printable(text string) string {
 	text = shortened(text, maxPrintedLength)
-	if text == "" ||
+	if text == "" || strings.Contains(text, "  ") || strings.TrimSpace(text) != text ||
 		strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) || r == unicode.ReplacementChar }) {
 		return strconv.QuoteToASCII(text)
 	}
 	return text
 }
 
+// reportValue returns text from a bundle as one short value of the report. It joins the words with one space.
+// It quotes a text that had other spaces, and a text with a character that is not ASCII.
+func reportValue(text string) string {
+	text = shortened(text, maxPrintedLength)
+	joined := strings.Join(strings.Fields(text), " ")
+	quoted := strconv.QuoteToASCII(joined)
+	if joined != "" && joined == text && quoted == `"`+joined+`"` {
+		return shortened(joined, maxValueLength-len("..."))
+	}
+	return shortened(quoted, maxValueLength-len("..."))
+}
+
 // safeCause returns err with each text in a form that cannot control a terminal. An error of a parser can repeat
-// a text of the bundle.
+// a text of the bundle. The protobuf parser writes a no-break space in some builds, and windsor prints a space.
 func safeCause(err error) error {
 	return werror.MapText(err, func(text string) string {
 		if text == "" {
 			return ""
 		}
-		return printable(text)
+		return printable(strings.ReplaceAll(text, "\u00a0", " "))
 	})
 }
 

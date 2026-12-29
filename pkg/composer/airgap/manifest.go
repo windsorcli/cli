@@ -90,12 +90,23 @@ func (a Artifact) matches(entry inventory.Entry) bool {
 
 // contents returns the version of each blueprint and the number of images, charts and files.
 func (m Manifest) contents() []string {
-	contents := []string{}
+	return append(m.sources(), m.counts()...)
+}
+
+// sources returns the name and the version of each blueprint.
+func (m Manifest) sources() []string {
+	sources := []string{}
 	for _, name := range slices.Sorted(maps.Keys(m.Versions)) {
 		if name != "windsor" {
-			contents = append(contents, name+" "+m.Versions[name])
+			sources = append(sources, name+" "+m.Versions[name])
 		}
 	}
+	return sources
+}
+
+// counts returns the number of images, charts and files.
+func (m Manifest) counts() []string {
+	counts := []string{}
 	for _, kind := range []inventory.Kind{inventory.KindImage, inventory.KindChart, inventory.KindFile} {
 		count := 0
 		for _, artifact := range m.Artifacts {
@@ -104,10 +115,10 @@ func (m Manifest) contents() []string {
 			}
 		}
 		if count > 0 {
-			contents = append(contents, english.Plural(count, string(kind), ""))
+			counts = append(counts, english.Plural(count, string(kind), ""))
 		}
 	}
-	return contents
+	return counts
 }
 
 // =============================================================================

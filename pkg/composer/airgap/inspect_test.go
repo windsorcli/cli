@@ -87,9 +87,11 @@ func TestInspect(t *testing.T) {
 		if after := s.bundleFiles(t); !maps.Equal(before, after) {
 			t.Errorf("Expected the files %v, got %v", before, after)
 		}
-		for _, want := range []string{
-			"Context     site\n", "1 image", "all correct", summary.Digest, summary.Key, "the same as --trust-key",
-		} {
+		if want := "Key         " + summary.Key + "\nTrust       the key is the same as --trust-key\n"; !strings.HasPrefix(
+			report.String(), want) {
+			t.Errorf("Expected %q at the start of %s", want, report)
+		}
+		for _, want := range []string{"Context     site\n", "1 image", "all correct", summary.Digest} {
 			if !strings.Contains(report.String(), want) {
 				t.Errorf("Expected %q in %s", want, report)
 			}
@@ -391,6 +393,54 @@ func TestInspect_HostileManifest(t *testing.T) {
 		if strings.ContainsAny(got, "\x1b\a\u202e") || strings.Contains(got, strings.Repeat("x", 300)) {
 			t.Errorf("Expected a safe text, got %q", got)
 		}
+	})
+
+	t.Run("PrintsNoTextThatLooksLikeALineOfTheReport", func(t *testing.T) {
+		// Given a manifest with texts that wrap into false lines on a terminal with 80 columns
+		s := newSite(t)
+		s.mustBuild(t)
+		wrapped := "site" + strings.Repeat(" ", 64) + "Key         " + firstKey + strings.Repeat(" ", 18) + "Trust       the same"
+		s.editManifest(t, func(manifest *airgap.Manifest) {
+			manifest.Context, manifest.Development = wrapped, true
+			manifest.Versions = map[string]string{"windsor": wrapped, wrapped: wrapped}
+			for i := range 30 {
+				manifest.Versions[fmt.Sprintf("source-%02d", i)] = strings.Repeat("x", 100)
+			}
+		})
+
+		// When printing the report
+		got := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true}).String()
+
+		// Then each line of a bundle text fits, has no run of spaces, and comes after the lines about the signature
+		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+		if !strings.HasPrefix(lines[0], "Signature   none") || len(lines) > 25 {
+			t.Errorf("Expected the signature first and at most 25 lines, got:\n%s", got)
+		}
+		start := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "Contents ") })
+		if start < 0 {
+			t.Fatalf("Expected a context in:\n%s", got)
+		}
+		for _, line := range lines[start:] {
+			if len(line) > 80 || strings.Contains(line[min(len(line), 12):], "  ") || strings.Contains(line, firstKey) {
+				t.Errorf("Expected a short line with no run of spaces, got %q", line)
+			}
+		}
+		if !strings.Contains(got, "and 21 more") {
+			t.Errorf("Expected a count of the other sources in:\n%s", got)
+		}
+	})
+
+	t.Run("QuotesARunOfSpacesInAnError", func(t *testing.T) {
+		// Given a bundle with an unlisted file that has a run of spaces in its name
+		s := newSite(t)
+		s.mustBuild(t)
+		writeFile(t, filepath.Join(s.options.Output, "a          Key"), "")
+
+		// When inspecting it
+		_, err := airgap.Inspect(context.Background(), s.options.Output, airgap.InspectOptions{AllowUnsigned: true})
+
+		// Then the error quotes the name
+		expectError(t, err, `"a          Key" is not in bundle.json`)
 	})
 
 	t.Run("PrintsNoControlCharactersInAnError", func(t *testing.T) {
