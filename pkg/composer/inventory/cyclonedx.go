@@ -8,12 +8,12 @@ package inventory
 import (
 	"bytes"
 	"cmp"
-	"slices"
 	"sort"
 	"strings"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/package-url/packageurl-go"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 )
@@ -46,7 +46,7 @@ type bomBuilder struct {
 // an application component, and a source is a data component. The BOM has one component for each
 // package URL, and its dependencies graph names the components that each source pulls. When name is not
 // empty, the metadata names the blueprint, with name as its bom-ref, and the blueprint depends on its
-// own artifacts and sources.
+// own artifacts and sources. Each component has a license, and UnknownLicense when the tree gives none.
 func CycloneDX(tree SourceTree, name, version string) ([]byte, error) {
 	b := &bomBuilder{
 		root:     name,
@@ -62,7 +62,14 @@ func CycloneDX(tree SourceTree, name, version string) ([]byte, error) {
 
 	bom := cdx.NewBOM()
 	if name != "" {
-		bom.Metadata = &cdx.Metadata{Component: &cdx.Component{BOMRef: name, Type: cdx.ComponentTypeData, Name: name, Version: version}}
+		blueprint := withLicense(cdx.Component{
+			BOMRef:   name,
+			Type:     cdx.ComponentTypeData,
+			Name:     name,
+			Version:  version,
+			Licenses: componentLicenses(tree.Entry.License),
+		})
+		bom.Metadata = &cdx.Metadata{Component: &blueprint}
 		b.depend(name, direct...)
 	}
 	components := b.sortedComponents()
@@ -85,15 +92,17 @@ func CycloneDX(tree SourceTree, name, version string) ([]byte, error) {
 // bundle, each oci:// source of the bundled blueprint, and the components of each source.
 // It pulls each source that is not in the cache through builder, once for all calls, and fails when a pull fails.
 // Each tag with an exact version and no digest gets its digest from digests, and a failed lookup fails the
-// writer. A nil digests reads no digest.
-func BundleBOMWriter(builder artifact.Artifact, digests DigestLookup) artifact.BOMWriter {
+// writer. A nil digests reads no digest. Each chart and image gets its license from licenses. A failed
+// license lookup gives an unknown license and one warning for all calls. A nil licenses reads no license.
+func BundleBOMWriter(builder artifact.Artifact, digests DigestLookup, licenses LicenseLookup) artifact.BOMWriter {
 	reader := bundleReader{builder: builder, pulled: make(map[string]string), built: make(map[string]SourceTree)}
-	return func(name, version string, tags []artifact.ArtifactTag, blueprint []byte) ([]byte, error) {
+	warned := false
+	return func(metadata artifact.BlueprintMetadataInput, tags []artifact.ArtifactTag, blueprint []byte) ([]byte, error) {
 		sources, err := parseSources(blueprint)
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to read the sources of the bundled blueprint")
 		}
-		tree := SourceTree{Artifacts: tagArtifacts(name, tags)}
+		tree := SourceTree{Entry: Entry{License: knownLicense(metadata.License)}, Artifacts: tagArtifacts(metadata.Name, tags)}
 		if tree.Sources, err = reader.sourceTrees(sources, nil); err != nil {
 			return nil, err
 		}
@@ -102,7 +111,14 @@ func BundleBOMWriter(builder artifact.Artifact, digests DigestLookup) artifact.B
 				return nil, err
 			}
 		}
-		return CycloneDX(tree, name, version)
+		if licenses != nil {
+			var failed []error
+			if tree, failed = ResolveLicenses(tree, licenses); len(failed) > 0 && !warned {
+				warned = true
+				presenter.Warn(presenter.Background(), licenseWarning(failed))
+			}
+		}
+		return CycloneDX(tree, metadata.Name, metadata.Version)
 	}
 }
 
@@ -230,17 +246,23 @@ func (b *bomBuilder) addSourceRefs(tree SourceTree) {
 
 // add adds c and returns its bom-ref. It keeps one component for each bom-ref. An owned component
 // replaces a component from a source BOM. Between two owned or two read components, a chart replaces
-// an image, and otherwise the first component stays.
+// an image, and otherwise the first component stays. The component that stays takes the license of the
+// other one when it has none.
 func (b *bomBuilder) add(c cdx.Component, owned bool) string {
 	if i, ok := b.index[c.BOMRef]; ok {
 		replace := owned && !b.owned[c.BOMRef]
 		if owned == b.owned[c.BOMRef] && typeRank(c.Type) < typeRank(b.components[i].Type) {
 			replace = true
 		}
+		kept, other := b.components[i], c
 		if replace {
-			b.components[i] = c
+			kept, other = c, b.components[i]
 			b.owned[c.BOMRef] = owned
 		}
+		if !hasLicense(kept) && hasLicense(other) {
+			kept.Licenses = other.Licenses
+		}
+		b.components[i] = kept
 		return c.BOMRef
 	}
 	b.index[c.BOMRef] = len(b.components)
@@ -255,8 +277,12 @@ func (b *bomBuilder) depend(ref string, dependsOn ...string) {
 }
 
 // sortedComponents returns the components sorted by type, sources first, then by the order that they were added.
+// A component with no license has the UnknownLicense name.
 func (b *bomBuilder) sortedComponents() []cdx.Component {
-	components := slices.Clone(b.components)
+	components := make([]cdx.Component, len(b.components))
+	for i, c := range b.components {
+		components[i] = withLicense(c)
+	}
 	sort.SliceStable(components, func(i, j int) bool {
 		return typeRank(components[i].Type) < typeRank(components[j].Type)
 	})
@@ -385,6 +411,7 @@ func bomComponent(e Entry) cdx.Component {
 		Name:       componentName,
 		Version:    componentVersion,
 		PackageURL: purl,
+		Licenses:   componentLicenses(e.License),
 	}
 	if hex, ok := strings.CutPrefix(e.Digest, "sha256:"); ok {
 		component.Hashes = &[]cdx.Hash{{Algorithm: cdx.HashAlgoSHA256, Value: hex}}

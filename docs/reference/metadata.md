@@ -18,7 +18,7 @@ compatibility before loading the blueprint.
 | `cliVersion` | `string` | Semver constraint for the required CLI version. When set, the CLI validates that its current version satisfies this constraint before loading the blueprint. Examples: '>=0.9.0', '~0.9.0', '>=0.9.0 <0.10.0'. If the constraint is not satisfied, blueprint loading fails with an explanatory error. |
 | `description` | `string` | One-line description of the blueprint. |
 | `homepage` | `string` | URL to the blueprint's homepage or documentation. |
-| `license` | `string` | License identifier (e.g., MIT, Apache-2.0). |
+| `license` | `string` | SPDX license identifier or expression (e.g., MIT, Apache-2.0). 'windsor bundle' and 'windsor push' write it to the BOM. |
 | `tags` | `array<string>` | Tags for categorizing or organizing the blueprint. |
 | `version` | `string` | Blueprint version. Used for artifact tagging when pushing to registries; serves as the default tag when --tag is omitted on 'windsor bundle' / 'windsor push'. |
 

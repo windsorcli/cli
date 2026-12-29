@@ -394,10 +394,10 @@ func TestBundleBOMWriter(t *testing.T) {
 			{Type: artifact.ArtifactTagImage, Name: "docker.io/library/busybox", Version: "1.37", File: "_template/values.yaml", Line: 9},
 		}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil, nil)
 
 		// When the writer is called
-		data, err := writer("core", "v1.0.0", tags, nil)
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "core", Version: "v1.0.0"}, tags, nil)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -446,11 +446,11 @@ func TestBundleBOMWriter(t *testing.T) {
 		coreDir := t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"artifact-manifest.cdx.json": string(coreBOM)})
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil, nil)
 		blueprint := []byte("sources:\n- name: template\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n- name: git\n  url: https://github.com/example/git\n")
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, blueprint)
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, blueprint)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -492,10 +492,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeArtifactTar(t, baseDir, map[string]string{"metadata.yaml": "name: base\n"})
 		writeFile(t, baseDir, "_template/blueprint.yaml", "sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n")
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir, "base": baseDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir, "base": baseDir}, &pulled), nil, nil)
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -530,10 +530,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeArtifactTar(t, baseDir, map[string]string{"metadata.yaml": "name: base\n"})
 		writeFile(t, baseDir, "kustomize/app/values.yaml", "image: docker.io/library/busybox:1.37 # artifact: type=image\n")
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir, "base": baseDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir, "base": baseDir}, &pulled), nil, nil)
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -554,10 +554,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeArtifactTar(t, coreDir, map[string]string{"metadata.yaml": "name: core\n"})
 		writeDigest(t, coreDir, coreDigestHex)
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil, nil)
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -589,10 +589,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeArtifactTar(t, coreDir, map[string]string{"artifact-manifest.cdx.json": string(coreBOM)})
 		writeFile(t, coreDir, "_template/blueprint.yaml", "sources:\n- name: base\n  url: oci://ghcr.io/windsorcli/base:v1.0.0\n")
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil, nil)
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -622,11 +622,11 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeDigest(t, baseDir, baseDigestHex)
 		writeFile(t, baseDir, "kustomize/app/values.yaml", "image: quay.io/coreos/etcd:v3.7.2 # artifact: type=image\n")
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir, "base": baseDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir, "base": baseDir}, &pulled), nil, nil)
 		blueprint := []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n- name: zbase\n  url: oci://ghcr.io/windsorcli/base:v1.0.0\n")
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, blueprint)
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, blueprint)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -655,11 +655,11 @@ func TestBundleBOMWriter(t *testing.T) {
 		coreDir := t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"metadata.yaml": "name: core\n"})
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil, nil)
 		blueprint := []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n- name: core-b\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n")
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", nil, blueprint)
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, blueprint)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -683,10 +683,10 @@ func TestBundleBOMWriter(t *testing.T) {
 			dirs[fmt.Sprintf("s%d", i)] = dir
 		}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(dirs, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(dirs, &pulled), nil, nil)
 
 		// When the writer is called
-		_, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: s0\n  url: oci://ghcr.io/windsorcli/s0:v1\n"))
+		_, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: s0\n  url: oci://ghcr.io/windsorcli/s0:v1\n"))
 
 		// Then it fails and names the depth
 		if err == nil || !strings.Contains(err.Error(), "16 sources deep") {
@@ -697,10 +697,10 @@ func TestBundleBOMWriter(t *testing.T) {
 	t.Run("ReadsOnlyTheNameAndURLOfEachSource", func(t *testing.T) {
 		// Given a bundled blueprint whose source has an install expression
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil, nil)
 
 		// When the writer is called
-		_, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: git\n  url: https://github.com/example/git\n  install: ${a.b ?? true}\n"))
+		_, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: git\n  url: https://github.com/example/git\n  install: ${a.b ?? true}\n"))
 
 		// Then it does not fail
 		if err != nil {
@@ -724,11 +724,11 @@ func TestBundleBOMWriter(t *testing.T) {
 		coreDir := t.TempDir()
 		writeArtifactTar(t, coreDir, map[string]string{"artifact-manifest.cdx.json": coreBOM})
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), nil, nil)
 		tags := []artifact.ArtifactTag{{Type: artifact.ArtifactTagImage, Name: "docker.io/library/busybox", Version: "1.37", File: "kustomize/a.yaml", Line: 1}}
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", tags, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, tags, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -770,10 +770,10 @@ func TestBundleBOMWriter(t *testing.T) {
 			fmt.Fprintf(&blueprint, "- name: s%d\n  url: oci://ghcr.io/windsorcli/s%d:v1\n", i, i)
 		}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(dirs, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(dirs, &pulled), nil, nil)
 
 		// When the writer is called
-		_, err := writer("app", "v1.0.0", nil, []byte(blueprint.String()))
+		_, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte(blueprint.String()))
 
 		// Then it fails and names the limit
 		if err == nil || !strings.Contains(err.Error(), "limit of 256 sources") {
@@ -788,10 +788,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		builder.PullFunc = func([]string) (map[string]string, error) {
 			return nil, errors.New("unauthorized")
 		}
-		writer := inventory.BundleBOMWriter(builder, nil)
+		writer := inventory.BundleBOMWriter(builder, nil, nil)
 
 		// When the writer is called for a blueprint that names core
-		_, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		_, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 
 		// Then the error names the source and the cause
 		if err == nil || !strings.Contains(err.Error(), `source "core"`) || !strings.Contains(err.Error(), "unauthorized") {
@@ -802,10 +802,10 @@ func TestBundleBOMWriter(t *testing.T) {
 	t.Run("ReturnsErrorForAMalformedBlueprint", func(t *testing.T) {
 		// Given a bundled blueprint that does not parse
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil)
+		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), nil, nil)
 
 		// When the writer is called
-		_, err := writer("app", "v1.0.0", nil, []byte("sources: [\n"))
+		_, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources: [\n"))
 
 		// Then it returns an error
 		if err == nil {
@@ -827,10 +827,10 @@ func TestBundleBOMWriter(t *testing.T) {
 			"https://kubernetes.github.io/ingress-nginx:4.15.1": "sha256:" + coreDigestHex,
 		}}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), lookup)
+		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), lookup, nil)
 
 		// When the writer is called
-		data, err := writer("app", "v1.0.0", tags, nil)
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, tags, nil)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -865,10 +865,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeFile(t, coreDir, "kustomize/etcd/values.yaml", "image: quay.io/coreos/etcd:v3.7.2 # artifact: type=image\n")
 		lookup := &fakeDigests{digests: map[string]string{"quay.io/coreos/etcd:v3.7.2": "sha256:" + baseDigestHex}}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), lookup)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), lookup, nil)
 
 		// When the writer is called for a blueprint that names core
-		data, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -892,10 +892,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		writeArtifactTar(t, coreDir, map[string]string{"artifact-manifest.cdx.json": string(coreBOM)})
 		lookup := &fakeDigests{}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), lookup)
+		writer := inventory.BundleBOMWriter(bundleBuilder(map[string]string{"core": coreDir}, &pulled), lookup, nil)
 
 		// When the writer is called for a blueprint that names core
-		data, err := writer("app", "v1.0.0", nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
+		data, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, nil, []byte("sources:\n- name: core\n  url: oci://ghcr.io/windsorcli/core:v0.9.0\n"))
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -914,10 +914,10 @@ func TestBundleBOMWriter(t *testing.T) {
 		tags := []artifact.ArtifactTag{{Type: artifact.ArtifactTagImage, Name: "ghcr.io/example/app", Version: "1.0.0", File: "a.yaml", Line: 1}}
 		lookup := &fakeDigests{err: errors.New("connection refused")}
 		var pulled []string
-		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), lookup)
+		writer := inventory.BundleBOMWriter(bundleBuilder(nil, &pulled), lookup, nil)
 
 		// When the writer is called
-		_, err := writer("app", "v1.0.0", tags, nil)
+		_, err := writer(artifact.BlueprintMetadataInput{Name: "app", Version: "v1.0.0"}, tags, nil)
 
 		// Then the error names the artifact and the cause
 		if err == nil || !strings.Contains(err.Error(), "image ghcr.io/example/app:1.0.0") || !strings.Contains(err.Error(), "connection refused") {

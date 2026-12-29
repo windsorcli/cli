@@ -182,18 +182,17 @@ func (a *ArtifactBuilder) Write(outputPath string, tag string) (string, error) {
 		return "", werror.Wrap(err, "failed to bundle files")
 	}
 
-	finalName, finalVersion, _, metadata, err := a.parseTagAndResolveMetadata("", tag)
+	resolved, metadata, err := a.parseTagAndResolveMetadata("", tag)
 	if err != nil {
 		return "", err
 	}
 
-	a.metadata.Name = finalName
-	a.metadata.Version = finalVersion
+	a.metadata = resolved
 	if err := a.refreshArtifactManifest(); err != nil {
 		return "", err
 	}
 
-	finalOutputPath := a.resolveOutputPath(outputPath, finalName, finalVersion)
+	finalOutputPath := a.resolveOutputPath(outputPath, resolved.Name, resolved.Version)
 
 	err = a.createTarballToDisk(finalOutputPath, metadata)
 	if err != nil {
@@ -281,7 +280,7 @@ func (a *ArtifactBuilder) refreshArtifactManifest() error {
 	if info, ok := a.files["_template/blueprint.yaml"]; ok {
 		blueprint = info.Content
 	}
-	bom, err := a.bomWriter(a.metadata.Name, a.metadata.Version, tags, blueprint)
+	bom, err := a.bomWriter(a.metadata, tags, blueprint)
 	if err != nil {
 		return werror.Wrap(err, "failed to generate artifact manifest")
 	}
@@ -393,58 +392,58 @@ func (a *ArtifactBuilder) shouldSkipTerraformFile(filename string) bool {
 	return false
 }
 
-// parseTagAndResolveMetadata returns the artifact name, version, cliVersion constraint, and metadata.yaml.
+// parseTagAndResolveMetadata returns the input metadata with the final name and version, and metadata.yaml.
 // Write has no repoName, so its tag is "name:version" or a version. The tag of Push is a version.
 // A tag value overrides the metadata.yaml value, and repoName is the name if no other name is set.
 // It returns an error if the cliVersion constraint excludes the running CLI.
-func (a *ArtifactBuilder) parseTagAndResolveMetadata(repoName, tag string) (string, string, string, []byte, error) {
+func (a *ArtifactBuilder) parseTagAndResolveMetadata(repoName, tag string) (BlueprintMetadataInput, []byte, error) {
 	tagName, tagVersion, err := splitTag(repoName, tag)
 	if err != nil {
-		return "", "", "", nil, err
+		return BlueprintMetadataInput{}, nil, err
 	}
 
 	var input BlueprintMetadataInput
 	if file, ok := a.files["_template/metadata.yaml"]; ok {
 		if err := a.shims.YamlUnmarshal(file.Content, &input); err != nil {
-			return "", "", "", nil, werror.Wrap(err, "failed to parse metadata.yaml")
+			return BlueprintMetadataInput{}, nil, werror.Wrap(err, "failed to parse metadata.yaml")
 		}
 		if err := ValidateCliVersion(constants.Version, input.CliVersion); err != nil {
-			return "", "", "", nil, err
+			return BlueprintMetadataInput{}, nil, err
 		}
 	}
 
-	finalName := cmp.Or(tagName, input.Name, repoName)
-	finalVersion := cmp.Or(tagVersion, input.Version)
-	if finalName == "" {
-		return "", "", "", nil, werror.New("name is required",
+	input.Name = cmp.Or(tagName, input.Name, repoName)
+	input.Version = cmp.Or(tagVersion, input.Version)
+	if input.Name == "" {
+		return BlueprintMetadataInput{}, nil, werror.New("name is required",
 			"Pass a tag in the format name:version, or set name in metadata.yaml.", nil)
 	}
-	if finalVersion == "" {
-		return "", "", "", nil, werror.New("version is required",
+	if input.Version == "" {
+		return BlueprintMetadataInput{}, nil, werror.New("version is required",
 			"Pass a tag in the format name:version, or set version in metadata.yaml.", nil)
 	}
 
-	metadata, err := a.generateMetadata(input, finalName, finalVersion)
+	metadata, err := a.generateMetadata(input)
 	if err != nil {
-		return "", "", "", nil, werror.Wrap(err, "failed to generate metadata")
+		return BlueprintMetadataInput{}, nil, werror.Wrap(err, "failed to generate metadata")
 	}
 
-	return finalName, finalVersion, input.CliVersion, metadata, nil
+	return input, metadata, nil
 }
 
 // generateMetadata returns the metadata.yaml content for the artifact. It keeps the input values and
-// adds the name, version, build time, git provenance, and builder information.
+// adds the build time, git provenance, and builder information.
 // The git provenance is empty if git cannot supply it.
-func (a *ArtifactBuilder) generateMetadata(input BlueprintMetadataInput, name, version string) ([]byte, error) {
+func (a *ArtifactBuilder) generateMetadata(input BlueprintMetadataInput) ([]byte, error) {
 	gitProvenance, err := a.getGitProvenance()
 	if err != nil {
 		gitProvenance = GitProvenance{}
 	}
 
 	metadata := BlueprintMetadata{
-		Name:         name,
+		Name:         input.Name,
 		Description:  input.Description,
-		Version:      version,
+		Version:      input.Version,
 		Author:       input.Author,
 		Tags:         input.Tags,
 		Homepage:     input.Homepage,

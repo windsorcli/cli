@@ -1220,10 +1220,12 @@ func TestArtifactBuilder_Bundle_EmitsArtifactManifest(t *testing.T) {
 		// Given a builder with a BOM writer and bundled files with a chart tag and an image tag
 		builder, _ := setup(t)
 		var got []artifact.ArtifactTag
-		builder.SetBOMWriter(func(name, version string, tags []artifact.ArtifactTag, _ []byte) ([]byte, error) {
-			got = tags
-			return []byte("{}"), nil
-		})
+		builder.SetBOMWriter(
+			func(metadata artifact.BlueprintMetadataInput, tags []artifact.ArtifactTag, _ []byte) ([]byte, error) {
+				got = tags
+				return []byte("{}"), nil
+			},
+		)
 
 		// When bundling
 		if err := builder.Bundle(); err != nil {
@@ -1353,8 +1355,8 @@ func TestArtifactBuilder_Bundle_Files(t *testing.T) {
 		})
 		var gotName, gotVersion, gotBlueprint string
 		var gotTags []artifact.ArtifactTag
-		writer := func(name, version string, tags []artifact.ArtifactTag, blueprint []byte) ([]byte, error) {
-			gotName, gotVersion, gotTags, gotBlueprint = name, version, tags, string(blueprint)
+		writer := func(m artifact.BlueprintMetadataInput, tags []artifact.ArtifactTag, blueprint []byte) ([]byte, error) {
+			gotName, gotVersion, gotTags, gotBlueprint = m.Name, m.Version, tags, string(blueprint)
 			return []byte("bom"), nil
 		}
 		builder.SetBOMWriter(writer)
@@ -1377,6 +1379,30 @@ func TestArtifactBuilder_Bundle_Files(t *testing.T) {
 		}
 	})
 
+	t.Run("GivesTheLicenseOfTheMetadataFileToTheBOMWriter", func(t *testing.T) {
+		// Given a project whose metadata.yaml has a license
+		builder, mocks := setup(t, map[string]string{
+			"contexts/_template/blueprint.yaml": "sources: []\n",
+			"contexts/_template/metadata.yaml":  "name: app\nversion: v1.0.0\nlicense: MPL-2.0\n",
+		})
+		mocks.Shims.YamlUnmarshal = artifact.NewShims().YamlUnmarshal
+		var license string
+		builder.SetBOMWriter(
+			func(metadata artifact.BlueprintMetadataInput, _ []artifact.ArtifactTag, _ []byte) ([]byte, error) {
+				license = metadata.License
+				return []byte("bom"), nil
+			},
+		)
+
+		// When the artifact is written
+		writtenFiles(t, builder, "testbp:v1.2.3")
+
+		// Then the writer gets the license
+		if license != "MPL-2.0" {
+			t.Errorf("expected MPL-2.0, got %q", license)
+		}
+	})
+
 	t.Run("NamesTheFileOfAMalformedTag", func(t *testing.T) {
 		// Given a tag with no value to bind to
 		builder, _ := setup(t, map[string]string{
@@ -1395,7 +1421,7 @@ func TestArtifactBuilder_Bundle_Files(t *testing.T) {
 	t.Run("ErrorWhenTheBOMWriterFails", func(t *testing.T) {
 		// Given a BOM writer that fails
 		builder, _ := setup(t, nil)
-		builder.SetBOMWriter(func(string, string, []artifact.ArtifactTag, []byte) ([]byte, error) {
+		builder.SetBOMWriter(func(artifact.BlueprintMetadataInput, []artifact.ArtifactTag, []byte) ([]byte, error) {
 			return nil, errors.New("boom")
 		})
 
@@ -1411,12 +1437,14 @@ func TestArtifactBuilder_Bundle_Files(t *testing.T) {
 	t.Run("ErrorWhenTheBOMWriterFailsAfterTheMetadataIsKnown", func(t *testing.T) {
 		// Given a BOM writer that fails only when the artifact has a name
 		builder, _ := setup(t, nil)
-		builder.SetBOMWriter(func(name, _ string, _ []artifact.ArtifactTag, _ []byte) ([]byte, error) {
-			if name != "" {
-				return nil, errors.New("boom")
-			}
-			return []byte("bom"), nil
-		})
+		builder.SetBOMWriter(
+			func(metadata artifact.BlueprintMetadataInput, _ []artifact.ArtifactTag, _ []byte) ([]byte, error) {
+				if metadata.Name != "" {
+					return nil, errors.New("boom")
+				}
+				return []byte("bom"), nil
+			},
+		)
 
 		// When the artifact is written
 		_, err := builder.Write(t.TempDir(), "testbp:v1.2.3")

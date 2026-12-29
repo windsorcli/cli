@@ -387,6 +387,53 @@ func TestBuilder_Build(t *testing.T) {
 		}
 	})
 
+	t.Run("WritesTheLicensesThatTheBundledFilesDeclare", func(t *testing.T) {
+		// Given an image index with an annotated image, a chart whose archive has no annotation, and a boot file
+		up, s := startUpstream(t), newSite(t)
+		img, err := random.Image(64, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		licensed := mutate.Annotations(img, map[string]string{"org.opencontainers.image.licenses": "MIT"}).(v1.Image)
+		index := mutate.AppendManifests(empty.Index, mutate.IndexAddendum{Add: licensed,
+			Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "amd64"}}})
+		if err := remote.WriteIndex(up.reference(t, "example/app", "1.0.0"), index); err != nil {
+			t.Fatal(err)
+		}
+		image := ociEntry(inventory.KindImage, up.registry+"/example/app", "1.0.0")
+		helm, _ := up.addChart(t, "cert-manager", "v1.17.0")
+		file := up.addFile("/talos/node.ova", []byte("a virtual machine"))
+
+		// When building the bundle
+		s.mustBuild(t, image, helm, file)
+
+		// Then the BOM has the license of the image, and tells that the others are unknown
+		var bom struct {
+			Components []struct {
+				Type     string `json:"type"`
+				Licenses []struct {
+					License struct {
+						ID   string `json:"id"`
+						Name string `json:"name"`
+					} `json:"license"`
+				} `json:"licenses"`
+			} `json:"components"`
+		}
+		if err := json.Unmarshal(s.read(t, "bom.cdx.json"), &bom); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range bom.Components {
+			for _, l := range c.Licenses {
+				got = append(got, c.Type+" "+l.License.ID+l.License.Name)
+			}
+		}
+		slices.Sort(got)
+		if want := []string{"application NOASSERTION", "container MIT", "file NOASSERTION"}; !slices.Equal(got, want) {
+			t.Errorf("Expected %v, got %v", want, got)
+		}
+	})
+
 	t.Run("ListsEachFileWithItsDigest", func(t *testing.T) {
 		// Given a context with one image
 		up, s := startUpstream(t), newSite(t)

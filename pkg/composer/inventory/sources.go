@@ -36,7 +36,7 @@ const maxSources = 256
 // =============================================================================
 
 // SourceTree is the artifacts of one blueprint source and the trees of the oci:// sources that it names.
-// The root of a tree is the blueprint itself, with no name and no entry.
+// The root of a tree is the blueprint itself, with no name. Its entry has only the license of the blueprint.
 type SourceTree struct {
 	Name      string
 	Entry     Entry
@@ -96,6 +96,9 @@ func (r bundleReader) sourceTrees(sources []blueprintv1alpha1.Source, path []str
 				return nil, werror.Wrap(err, "failed to read the digest of source %q", source.Name)
 			}
 		}
+		if tree.Entry.License, err = blueprintLicense(dir); err != nil {
+			return nil, werror.Wrap(err, "failed to read the license of source %q", source.Name)
+		}
 		bom, err := artifact.ReadCachedBOM(dir)
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to read the BOM of source %q", source.Name)
@@ -154,7 +157,8 @@ func (r bundleReader) pull(source blueprintv1alpha1.Source) (string, error) {
 // sourceTree returns the tree of blueprint from the tag entries of each root. A source is a child of each
 // source whose cached _template/blueprint.yaml names it, and a source that no other source names is at the
 // top. A source that the walk does not reach from the top, as in a loop, is also at the top. A source with
-// no digest in its URL gets the digest of its cached pull.
+// no digest in its URL gets the digest of its cached pull. Each entry gets the license that the cached source
+// gives for it. The tree has no license for an artifact of the blueprint itself.
 func (l *BaseLister) sourceTree(blueprint *blueprintv1alpha1.Blueprint, roots []sourceRoot, entries []Entry) (SourceTree, []string) {
 	byObject := make(map[string][]Entry)
 	for _, e := range entries {
@@ -173,7 +177,7 @@ func (l *BaseLister) sourceTree(blueprint *blueprintv1alpha1.Blueprint, roots []
 	children := make(map[string][]string)
 	named := make(map[string]bool)
 	digests := make(map[string]string)
-	var notes []string
+	licenses, notes := cachedLicenses(roots[1:])
 	for _, root := range roots[1:] {
 		digest, err := artifact.ReadCachedDigest(root.dir)
 		if err != nil {
@@ -197,7 +201,9 @@ func (l *BaseLister) sourceTree(blueprint *blueprintv1alpha1.Blueprint, roots []
 	var build func(name string, path []string) SourceTree
 	build = func(name string, path []string) SourceTree {
 		visited[name] = true
-		tree := SourceTree{Name: name, Entry: sourceEntry(byName[name]), Artifacts: groupArtifacts(byObject["source/"+name])}
+		tree := SourceTree{Name: name, Entry: sourceEntry(byName[name])}
+		tree.Entry.License = licenses[name].blueprint
+		tree.Artifacts = licenses[name].apply(groupArtifacts(byObject["source/"+name]))
 		if tree.Entry.Digest == "" {
 			tree.Entry.Digest = digests[name]
 		}
