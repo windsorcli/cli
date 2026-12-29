@@ -1827,6 +1827,9 @@ func TestBaseKubernetesManager_DeleteKustomizationReadFailures(t *testing.T) {
 		manager.Timing.KustomizationWaitPollInterval = 10 * time.Millisecond
 		manager.Timing.KustomizationReconcileTimeout = 500 * time.Millisecond
 		manager.Timing.KustomizationDeletionPerEntryTimeout = time.Millisecond
+		clock := newFakeClock()
+		manager.Shims.TimeNow = clock.Now
+		manager.Shims.TimeSleep = clock.Sleep
 		return manager
 	}
 

@@ -36,8 +36,8 @@ func RenderValuesWithDescriptions(values map[string]any, schema map[string]any) 
 // RedactSensitiveValues replaces, in place, every existing value at a sensitive path with
 // SensitiveRedactionMarker so display surfaces (e.g. windsor show values) never print secret
 // material while still revealing that the field is set. A "*" path segment matches any single
-// key. Absent paths are left untouched — redaction never fabricates keys. The same map is
-// returned for convenience.
+// key or list item. Absent paths are left untouched — redaction never fabricates keys. The same map
+// is returned for convenience.
 func RedactSensitiveValues(values map[string]any, sensitivePaths []string) map[string]any {
 	for _, path := range sensitivePaths {
 		redactValueAtPath(values, parsePath(path))
@@ -46,8 +46,8 @@ func RedactSensitiveValues(values map[string]any, sensitivePaths []string) map[s
 }
 
 // SensitiveValues returns the scalar values that values holds at each sensitive path, as strings.
-// A "*" path segment matches any single key. A map or list at a sensitive path gives each scalar
-// inside it. Absent paths and nil values give nothing.
+// A "*" path segment matches any single key or list item. A map or list at a sensitive path gives
+// each scalar inside it. Absent paths and nil values give nothing.
 func SensitiveValues(values map[string]any, sensitivePaths []string) []string {
 	var out []string
 	for _, path := range sensitivePaths {
@@ -73,10 +73,16 @@ func PlainSensitivePaths(values map[string]any, sensitivePaths []string) []strin
 // =============================================================================
 
 // collectValuesAtPath appends each scalar under the node that segments address to out. A "*" segment
-// matches every key at that level.
+// matches every key or list item at that level. A list matches no other segment.
 func collectValuesAtPath(node any, segments []string, out *[]string) {
 	if len(segments) == 0 {
 		collectScalars(node, out)
+		return
+	}
+	if items, ok := node.([]any); ok && segments[0] == "*" {
+		for _, item := range items {
+			collectValuesAtPath(item, segments[1:], out)
+		}
 		return
 	}
 	current, ok := node.(map[string]any)
@@ -175,11 +181,25 @@ func collectScalars(node any, out *[]string) {
 }
 
 // redactValueAtPath overwrites the leaf addressed by segments with SensitiveRedactionMarker. A "*"
-// segment matches every key at that level: as the final segment it redacts each existing value,
-// otherwise it recurses into every child. Missing keys are ignored; no keys are created.
+// segment matches every key or list item at that level: as the final segment it redacts each existing
+// value, otherwise it recurses into every child. A list matches no other segment. Missing keys are
+// ignored; no keys are created.
 func redactValueAtPath(node any, segments []string) {
+	if len(segments) == 0 {
+		return
+	}
+	if items, ok := node.([]any); ok && segments[0] == "*" {
+		for i, item := range items {
+			if len(segments) == 1 {
+				items[i] = SensitiveRedactionMarker
+				continue
+			}
+			redactValueAtPath(item, segments[1:])
+		}
+		return
+	}
 	current, ok := node.(map[string]any)
-	if !ok || len(segments) == 0 {
+	if !ok {
 		return
 	}
 	segment := segments[0]

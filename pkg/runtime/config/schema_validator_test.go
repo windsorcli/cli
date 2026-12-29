@@ -2684,6 +2684,49 @@ func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 		}
 	})
 
+	t.Run("DescendsNestedListItemsAndObjects", func(t *testing.T) {
+		// Given sensitive markers in a nested list, on a whole list item, and in an object
+		validator := config.NewSchemaValidator(shell.NewMockShell())
+		secretItem := map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"secret": map[string]any{"type": "string", "sensitive": true}},
+		}
+		validator.Schema = map[string]any{
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type":    "object",
+			"properties": map[string]any{
+				"users": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"name": map[string]any{"type": "string"},
+							"keys": map[string]any{"type": "array", "items": secretItem},
+						},
+					},
+				},
+				"matrix": map[string]any{
+					"type":  "array",
+					"items": map[string]any{"type": "array", "items": secretItem},
+				},
+				"codes": map[string]any{
+					"type":  "array",
+					"items": map[string]any{"type": "string", "sensitive": true},
+				},
+				"registry": secretItem,
+			},
+		}
+
+		// When collecting sensitive paths
+		got := strings.Join(validator.GetSensitivePaths(), ",")
+
+		// Then each list level contributes a "*" segment
+		want := "codes.*,matrix.*.*.secret,registry.secret,users.*.keys.*.secret"
+		if got != want {
+			t.Errorf("Expected %q, got %q", want, got)
+		}
+	})
+
 	t.Run("FalseAndAbsentYieldNoPath", func(t *testing.T) {
 		// Given properties with sensitive:false and no sensitive marker
 		validator := config.NewSchemaValidator(shell.NewMockShell())

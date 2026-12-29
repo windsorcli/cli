@@ -1,0 +1,36 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Sensitive list value fixture schema
+type: object
+properties:
+  users:
+    type: array
+    items:
+      type: object
+      properties:
+        name:
+          type: string
+        password:
+          type: string
+          sensitive: true
+        keys:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              secret:
+                type: string
+                sensitive: true
+  recovery_codes:
+    type: array
+    items:
+      type: string
+      sensitive: true
+  registry:
+    type: object
+    properties:
+      password:
+        type: string
+        sensitive: true
+additionalProperties: true

@@ -731,6 +731,9 @@ func TestBaseKubernetesManager_DeleteBlueprintLoadBalancerRemediation(t *testing
 		manager.Timing.KustomizationReconcileTimeout = 100 * time.Millisecond
 		manager.Timing.KustomizationReconcileSleep = 5 * time.Millisecond
 		manager.Timing.LoadBalancerTeardownTimeout = 100 * time.Millisecond
+		clock := newFakeClock()
+		manager.Shims.TimeNow = clock.Now
+		manager.Shims.TimeSleep = clock.Sleep
 		return manager
 	}
 	gatewayAfterController := []blueprintv1alpha1.Kustomization{
