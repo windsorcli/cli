@@ -20,6 +20,7 @@ import (
 	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/composer/signers"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -44,27 +45,31 @@ const bomName = "bom.cdx.json"
 // =============================================================================
 
 // Builder writes bundles for the context of its runtime. Version is the version of windsor,
-// ReleaseURL is the address of its releases, and Now returns the build date.
+// ReleaseURL is the address of its releases, and Now returns the build date. TrustedRoot returns the certificate
+// authorities and the logs for the signatures of image publishers.
 type Builder struct {
-	Version    string
-	ReleaseURL string
-	Now        func() time.Time
-	runtime    *runtime.Runtime
+	Version     string
+	ReleaseURL  string
+	Now         func() time.Time
+	TrustedRoot signers.TrustedRoot
+	runtime     *runtime.Runtime
 }
 
 // Options sets where and how Build writes a bundle. Split is the largest size of one archive part in bytes,
 // and zero writes one archive file. Signer signs the bundle, and a bundle with no Signer has no signature.
+// AllowUnverified accepts images with no signature by the expected signer, and the manifest records them.
 type Options struct {
-	Output   string
-	Binaries string
-	Archive  bool
-	Split    int64
-	Signer   *Signer
+	Output          string
+	Binaries        string
+	Archive         bool
+	Split           int64
+	Signer          *Signer
+	AllowUnverified bool
 }
 
 // Summary describes a finished bundle. Key is the fingerprint of the key that signed it, and Sheet is the name of
-// its trust sheet. Both are empty when the bundle has no signature. Warnings has a text for the files of an older
-// build that are still next to the bundle.
+// its trust sheet. Both are empty when the bundle has no signature. Warnings has a text for each unverified image,
+// and one for the files of an older build that are still next to the bundle.
 type Summary struct {
 	Directory string
 	Digest    string
@@ -82,6 +87,7 @@ type build struct {
 	remote   *remoteSource
 	layout   *layout
 	charts   *inventory.RegistryDigests
+	upstream *upstream
 	mu       sync.Mutex
 	recorded map[string]Artifact
 }
@@ -92,7 +98,10 @@ type build struct {
 
 // NewBuilder returns a Builder for the context of rt that uses the running version of windsor.
 func NewBuilder(rt *runtime.Runtime) *Builder {
-	return &Builder{Version: constants.Version, ReleaseURL: DefaultReleaseURL, Now: time.Now, runtime: rt}
+	return &Builder{
+		Version: constants.Version, ReleaseURL: DefaultReleaseURL, Now: time.Now, TrustedRoot: signers.PublicRoot,
+		runtime: rt,
+	}
 }
 
 // =============================================================================
@@ -151,16 +160,22 @@ func (b *Builder) Build(ctx context.Context, result *inventory.Result, options O
 	if err := checkOlderBundle(root, result.Inventory.Artifacts); err != nil {
 		return nil, err
 	}
-	run, err := b.start(root)
+	run, err := b.start(root, result)
 	if err != nil {
 		return nil, err
 	}
 	summary, err := b.write(ctx, run, result, options)
 	if err != nil {
 		dropErr := run.files.dropCreated(SignatureName, PublicKeyName, ManifestName)
-		return nil, errors.Join(err, dropErr, run.files.restoreReplaced())
+		if undoErr := errors.Join(dropErr, run.files.restoreReplaced()); undoErr != nil {
+			return nil, errors.Join(err, undoErr)
+		}
+		return nil, err
 	}
-	summary.Warnings = olderFiles(root, options)
+	for _, text := range summary.Manifest.unverified(maxRefusalLength) {
+		summary.Warnings = append(summary.Warnings, "--allow-unverified accepted "+text)
+	}
+	summary.Warnings = append(summary.Warnings, olderFiles(root, options)...)
 	if err := run.files.discardReplaced(); err != nil || !options.Archive {
 		return summary, err
 	}
@@ -211,11 +226,16 @@ func (r *build) License(entry inventory.Entry) (string, error) {
 	return inventory.DeclaredLicense(documents...), nil
 }
 
-// String returns the contents, the size, the digest and the key of the bundle, and the name of each file
-// that the build wrote outside of it. For a bundle with no signature, it says how the site can check the files.
+// String returns the contents, the results of the image signature checks, the size, the digest and the key
+// of the bundle, and the name of each file that the build wrote outside of it. It names the images that no signer
+// list has, up to maxNamedImages. For a bundle with no signature, it says how the site can check the files.
 func (s *Summary) String() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Contents    %s\n", strings.Join(s.Manifest.contents(), ", "))
+	if counts := s.Manifest.signatures(); len(counts) > 0 {
+		fmt.Fprintf(&text, "Images      %s\n", strings.Join(counts, ", "))
+	}
+	writeRows(&text, "No signer", s.Manifest.unlisted())
 	fmt.Fprintf(&text, "Size        %s\n", humanize.Bytes(uint64(max(s.Size, 0))))
 	fmt.Fprintf(&text, "Digest      %s\n", s.Digest)
 	if s.Key == "" {
@@ -237,8 +257,8 @@ func (s *Summary) String() string {
 // Private Methods
 // =============================================================================
 
-// start prepares the parts of a build that writes to root.
-func (b *Builder) start(root string) (*build, error) {
+// start prepares the parts of a build that writes the artifacts of result to root.
+func (b *Builder) start(root string, result *inventory.Result) (*build, error) {
 	mirrors, err := config.NewMirrors(b.runtime.ConfigHandler.GetHeader().Registries)
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to read the registries of the context")
@@ -248,9 +268,14 @@ func (b *Builder) start(root string) (*build, error) {
 		return nil, err
 	}
 	files, remote := newStore(root), newRemoteSource(mirrors)
+	upstream, err := newUpstream(remote, result, b.TrustedRoot)
+	if err != nil {
+		return nil, err
+	}
 	return &build{
 		files: files, remote: remote, layout: newLayout(files, remote, architecture),
 		charts:   inventory.NewRegistryDigests(),
+		upstream: upstream,
 		recorded: make(map[string]Artifact),
 	}, nil
 }
@@ -265,6 +290,11 @@ func (b *Builder) write(
 	}
 	if err := b.checkUnlisted(run.files); err != nil {
 		return nil, err
+	}
+	if !options.AllowUnverified {
+		if err := (Manifest{Artifacts: artifacts}).checkUnverified(); err != nil {
+			return nil, err
+		}
 	}
 	if err := b.addBinaries(ctx, run.files, run.remote, options.Binaries); err != nil {
 		return nil, err
@@ -365,7 +395,8 @@ func (r *build) addArtifacts(
 	return artifacts, group.Wait()
 }
 
-// addArtifact copies one entry to oci/, or to boot/ under bootName when it is a file.
+// addArtifact copies one entry to oci/, or to boot/ under bootName when it is a file. It checks the signature
+// of an image against the digest that it copied.
 func (r *build) addArtifact(ctx context.Context, entry inventory.Entry, bootName string) (Artifact, error) {
 	if _, found := cutUserInfo(entry.Reference); found {
 		return Artifact{}, werror.New("the URL has a user name or a password, which a bundle must not have",
@@ -396,9 +427,13 @@ func (r *build) addArtifact(ctx context.Context, entry inventory.Entry, bootName
 		tag = chartTag(tag)
 	}
 	added, err := r.layout.addReference(ctx, entry.Reference, tag, entry.Digest)
-	if err == nil && entry.Kind == inventory.KindImage {
-		err = r.layout.checkPlatform(entry.Reference, added)
+	if err != nil || entry.Kind != inventory.KindImage {
+		return added, err
 	}
+	if err := r.layout.checkPlatform(entry.Reference, added); err != nil {
+		return added, err
+	}
+	added.Signature, err = r.upstream.check(ctx, entry.Reference, added.Digest)
 	return added, err
 }
 

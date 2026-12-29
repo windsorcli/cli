@@ -13,6 +13,7 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
+	"github.com/windsorcli/cli/pkg/composer/signers"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
@@ -69,7 +70,7 @@ type Inventory struct {
 // Entry is one external artifact.
 // Reference is the repository without a scheme or tag for OCI, and the repository URL for HTTP and Git.
 // The reference of a file is its URL, and its digest is the SHA-256 of its content.
-// NoReferrers is true when an artifact tag has referrers=false.
+// NoReferrers is true when an artifact tag has referrers=false. Local is true when a file of the project has the tag.
 type Entry struct {
 	Kind        Kind      `yaml:"kind"`
 	Transport   Transport `yaml:"transport"`
@@ -81,6 +82,7 @@ type Entry struct {
 	NoReferrers bool      `yaml:"noReferrers,omitempty"`
 	Source      Source    `yaml:"source"`
 	License     string    `yaml:"-"`
+	Local       bool      `yaml:"-"`
 }
 
 // Source records where the context declares an artifact.
@@ -101,11 +103,13 @@ type Options struct {
 
 // Result is the inventory, its source tree, and the notes that List writes for the operator.
 // Unread has the name of each source whose artifact tags List did not read, so the inventory lacks them.
+// Signers has the place of the signer list of each blueprint that List read, with the local blueprint first.
 type Result struct {
 	Inventory Inventory
 	Tree      SourceTree
 	Notes     []string
 	Unread    []string
+	Signers   []signers.File
 }
 
 // BaseLister is the default Lister.
@@ -178,6 +182,7 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 	entries = append(entries, tagEntries...)
 	result.Notes = append(result.Notes, notes...)
 	result.Unread = unreadSources(blueprint.Sources, roots)
+	result.Signers = signerFiles(roots)
 
 	mirrors, err := config.NewMirrors(l.runtime.ConfigHandler.GetHeader().Registries)
 	if err != nil {
@@ -225,7 +230,7 @@ func blueprintEntries(blueprint *blueprintv1alpha1.Blueprint) []Entry {
 }
 
 // dedupeEntries keeps the first entry for each kind, reference, name, version and digest.
-// The entry that it keeps has NoReferrers when one of its duplicates has NoReferrers.
+// The entry that it keeps has NoReferrers when one of its duplicates has it, and Local in the same case.
 func dedupeEntries(entries []Entry) []Entry {
 	seen := make(map[string]int)
 	out := make([]Entry, 0, len(entries))
@@ -233,6 +238,7 @@ func dedupeEntries(entries []Entry) []Entry {
 		key := strings.Join([]string{string(e.Kind), e.Reference, e.Name, e.Version, e.Digest}, "\x00")
 		if i, ok := seen[key]; ok {
 			out[i].NoReferrers = out[i].NoReferrers || e.NoReferrers
+			out[i].Local = out[i].Local || e.Local
 			continue
 		}
 		seen[key] = len(out)

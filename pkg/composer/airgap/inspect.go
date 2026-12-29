@@ -147,6 +147,7 @@ func (r *contextReader) Read(data []byte) (int, error) {
 
 // String returns the key and how windsor trusted it, the digest, and then the contents of the bundle.
 // The texts from the bundle come last, so that none of them can look like the lines about the key.
+// The images that the builder did not verify are the last lines, each with the reason in the manifest.
 func (r *Report) String() string {
 	var text strings.Builder
 	switch {
@@ -179,6 +180,11 @@ func (r *Report) String() string {
 	if more := len(sources) - maxSources; more > 0 {
 		fmt.Fprintf(&text, "            and %d more\n", more)
 	}
+	if counts := r.Manifest.signatures(); len(counts) > 0 {
+		fmt.Fprintf(&text, "Images      %s\n", strings.Join(counts, ", "))
+	}
+	writeRows(&text, "Unverified", r.Manifest.unverified(maxPrintedLength))
+	writeRows(&text, "No signer", r.Manifest.unlisted())
 	return text.String()
 }
 
@@ -304,11 +310,11 @@ func readTopFile(root, name string, limit int64) ([]byte, error) {
 		return nil, werror.Wrap(err, "failed to read %s", name)
 	}
 	defer in.Close()
-	data, err := io.ReadAll(io.LimitReader(in, limit+1))
+	data, tooLarge, err := readAtMost(in, limit)
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to read %s", name)
 	}
-	if int64(len(data)) > limit {
+	if tooLarge {
 		return nil, signatureError(name+" is too large", nil)
 	}
 	return data, nil
@@ -525,7 +531,12 @@ func foldPath(name string) string {
 // printable returns text from a bundle in a form that cannot control a terminal. It cuts a long text. It quotes
 // a text with a run of spaces, because the terminal can wrap that text into a line that looks like another line.
 func printable(text string) string {
-	text = shortened(text, maxPrintedLength)
+	return printableUpTo(text, maxPrintedLength)
+}
+
+// printableUpTo does the same as printable, with a limit in characters.
+func printableUpTo(text string, limit int) string {
+	text = shortened(text, limit)
 	if text == "" || strings.Contains(text, "  ") || strings.TrimSpace(text) != text ||
 		strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) || r == unicode.ReplacementChar }) {
 		return strconv.QuoteToASCII(text)
@@ -548,11 +559,16 @@ func reportValue(text string) string {
 // safeCause returns err with each text in a form that cannot control a terminal. An error of a parser can repeat
 // a text of the bundle. The protobuf parser writes a no-break space in some builds, and windsor prints a space.
 func safeCause(err error) error {
+	return safeCauseUpTo(err, maxPrintedLength)
+}
+
+// safeCauseUpTo does the same as safeCause, with a limit in characters for each text.
+func safeCauseUpTo(err error, limit int) error {
 	return werror.MapText(err, func(text string) string {
 		if text == "" {
 			return ""
 		}
-		return printable(strings.ReplaceAll(text, "\u00a0", " "))
+		return printableUpTo(strings.ReplaceAll(text, "\u00a0", " "), limit)
 	})
 }
 

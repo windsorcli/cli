@@ -428,6 +428,34 @@ func TestInspect_HostileManifest(t *testing.T) {
 		}
 	})
 
+	t.Run("PrintsASafeAndShortListOfUnverifiedImages", func(t *testing.T) {
+		// Given a manifest with 30 unverified images that have terminal codes and long texts
+		s := newSite(t)
+		s.mustBuild(t)
+		s.editManifest(t, func(manifest *airgap.Manifest) {
+			long := "\x1b[2J" + strings.Repeat("x", 500) + "\nKey         " + firstKey
+			manifest.Artifacts = nil
+			for range 30 {
+				manifest.Artifacts = append(manifest.Artifacts, airgap.Artifact{
+					Kind: inventory.KindImage, Reference: long, Digest: "sha256:", Signature: &airgap.Signature{
+						Status: airgap.SignatureUnverified, Blueprint: long, Expected: long, Reason: long,
+					}})
+			}
+		})
+
+		// When printing the report
+		got := inspectBundle(t, s, airgap.InspectOptions{AllowUnsigned: true}).String()
+
+		// Then it has 20 images with no code, no long text and no false line
+		if strings.Contains(got, "\x1b") || strings.Contains(got, strings.Repeat("x", 300)) ||
+			strings.Contains(got, firstKey) {
+			t.Errorf("Expected a safe text, got %q", got)
+		}
+		if !strings.Contains(got, "and 10 more\n") {
+			t.Errorf("Expected a count of the other images in:\n%s", got)
+		}
+	})
+
 	t.Run("PrintsNoTextThatLooksLikeALineOfTheReport", func(t *testing.T) {
 		// Given a manifest with texts that wrap into false lines on a terminal with 80 columns
 		s := newSite(t)
@@ -621,8 +649,10 @@ func TestInspect_HostileManifest(t *testing.T) {
 			"bundle.json has too many entries":               list("artifacts", "{}", 1<<20),
 			"bundle.json lists an artifact with no kind":     list("artifacts", "{}", 1),
 			"bundle.json lists an artifact with no kind, no": list("artifacts", `{"kind":"image","digest":"sha256:"}`, 1),
-			"bundle.json lists a file with no path":          list("files", "{}", 1),
-			"bundle.json lists a file with no path or":       list("files", `{"path":"a"}`, 1),
+			"bundle.json lists an image signature with no status": list("artifacts",
+				`{"kind":"image","reference":"a","digest":"sha256:`+strings.Repeat("0a", 32)+`","signature":{}}`, 1),
+			"bundle.json lists a file with no path":    list("files", "{}", 1),
+			"bundle.json lists a file with no path or": list("files", `{"path":"a"}`, 1),
 		} {
 			// Given a directory with a hostile manifest
 			dir := t.TempDir()

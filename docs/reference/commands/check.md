@@ -14,6 +14,7 @@ Fails fast if a required tool is missing or at the wrong version, or if credenti
 ## Subcommands
 
 - [`windsor check node-health`](check-node-health.md) — Check the health of cluster nodes.
+- [`windsor check signers`](check-signers.md) — Compare the signer lists with the images of the blueprint.
 
 ## Examples
 

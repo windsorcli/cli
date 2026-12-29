@@ -9,9 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	cliCmd "github.com/windsorcli/cli/cmd"
 
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer"
+	"github.com/windsorcli/cli/pkg/project"
 	"github.com/windsorcli/cli/pkg/provisioner/cluster"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -565,6 +568,74 @@ func TestCheckNodeHealthCmd_ErrorScenarios(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "error checking node health") {
 			t.Errorf("Expected node health error, got: %v", err)
+		}
+	})
+}
+
+func TestCheckSignersCmd(t *testing.T) {
+	setup := func(t *testing.T, signerList string) (stdcontext.Context, *bytes.Buffer) {
+		t.Helper()
+		mocks := setupShowTest(t)
+		root := t.TempDir()
+		mocks.Runtime.ProjectRoot = root
+		for path, content := range map[string]string{
+			"kustomize/app/deployment.yaml":   "image: ghcr.io/example/app:v1.0.0 # artifact: type=image\n",
+			"contexts/_template/signers.yaml": signerList,
+		} {
+			file := filepath.Join(root, path)
+			if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
+			return &blueprintv1alpha1.Blueprint{
+				Metadata:       blueprintv1alpha1.Metadata{Name: "test-blueprint"},
+				Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "app", Path: "app"}},
+			}
+		}
+		comp := composer.NewComposer(mocks.Runtime)
+		comp.BlueprintHandler = mocks.BlueprintHandler
+		proj := project.NewProject("", &project.Project{Runtime: mocks.Runtime, Composer: comp})
+		output := new(bytes.Buffer)
+		cliCmd.CheckSignersCmd.SetOut(output)
+		t.Cleanup(func() { cliCmd.CheckSignersCmd.SetOut(nil) })
+		return stdcontext.WithValue(stdcontext.Background(), cliCmd.ProjectOverridesKey, proj), output
+	}
+
+	t.Run("PrintsTheNumberOfListedImages", func(t *testing.T) {
+		// Given a signer list with the image of the blueprint
+		ctx, output := setup(t, "signers:\n  - prefix: ghcr.io/example/\n    signed: false\n")
+		cliCmd.CheckSignersCmd.SetContext(ctx)
+
+		// When the command runs
+		err := cliCmd.CheckSignersCmd.RunE(cliCmd.CheckSignersCmd, nil)
+
+		// Then it prints the number of images that the list has
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got := output.String(); !strings.Contains(got, "1 of the 1 image repositories") {
+			t.Errorf("unexpected output %q", got)
+		}
+	})
+
+	t.Run("FailsForAnImageThatNoListHas", func(t *testing.T) {
+		// Given a signer list without the image of the blueprint
+		ctx, output := setup(t, "signers: []\n")
+		cliCmd.CheckSignersCmd.SetContext(ctx)
+
+		// When the command runs
+		err := cliCmd.CheckSignersCmd.RunE(cliCmd.CheckSignersCmd, nil)
+
+		// Then the error names the image
+		if err == nil || !strings.Contains(err.Error(), "ghcr.io/example/app") {
+			t.Errorf("expected an error that names the image, got %v", err)
+		}
+		if output.Len() != 0 {
+			t.Errorf("expected no output, got %q", output)
 		}
 	})
 }

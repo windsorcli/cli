@@ -15,6 +15,7 @@ contexts/
 ├── _template/                              shared blueprint template
 │   ├── blueprint.yaml                      component + kustomization definitions
 │   ├── metadata.yaml                       artifact metadata (name, version, description)
+│   ├── signers.yaml                        expected signer of each image
 │   ├── schema.yaml                         JSON Schema for context input values
 │   ├── tests/<name>.test.yaml              composition-test fixtures
 │   ├── terraform/<path>/                   local Terraform modules
@@ -45,6 +46,7 @@ contexts/
 |------|------|-------------|
 | `blueprint.yaml` | YAML | Blueprint definition: kind, apiVersion, metadata, terraform components, kustomizations. See [Blueprint reference](blueprint.md). |
 | `metadata.yaml` | YAML | Artifact metadata used by `windsor bundle` and `windsor push`. See [Metadata reference](metadata.md). |
+| `signers.yaml` | YAML | Expected signer of each image, used by `windsor bundle --air-gap` and `windsor check signers`. See [Signers reference](signers.md). |
 | `schema.yaml` | YAML (JSON Schema 2020-12) | Validates the merged values object before render. Also supplies the defaults shown by `windsor show values`. |
 | `tests/<name>.test.yaml` | YAML | Composition tests run by `windsor test`. See [Testing reference](testing.md). |
 | `terraform/<path>/` | Directory | Local Terraform modules referenced by blueprint components. |
@@ -218,6 +220,6 @@ latency.
 
 - [Windsor state directory](windsor-dir.md) — system-managed `.windsor/` layout
 - [Blueprint reference](blueprint.md), [Configuration reference](configuration.md)
-- [Metadata reference](metadata.md), [Testing reference](testing.md)
+- [Metadata reference](metadata.md), [Signers reference](signers.md), [Testing reference](testing.md)
 - [`init`](commands/init.md), [`set`](commands/set.md), [`get`](commands/get.md), [`bootstrap`](commands/bootstrap.md)
 - [Global flags](global-flags.md)

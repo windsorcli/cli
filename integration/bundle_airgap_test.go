@@ -38,6 +38,10 @@ type bundleManifest struct {
 		Digest    string   `json:"digest"`
 		Manifests []string `json:"manifests"`
 		Path      string   `json:"path"`
+		Signature struct {
+			Status string `json:"status"`
+			Reason string `json:"reason"`
+		} `json:"signature"`
 	} `json:"artifacts"`
 	Files []struct {
 		Path   string `json:"path"`
@@ -262,6 +266,74 @@ func TestBundleAirGap_ListsEveryFileInTheManifest(t *testing.T) {
 	}
 }
 
+func TestBundleAirGap_ChecksTheSignatureOfEachImage(t *testing.T) {
+	t.Parallel()
+	dir, env, bin := prepareAirGapProject(t)
+	out := filepath.Join(t.TempDir(), "site")
+	args := []string{"bundle", "--air-gap", "-o", out, "--bin", bin}
+	var images []string
+	statuses := func() map[string]int {
+		if _, stderr, err := helpers.RunCLI(dir, args, env); err != nil {
+			t.Fatalf("bundle --air-gap: %v\nstderr: %s", err, stderr)
+		}
+		counts := make(map[string]int)
+		images = nil
+		for _, a := range readBundleManifest(t, out).Artifacts {
+			if a.Kind == "image" {
+				counts[a.Signature.Status]++
+				images = append(images, a.Reference)
+			}
+		}
+		return counts
+	}
+
+	if got := statuses(); got["unlisted"] != 3 {
+		t.Errorf("expected 3 unlisted images with no list, got %v", got)
+	}
+	prefix := images[0][:strings.LastIndex(images[0], "/")+1]
+
+	writeProjectFile(t, dir, "contexts/_template/signers.yaml", "signers:\n  - prefix: "+prefix+"\n    signed: false\n")
+	if got := statuses(); got["unsigned"] != 3 {
+		t.Errorf("expected 3 unsigned images, got %v", got)
+	}
+
+	writeProjectFile(t, dir, "contexts/_template/signers.yaml", "signers:\n  - prefix: "+prefix+
+		"\n    identity: release@example.com\n    issuer: https://issuer.example.com\n")
+	_, stderr, err := helpers.RunCLI(dir, args, env)
+	if err == nil {
+		t.Fatal("expected an error for an image that must have a signature")
+	}
+	wanted := append([]string{"has no signature", "release@example.com", "--allow-unverified"}, images...)
+	for _, want := range wanted {
+		if !strings.Contains(string(stderr), want) {
+			t.Errorf("expected %q in the error, got: %s", want, stderr)
+		}
+	}
+
+	_, stderr, err = helpers.RunCLI(dir, append(args, "--allow-unverified"), env)
+	if err != nil {
+		t.Fatalf("bundle --air-gap --allow-unverified: %v\nstderr: %s", err, stderr)
+	}
+	report, _, err := helpers.RunCLI(dir, []string{"bundle", "inspect", out, "--allow-unsigned"}, env)
+	if err != nil {
+		t.Fatalf("bundle inspect: %v\nreport: %s", err, report)
+	}
+	for _, a := range readBundleManifest(t, out).Artifacts {
+		if a.Kind != "image" {
+			continue
+		}
+		if a.Signature.Status != "unverified" || a.Signature.Reason != "the image has no signature" {
+			t.Errorf("expected %s to be unverified with a reason, got %+v", a.Reference, a.Signature)
+		}
+		if !strings.Contains(string(stderr), "--allow-unverified accepted "+a.Reference) {
+			t.Errorf("expected a warning for %s, got: %s", a.Reference, stderr)
+		}
+		if !strings.Contains(string(report), a.Reference) {
+			t.Errorf("expected %s in the report, got: %s", a.Reference, report)
+		}
+	}
+}
+
 func TestBundleAirGap_AddsNoLayerInASecondBuild(t *testing.T) {
 	t.Parallel()
 	dir, env, bin := prepareAirGapProject(t)
@@ -355,6 +427,7 @@ func TestBundleAirGap_StopsBeforeItWritesABundle(t *testing.T) {
 		{"SplitWithoutAUnit", []string{"--air-gap", "--bin", bin, "--archive", "--split", "lots"}, "lots"},
 		{"KeyWithoutAirGap", []string{"--key", "cosign.key"}, "--key needs --air-gap"},
 		{"KeyThatIsNotThere", []string{"--air-gap", "--bin", bin, "--key", "missing.key"}, "missing.key"},
+		{"AllowUnverifiedWithoutAirGap", []string{"--allow-unverified"}, "--allow-unverified needs --air-gap"},
 		{"TagWithAirGap", []string{"--air-gap", "--bin", bin, "--tag", "app:v1.0.0"}, "--tag does not work with --air-gap"},
 	}
 	for _, tc := range cases {
