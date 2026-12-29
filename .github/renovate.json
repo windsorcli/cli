@@ -116,12 +116,28 @@
       "separateMultipleMinor": true
     },
     {
-      "description": "A patch line does not update Terraform providers",
+      "description": "A patch line takes Terraform provider patches",
       "matchBaseBranches": [
         "/^release\\//"
       ],
-      "matchManagers": [
-        "terraform"
+      "matchDatasources": [
+        "terraform-provider"
+      ],
+      "enabled": true
+    },
+    {
+      "description": "A patch line takes no other Terraform provider update",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "matchDatasources": [
+        "terraform-provider"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "pin",
+        "lockFileMaintenance"
       ],
       "enabled": false
     },
@@ -137,6 +153,38 @@
         "k8s.io/**"
       ],
       "enabled": false
+    },
+    {
+      "description": "Merge every patch line update once CI passes; this rule MUST stay after the review rules",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "A tool version input has no digest to pin",
+      "matchDepTypes": [
+        "uses-with"
+      ],
+      "pinDigests": false
+    },
+    {
+      "description": "Open patch line updates on any day, and offer a patch when a newer minor exists",
+      "matchBaseBranches": [
+        "/^release\\//"
+      ],
+      "schedule": [
+        "at any time"
+      ],
+      "separateMinorPatch": true
     }
   ],
   "lockFileMaintenance": {
