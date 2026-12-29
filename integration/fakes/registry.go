@@ -39,6 +39,13 @@ type Registry struct {
 	status   atomic.Int64
 	password atomic.Pointer[string]
 	pulls    atomic.Int64
+	swapped  atomic.Pointer[swap]
+}
+
+// swap is the content that the registry serves in place of the blob that has the digest.
+type swap struct {
+	digest  string
+	content []byte
 }
 
 // =============================================================================
@@ -64,6 +71,10 @@ func NewRegistry(t *testing.T) *Registry {
 		}
 		if request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/manifests/") {
 			r.pulls.Add(1)
+		}
+		if other := r.swapped.Load(); other != nil && strings.HasSuffix(request.URL.Path, "/blobs/"+other.digest) {
+			_, _ = w.Write(other.content)
+			return
 		}
 		store.ServeHTTP(w, request)
 	}))
@@ -129,6 +140,11 @@ func (r *Registry) PushLayer(t *testing.T, repository string, content []byte) st
 // Answer makes the registry answer each request with an HTTP status. Zero stops this.
 func (r *Registry) Answer(status int) {
 	r.status.Store(int64(status))
+}
+
+// Swap makes the registry serve other content for the blob that has the digest.
+func (r *Registry) Swap(digest string, content []byte) {
+	r.swapped.Store(&swap{digest, content})
 }
 
 // Protect makes the registry ask for a password.

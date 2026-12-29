@@ -9,11 +9,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	"github.com/fluxcd/pkg/kustomize"
+	securefs "github.com/fluxcd/pkg/kustomize/filesys"
 	"github.com/fluxcd/pkg/sourceignore"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -54,12 +56,17 @@ func removeIgnored(dir string) error {
 		return err
 	}
 	matcher := sourceignore.NewDefaultMatcher(patterns, domain)
-	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || path == dir || entry.IsDir() {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
 			return err
 		}
-		if matcher.Match(strings.Split(path, string(filepath.Separator)), false) {
-			return os.Remove(path)
+		if matcher.Match(append(slices.Clone(domain), strings.Split(path, "/")...), false) {
+			return root.Remove(path)
 		}
 		return nil
 	})
@@ -95,7 +102,7 @@ func buildObjects(
 			err = cleanErr
 		}
 	}()
-	resources, err := kustomize.SecureBuild(root, path, false)
+	resources, err := buildLocal(root, path)
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +124,20 @@ func buildObjects(
 		)
 	}
 	return built, nil
+}
+
+// buildLocal builds a directory with kustomize, and refuses each remote reference before kustomize uses it.
+func buildLocal(root, path string) (resmap.ResMap, error) {
+	disk, err := securefs.MakeFsOnDiskSecure(root)
+	if err != nil {
+		return nil, err
+	}
+	files := &localFiles{FileSystem: disk}
+	resources, err := kustomize.Build(files, path)
+	if files.refused != nil {
+		return nil, files.refused
+	}
+	return resources, err
 }
 
 // substitute replaces the variables in each built object. It gives the variables inline, so it reads

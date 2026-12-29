@@ -189,7 +189,7 @@ func (e *engine) fill(document *outcomev1.Document) error {
 	return e.survey.fill(document)
 }
 
-// finish sets the result and the finish time, and masks each message.
+// finish sets the result and the finish time, and masks each text that comes from the cluster or an error.
 func (e *engine) finish(document *outcomev1.Document, failed *failure) {
 	document.Result = outcomev1.ResultSucceeded
 	if failed != nil {
@@ -203,7 +203,7 @@ func (e *engine) finish(document *outcomev1.Document, failed *failure) {
 	}
 	for i := range document.Kustomizations {
 		if health := document.Kustomizations[i].Health; health != nil {
-			health.Message = e.message(health.Message)
+			health.Reason, health.Message = e.mask.text(health.Reason), e.message(health.Message)
 		}
 	}
 	document.FinishedAt = e.now().UTC().Format(time.RFC3339)

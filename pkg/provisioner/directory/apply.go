@@ -7,6 +7,7 @@ package directory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -30,8 +31,11 @@ const (
 	// forcedAnnotation asks helm-controller to try a release again that stopped after its retries.
 	forcedAnnotation = "reconcile.fluxcd.io/forceAt"
 
-	// goneLimit is the longest wait for an object that windsor deletes to create it again.
+	// goneLimit is the longest wait for the end of a delete before windsor creates the object again.
 	goneLimit = 30 * time.Second
+
+	// replaceGrace is the time that a started replacement gets to finish after the run stops.
+	replaceGrace = 10 * time.Second
 )
 
 // =============================================================================
@@ -118,6 +122,17 @@ func (e *engine) check(ctx context.Context, approved *outcomev1.Document) (*surv
 	place := func(p placement, owner *layer) ([]string, *failure) { return e.placeFromPlan(ctx, p, owner, approved) }
 	if failed := e.readTargets(ctx, s, place, unknown); failed != nil {
 		return nil, failed
+	}
+	for _, t := range s.targets {
+		if t.action == actionUnknown && t.replace {
+			return nil, differs(
+				"windsor must delete the %s %s/%s to change it, and the plan could not read it. "+
+					"Give the plan the right to read it, or delete it.",
+				t.kind.kind,
+				t.namespace,
+				t.name,
+			).on(t.kind.object(t.namespace, t.name))
+		}
 	}
 	forced := s.markForce()
 
@@ -318,11 +333,21 @@ func (e *engine) writeTarget(ctx context.Context, t *target) *failure {
 		if err := ctx.Err(); err != nil {
 			return writeFailure(err, object)
 		}
-		ctx = context.WithoutCancel(ctx)
+		longer, cancel := outlive(ctx, replaceGrace)
+		defer cancel()
+		ctx = longer
 		if err := e.cluster.delete(ctx, t.kind, t.namespace, t.name); err != nil {
 			return writeFailure(err, object)
 		}
-		gone, err := e.waitGone(ctx, t, goneLimit)
+		t.leaving = goneLimit
+		defer func() {
+			if !t.applied {
+				e.warn("windsor deleted the %s %s/%s and did not create it again.", t.kind.kind, t.namespace, t.name)
+			}
+		}()
+	}
+	if t.leaving > 0 {
+		gone, err := e.waitGone(ctx, t, t.leaving)
 		if err != nil {
 			return readFailure(err, object)
 		}
@@ -333,11 +358,12 @@ func (e *engine) writeTarget(ctx context.Context, t *target) *failure {
 				t.kind.kind,
 				t.namespace,
 				t.name,
-				goneLimit,
+				t.leaving,
 			).on(object)
 		}
 	}
 	written, err := e.cluster.apply(ctx, t.kind, t.ready())
+	t.applied = err == nil
 	if err == nil && (t.kind == secretKind || t.kind == configMapKind) {
 		if extra := extraData(written, t.desired); len(extra) > 0 {
 			err = e.cluster.patch(ctx, t.kind, t.namespace, t.name, map[string]any{"data": extra})
@@ -346,7 +372,6 @@ func (e *engine) writeTarget(ctx context.Context, t *target) *failure {
 	if err != nil {
 		return writeFailure(err, object)
 	}
-	t.applied = true
 	e.progress("Wrote the %s %s/%s.", t.kind.kind, t.namespace, t.name)
 	return nil
 }
@@ -362,10 +387,20 @@ func (e *engine) roll(ctx context.Context, t *target) *failure {
 	_, err := await(ctx, e.cluster.grace, func() (struct{}, error) {
 		return struct{}{}, restart(ctx, t.namespace, t.name, kubernetes.DataDigest(t.data))
 	})
-	if err != nil {
-		return writeFailure(err, t.kind.object(t.namespace, t.name))
+	if err == nil {
+		return nil
 	}
-	return nil
+	failed := writeFailure(err, t.kind.object(t.namespace, t.name))
+	if failed.class != outcomev1.ClassStopped {
+		failed.message = fmt.Sprintf(
+			"windsor cannot restart the workloads that use the %s %s/%s: %s",
+			t.kind.kind,
+			t.namespace,
+			t.name,
+			oneLine(err),
+		)
+	}
+	return failed
 }
 
 // requestReconcile asks Flux to reconcile now. When nothing changed, it asks only for the Kustomizations
@@ -465,6 +500,10 @@ func (e *engine) deleteAll(ctx context.Context, s *survey) *failure {
 		}
 	}
 	for _, t := range s.targets {
+		if t.removed() && t.action == actionUnknown {
+			e.warn("windsor keeps the %s %s/%s, because the plan could not read it.", t.kind.kind, t.namespace, t.name)
+			continue
+		}
 		if t.removed() && t.kind != kustomizationKind {
 			if failed := e.deleteTarget(ctx, t); failed != nil {
 				return failed
@@ -487,6 +526,10 @@ func (e *engine) deleteTarget(ctx context.Context, t *target) *failure {
 		return nil
 	}
 	if live != nil && t.kind == kustomizationKind {
+		if grew(t.live, live) {
+			e.warn("windsor keeps the Kustomization %s, because it has objects that the plan does not show.", t.name)
+			return nil
+		}
 		if suspended, _, _ := unstructured.NestedBool(live.Object, "spec", "suspend"); suspended {
 			err := e.cluster.patch(ctx, t.kind, t.namespace, t.name, map[string]any{"spec": map[string]any{"suspend": false}})
 			if err != nil && !apierrors.IsNotFound(err) {
@@ -575,6 +618,30 @@ func deleteOrder(layers []*layer) []*layer {
 		rest = slices.Delete(rest, at, at+1)
 	}
 	return ordered
+}
+
+// grew reports that the delete of a Kustomization now deletes more than its state in the plan shows.
+func grew(planned, live *unstructured.Unstructured) bool {
+	if !deletesObjects(live) {
+		return false
+	}
+	before, known := inventory(planned)
+	if !known {
+		return false
+	}
+	now, _ := inventory(live)
+	return !deletesObjects(planned) && len(now) > 0 ||
+		slices.ContainsFunc(now, func(id string) bool { return !slices.Contains(before, id) })
+}
+
+// outlive returns a context that ends after ctx ends and the grace time passes.
+func outlive(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })
+	return longer, func() {
+		stop()
+		cancel()
+	}
 }
 
 // deleteLimit returns the longest wait for the delete of a Kustomization. The object keeps the limit of

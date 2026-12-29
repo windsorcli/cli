@@ -20,6 +20,8 @@ import (
 	outcomev1 "github.com/windsorcli/cli/api/outcome/v1"
 	"github.com/windsorcli/cli/integration/fakes"
 	"github.com/windsorcli/cli/pkg/provisioner/directory"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // =============================================================================
@@ -213,6 +215,15 @@ func (s *setup) checkSecrets(t *testing.T, name, text string) {
 // sharedConfigMap is the ConfigMap of a blueprint that all Kustomizations use.
 func sharedConfigMap() map[string]outcomev1.BlueprintConfigMap {
 	return map[string]outcomev1.BlueprintConfigMap{"shared": {Data: map[string]string{"a": "b"}}}
+}
+
+// leave puts an object in the state between its delete and the end of its finalizers.
+func leave(t *testing.T, s *setup, kind, namespace, name string) {
+	t.Helper()
+	s.cluster.Change(t, kind, namespace, name, func(object *unstructured.Unstructured) {
+		now := metav1.Now()
+		object.SetDeletionTimestamp(&now)
+	})
 }
 
 // step returns a clock that moves by the given time at each read.

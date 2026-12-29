@@ -165,6 +165,50 @@ func TestApply(t *testing.T) {
 		expectChanged(t, document, true)
 	})
 
+	t.Run("RefusesToReplaceASecretThatThePlanCouldNotRead", func(t *testing.T) {
+		// Given a Secret of another type, and a plan without the right to read it
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.secrets[0].Data = map[string]string{".dockerconfigjson": registryLogin}
+		refuse(s, "", "secrets", forbidden)
+		s.plan(t)
+		s.cluster.Fail(nil)
+		s.cluster.Forget()
+
+		// When the apply runs with that right
+		document, err := s.tryApply(t)
+
+		// Then it changes nothing, because the plan does not show the delete
+		expectFailure(t, document, err, outcomev1.ClassPlanDiffers, "windsor must delete the Secret apps/db to change it")
+		expectChanged(t, document, false)
+		if writes := s.cluster.Writes(); len(writes) != 0 {
+			t.Errorf("expected no write, got %v", writes)
+		}
+	})
+
+	t.Run("WaitsForTheEndOfAnObjectBeforeItCreatesIt", func(t *testing.T) {
+		// Given a Secret that a person deleted, and that goes after some reads
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		leave(t, s, "Secret", "apps", "db")
+		s.plan(t)
+		reads := 0
+		s.cluster.After(func(r fakes.Request) {
+			if r.Verb == "get" && r.Resource == "secrets" {
+				if reads++; reads == 3 {
+					s.cluster.Remove("Secret", "apps", "db")
+				}
+			}
+		})
+
+		// When the apply runs
+		document := s.apply(t)
+
+		// Then the new Secret is in the cluster
+		expectChanges(t, document, "create windsor Secret apps/db")
+		if secret := s.cluster.Get("Secret", "apps", "db"); secret == nil || secret.GetDeletionTimestamp() != nil {
+			t.Error("expected a new Secret")
+		}
+	})
+
 	t.Run("PlacesASecretWhenItsNamespaceAppears", func(t *testing.T) {
 		// Given a Secret for a namespace that the Kustomization creates
 		s := newSetup(t)
@@ -269,6 +313,62 @@ func TestApply_Deletes(t *testing.T) {
 			"create windsor OCIRepository system-gitops/core")
 		if s.cluster.Get("GitRepository", fluxNamespace, "core") != nil {
 			t.Error("expected no Git source")
+		}
+	})
+
+	t.Run("KeepsAPreviousSecretThatThePlanCouldNotRead", func(t *testing.T) {
+		// Given a Secret that left the blueprint, and a plan without the right to read it
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.removeSecrets(t)
+		s.input.PreviousSecrets = []outcomev1.ObjectName{{Namespace: "apps", Name: "db"}}
+		refuse(s, "", "secrets", forbidden)
+		s.plan(t)
+		s.cluster.Fail(nil)
+
+		// When the apply runs with that right
+		document := s.apply(t)
+
+		// Then the Secret stays and the output says so
+		expectChanges(t, document, "unknown windsor Secret apps/db pending")
+		if s.cluster.Get("Secret", "apps", "db") == nil {
+			t.Error("expected the Secret to stay")
+		}
+		if !strings.Contains(s.out.String(), "windsor keeps the Secret apps/db, because the plan could not read it.") {
+			t.Errorf("expected a warning, got %s", s.out.String())
+		}
+	})
+
+	t.Run("KeepsAKustomizationThatGrewAfterThePlan", func(t *testing.T) {
+		// Given a removed Kustomization that gets one more object while the apply waits
+		s := newInstalled(t, func(s *setup) {
+			s.input.Blueprint.Kustomize = append(s.input.Blueprint.Kustomize,
+				outcomev1.BlueprintKustomization{Name: "old", Source: "core"})
+			s.push(t, map[string][]string{"apps": {settings, web}, "old": {settings}})
+			s.cluster.Build("old", "apps_config__ConfigMap")
+		})
+		s.cluster.Put(t, "v1", "ConfigMap", "apps", "config", nil)
+		s.input.Blueprint.Kustomize = s.input.Blueprint.Kustomize[:1]
+		s.layer().Interval = "7m"
+		s.plan(t)
+		afterWrite(s, "kustomizations", func() {
+			s.cluster.Change(t, "Kustomization", fluxNamespace, "old", func(object *unstructured.Unstructured) {
+				status, _ := object.Object["status"].(map[string]any)
+				status["inventory"] = map[string]any{"entries": []any{
+					map[string]any{"id": "apps_config__ConfigMap", "v": "v1"},
+					map[string]any{"id": "apps_data__PersistentVolumeClaim", "v": "v1"},
+				}}
+			})
+		})
+
+		// When the apply runs
+		document := s.apply(t)
+
+		// Then the Kustomization stays, and the document says that windsor did not delete it
+		if !slices.Contains(lines(document), "delete windsor Kustomization system-gitops/old pending") {
+			t.Errorf("expected a delete that is not applied, got %v", lines(document))
+		}
+		if s.cluster.Get("Kustomization", fluxNamespace, "old") == nil {
+			t.Error("expected the Kustomization to stay")
 		}
 	})
 
@@ -628,6 +728,72 @@ func TestApply_Failures(t *testing.T) {
 		}
 	})
 
+	t.Run("EndsAReplacementBeforeItStops", func(t *testing.T) {
+		// Given a stop signal between the delete and the create of a Secret
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.secrets[0].Data = map[string]string{".dockerconfigjson": registryLogin}
+		s.layer().Interval = "7m"
+		s.plan(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		s.ctx = ctx
+		afterWrite(s, "secrets", cancel)
+
+		// When the apply runs
+		document, err := s.tryApply(t)
+
+		// Then the Secret is in the cluster again, and no other write started
+		expectFailure(t, document, err, outcomev1.ClassStopped, "stop")
+		expectChanges(t, document,
+			"change windsor Kustomization system-gitops/apps pending", "delete windsor Secret apps/db recreate")
+		if s.cluster.Get("Secret", "apps", "db") == nil {
+			t.Error("expected the new Secret")
+		}
+	})
+
+	t.Run("ReportsASecretWhoseOldKeysStay", func(t *testing.T) {
+		// Given a Secret with a key of a person, and an API server that refuses the second write
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.cluster.Change(t, "Secret", "apps", "db", func(object *unstructured.Unstructured) {
+			data, _ := object.Object["data"].(map[string]any)
+			data["extra"] = "YQ=="
+		})
+		s.secrets[0].Data["password"] = "invented-password-2"
+		s.plan(t)
+		writes := 0
+		s.cluster.Fail(func(r fakes.Request) error {
+			if r.Verb == "patch" && r.Resource == "secrets" {
+				if writes++; writes == 2 {
+					return forbidden(schema.GroupResource{Resource: r.Resource}, r.Name)
+				}
+			}
+			return nil
+		})
+
+		// When the apply runs
+		document, err := s.tryApply(t)
+
+		// Then the apply fails, and the document says that the Secret changed
+		expectFailure(t, document, err, outcomev1.ClassClusterForbidden, "to write Secret apps/db")
+		expectChanges(t, document, "change windsor Secret apps/db")
+		expectChanged(t, document, true)
+	})
+
+	t.Run("NamesTheSecretWhoseWorkloadsItCannotRestart", func(t *testing.T) {
+		// Given access rules that do not permit a read of Deployments
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.secrets[0].Data["password"] = "invented-password-2"
+		s.plan(t)
+		refuse(s, "", "deployments", forbidden)
+
+		// When the apply runs
+		document, err := s.tryApply(t)
+
+		// Then the message names the Secret and the cause
+		expectFailure(t, document, err, outcomev1.ClassClusterForbidden,
+			"windsor cannot restart the workloads that use the Secret apps/db: ")
+	})
+
 	t.Run("StopsInTheWait", func(t *testing.T) {
 		// Given a stop signal while Flux does not reconcile
 		s := newSetup(t)
@@ -750,4 +916,21 @@ type policyError struct{}
 // Error returns the text.
 func (policyError) Error() string {
 	return "a policy denied the request"
+}
+
+func TestAwait(t *testing.T) {
+	t.Run("PanicsInTheCaller", func(t *testing.T) {
+		// Given a request that panics
+		request := func() (int, error) { panic("invented panic") }
+		defer func() {
+			// Then the caller can recover the panic
+			if actual := recover(); actual != "invented panic" {
+				t.Errorf("expected the panic of the request, got %v", actual)
+			}
+		}()
+
+		// When the caller waits for the request
+		_, err := directory.Await(context.Background(), request)
+		t.Errorf("expected a panic, got %v", err)
+	})
 }

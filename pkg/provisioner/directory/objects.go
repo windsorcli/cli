@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	"github.com/fluxcd/pkg/apis/meta"
@@ -60,6 +61,8 @@ type target struct {
 	recreate  bool
 	// replace says that a write must delete the live object first, also when the action is unknown.
 	replace bool
+	// leaving is the longest wait for the end of a delete that the cluster already does.
+	leaving time.Duration
 	applied bool
 
 	// owner is the Kustomization of a Secret or a ConfigMap that windsor places in a namespace.
@@ -392,6 +395,12 @@ func toObject(kind resourceKind, typed any) (*unstructured.Unstructured, error) 
 func liveSecretType(live *unstructured.Unstructured) string {
 	secretType, _, _ := unstructured.NestedString(live.Object, "type")
 	return firstText(secretType, "Opaque")
+}
+
+// owned reports that windsor placed a Secret or a ConfigMap for a Kustomization.
+func owned(live *unstructured.Unstructured) bool {
+	labels := live.GetLabels()
+	return labels[kubernetes.SecretOwnerLabel] != "" || labels[kubernetes.ConfigMapOwnerLabel] != ""
 }
 
 // sameData reports whether two Secrets or ConfigMaps have the same data.

@@ -62,6 +62,11 @@ The input file sets `prune`.
   default is `system-gitops`. The namespace MUST exist.
 - `previousSecrets` lists the Secrets that earlier runs wrote, each with
   a `namespace` and a `name`.
+- When a source has a `secretName` that is in `secrets.json`, Windsor
+  pulls with that login. If it is not there, Windsor reads the Secret
+  from the cluster.
+- Windsor sends a registry login only over TLS, or to a loopback
+  address.
 
 ```json
 {
@@ -83,6 +88,11 @@ hash that replaces each secret value in `inputDigest`. Use the same
 input directory for a plan and its apply, because another salt gives
 another digest.
 
+`namespaces` lists where Windsor writes a Secret or a ConfigMap. The
+default is the one namespace that the Kustomization creates. When two
+Kustomizations have a Secret with the same name, each of them MUST have
+`namespaces`. This also applies to ConfigMaps.
+
 The files
 [`input.schema.json`](https://github.com/windsorcli/cli/blob/main/api/outcome/v1/input.schema.json)
 and
@@ -101,7 +111,7 @@ of a file.
 | `error` | The class, message, and object of a failure |
 | `clusterChanged` | `true` from the first write request of an apply |
 | `inputDigest`, `planDigest` | The digests that the apply compares |
-| `sources` | The sources of the blueprint |
+| `sources` | The sources of the blueprint. A URL has no login and no query |
 | `changes`, `counts` | The changes, and their number for each action |
 | `kustomizations` | The deletes status and the health of each Kustomization |
 | `orphans` | The Kustomizations that left the blueprint and stay because `prune` is `false` |
@@ -118,7 +128,8 @@ because it left the build of its Kustomization. The list has no creates
 or changes by Flux.
 
 The action `unknown` means that Windsor has no permission to read an
-object. The apply writes the object.
+object. The apply writes the object if it is in the blueprint. If the
+object is in `previousSecrets`, the apply keeps it.
 
 `recreate: true` marks a delete after which Windsor creates the object
 again. Windsor does this for a Secret with a new type and for an
@@ -138,15 +149,35 @@ has.
 A plan with an `unknown` status still succeeds. A program that approves
 plans SHOULD ask a person before it applies one.
 
+Windsor builds a Kustomization only from the files of its artifact. A
+kustomization file with a remote reference, such as a Git repository or
+a URL, gives `BuildFailed`. A plugin configuration that is a directory
+also gives `BuildFailed`.
+
 ## How the apply works
 
 The apply compares the input and the cluster with the plan. When they
-differ, it stops with the class `PlanDiffers` and writes nothing.
+differ, it stops with the class `PlanDiffers` and writes nothing. It
+also stops when it must delete and create a Secret that the plan could
+not read.
 
 Then Windsor writes the sources, ConfigMaps, Secrets, and
 Kustomizations, and waits until each Kustomization is ready. It deletes
 objects after the Kustomizations are ready. When a Kustomization does
 not become ready, Windsor deletes nothing that left the blueprint.
+
+Windsor changes and deletes only the Secrets and ConfigMaps that it
+created:
+
+- The plan fails with the class `InputInvalid` when the cluster has a
+  Secret or ConfigMap of the blueprint that Windsor did not create.
+- Windsor deletes a Secret in `previousSecrets` only when its labels name
+  Windsor and this context.
+- Windsor keeps a Kustomization that left the blueprint when Flux added
+  objects to it after the plan.
+
+After a `Stopped` or `ClusterUnavailable` failure with
+`clusterChanged: true`, run a new plan before the next apply.
 
 A plan reads each Secret by its name, and needs no permission to list
 Secrets. An apply lists Secrets. Neither command needs permission to
@@ -165,29 +196,34 @@ flag.
 | `ClusterUnavailable` | both | yes | The API server does not answer |
 | `ClusterForbidden` | both | no | The kubeconfig has no permission |
 | `RegistryUnavailable` | `plan` | yes | The registry does not answer |
-| `RegistryDenied` | `plan` | no | The registry refuses the credentials |
+| `RegistryDenied` | `plan` | no | The registry refuses the login, or its Secret is absent or not valid |
 | `SourceNotFound` | `plan` | no | The registry does not have the artifact |
 | `PlanDiffers` | `apply` | no | The input or the cluster changed after the plan |
 | `WriteRefused` | `apply` | no | The API server refuses a write |
-| `NotReady` | `apply` | no | A Kustomization is not ready in time |
+| `NotReady` | `apply` | no | A Kustomization is not ready in time, or a namespace is missing |
 | `Stopped` | both | yes | Windsor received `SIGTERM` or `SIGINT` |
 | `Internal` | both | no | Windsor has a fault |
 
 ## Secret values
 
 Windsor removes each message that contains a value from `secrets.json`,
-in plain, base64, JSON, or URL form, and also when it has one line of a
-value with several lines. The text `message removed: it contains a
+in plain, base64, JSON, or URL form. For a value with several lines, one
+line of 8 characters or more is enough. The text `message removed: it contains a
 secret value` replaces the message. This applies to the outcome file and
 to each line of the output.
 
 The outcome file has the names of Secrets and of their namespaces.
+
+A credential plugin in the kubeconfig writes its errors directly to the
+terminal, and Windsor does not check them.
 
 ## Limits
 
 - Windsor deletes only the Secrets in `previousSecrets`. A Secret from
   before the first run of the controller is in no list, so Windsor does
   not delete it.
+- Windsor does not list or delete a source or ConfigMap that
+  `windsor apply` wrote without `--from` and that left the blueprint.
 - An operator can delete objects when its custom resource goes, such as
   the volumes of a database. The plan does not mark these.
 - The plan does not report the annotation

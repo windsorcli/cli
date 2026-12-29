@@ -14,6 +14,7 @@ import (
 
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	"github.com/google/go-containerregistry/pkg/authn"
+	"github.com/google/go-containerregistry/pkg/name"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -102,6 +103,9 @@ func (e *engine) readLayers(ctx context.Context, s *survey) *failure {
 		live, err := e.cluster.get(ctx, kustomizationKind, flux.Namespace, flux.Name)
 		if err != nil {
 			return readFailure(err, kustomizationKind.object(flux.Namespace, flux.Name))
+		}
+		if live != nil && live.GetDeletionTimestamp() != nil {
+			live = nil
 		}
 		l := &layer{
 			wanted: k,
@@ -216,35 +220,9 @@ func (e *engine) pull(ctx context.Context, source blueprintv1alpha1.Source, dir 
 	if err != nil {
 		return invalid("The URL of the OCI source %s is not valid.", source.Name)
 	}
-	var auth *authn.AuthConfig
-	if source.SecretName != "" {
-		namespace := e.request.input.Context.GitopsNamespace
-		object := secretKind.object(namespace, source.SecretName)
-		secret, err := e.cluster.get(ctx, secretKind, namespace, source.SecretName)
-		if err != nil {
-			return readFailure(err, object)
-		}
-		if secret == nil {
-			return fail(
-				outcomev1.ClassRegistryDenied,
-				"The source %s uses the Secret %s/%s, which is not in the cluster.",
-				source.Name,
-				namespace,
-				source.SecretName,
-			).on(object)
-		}
-		config, err := readDockerConfig(secretValue(secret, dockerConfigKey), e.mask)
-		if err != nil {
-			return fail(
-				outcomev1.ClassRegistryDenied,
-				"The Secret %s/%s of the source %s is not valid: %s",
-				namespace,
-				source.SecretName,
-				source.Name,
-				oneLine(err),
-			).on(object)
-		}
-		auth = config.authFor(reference.Repository)
+	auth, failed := e.registryLogin(ctx, source, reference.Repository)
+	if failed != nil {
+		return failed
 	}
 	if err := pullArtifact(ctx, reference, auth, dir); err != nil {
 		if errors.Is(err, errArtifact) {
@@ -258,6 +236,49 @@ func (e *engine) pull(ctx context.Context, source blueprintv1alpha1.Source, dir 
 		return asFailure(err)
 	}
 	return nil
+}
+
+// registryLogin returns the login of a source. It reads the Secret from the cluster when the input does not
+// place it in the Flux namespace.
+func (e *engine) registryLogin(
+	ctx context.Context,
+	source blueprintv1alpha1.Source,
+	repository name.Repository,
+) (*authn.AuthConfig, *failure) {
+	if source.SecretName == "" {
+		return nil, nil
+	}
+	namespace := e.request.input.Context.GitopsNamespace
+	object := secretKind.object(namespace, source.SecretName)
+	login, found := e.request.login(source.SecretName)
+	if !found {
+		secret, err := e.cluster.get(ctx, secretKind, namespace, source.SecretName)
+		if err != nil {
+			return nil, readFailure(err, object)
+		}
+		if secret == nil {
+			return nil, fail(
+				outcomev1.ClassRegistryDenied,
+				"The source %s uses the Secret %s/%s, which is not in the cluster.",
+				source.Name,
+				namespace,
+				source.SecretName,
+			).on(object)
+		}
+		login = secretValue(secret, dockerConfigKey)
+	}
+	config, err := readDockerConfig(login, e.mask)
+	if err != nil {
+		return nil, fail(
+			outcomev1.ClassRegistryDenied,
+			"The Secret %s/%s of the source %s is not valid: %s",
+			namespace,
+			source.SecretName,
+			source.Name,
+			oneLine(err),
+		).on(object)
+	}
+	return config.authFor(repository), nil
 }
 
 // readTargets compares each object of windsor with the cluster. It keeps the action unknown for each
@@ -297,7 +318,7 @@ func (e *engine) readTargets(ctx context.Context, s *survey, place placer, unkno
 	}
 	s.targets = targets
 	if e.request.input.Prune {
-		return e.readRemoved(ctx, s, wanted)
+		return e.readRemoved(ctx, s, wanted, unknown)
 	}
 	return nil
 }
@@ -312,8 +333,11 @@ func (e *engine) compareTarget(ctx context.Context, s *survey, t *target, unknow
 	if err != nil {
 		return readFailure(err, object)
 	}
-	if live != nil && t.kind == configMapKind && t.owner != "" && live.GetLabels()[kubernetes.ConfigMapOwnerLabel] == "" {
-		return invalid("The ConfigMap %s/%s exists, and windsor did not create it.", t.namespace, t.name).on(object)
+	if live != nil && live.GetDeletionTimestamp() != nil {
+		t.leaving, live = goneLimit, nil
+	}
+	if live != nil && t.owner != "" && !owned(live) {
+		return invalid("The %s %s/%s exists, and windsor did not create it.", t.kind.kind, t.namespace, t.name).on(object)
 	}
 	t.compare(live)
 	if unknown {
@@ -331,7 +355,7 @@ func (e *engine) compareTarget(ctx context.Context, s *survey, t *target, unknow
 
 // readRemoved finds the objects of windsor that left the input. It finds a Secret only by its name in
 // previousSecrets. It leaves out each object that a Flux Kustomization deploys now.
-func (e *engine) readRemoved(ctx context.Context, s *survey, wanted map[objectKey]bool) *failure {
+func (e *engine) readRemoved(ctx context.Context, s *survey, wanted, unknown map[objectKey]bool) *failure {
 	add := func(kind resourceKind, live *unstructured.Unstructured) *target {
 		t := &target{kind: kind, namespace: live.GetNamespace(), name: live.GetName(), live: live, action: actionDelete}
 		if wanted[t.key()] || live.GetLabels()[fluxOwnerLabel] != "" {
@@ -358,14 +382,20 @@ func (e *engine) readRemoved(ctx context.Context, s *survey, wanted map[objectKe
 		}
 	}
 	for _, previous := range e.request.input.PreviousSecrets {
-		if wanted[objectKey{secretKind.group, secretKind.kind, previous.Namespace, previous.Name}] {
+		t := &target{kind: secretKind, namespace: previous.Namespace, name: previous.Name, action: actionUnknown}
+		if wanted[t.key()] {
 			continue
 		}
 		live, err := e.cluster.get(ctx, secretKind, previous.Namespace, previous.Name)
-		if err != nil {
+		switch {
+		case unknown[t.key()], apierrors.IsForbidden(err):
+			wanted[t.key()] = true
+			s.targets = append(s.targets, t)
+		case err != nil:
 			return readFailure(err, secretKind.object(previous.Namespace, previous.Name))
-		}
-		if live != nil {
+		case live != nil && (!owned(live) || live.GetLabels()[contextIDLabel] != e.request.input.Context.ID):
+			e.warn("windsor keeps the Secret %s/%s, because windsor did not create it.", previous.Namespace, previous.Name)
+		case live != nil:
 			add(secretKind, live)
 		}
 	}

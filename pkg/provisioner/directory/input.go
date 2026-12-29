@@ -286,11 +286,18 @@ func (r *request) checkPlaced() *failure {
 	return nil
 }
 
-// add records the namespaces of a placed object. Two Kustomizations cannot have the same object.
-// readTargets does this check for an object whose namespaces the input does not set.
+// add records the namespaces of a placed object. Two Kustomizations cannot have the same object. Only one
+// can leave out the namespaces of a name, because the plan does not record the Kustomization of an object.
 func (c claims) add(kind, name, owner string, namespaces []string) *failure {
 	if name == "" {
 		return invalid("The Kustomization %s has a %s without a name.", owner, kind)
+	}
+	if len(namespaces) == 0 {
+		at := claim{kind, "", name}
+		if c[at] {
+			return invalid("The input has the %s %s more than one time without namespaces. Set its namespaces.", kind, name)
+		}
+		c[at] = true
 	}
 	for _, namespace := range slices.Compact(slices.Sorted(slices.Values(namespaces))) {
 		at := claim{kind, namespace, name}
@@ -300,6 +307,18 @@ func (c claims) add(kind, name, owner string, namespaces []string) *failure {
 		c[at] = true
 	}
 	return nil
+}
+
+// login returns the registry login that the input places in the Flux namespace. The plan uses it because
+// the cluster gets the Secret only at the apply.
+func (r *request) login(name string) ([]byte, bool) {
+	for _, secret := range r.secrets {
+		if secret.Name == name && slices.Contains(secret.Namespaces, r.input.Context.GitopsNamespace) {
+			_, data, err := kubernetes.SecretTypeAndData(secret.Data)
+			return []byte(data[dockerConfigKey]), err == nil
+		}
+	}
+	return nil, false
 }
 
 // convert returns a Kustomization as the type that builds the Flux object. It keeps the delete timeout.
@@ -387,7 +406,7 @@ func (r *request) namespaceOf(k *blueprintv1alpha1.Kustomization) string {
 func (r *request) outcomeSources() []outcomev1.Source {
 	sources := make([]outcomev1.Source, 0, len(r.sources))
 	for _, source := range r.sources {
-		entry := outcomev1.Source{Name: source.Name, Type: outcomev1.SourceGit, URL: withoutUser(source.Url)}
+		entry := outcomev1.Source{Name: source.Name, Type: outcomev1.SourceGit, URL: withoutLogin(source.Url)}
 		if strings.HasPrefix(source.Url, ociScheme) {
 			entry.Type = outcomev1.SourceOCI
 			entry.URL, _, _ = strings.Cut(entry.URL, "@")
@@ -450,13 +469,13 @@ func hasPassword(text string) bool {
 	return password || strings.HasPrefix(parsed.Scheme, "http") || parsed.Scheme == "oci"
 }
 
-// withoutUser returns a URL without its user.
-func withoutUser(text string) string {
+// withoutLogin returns a URL without its user, its query, and its fragment, which can hold a login.
+func withoutLogin(text string) string {
 	parsed, err := url.Parse(runtimegit.NormalizeRemoteURL(text))
-	if err != nil || parsed.User == nil {
+	if err != nil || (parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "") {
 		return text
 	}
-	parsed.User = nil
+	parsed.User, parsed.RawQuery, parsed.Fragment = nil, "", ""
 	return parsed.String()
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	outcomev1 "github.com/windsorcli/cli/api/outcome/v1"
 	"github.com/windsorcli/cli/integration/fakes"
@@ -90,6 +91,10 @@ func TestApply_Masks(t *testing.T) {
 		{"JSONEscapedWithoutHTML", plain, `pa\"ss<w&rd/+ 1`},
 		{"URLQuery", plain, url.QueryEscape(plain)},
 		{"URLPath", plain, url.PathEscape(plain)},
+		{"URLUserInfo", plain, strings.TrimPrefix(url.UserPassword("", plain).String(), ":")},
+		{"GoQuoted", "invented\a\x7fvalue", `invented\a\x7fvalue`},
+		{"GoQuotedToASCII", "invented\u200bvalue", `invented\u200bvalue`},
+		{"JSONInJSON", plain, inJSON(t, inJSON(t, plain))},
 		{"AllLines", lines, lines},
 		{"OneLine", lines, "second-invented-line"},
 		{"OneLineWithSpacesAtItsStart", lines, "third-invented-line"},
@@ -151,6 +156,34 @@ func TestApply_Masks(t *testing.T) {
 		}
 		expectNoText(t, s, document, err, "invented-password")
 	})
+
+	t.Run("RemovesAHealthReason", func(t *testing.T) {
+		// Given a Kustomization that is not ready, with a secret value as the reason
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.layer().Timeout = "50ms"
+		s.now = step(10 * time.Second)
+		s.plan(t)
+		s.cluster.Break("apps", "the build failed")
+		s.cluster.After(func(r fakes.Request) {
+			if r.Verb != "patch" || r.Resource != "kustomizations" {
+				return
+			}
+			s.cluster.Change(t, "Kustomization", fluxNamespace, "apps", func(object *unstructured.Unstructured) {
+				conditions, _, _ := unstructured.NestedSlice(object.Object, "status", "conditions")
+				for _, condition := range conditions {
+					condition.(map[string]any)["reason"] = "invented-password"
+				}
+				_ = unstructured.SetNestedSlice(object.Object, conditions, "status", "conditions")
+			})
+		})
+
+		// When windsor applies
+		document, err := s.tryApply(t)
+
+		// Then the outcome, the output, and the error do not have the value
+		expectFailure(t, document, err, outcomev1.ClassNotReady, "")
+		expectNoText(t, s, document, err, "invented-password")
+	})
 }
 
 func TestPlan_Masks(t *testing.T) {
@@ -171,6 +204,25 @@ func TestPlan_Masks(t *testing.T) {
 			t.Errorf("expected a removed message, got %s", s.out.String())
 		}
 		expectNoText(t, s, document, nil, "invented-password")
+	})
+
+	t.Run("RemovesTheQueryOfASourceURL", func(t *testing.T) {
+		// Given a Git source with a token in the query of its URL
+		s := newSetup(t)
+		s.input.Blueprint.Sources[0] = outcomev1.BlueprintSource{
+			Name: "core",
+			URL:  "https://git.example.test/core?access_token=invented-token#invented-part",
+			Ref:  &outcomev1.BlueprintReference{Branch: "main"},
+		}
+
+		// When windsor plans
+		document := s.plan(t)
+
+		// Then the outcome has the URL without the query
+		if actual := document.Sources[0].URL; actual != "https://git.example.test/core" {
+			t.Errorf("expected the URL without its query, got %s", actual)
+		}
+		expectNoText(t, s, document, nil, "invented-token", "invented-part")
 	})
 
 	t.Run("RemovesTheLoginOfARegistry", func(t *testing.T) {

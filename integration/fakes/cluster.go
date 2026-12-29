@@ -20,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -188,6 +189,17 @@ func (c *Cluster) Keep(group, kind, namespace, name string) {
 	c.kept[key(group, resourceOf(kind), namespace, name)] = true
 }
 
+// Remove deletes an object, as another client does.
+func (c *Cluster) Remove(kind, namespace, name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for at, object := range c.objects {
+		if object.GetKind() == kind && object.GetNamespace() == namespace && object.GetName() == name {
+			delete(c.objects, at)
+		}
+	}
+}
+
 // Break makes each reconciliation of a Kustomization fail with a message.
 func (c *Cluster) Break(kustomization, message string) {
 	c.mu.Lock()
@@ -347,7 +359,7 @@ func (c *Cluster) apply(request Request, at, manager string, desired map[string]
 		return nil, apierrors.NewInvalid(schema.GroupKind{Kind: kinds[request.Resource]}, request.Name,
 			field.ErrorList{field.Forbidden(field.NewPath("data"), "field is immutable when `immutable` is set")})
 	}
-	c.applied[owner] = desired
+	c.applied[owner] = runtime.DeepCopyJSON(desired)
 	next.SetManagedFields(nil)
 	metadata, _ := next.Object["metadata"].(map[string]any)
 	metadata["managedFields"] = []any{map[string]any{

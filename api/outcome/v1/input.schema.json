@@ -357,7 +357,7 @@
       "properties": {
         "namespaces": {
           "type": "array",
-          "description": "The namespaces of the ConfigMap. The default for a ConfigMap of a Kustomization is the one namespace that the Kustomization creates.",
+          "description": "The namespaces of the ConfigMap. The default for a ConfigMap of a Kustomization is the one namespace that the Kustomization creates. Set it when two Kustomizations have a ConfigMap with this name.",
           "items": {
             "type": "string",
             "minLength": 1

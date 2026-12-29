@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"strings"
 
@@ -123,6 +124,9 @@ func registryFailure(err error, source string) *failure {
 	if errors.Is(err, context.Canceled) {
 		return fail(outcomev1.ClassStopped, stoppedMessage)
 	}
+	if errors.Is(err, errPlainHTTP) {
+		return fail(outcomev1.ClassRegistryDenied, "windsor cannot pull the source %s: %s", source, oneLine(err))
+	}
 	if answer, ok := errors.AsType[*transport.Error](err); ok {
 		switch {
 		case answer.StatusCode == http.StatusUnauthorized, answer.StatusCode == http.StatusForbidden:
@@ -140,6 +144,9 @@ func registryFailure(err error, source string) *failure {
 				oneLine(err),
 			)
 		}
+	}
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		return fail(outcomev1.ClassInternal, "windsor cannot store the artifact of the source %s: %s", source, oneLine(err))
 	}
 	return fail(outcomev1.ClassRegistryUnavailable, "The registry did not serve the source %s: %s", source, oneLine(err))
 }

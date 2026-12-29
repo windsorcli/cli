@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -142,7 +143,7 @@ func (m *masker) addPart(part string) {
 	}
 }
 
-// addForms registers the plain, base64, JSON, and URL forms of a value.
+// addForms registers the plain, base64, JSON, Go, and URL forms of a value. A log can hold JSON in JSON.
 func (m *masker) addForms(value string) {
 	if value == "" {
 		return
@@ -158,6 +159,11 @@ func (m *masker) addForms(value string) {
 		jsonText(value, false),
 		url.QueryEscape(value),
 		url.PathEscape(value),
+		strings.TrimPrefix(url.UserPassword("", value).String(), ":"),
+		inside(strconv.Quote(value)),
+		inside(strconv.QuoteToASCII(value)),
+		jsonText(jsonText(value, true), true),
+		jsonText(jsonText(value, false), false),
 		strings.Join(strings.Fields(value), " "),
 	}
 	for _, form := range forms {
@@ -195,6 +201,10 @@ func jsonText(value string, escapeHTML bool) string {
 	if err := encoder.Encode(value); err != nil {
 		return ""
 	}
-	text := strings.TrimSuffix(buffer.String(), "\n")
+	return inside(strings.TrimSuffix(buffer.String(), "\n"))
+}
+
+// inside returns a quoted text without its quotes.
+func inside(text string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(text, `"`), `"`)
 }

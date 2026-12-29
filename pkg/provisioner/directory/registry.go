@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,8 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/internal/werror"
 )
@@ -30,12 +34,46 @@ const pullTimeout = 5 * time.Minute
 // maxArtifactSize limits the extracted size of one artifact.
 const maxArtifactSize = 1 << 30
 
+// maxArchiveSize limits the size of the archive, which also has a header for each entry.
+const maxArchiveSize = maxArtifactSize + 1<<28
+
+// maxArtifactEntries limits the number of files, directories, and links in one artifact.
+const maxArtifactEntries = 50_000
+
 // dockerConfigKey is the key of the registry credentials in a Secret.
 const dockerConfigKey = ".dockerconfigjson"
 
 // =============================================================================
 // Types
 // =============================================================================
+
+// layerFile is a layer whose compressed content is in a file.
+type layerFile struct {
+	v1.Layer
+	path string
+}
+
+// Compressed opens the file.
+func (l layerFile) Compressed() (io.ReadCloser, error) {
+	return os.Open(l.path)
+}
+
+// loginTransport refuses to send a login to another host without TLS. A POST request can have a token in
+// its body.
+type loginTransport struct {
+	http.RoundTripper
+}
+
+// RoundTrip sends one request.
+func (t loginTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	host := request.URL.Hostname()
+	local := host == "localhost" || net.ParseIP(host).IsLoopback()
+	login := request.Header.Get("Authorization") != "" || request.Method == http.MethodPost
+	if request.URL.Scheme != "https" && login && !local {
+		return nil, errPlainHTTP
+	}
+	return t.RoundTripper.RoundTrip(request)
+}
 
 // dockerConfig holds the credentials for each registry.
 type dockerConfig struct {
@@ -44,6 +82,9 @@ type dockerConfig struct {
 
 // errArtifact is an artifact that windsor cannot extract.
 var errArtifact = errors.New("the artifact is not valid")
+
+// errPlainHTTP is a login that windsor does not send.
+var errPlainHTTP = errors.New("windsor does not send a registry login without TLS")
 
 // =============================================================================
 // Private Methods
@@ -115,7 +156,11 @@ func pullArtifact(ctx context.Context, reference name.Digest, auth *authn.AuthCo
 	defer cancel()
 	options := []remote.Option{remote.WithContext(ctx)}
 	if auth != nil {
-		options = append(options, remote.WithAuth(authn.FromConfig(*auth)))
+		options = append(
+			options,
+			remote.WithAuth(authn.FromConfig(*auth)),
+			remote.WithTransport(loginTransport{remote.DefaultTransport}),
+		)
 	}
 	image, err := remote.Image(reference, options...)
 	if err != nil {
@@ -128,12 +173,45 @@ func pullArtifact(ctx context.Context, reference name.Digest, auth *authn.AuthCo
 	if len(layers) == 0 {
 		return werror.Errorf("%w: it has no layer", errArtifact)
 	}
-	content, err := layers[0].Uncompressed()
+	path := dir + ".layer"
+	defer os.Remove(path)
+	if err := download(layers[0], path); err != nil {
+		return err
+	}
+	layer, err := partial.CompressedToLayer(layerFile{layers[0], path})
+	if err != nil {
+		return err
+	}
+	content, err := layer.Uncompressed()
 	if err != nil {
 		return err
 	}
 	defer content.Close()
-	return extract(content, dir)
+	return extract(io.LimitReader(content, maxArchiveSize), dir)
+}
+
+// download writes the compressed content of a layer to a file. It reads the layer to its end, because
+// only then does the registry client compare the content with the digest.
+func download(layer v1.Layer, path string) (err error) {
+	size, err := layer.Size()
+	if err != nil {
+		return err
+	}
+	if size > maxArtifactSize {
+		return werror.Errorf("%w: it has more than %d bytes", errArtifact, maxArtifactSize)
+	}
+	content, err := layer.Compressed()
+	if err != nil {
+		return err
+	}
+	defer content.Close()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- temporary file
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	_, err = io.Copy(file, content)
+	return err
 }
 
 // extract writes the directories and the regular files of a tar stream into dir. It refuses a path
@@ -146,16 +224,25 @@ func extract(content io.Reader, dir string) error {
 	defer root.Close()
 	reader := tar.NewReader(content)
 	var total int64
-	for {
+	for entries := 0; ; entries++ {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
 			return nil
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return werror.Errorf("%w: its first layer is not complete", errArtifact)
 		}
 		if errors.Is(err, tar.ErrHeader) {
 			return werror.Errorf("%w: its first layer is not a tar archive", errArtifact)
 		}
 		if err != nil {
 			return err
+		}
+		if entries >= maxArtifactEntries {
+			return werror.Errorf("%w: it has more than %d entries", errArtifact, maxArtifactEntries)
+		}
+		if total += header.Size; total > maxArtifactSize {
+			return werror.Errorf("%w: it has more than %d bytes", errArtifact, maxArtifactSize)
 		}
 		path := filepath.Clean(filepath.FromSlash(header.Name))
 		if path == "." {
@@ -170,9 +257,6 @@ func extract(content io.Reader, dir string) error {
 				return err
 			}
 		case tar.TypeReg:
-			if total += header.Size; total > maxArtifactSize {
-				return werror.Errorf("%w: it has more than %d bytes", errArtifact, maxArtifactSize)
-			}
 			if err := extractFile(root, path, reader); err != nil {
 				return err
 			}

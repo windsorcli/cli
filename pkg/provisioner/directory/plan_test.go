@@ -285,17 +285,14 @@ func TestPlan(t *testing.T) {
 		expectChanges(t, document)
 	})
 
-	t.Run("PlacesASecretNameInTheNamespaceOfEachKustomization", func(t *testing.T) {
-		// Given two Kustomizations that each have the Secret db without a namespace
+	t.Run("PlacesASecretNameInTheNamespacesOfEachKustomization", func(t *testing.T) {
+		// Given two Kustomizations that each have the Secret db with its namespaces
 		s := newSetup(t)
-		s.push(t, map[string][]string{
-			"apps":  {settings},
-			"other": {strings.ReplaceAll(settings, "namespace: apps", "namespace: other")},
-		})
+		s.push(t, map[string][]string{"apps": {settings}, "other": {settings}})
 		s.input.Blueprint.Kustomize = append(s.input.Blueprint.Kustomize,
 			outcomev1.BlueprintKustomization{Name: "other", Source: "core"})
 		first, second := dbSecret(), dbSecret()
-		first.Namespaces, second.Namespaces, second.Kustomization = nil, nil, "other"
+		second.Namespaces, second.Kustomization = []string{"other"}, "other"
 		s.secrets = []outcomev1.Secret{first, second}
 
 		// When a plan runs
@@ -308,6 +305,81 @@ func TestPlan(t *testing.T) {
 			"create windsor OCIRepository system-gitops/core",
 			"create windsor Secret apps/db",
 			"create windsor Secret other/db")
+	})
+
+	t.Run("RefusesASecretNameThatItCannotPlace", func(t *testing.T) {
+		// Given two Kustomizations that each have the Secret db without its namespaces
+		s := newSetup(t)
+		s.input.Blueprint.Kustomize = append(s.input.Blueprint.Kustomize,
+			outcomev1.BlueprintKustomization{Name: "other", Source: "core"})
+		first, second := dbSecret(), dbSecret()
+		first.Namespaces, second.Namespaces, second.Kustomization = nil, nil, "other"
+		s.secrets = []outcomev1.Secret{first, second}
+
+		// When a plan runs
+		document, err := s.tryPlan(t)
+
+		// Then the plan asks for the namespaces
+		expectFailure(t, document, err, outcomev1.ClassInputInvalid,
+			"The input has the Secret db more than one time without namespaces. Set its namespaces.")
+	})
+
+	t.Run("RefusesAnObjectThatWindsorDidNotCreate", func(t *testing.T) {
+		for kind, prepare := range map[string]func(*setup){
+			"Secret": func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} },
+			"ConfigMap": func(s *setup) {
+				s.layer().ConfigMaps = map[string]outcomev1.BlueprintConfigMap{"db": {Namespaces: []string{"apps"}}}
+			},
+		} {
+			t.Run(kind, func(t *testing.T) {
+				// Given an object of a person with the name of an object in the blueprint
+				s := newSetup(t)
+				prepare(s)
+				s.cluster.Put(t, "v1", kind, "apps", "db", nil)
+
+				// When a plan runs
+				document, err := s.tryPlan(t)
+
+				// Then the plan fails
+				expectFailure(t, document, err, outcomev1.ClassInputInvalid,
+					"The "+kind+" apps/db exists, and windsor did not create it.")
+			})
+		}
+	})
+
+	t.Run("KeepsAPreviousSecretThatIsNotFromThisContext", func(t *testing.T) {
+		for name, labels := range map[string]map[string]string{
+			"NoOwner":        {"windsorcli.dev/context-id": "prod8k2"},
+			"AnotherContext": {"windsorcli.dev/secret-owner": "apps", "windsorcli.dev/context-id": "other"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a previous Secret that another writer made
+				s := newInstalled(t)
+				s.input.PreviousSecrets = []outcomev1.ObjectName{{Namespace: "apps", Name: "db"}}
+				s.cluster.Put(t, "v1", "Secret", "apps", "db", map[string]any{"metadata": map[string]any{"labels": labels}})
+
+				// When a plan runs
+				document := s.plan(t)
+
+				// Then the plan keeps the Secret and says so
+				expectChanges(t, document)
+				if !strings.Contains(s.out.String(), "windsor keeps the Secret apps/db, because windsor did not create it.") {
+					t.Errorf("expected a warning, got %s", s.out.String())
+				}
+			})
+		}
+	})
+
+	t.Run("CreatesAnObjectThatIsOnItsWayOut", func(t *testing.T) {
+		// Given a Secret that a person deletes, and that a finalizer keeps
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		leave(t, s, "Secret", "apps", "db")
+
+		// When a plan runs
+		document := s.plan(t)
+
+		// Then the plan creates the Secret
+		expectChanges(t, document, "create windsor Secret apps/db")
 	})
 
 	t.Run("RefusesASecretThatTwoKustomizationsPutInOneNamespace", func(t *testing.T) {
@@ -361,6 +433,20 @@ func TestPlan(t *testing.T) {
 	t.Run("ReportsASecretThatItCannotRead", func(t *testing.T) {
 		// Given access rules that do not permit a read of Secrets
 		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		refuse(s, "", "secrets", forbidden)
+
+		// When a plan runs
+		document := s.plan(t)
+
+		// Then the action of the Secret is unknown
+		expectChanges(t, document, "unknown windsor Secret apps/db")
+	})
+
+	t.Run("ReportsAPreviousSecretThatItCannotRead", func(t *testing.T) {
+		// Given a Secret that left the blueprint, and access rules that do not permit a read of Secrets
+		s := newInstalled(t, func(s *setup) { s.secrets = []outcomev1.Secret{dbSecret()} })
+		s.removeSecrets(t)
+		s.input.PreviousSecrets = []outcomev1.ObjectName{{Namespace: "apps", Name: "db"}}
 		refuse(s, "", "secrets", forbidden)
 
 		// When a plan runs

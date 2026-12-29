@@ -80,10 +80,19 @@ type recorder struct {
 	wrote atomic.Bool
 }
 
-// answer is the result of one request.
+// answer is the result of one request, or the cause of its panic.
 type answer[T any] struct {
-	value T
-	err   error
+	value    T
+	err      error
+	panicked any
+}
+
+// get returns the result. It raises the panic of the request again, so that the run can mask it.
+func (a answer[T]) get() (T, error) {
+	if a.panicked != nil {
+		panic(a.panicked)
+	}
+	return a.value, a.err
 }
 
 // =============================================================================
@@ -253,17 +262,21 @@ func await[T any](ctx context.Context, grace time.Duration, request func() (T, e
 	}
 	done := make(chan answer[T], 1)
 	go func() {
-		value, err := request()
-		done <- answer[T]{value, err}
+		result := answer[T]{}
+		defer func() {
+			result.panicked = recover()
+			done <- result
+		}()
+		result.value, result.err = request()
 	}()
 	select {
 	case result := <-done:
-		return result.value, result.err
+		return result.get()
 	case <-ctx.Done():
 	}
 	select {
 	case result := <-done:
-		return result.value, result.err
+		return result.get()
 	case <-time.After(grace):
 		return none, ctx.Err()
 	}
