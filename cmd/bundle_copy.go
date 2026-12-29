@@ -28,7 +28,7 @@ windsor bundle copy ./bundle --to registry.example.com/windsor`,
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	Annotations: map[string]string{
-		"docs.seealso": "[`bundle`](bundle.md), [`show artifacts`](show-artifacts.md)",
+		"docs.seealso": "[`bundle`](bundle.md), [`bundle inspect`](bundle-inspect.md), [`show artifacts`](show-artifacts.md)",
 		"docs.source":  "cmd/bundle_copy.go",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {

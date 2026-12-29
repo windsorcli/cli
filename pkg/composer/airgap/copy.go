@@ -413,6 +413,11 @@ func readManifestFile(directory string) (*Manifest, error) {
 		}
 		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
 	}
+	return parseBundleManifest(data)
+}
+
+// parseBundleManifest returns the manifest in data. It refuses a schema version that this windsor cannot read.
+func parseBundleManifest(data []byte) (*Manifest, error) {
 	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, werror.Wrap(err, "failed to read %s", ManifestName)
