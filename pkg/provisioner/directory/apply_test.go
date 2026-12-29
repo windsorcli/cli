@@ -844,6 +844,35 @@ func TestApply_Failures(t *testing.T) {
 		}
 	})
 
+	t.Run("StartsAFailedHelmReleaseAgain", func(t *testing.T) {
+		// Given a Kustomization with a failed HelmRelease and a ready one, and a new Secret
+		s := newInstalled(t, func(s *setup) {
+			s.cluster.Build("apps", webID,
+				"apps_failed_helm.toolkit.fluxcd.io_HelmRelease",
+				"apps_good_helm.toolkit.fluxcd.io_HelmRelease")
+		})
+		for name, status := range map[string]string{"failed": "False", "good": "True"} {
+			s.cluster.Put(t, "helm.toolkit.fluxcd.io/v2", "HelmRelease", "apps", name, map[string]any{
+				"status": map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": status}}},
+			})
+		}
+		s.secrets = []outcomev1.Secret{dbSecret()}
+		s.plan(t)
+
+		// When the apply runs
+		s.apply(t)
+
+		// Then only the failed release has the request, with one value in both annotations
+		failed := s.cluster.Get("HelmRelease", "apps", "failed").GetAnnotations()
+		forced := failed["reconcile.fluxcd.io/forceAt"]
+		if forced == "" || forced != failed["reconcile.fluxcd.io/requestedAt"] {
+			t.Errorf("expected a request to start the failed release again, got %v", failed)
+		}
+		if good := s.cluster.Get("HelmRelease", "apps", "good").GetAnnotations(); len(good) != 0 {
+			t.Errorf("expected no request for the ready release, got %v", good)
+		}
+	})
+
 	t.Run("ReportsANamespaceThatNobodyCreates", func(t *testing.T) {
 		// Given a Secret for a namespace that does not come
 		s := newSetup(t)
