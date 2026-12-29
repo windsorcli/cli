@@ -58,7 +58,7 @@ windsor bundle --air-gap -o ./bundle --archive --split 4GB
 windsor bundle --air-gap -o ./bundle --bin ./dist/bin`,
 	Annotations: map[string]string{
 		"docs.seealso": "[Metadata reference](../metadata.md)\n" +
-			"[`push`](push.md), [`show artifacts`](show.md)",
+			"[`bundle copy`](bundle-copy.md), [`push`](push.md), [`show artifacts`](show-artifacts.md)",
 		"docs.source": "cmd/bundle.go",
 	},
 	SilenceUsage: true,

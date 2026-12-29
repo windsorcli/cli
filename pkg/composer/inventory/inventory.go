@@ -184,7 +184,7 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 		return nil, err
 	}
 	for i := range entries {
-		entries[i].Destination = destinationFor(entries[i], opts.ChartsTo, mirrors)
+		entries[i].Destination = DestinationFor(entries[i], opts.ChartsTo, mirrors)
 	}
 
 	tree, treeNotes := l.sourceTree(blueprint, roots, entries)

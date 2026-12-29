@@ -1,0 +1,471 @@
+package airgap_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+
+	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
+	"github.com/windsorcli/cli/pkg/composer/airgap"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/runtime"
+)
+
+// =============================================================================
+// Test Setup
+// =============================================================================
+
+// siteRegistry is the registry of a site. It records each blob that it receives.
+type siteRegistry struct {
+	host   string
+	mu     sync.Mutex
+	blobs  []string
+	onBlob func(count int)
+	answer func(r *http.Request) (status int, body string)
+}
+
+// startSiteRegistry starts an empty registry.
+func startSiteRegistry(t *testing.T) *siteRegistry {
+	t.Helper()
+	s := &siteRegistry{}
+	content := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.answer != nil {
+			if status, body := s.answer(r); status != 0 {
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, body)
+				return
+			}
+		}
+		content.ServeHTTP(w, r)
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/blobs/uploads/") {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.blobs = append(s.blobs, r.URL.Query().Get("digest"))
+			if s.onBlob != nil {
+				s.onBlob(len(s.blobs))
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	s.host = strings.TrimPrefix(server.URL, "http://")
+	return s
+}
+
+// digest returns the digest that the registry has for reference, or an empty string.
+func (s *siteRegistry) digest(t *testing.T, reference string) string {
+	t.Helper()
+	ref, err := name.ParseReference(s.host + "/" + reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := remote.Head(ref)
+	if err != nil {
+		return ""
+	}
+	return descriptor.Digest.String()
+}
+
+// copyTo copies the bundle of s to destination.
+func (s *site) copyTo(ctx context.Context, destination string) (*airgap.CopySummary, error) {
+	copier, err := airgap.NewCopierTo(destination)
+	if err != nil {
+		return nil, err
+	}
+	return copier.Copy(ctx, s.options.Output)
+}
+
+// copyToContext copies the bundle of s to the registries of its context.
+func (s *site) copyToContext(registries map[string]string) (*airgap.CopySummary, error) {
+	header := &cliconfig.Context{Registries: map[string]cliconfig.Registry{}}
+	for host, endpoint := range registries {
+		header.Registries[host] = cliconfig.Registry{Endpoint: &endpoint}
+	}
+	s.handler.GetHeaderFunc = func() *cliconfig.Context { return header }
+	copier, err := airgap.NewCopier(&runtime.Runtime{ConfigHandler: s.handler})
+	if err != nil {
+		return nil, err
+	}
+	return copier.Copy(context.Background(), s.options.Output)
+}
+
+// =============================================================================
+// Test Constructor
+// =============================================================================
+
+func TestNewCopierTo(t *testing.T) {
+	for _, value := range []string{"", "http://", "registry.example.com/Upper Case", "https://"} {
+		t.Run("Refuses"+value, func(t *testing.T) {
+			// Given a value that is not a registry
+
+			// When a copier is made
+			_, err := airgap.NewCopierTo(value)
+
+			// Then the error says so
+			expectError(t, err, "is not a registry")
+		})
+	}
+}
+
+// =============================================================================
+// Test Public Methods
+// =============================================================================
+
+func TestCopier_Copy(t *testing.T) {
+	t.Run("GivesEachArtifactItsDigestAndTag", func(t *testing.T) {
+		// Given a bundle with an image, an index, a chart, and a file
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, imageDigest := u.pushImage(t, "library/nginx", "1.0.0")
+		index, children := u.pushIndex(t, "library/redis", "2.0.0", "amd64")
+		chart, _ := u.addChart(t, "cert-manager", "v1.17.0")
+		file := u.addFile("/node.ova", []byte("node image"))
+		built := s.mustBuild(t, image, index, chart, file)
+
+		// When the copy runs with a path on the registry
+		summary, err := s.copyTo(context.Background(), "http://"+r.host+"/windsor/")
+
+		// Then each artifact has the digest of bundle.json, by tag and by digest
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		places := map[string]string{
+			"windsor/library/nginx:1.0.0":          imageDigest,
+			"windsor/library/redis:2.0.0":          "",
+			"windsor/cert-manager:v1.17.0":         "",
+			"windsor/library/nginx@" + imageDigest: imageDigest,
+		}
+		for _, a := range built.Manifest.Artifacts {
+			switch {
+			case strings.HasSuffix(a.Reference, "library/redis"):
+				places["windsor/library/redis:2.0.0"] = a.Digest
+			case a.Kind == inventory.KindChart:
+				places["windsor/cert-manager:v1.17.0"] = a.Digest
+			}
+		}
+		for place, want := range places {
+			if got := r.digest(t, place); got == "" || got != want {
+				t.Errorf("Expected %s to have the digest %s, got %q", place, want, got)
+			}
+		}
+		if got := r.digest(t, "windsor/library/redis@"+children["amd64"]); got != children["amd64"] {
+			t.Errorf("Expected the amd64 image in the registry, got %q", got)
+		}
+		if summary.Artifacts != 3 || summary.Files != 1 || int(summary.Sent) != len(r.blobs) {
+			t.Errorf("Expected 3 artifacts, 1 file, and %d sent blobs, got %+v", len(r.blobs), summary)
+		}
+	})
+
+	t.Run("ContinuesAfterABreakAndSendsNoBlobAgain", func(t *testing.T) {
+		// Given a copy that stops after three blobs
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		var entries []inventory.Entry
+		digests := map[string]string{}
+		for _, repository := range []string{"app/one", "app/two", "app/three", "app/four"} {
+			entry, digest := u.pushImage(t, repository, "1.0.0")
+			entries, digests[repository] = append(entries, entry), digest
+		}
+		s.mustBuild(t, entries...)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r.onBlob = func(count int) {
+			if count == 3 {
+				cancel()
+			}
+		}
+		if _, err := s.copyTo(ctx, "http://"+r.host); err == nil {
+			t.Fatal("Expected the first copy to stop")
+		}
+		first := len(r.blobs)
+		r.onBlob = nil
+
+		// When the copy runs again
+		summary, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then it sends only the other blobs, and each image has its digest
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if unique := slices.Compact(slices.Sorted(slices.Values(r.blobs))); len(unique) != len(r.blobs) {
+			t.Errorf("Expected each blob once, got %d uploads of %d blobs", len(r.blobs), len(unique))
+		}
+		if int(summary.Sent) != len(r.blobs)-first || summary.Skipped < 3 {
+			t.Errorf("Expected %d sent blobs and 3 or more skipped blobs, got %+v", len(r.blobs)-first, summary)
+		}
+		for repository, want := range digests {
+			if got := r.digest(t, repository+":1.0.0"); got != want {
+				t.Errorf("Expected %s to have the digest %s, got %q", repository, want, got)
+			}
+		}
+	})
+
+	t.Run("SendsNothingToAFullRegistry", func(t *testing.T) {
+		// Given a registry that has the bundle
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, _ := u.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, image)
+		if _, err := s.copyTo(context.Background(), "http://"+r.host); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		r.blobs = nil
+
+		// When the copy runs again
+		summary, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the registry receives no blob
+		if err != nil || len(r.blobs) != 0 || summary.Sent != 0 || summary.SentBytes != 0 {
+			t.Errorf("Expected no sent blob, got %v, %+v, and %v", r.blobs, summary, err)
+		}
+	})
+
+	t.Run("UsesTheRegistriesOfTheContext", func(t *testing.T) {
+		// Given a context with an endpoint for every registry and one for charts
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, digest := u.pushImage(t, "library/nginx", "1.0.0")
+		chart, _ := u.addChart(t, "cert-manager", "v1.17.0")
+		s.mustBuild(t, image, chart)
+		s.values["charts.registry"] = "http://" + r.host + "/charts"
+
+		// When the copy runs with no destination
+		_, err := s.copyToContext(map[string]string{"*": "http://" + r.host + "/mirror"})
+
+		// Then images go to the endpoint, and charts go to charts.registry
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := r.digest(t, "mirror/library/nginx:1.0.0"); got != digest {
+			t.Errorf("Expected the digest %s, got %q", digest, got)
+		}
+		if r.digest(t, "charts/cert-manager:v1.17.0") == "" {
+			t.Error("Expected the chart in charts.registry")
+		}
+	})
+
+	t.Run("NamesAnArtifactWithNoRegistry", func(t *testing.T) {
+		// Given a context with no registries
+		u, s := startUpstream(t), newSite(t)
+		image, _ := u.pushImage(t, "library/nginx", "1.0.0")
+		other, _ := u.pushImage(t, "library/redis", "1.0.0")
+		s.mustBuild(t, image, other)
+
+		// When the copy runs with no destination
+		_, err := s.copyToContext(nil)
+
+		// Then the error names one artifact and the number of artifacts
+		expectError(t, err, "no registry for 2 artifacts", "library/")
+	})
+
+	t.Run("NamesAChartWithNoRegistry", func(t *testing.T) {
+		// Given a context with an endpoint for images only
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		chart, _ := u.addChart(t, "cert-manager", "v1.17.0")
+		s.mustBuild(t, chart)
+
+		// When the copy runs with no destination
+		_, err := s.copyToContext(map[string]string{"*": "http://" + r.host})
+
+		// Then the error names the chart
+		expectError(t, err, "no registry for the chart")
+	})
+
+	t.Run("RefusesTwoImagesWithOneDestination", func(t *testing.T) {
+		// Given two upstream registries with a different image under one name
+		one, two, s, r := startUpstream(t), startUpstream(t), newSite(t), startSiteRegistry(t)
+		first, _ := one.pushImage(t, "library/nginx", "1.0.0")
+		second, _ := two.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, first, second)
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then it stops before it sends a blob
+		expectError(t, err, "have the same destination", one.registry, two.registry)
+		if len(r.blobs) != 0 {
+			t.Errorf("Expected no sent blob, got %v", r.blobs)
+		}
+	})
+
+	t.Run("RefusesADamagedLayer", func(t *testing.T) {
+		// Given a bundle whose layer has one changed byte
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, digest := u.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, image)
+		var manifest struct{ Layers []struct{ Digest string } }
+		if err := json.Unmarshal(
+			s.read(t, "oci/blobs/sha256/"+strings.TrimPrefix(digest, "sha256:")),
+			&manifest,
+		); err != nil {
+			t.Fatal(err)
+		}
+		layer := "oci/blobs/sha256/" + strings.TrimPrefix(manifest.Layers[0].Digest, "sha256:")
+		data := s.read(t, layer)
+		data[len(data)/2] ^= 1
+		if err := os.WriteFile(filepath.Join(s.options.Output, layer), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the error names the file, and the registry has no such image
+		expectError(t, err, layer, "damaged")
+		if got := r.digest(t, "library/nginx:1.0.0"); got != "" {
+			t.Errorf("Expected no image in the registry, got %s", got)
+		}
+	})
+
+	t.Run("RefusesADamagedManifest", func(t *testing.T) {
+		// Given a bundle whose manifest has other content
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, digest := u.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, image)
+		path := "oci/blobs/sha256/" + strings.TrimPrefix(digest, "sha256:")
+		if err := os.WriteFile(filepath.Join(s.options.Output, path), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the error names the file
+		expectError(t, err, path, "damaged")
+	})
+
+	t.Run("SendsOnlyThePlatformOfTheBundle", func(t *testing.T) {
+		// Given a multi-platform image and a registry that accepts an index with missing images
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, children := u.pushIndex(t, "library/redis", "2.0.0", "amd64", "arm64")
+		s.mustBuild(t, index)
+		var accepted atomic.Int64
+		r.answer = func(q *http.Request) (int, string) {
+			if q.Method == http.MethodPut && strings.Contains(q.Header.Get("Content-Type"), "index") {
+				accepted.Add(1)
+				return http.StatusCreated, ""
+			}
+			return 0, ""
+		}
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the registry gets the index by digest and by tag, and only the amd64 image
+		if err != nil || accepted.Load() != 2 {
+			t.Fatalf("Expected the index twice and no error, got %d and %v", accepted.Load(), err)
+		}
+		if got := r.digest(t, "library/redis@"+children["amd64"]); got != children["amd64"] {
+			t.Errorf("Expected the amd64 image in the registry, got %q", got)
+		}
+		if got := r.digest(t, "library/redis@"+children["arm64"]); got != "" {
+			t.Errorf("Expected no arm64 image in the registry, got %q", got)
+		}
+	})
+
+	t.Run("ExplainsARegistryThatNeedsEveryPlatform", func(t *testing.T) {
+		// Given a multi-platform image and a registry that refuses an index with missing images
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		index, _ := u.pushIndex(t, "library/redis", "2.0.0", "amd64", "arm64")
+		s.mustBuild(t, index)
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the error gives the cause
+		expectError(t, err, "library/redis", "only one platform")
+	})
+
+	t.Run("NamesTheRegistryThatRefusesTheCredentials", func(t *testing.T) {
+		// Given a registry that refuses each request
+		u, s, r := startUpstream(t), newSite(t), startSiteRegistry(t)
+		image, _ := u.pushImage(t, "library/nginx", "1.0.0")
+		s.mustBuild(t, image)
+		r.answer = func(q *http.Request) (int, string) {
+			if q.URL.Path == "/v2/" {
+				return 0, ""
+			}
+			return http.StatusUnauthorized, `{"errors":[{"code":"UNAUTHORIZED"}]}`
+		}
+
+		// When the copy runs
+		_, err := s.copyTo(context.Background(), "http://"+r.host)
+
+		// Then the error names the image and the registry
+		expectError(t, err, "failed to copy the image", r.host+"/library/nginx")
+	})
+
+	t.Run("RefusesADirectoryThatIsNotABundle", func(t *testing.T) {
+		// Given an empty directory
+		copier, err := airgap.NewCopierTo("registry.example.com")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When the copy runs
+		_, err = copier.Copy(context.Background(), t.TempDir())
+
+		// Then the error says so
+		expectError(t, err, "is not an air-gapped bundle")
+	})
+
+	t.Run("RefusesAnArchive", func(t *testing.T) {
+		// Given a file
+		archive := filepath.Join(t.TempDir(), "bundle.tar")
+		writeFile(t, archive, "archive")
+		copier, err := airgap.NewCopierTo("registry.example.com")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When the copy runs
+		_, err = copier.Copy(context.Background(), archive)
+
+		// Then the error says so
+		expectError(t, err, "is a file")
+	})
+
+	t.Run("RefusesABundleOfAnotherVersion", func(t *testing.T) {
+		// Given a bundle.json with an unknown version
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "bundle.json"), `{"version":"v9"}`)
+		copier, err := airgap.NewCopierTo("registry.example.com")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When the copy runs
+		_, err = copier.Copy(context.Background(), dir)
+
+		// Then the error names the version
+		expectError(t, err, `"v9"`)
+	})
+}
+
+func TestCopySummary_String(t *testing.T) {
+	t.Run("ShowsTheCounts", func(t *testing.T) {
+		// Given a summary
+		summary := &airgap.CopySummary{Registries: []string{"registry.example.com"},
+			Artifacts: 4, Files: 1, Sent: 1, SentBytes: 2000, Skipped: 7}
+
+		// When it becomes text
+		text := summary.String()
+
+		// Then the text has the registry and the counts
+		for _, want := range []string{"registry.example.com", "Artifacts   4", "1 blob, 2.0 kB", "7 blobs", "1 file,"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("Expected %q in:\n%s", want, text)
+			}
+		}
+	})
+}

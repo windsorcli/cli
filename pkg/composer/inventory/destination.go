@@ -41,10 +41,10 @@ func checkDestinations(entries []Entry) error {
 	return nil
 }
 
-// destinationFor returns the destination of e. A chart with an exact version goes under chartsTo.
+// DestinationFor returns the destination of e. A chart with an exact version goes under chartsTo.
 // An image or a blueprint with a mirror for its host goes to that mirror.
 // An image or a blueprint already on its mirror host has no destination. Every other entry has no destination.
-func destinationFor(e Entry, chartsTo string, mirrors config.Mirrors) string {
+func DestinationFor(e Entry, chartsTo string, mirrors config.Mirrors) string {
 	switch e.Kind {
 	case KindChart:
 		registry := normalizeRegistry(chartsTo)
