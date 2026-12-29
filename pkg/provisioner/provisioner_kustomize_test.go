@@ -1469,3 +1469,183 @@ func TestProvisioner_SuspendOnce(t *testing.T) {
 		}
 	})
 }
+<<<<<<< HEAD
+=======
+
+func TestProvisioner_SourceDigestInCluster(t *testing.T) {
+	const repository = "oci://ghcr.io/windsorcli/core"
+	setup := func(t *testing.T, url string) (*provisioner.Provisioner, *string, *string) {
+		t.Helper()
+		mocks := setupProvisionerMocks(t)
+		gotName, gotNamespace := new(string), new(string)
+		mocks.KubernetesManager.GetOCIRepositoryDigestFunc = func(name, namespace string) (string, string, error) {
+			*gotName, *gotNamespace = name, namespace
+			return url, "sha256:abc", nil
+		}
+		return provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{KubernetesManager: mocks.KubernetesManager}), gotName, gotNamespace
+	}
+
+	t.Run("ReadsTheOCIRepositoryOfTheGitopsNamespace", func(t *testing.T) {
+		// Given a cluster OCIRepository of the same repository that holds a digest
+		prov, gotName, gotNamespace := setup(t, repository)
+
+		// When the digest of the source is read
+		got, err := prov.SourceDigestInCluster("core", repository)
+
+		// Then the manager reads the OCIRepository of that name and returns its digest
+		if err != nil || got != "sha256:abc" {
+			t.Fatalf("Expected sha256:abc, got %q (%v)", got, err)
+		}
+		if *gotName != "core" || *gotNamespace == "" {
+			t.Errorf("Unexpected read %q in %q", *gotName, *gotNamespace)
+		}
+	})
+
+	t.Run("ReturnsEmptyWhenTheClusterURLIsAnotherRepository", func(t *testing.T) {
+		// Given a cluster OCIRepository that points at another repository
+		prov, _, _ := setup(t, "oci://ghcr.io/other/core")
+
+		// When the digest of the source is read
+		got, err := prov.SourceDigestInCluster("core", repository)
+
+		// Then the digest is empty, so the caller resolves the tag
+		if err != nil || got != "" {
+			t.Errorf("Expected an empty digest, got %q (%v)", got, err)
+		}
+	})
+}
+
+func TestProvisioner_FluxSystemsWithoutCrds(t *testing.T) {
+	setup := func(t *testing.T) (*ProvisionerTestMocks, *provisioner.Provisioner, *blueprintv1alpha1.Blueprint) {
+		t.Helper()
+		mocks := setupProvisionerMocks(t)
+		prov := provisioner.NewProvisioner(mocks.Runtime, mocks.BlueprintHandler, &provisioner.Provisioner{
+			KubernetesManager: mocks.KubernetesManager,
+			FluxStack:         mocks.FluxStack,
+		})
+		bp := createTestBlueprint()
+		bp.Kustomizations = nil
+		bp.FluxSystems = []blueprintv1alpha1.FluxSystem{{
+			Name:      "pki",
+			Install:   &blueprintv1alpha1.Kustomization{},
+			Resources: []blueprintv1alpha1.FluxVariant{{}},
+		}}
+		return mocks, prov, bp
+	}
+	want := []string{"pki-install", "pki-resources"}
+	namesOf := func(bp *blueprintv1alpha1.Blueprint) []string {
+		var names []string
+		for _, k := range bp.Kustomizations {
+			names = append(names, k.Name)
+		}
+		return names
+	}
+
+	t.Run("InstallAppliesTheTiers", func(t *testing.T) {
+		// Given a blueprint with a flux system and no CRD layer
+		mocks, prov, bp := setup(t)
+		var applied []string
+		mocks.KubernetesManager.ApplyBlueprintFunc = func(got *blueprintv1alpha1.Blueprint, namespace string) error {
+			applied = namesOf(got)
+			return nil
+		}
+
+		// When the blueprint is installed
+		if err := prov.Install(context.Background(), bp, false); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the manager applies both tiers
+		if !slices.Equal(applied, want) {
+			t.Errorf("expected %v applied, got %v", want, applied)
+		}
+	})
+
+	t.Run("ApplyKustomizeFindsATier", func(t *testing.T) {
+		// Given a blueprint with a flux system and no CRD layer
+		mocks, prov, bp := setup(t)
+		var applied []string
+		mocks.KubernetesManager.ApplyBlueprintFunc = func(got *blueprintv1alpha1.Blueprint, namespace string) error {
+			applied = namesOf(got)
+			return nil
+		}
+
+		// When one tier is applied by name
+		if err := prov.ApplyKustomize(context.Background(), bp, "pki-resources"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the manager applies that tier only
+		if !slices.Equal(applied, []string{"pki-resources"}) {
+			t.Errorf("expected pki-resources applied, got %v", applied)
+		}
+	})
+
+	t.Run("PruneKeepsTheTiers", func(t *testing.T) {
+		// Given a blueprint with a flux system and no CRD layer
+		mocks, prov, bp := setup(t)
+		var pruned, listed []string
+		mocks.KubernetesManager.PruneBlueprintFunc = func(got *blueprintv1alpha1.Blueprint, namespace string) error {
+			pruned = namesOf(got)
+			return nil
+		}
+		mocks.KubernetesManager.ListPrunableKustomizationsFunc = func(got *blueprintv1alpha1.Blueprint, namespace string) ([]string, error) {
+			listed = namesOf(got)
+			return nil, nil
+		}
+
+		// When the prune set is listed and pruned
+		if _, err := prov.PrunableKustomizations(bp); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if err := prov.Prune(context.Background(), bp); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the manager sees both tiers as declared
+		if !slices.Equal(listed, want) || !slices.Equal(pruned, want) {
+			t.Errorf("expected %v declared, got list %v and prune %v", want, listed, pruned)
+		}
+	})
+
+	t.Run("UninstallDeletesTheTiers", func(t *testing.T) {
+		// Given a blueprint with a flux system and no CRD layer
+		mocks, prov, bp := setup(t)
+		var deleted []string
+		mocks.KubernetesManager.DeleteBlueprintFunc = func(got *blueprintv1alpha1.Blueprint, namespace string) error {
+			deleted = namesOf(got)
+			return nil
+		}
+
+		// When the blueprint is uninstalled
+		if err := prov.Uninstall(context.Background(), bp); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the manager deletes both tiers
+		if !slices.Equal(deleted, want) {
+			t.Errorf("expected %v deleted, got %v", want, deleted)
+		}
+	})
+
+	t.Run("PlanSeesTheTiers", func(t *testing.T) {
+		// Given a blueprint with a flux system and no CRD layer
+		mocks, prov, bp := setup(t)
+		var planned []string
+		mocks.FluxStack.PlanFunc = func(got *blueprintv1alpha1.Blueprint, componentID string) error {
+			planned = namesOf(got)
+			return nil
+		}
+
+		// When a tier is planned
+		if err := prov.PlanKustomization(bp, "pki-install"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Then the flux stack sees both tiers
+		if !slices.Equal(planned, want) {
+			t.Errorf("expected %v planned, got %v", want, planned)
+		}
+	})
+}
+>>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))

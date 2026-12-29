@@ -183,8 +183,13 @@ windsor apply k8s dns`,
 
 		scope := make(map[string]bool)
 		if len(args) == 0 {
+<<<<<<< HEAD
 			for _, k := range blueprint.Kustomizations {
 				if k.DestroyOnly != nil && *k.DestroyOnly {
+=======
+			for _, k := range blueprint.AllKustomizations() {
+				if !k.IsInstallable() {
+>>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))
 					continue
 				}
 				scope[k.Name] = true

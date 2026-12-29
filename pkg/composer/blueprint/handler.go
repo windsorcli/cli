@@ -491,8 +491,12 @@ func (h *BaseBlueprintHandler) GetDeferredPaths() map[string]bool {
 // `apply kustomize`. A blueprint-level ConfigMap or global substitution is always in scope. A
 // per-kustomization substitution is in scope only when its kustomization name is in scope. A plain
 // kustomize: entry names that kustomization directly, as "kustomize.<name>.substitutions.<key>". A
+<<<<<<< HEAD
 // flux: system tier names it indirectly. fluxTierScopeName maps the tier path to its compiled
 // Kustomization name first.
+=======
+// flux: system tier names it indirectly. A flux system ConfigMap is in scope with the first enabled tier.
+>>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))
 func (h *BaseBlueprintHandler) DeferredSubstitutionsInScope(scope map[string]bool) bool {
 	for path := range h.GetDeferredPaths() {
 		if strings.HasPrefix(path, "configmaps.") || strings.HasPrefix(path, "substitutions.") {

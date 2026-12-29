@@ -2288,6 +2288,64 @@ func TestHandler_DeferredSubstitutionsInScope(t *testing.T) {
 		}
 	})
 
+<<<<<<< HEAD
+=======
+	t.Run("FluxConfigMapInScopeWithFirstTier", func(t *testing.T) {
+		// Given a deferred ConfigMap data key of a system whose first tier is its install tier
+		handler := &blueprint.BaseBlueprintHandler{}
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "grafana",
+				Install:   &blueprintv1alpha1.Kustomization{},
+				Resources: []blueprintv1alpha1.FluxVariant{{}},
+			}},
+		})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When checking the first tier and then a later tier
+		// Then only the first tier puts the ConfigMap in scope
+		if !handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-install": true}) {
+			t.Error("Expected true: the first tier applies the ConfigMap")
+		}
+		if handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-resources": true}) {
+			t.Error("Expected false: a later tier does not apply the ConfigMap")
+		}
+	})
+
+	t.Run("FluxConfigMapInScopeWithFirstEnabledTier", func(t *testing.T) {
+		// Given a deferred ConfigMap data key of a system whose install tier is disabled
+		handler := &blueprint.BaseBlueprintHandler{}
+		disabled := false
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{
+			FluxSystems: []blueprintv1alpha1.FluxSystem{{
+				Name:      "grafana",
+				Install:   &blueprintv1alpha1.Kustomization{Enabled: &blueprintv1alpha1.BoolExpression{Value: &disabled}},
+				Resources: []blueprintv1alpha1.FluxVariant{{}},
+			}},
+		})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When checking the tier that owns the ConfigMap
+		// Then the ConfigMap is in scope
+		if !handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-resources": true}) {
+			t.Error("Expected true: the resources tier applies the ConfigMap when install is disabled")
+		}
+	})
+
+	t.Run("FluxConfigMapOutOfScopeWhenSystemUnknown", func(t *testing.T) {
+		// Given a deferred ConfigMap data key of a system that the composed blueprint does not have
+		handler := &blueprint.BaseBlueprintHandler{}
+		handler.SetComposedBlueprint(&blueprintv1alpha1.Blueprint{})
+		handler.SetDeferredPaths(map[string]bool{"flux.grafana.configmaps.settings.endpoint": true})
+
+		// When checking scope
+		// Then the path is not in scope
+		if handler.DeferredSubstitutionsInScope(map[string]bool{"grafana-install": true}) {
+			t.Error("Expected false for an unknown flux system")
+		}
+	})
+
+>>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))
 	t.Run("FluxTierOutOfScope", func(t *testing.T) {
 		handler := &blueprint.BaseBlueprintHandler{}
 		handler.SetDeferredPaths(map[string]bool{"flux.database.install.substitutions.cert": true})

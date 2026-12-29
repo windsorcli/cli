@@ -43,6 +43,16 @@ func (sys FluxSystem) TierNames() []string {
 	return names
 }
 
+// OwnerTierName returns the compiled Kustomization name of the tier that applies the Secrets and
+// ConfigMaps of the system. It returns false for a system with no tiers.
+func (sys FluxSystem) OwnerTierName() (string, bool) {
+	tiers := compileFluxSystemTiers(sys)
+	if len(tiers) == 0 {
+		return "", false
+	}
+	return tiers[ownerTierIndex(tiers)].Name, true
+}
+
 // InstallTierName returns the compiled Kustomization name of the system's install tier.
 func (sys FluxSystem) InstallTierName() string {
 	return sys.Name + "-install"
@@ -291,15 +301,38 @@ func compileFluxSystemTiers(sys FluxSystem) []Kustomization {
 		out = append(out, k)
 	}
 
+<<<<<<< HEAD
 	if len(sys.Secrets) > 0 && len(out) > 0 {
 		out[0].Secrets = cloneSecretData(sys.Secrets)
+=======
+	if len(out) > 0 {
+		owner := ownerTierIndex(out)
+		if len(sys.Secrets) > 0 {
+			out[owner].Secrets = cloneSecretData(sys.Secrets)
+		}
+		if len(sys.ConfigMaps) > 0 {
+			out[owner].ConfigMaps = cloneConfigMapData(sys.ConfigMaps)
+		}
+>>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))
 	}
 	return out
 }
 
+<<<<<<< HEAD
 // applySystemTierDefaults fills a compiled tier Kustomization's Source/Enabled/Destroy from the
 // owning FluxSystem when the tier didn't set its own, and clears Substitute (already merged into
 // Substitutions during collection, so it carries no further meaning on the compiled tier).
+=======
+// ownerTierIndex returns the index of the first tier that is not disabled. It returns 0 when all
+// tiers are disabled.
+func ownerTierIndex(tiers []Kustomization) int {
+	return max(0, slices.IndexFunc(tiers, func(k Kustomization) bool { return !k.IsDisabled() }))
+}
+
+// applySystemTierDefaults fills a compiled tier Kustomization's Source, Enabled, and Destroy from the
+// owning FluxSystem when the tier does not set its own. A disabled system overrides the Enabled of
+// each tier. The function also clears Substitute, because collection already merged it into Substitutions.
+>>>>>>> c8c804d8 (fix(provisioner): Apply flux systems without a CRD layer (#4146))
 func applySystemTierDefaults(k *Kustomization, sys FluxSystem) {
 	if k.Source == "" {
 		k.Source = sys.Source
