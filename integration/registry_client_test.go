@@ -33,7 +33,7 @@ import (
 // Test Helpers
 // =============================================================================
 
-const originalRegistriesLine = "Reading from the original registries. The mirrors in `registries` apply only to the cluster.\n"
+const originalRegistriesLine = "Reading from the original registries. This command does not use the mirrors in `registries`.\n"
 
 // The login that the test registries accept, and one that they reject. They exist only in this test.
 const (

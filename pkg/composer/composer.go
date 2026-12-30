@@ -122,7 +122,7 @@ func NewComposer(rt *runtime.Runtime, opts ...*Composer) *Composer {
 
 // originalRegistriesNotice tells the user that the command does not read from the mirrors of the context.
 const originalRegistriesNotice = "Reading from the original registries. " +
-	"The mirrors in `registries` apply only to the cluster."
+	"This command does not use the mirrors in `registries`."
 
 // =============================================================================
 // Public Functions
