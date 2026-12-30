@@ -18,6 +18,7 @@ import (
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/runtime"
@@ -259,7 +260,7 @@ func (s *FluxStack) planOne(blueprint *blueprintv1alpha1.Blueprint, k blueprintv
 // resolveSourceRoot returns the local filesystem root directory for a kustomization's source.
 // For OCI sources (url starts with oci://), the root is the extracted OCI cache directory at
 // <projectRoot>/.windsor/cache/oci/<key>. For Git/local sources it is the project root.
-// The OCI cache key mirrors the GetCacheDir logic in pkg/composer/artifact.
+// artifact.OCICacheDir names the OCI directory, so plan reads the directory that the pull wrote.
 func (s *FluxStack) resolveSourceRoot(blueprint *blueprintv1alpha1.Blueprint, k blueprintv1alpha1.Kustomization) string {
 	sourceName := k.Source
 	if sourceName == "" {
@@ -277,8 +278,7 @@ func (s *FluxStack) resolveSourceRoot(blueprint *blueprintv1alpha1.Blueprint, k 
 			break
 		}
 		ref := strings.TrimPrefix(source.Url, "oci://")
-		extractionKey := strings.ReplaceAll(strings.ReplaceAll(ref, "/", "_"), ":", "_")
-		return filepath.Join(s.runtime.ProjectRoot, ".windsor", "cache", "oci", extractionKey)
+		return artifact.OCICacheDir(s.runtime.ProjectRoot, ref)
 	}
 
 	return s.runtime.ProjectRoot
