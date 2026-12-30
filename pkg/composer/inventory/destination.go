@@ -22,10 +22,12 @@ import (
 // It ignores the digest of a destination, because a relocation tool writes by tag.
 // Two artifacts with the same reference or the same digest are the same artifact.
 // The reference of an HTTP chart is its repository URL. The chart name and version are in the destination.
+// It skips a chart whose destination is its own location, because no tool copies that chart.
+// A tag for that location and a tag for the upstream chart thus name one chart.
 func checkDestinations(entries []Entry) error {
 	artifacts := make(map[string]Entry)
 	for _, e := range entries {
-		if e.Destination == "" {
+		if e.Destination == "" || isAtDestination(e) {
 			continue
 		}
 		destination, _, _ := strings.Cut(e.Destination, "@")
@@ -81,6 +83,11 @@ func destinationFor(e Entry, chartsTo string, mirrors config.Mirrors) string {
 		return dest
 	}
 	return ""
+}
+
+// isAtDestination reports whether e is an OCI chart that is already at its destination.
+func isAtDestination(e Entry) bool {
+	return e.Kind == KindChart && e.Transport == TransportOCI && e.Destination == e.Reference+":"+e.Version
 }
 
 // normalizeRegistry removes an oci:// prefix and a trailing slash from registry.

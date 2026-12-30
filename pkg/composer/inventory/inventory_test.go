@@ -915,6 +915,30 @@ func TestCheckDestinationCharts(t *testing.T) {
 		})
 	}
 
+	for name, repo := range map[string]string{"HTTP": "https://a.example.com/charts", "OCI": "oci://a.example.com/charts"} {
+		t.Run("AllowsAChartAtChartsToAndItsUpstream"+name+"Chart", func(t *testing.T) {
+			// Given one tag that names the chart under --charts-to and one that names its upstream
+			// When the charts are listed
+			_, err := list(t, chart("oci://registry.example.com/windsor"), chart(repo))
+
+			// Then the charts do not collide
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+		})
+	}
+
+	t.Run("FailsWhenAChartBelowChartsToCollides", func(t *testing.T) {
+		// Given a chart below --charts-to, which a copy would move to --charts-to, and an upstream chart
+		// When the charts are listed
+		_, err := list(t, chart("oci://registry.example.com/windsor/team"), chart("https://a.example.com/charts"))
+
+		// Then the charts collide
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+
 	t.Run("FailsWhenAChartAndAnImageHaveTheSameDestination", func(t *testing.T) {
 		// Given a mirror that puts an image where the chart goes
 		m := setupMocks(t)
