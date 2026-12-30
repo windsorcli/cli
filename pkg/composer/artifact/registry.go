@@ -55,16 +55,23 @@ type OCIArtifactInfo struct {
 // Public Methods
 // =============================================================================
 
+<<<<<<< HEAD
 // ParseOCIRef parses an OCI reference into registry, repository, and tag.
 // It accepts "oci://registry/repository:tag" or "oci://registry/repository@sha256:digest".
 // The registry can have a port, so the repository and tag split on the last colon.
 // It rejects a repository with a colon, because the split would be wrong.
 // For a digest reference, tag is the bare "sha256:<hex>" string. FormatOCIRef adds the correct separator again.
+=======
+// ParseOCIRef parses "oci://registry/repository:tag" or "oci://registry/repository@sha256:digest".
+// The registry can have a port. It rejects a repository with a colon, and a tag with a digest.
+// For a digest reference, tag is the "sha256:<hex>" string, which FormatOCIRef accepts.
+>>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 func (a *ArtifactBuilder) ParseOCIRef(ociRef string) (registry, repository, tag string, err error) {
 	if !strings.HasPrefix(ociRef, "oci://") {
 		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format: %s", ociRef), ociRefFormatHint, nil)
 	}
 
+<<<<<<< HEAD
 	ref := strings.TrimPrefix(ociRef, "oci://")
 
 	firstSlash := strings.Index(ref, "/")
@@ -94,6 +101,19 @@ func (a *ArtifactBuilder) ParseOCIRef(ociRef string) (registry, repository, tag 
 	}
 
 	return registry, repository, tag, nil
+=======
+	address := parseImageAddress(ref)
+	invalid := address.registry == "" || address.repository == "" || strings.Contains(address.repository, ":")
+	if address.digest != "" {
+		if invalid || address.tag != "" {
+			return "", "", "", invalidOCIRefError(digestRefFormat, ociRef)
+		}
+	} else if invalid || address.tag == "" {
+		return "", "", "", invalidOCIRefError(tagRefFormat, ociRef)
+	}
+
+	return address.registry, address.repository, address.version(), nil
+>>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 }
 
 // ListTags returns the tags of the repository of an OCI reference. It ignores the tag in ociRef.
@@ -505,15 +525,16 @@ func ResolveCompatibleTag(artifactBuilder Artifact, urlPrefix string, tags []str
 	return "", nil, false, constraintCheckErr
 }
 
-// ParseOCIReference parses a blueprint reference into an OCIArtifactInfo.
-// It accepts "oci://registry/org/repo:v1.0.0" and "org/repo:v1.0.0". It adds ghcr.io to an org/repo reference.
-// Both formats accept "@sha256:<hex>" in place of the tag. Tag is then the digest without "@".
-// It returns nil and no error for an empty reference. It returns an error if the reference has no version.
+// ParseOCIReference parses "oci://registry/org/repo:v1.0.0" or "org/repo:v1.0.0", or the same with "@sha256:<hex>".
+// It adds ghcr.io to a short reference, unless the first part has a port or is localhost.
+// Tag is the digest without "@" when the reference has one. It returns nil and no error for an empty reference.
+// It returns an error if the reference has no version or no repository path.
 func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 	if ociRef == "" {
 		return nil, nil
 	}
 
+<<<<<<< HEAD
 	var name, version, fullURL string
 
 	if strings.HasPrefix(ociRef, "oci://") {
@@ -559,19 +580,36 @@ func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 
 	if version == "" || name == "" {
 		return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
+=======
+	ref, hasScheme := strings.CutPrefix(ociRef, "oci://")
+	address := parseImageAddress(ref)
+	name := address.repository[strings.LastIndex(address.repository, "/")+1:]
+	if !address.hasRegistry || address.version() == "" || name == "" {
+		return nil, missingVersionError(ociRef)
+	}
+
+	fullURL := ociRef
+	if !hasScheme {
+		if address.namesRegistry() {
+			fullURL = "oci://" + ociRef
+		} else {
+			fullURL = "oci://ghcr.io/" + ociRef
+		}
+>>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 	}
 
 	return &OCIArtifactInfo{
 		Name: name,
 		URL:  fullURL,
-		Tag:  version,
+		Tag:  address.version(),
 	}, nil
 }
 
-// ParseRegistryURL parses a registry URL into the registry base, the repository name, and the tag.
-// It accepts "registry.com/repo:tag", "registry.com/repo", and "oci://registry.com/repo:tag".
-// It returns an error if the URL has no repository path.
+// ParseRegistryURL parses "registry/repo[:tag]", with or without oci://, into the registry, repository, and tag.
+// The registry can have a port. It returns an error if the URL has no repository path.
+// A digest stays in the result as "repo@sha256" and the hex as the tag, so base/repo:tag rebuilds the URL.
 func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, err error) {
+<<<<<<< HEAD
 	arg := strings.TrimPrefix(registryURL, "oci://")
 
 	if lastColon := strings.LastIndex(arg, ":"); lastColon > 0 && lastColon < len(arg)-1 {
@@ -584,9 +622,28 @@ func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, e
 		repoName = arg[firstSlash+1:]
 	} else {
 		return "", "", "", werror.New("invalid registry format: must include repository path", "Use a registry URL with a repository path, for example ghcr.io/namespace/repo.", nil)
+=======
+	address := parseImageAddress(strings.TrimPrefix(registryURL, "oci://"))
+	emptyAfterPort := address.repository == "" && address.digest == "" && strings.Contains(address.registry, ":")
+	if !address.hasRegistry || emptyAfterPort {
+		return "", "", "", werror.New(
+			"invalid registry format: must include repository path",
+			"Use a registry URL with a repository path, for example ghcr.io/namespace/repo.",
+			nil,
+		)
+>>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 	}
 
-	return registryBase, repoName, tag, nil
+	if address.digest != "" {
+		algorithm, hex, _ := strings.Cut(address.digest, ":")
+		repoName = address.repository
+		if address.tag != "" {
+			repoName += ":" + address.tag
+		}
+		return address.registry, repoName + "@" + algorithm, hex, nil
+	}
+
+	return address.registry, address.repository, address.tag, nil
 }
 
 // IsAuthenticationError reports whether err comes from a registry authentication or authorization failure.
