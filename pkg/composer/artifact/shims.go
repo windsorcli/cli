@@ -60,6 +60,7 @@ type Shims struct {
 	Annotations       func(img v1.Image, anns map[string]string) v1.Image
 	EmptyImage        func() v1.Image
 	RemoteGet         func(ref name.Reference, options ...remote.Option) (*remote.Descriptor, error)
+	RemoteHead        func(ref name.Reference, options ...remote.Option) (*v1.Descriptor, error)
 	RemoteWriteLayer  func(repo name.Repository, layer v1.Layer, options ...remote.Option) error
 	RemoteWrite       func(ref name.Reference, img v1.Image, options ...remote.Option) error
 	RemoteList        func(repo name.Repository, options ...remote.Option) ([]string, error)
@@ -103,6 +104,7 @@ func NewShims() *Shims {
 		},
 		EmptyImage:       func() v1.Image { return empty.Image },
 		RemoteGet:        remote.Get,
+		RemoteHead:       remote.Head,
 		RemoteWriteLayer: remote.WriteLayer,
 		RemoteWrite:      remote.Write,
 		RemoteList:       remote.List,

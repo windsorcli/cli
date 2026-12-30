@@ -22,6 +22,7 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/runtime"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
@@ -102,6 +103,7 @@ type loadStep struct {
 type ArtifactBuilder struct {
 	files       map[string]FileInfo
 	shims       *Shims
+	client      *RegistryClient
 	shell       shell.Shell
 	runtime     *runtime.Runtime
 	tarballPath string
@@ -151,6 +153,7 @@ type Registry interface {
 
 // NewArtifactBuilder returns an ArtifactBuilder for the project of rt. It panics if rt or its shell is nil.
 // The builder uses the shell to read the git provenance and the builder information.
+// Its registry client reads from the mirrors of the context and trusts the private CAs of the context.
 func NewArtifactBuilder(rt *runtime.Runtime) *ArtifactBuilder {
 	if rt == nil {
 		panic("runtime is required")
@@ -159,8 +162,12 @@ func NewArtifactBuilder(rt *runtime.Runtime) *ArtifactBuilder {
 		panic("shell is required on runtime")
 	}
 
+	client := NewRegistryClient(func() (config.RegistrySettings, error) {
+		return config.NewRegistrySettings(rt.ConfigHandler)
+	})
 	builder := &ArtifactBuilder{
-		shims:   NewShims(),
+		shims:   client.shims,
+		client:  client,
 		files:   make(map[string]FileInfo),
 		shell:   rt.Shell,
 		runtime: rt,
@@ -172,6 +179,11 @@ func NewArtifactBuilder(rt *runtime.Runtime) *ArtifactBuilder {
 // =============================================================================
 // Public Methods
 // =============================================================================
+
+// RegistryClient returns the client that the builder uses for each registry request.
+func (a *ArtifactBuilder) RegistryClient() *RegistryClient {
+	return a.client
+}
 
 // Write bundles the project files and writes them to a tar.gz artifact. It returns the path of the artifact.
 // The tag is optional. A "name:version" tag overrides the name and version in metadata.yaml.

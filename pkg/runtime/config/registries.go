@@ -1,6 +1,7 @@
 // The registries rules read the registries map of a context.
 // It provides the merge of the deprecated docker.registries key into the top-level registries key.
 // It provides the Mirrors, which give each upstream registry host the mirror that its endpoint sets.
+// It provides the RegistrySettings, which hold the Mirrors and the private CAs for a registry client.
 // The image destinations, the source pulls, and the blueprint OCIRepository all read the Mirrors.
 
 package config
@@ -13,6 +14,7 @@ import (
 
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
 // =============================================================================
@@ -37,6 +39,13 @@ type Mirror struct {
 // Mirrors holds the mirror of each upstream registry host, keyed by host or by AllRegistriesKey.
 // An entry with an empty Location turns off the mirror for its host.
 type Mirrors map[string]Mirror
+
+// RegistrySettings are the settings of a context that a registry client needs.
+// TrustedCAs holds the PEM certificates of pki.trusted_cas.
+type RegistrySettings struct {
+	Mirrors    Mirrors
+	TrustedCAs []string
+}
 
 // =============================================================================
 // Constructor
@@ -70,6 +79,32 @@ func NewMirrors(registries map[string]cliconfig.Registry) (Mirrors, error) {
 	return mirrors, nil
 }
 
+// NewRegistrySettings returns the registry settings of the context that handler loaded.
+// A nil handler gives empty settings. It returns an error when one host has two mirrors.
+func NewRegistrySettings(handler ConfigHandler) (RegistrySettings, error) {
+	if handler == nil {
+		return RegistrySettings{}, nil
+	}
+	mirrors, err := NewMirrors(handler.GetHeader().Registries)
+	if err != nil {
+		return RegistrySettings{}, err
+	}
+	return RegistrySettings{Mirrors: mirrors, TrustedCAs: handler.GetStringSlice("pki.trusted_cas")}, nil
+}
+
+// LoadRegistrySettings reads the registry settings of contextName from the files of the project of sh.
+// It uses a handler of its own, so the config of the running command does not change.
+// It does not validate the values, and a context with no files gives empty settings.
+func LoadRegistrySettings(sh shell.Shell, contextName string) (RegistrySettings, error) {
+	handler := NewConfigHandler(sh).(*configHandler)
+	handler.schemaValidator = nil
+	handler.values = newValuesSource(handler.shims, nil, handler.policy)
+	if err := handler.LoadConfigForContext(contextName); err != nil {
+		return RegistrySettings{}, err
+	}
+	return NewRegistrySettings(handler)
+}
+
 // =============================================================================
 // Public Methods
 // =============================================================================
@@ -85,6 +120,16 @@ func (m Mirrors) For(host string) (Mirror, bool) {
 		return Mirror{}, false
 	}
 	return mirror, true
+}
+
+// Any reports whether at least one host has a mirror.
+func (m Mirrors) Any() bool {
+	for host := range m {
+		if _, ok := m.For(host); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // OCIURL returns the oci:// URL of the mirror of url, and true when the mirror uses http.

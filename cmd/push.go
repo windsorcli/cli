@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/windsorcli/cli/internal/werror"
@@ -20,7 +21,9 @@ var pushCmd = &cobra.Command{
 
 The registry argument is required. When the tag is omitted, metadata.yaml ('name', 'version') is used to derive it.
 
-Authentication uses your existing Docker credential helper. If push fails with an auth error, the CLI suggests 'docker login <registry>'.`,
+Authentication uses your existing Docker credential helper. If push fails with an auth error, the CLI suggests 'docker login <registry>'.
+
+The command reads the sources of the blueprint from the original registries, and not from the mirrors in registries.`,
 	Example: `# Docker Hub
 windsor push docker.io/myorg/myblueprint:v1.0.0
 
@@ -56,6 +59,10 @@ windsor push registry.example.com/myorg/myblueprint`,
 		}
 
 		comp := composer.NewComposer(rt, compOpts...)
+
+		for _, notice := range comp.UseOriginalRegistries() {
+			fmt.Fprintln(os.Stderr, notice)
+		}
 
 		registryURL, err := comp.Push(args[0])
 		if err != nil {
