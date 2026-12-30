@@ -1,5 +1,5 @@
 // The RegistryClient is the client for each OCI registry that the CLI reads or writes.
-// It provides the login from the Docker keychain, the retry without credentials, and the private CAs.
+// It provides the login from the Docker keychain, the private CAs, and a retry of a read without credentials.
 // It reads from a mirror only when the settings that its caller gives have mirrors.
 // A write always goes to the registry that its reference names.
 
@@ -88,7 +88,7 @@ func (c *RegistryClient) ListTags(repository string) ([]string, error) {
 	if err != nil {
 		return nil, werror.Wrap(err, "invalid repository %q", repository)
 	}
-	tags, _, err := callRegistry(c, func(opts ...remote.Option) ([]string, error) {
+	tags, _, err := readRegistry(c, func(opts ...remote.Option) ([]string, error) {
 		return c.shims.RemoteList(repo, opts...)
 	})
 	return tags, err
@@ -97,14 +97,14 @@ func (c *RegistryClient) ListTags(repository string) ([]string, error) {
 // Image returns the image at ref. The boolean result is true when the registry rejected the keychain
 // credentials and the read passed without credentials.
 func (c *RegistryClient) Image(ref name.Reference) (v1.Image, bool, error) {
-	return callRegistry(c, func(opts ...remote.Option) (v1.Image, error) {
+	return readRegistry(c, func(opts ...remote.Option) (v1.Image, error) {
 		return c.shims.RemoteImage(ref, opts...)
 	})
 }
 
 // Get returns the descriptor and the content of the manifest at ref.
 func (c *RegistryClient) Get(ref name.Reference) (*remote.Descriptor, error) {
-	desc, _, err := callRegistry(c, func(opts ...remote.Option) (*remote.Descriptor, error) {
+	desc, _, err := readRegistry(c, func(opts ...remote.Option) (*remote.Descriptor, error) {
 		return c.shims.RemoteGet(ref, opts...)
 	})
 	return desc, err
@@ -112,27 +112,31 @@ func (c *RegistryClient) Get(ref name.Reference) (*remote.Descriptor, error) {
 
 // Head returns the descriptor of the manifest at ref and does not download the manifest.
 func (c *RegistryClient) Head(ctx context.Context, ref name.Reference) (*v1.Descriptor, error) {
-	desc, _, err := callRegistry(c, func(opts ...remote.Option) (*v1.Descriptor, error) {
+	desc, _, err := readRegistry(c, func(opts ...remote.Option) (*v1.Descriptor, error) {
 		return c.shims.RemoteHead(ref, append(opts, remote.WithContext(ctx))...)
 	})
 	return desc, err
 }
 
-// WriteLayer uploads layer to repo.
+// WriteLayer uploads layer to repo. It does not try again without credentials.
 func (c *RegistryClient) WriteLayer(repo name.Repository, layer v1.Layer) error {
-	_, _, err := callRegistry(c, func(opts ...remote.Option) (struct{}, error) {
-		return struct{}{}, c.shims.RemoteWriteLayer(repo, layer, opts...)
-	})
-	return err
+	opts, err := c.requestOptions(remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return err
+	}
+	return c.shims.RemoteWriteLayer(repo, layer, opts...)
 }
 
 // Write uploads img to ref. It tries again with a backoff after a temporary error.
+// It does not try again without credentials, so an artifact is never pushed without the login of the user.
 func (c *RegistryClient) Write(ref name.Reference, img v1.Image) error {
 	backoff := remote.Backoff{Duration: 1.0, Factor: 3.0, Jitter: 0.1, Steps: 5}
-	_, _, err := callRegistry(c, func(opts ...remote.Option) (struct{}, error) {
-		return struct{}{}, c.shims.RemoteWrite(ref, img, append(opts, remote.WithRetryBackoff(backoff))...)
-	})
-	return err
+	opts, err := c.requestOptions(
+		remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithRetryBackoff(backoff))
+	if err != nil {
+		return err
+	}
+	return c.shims.RemoteWrite(ref, img, opts...)
 }
 
 // =============================================================================
@@ -154,15 +158,15 @@ func (c *RegistryClient) mirror(ref string) (string, []name.Option, error) {
 	return ref, nil, nil
 }
 
-// trustOptions returns the option that trusts the private CAs of the settings, or nothing when they have none.
+// requestOptions returns opts and, when the settings have private CAs, the option that trusts them.
 // It keeps the transport until the CAs change, so the requests share their connections.
-func (c *RegistryClient) trustOptions() ([]remote.Option, error) {
+func (c *RegistryClient) requestOptions(opts ...remote.Option) ([]remote.Option, error) {
 	settings, err := c.settings()
 	if err != nil {
 		return nil, err
 	}
 	if len(settings.TrustedCAs) == 0 {
-		return nil, nil
+		return opts, nil
 	}
 
 	c.mu.Lock()
@@ -175,29 +179,32 @@ func (c *RegistryClient) trustOptions() ([]remote.Option, error) {
 		}
 		c.transport, c.trustedCAs = transport, trustedCAs
 	}
-	return []remote.Option{remote.WithTransport(c.transport)}, nil
+	return append(opts, remote.WithTransport(c.transport)), nil
 }
 
 // =============================================================================
 // Helpers
 // =============================================================================
 
-// callRegistry runs call with the keychain credentials and the private CAs of c. If the registry rejects
-// the credentials, it runs call again without credentials, because the keychain can hold an old token for
+// readRegistry runs read with the keychain credentials and the private CAs of c. If the registry rejects
+// the credentials, it runs read again without credentials, because the keychain can hold an old token for
 // a public artifact. The boolean result reports a successful retry.
 // If the retry also fails, it returns the first error.
-func callRegistry[T any](c *RegistryClient, call func(opts ...remote.Option) (T, error)) (T, bool, error) {
-	trust, err := c.trustOptions()
+func readRegistry[T any](c *RegistryClient, read func(opts ...remote.Option) (T, error)) (T, bool, error) {
+	var none T
+	opts, err := c.requestOptions(remote.WithAuthFromKeychain(authn.DefaultKeychain))
 	if err != nil {
-		var none T
 		return none, false, err
 	}
-	result, err := call(append([]remote.Option{remote.WithAuthFromKeychain(authn.DefaultKeychain)}, trust...)...)
+	result, err := read(opts...)
 	if err == nil || !IsAuthenticationError(err) {
 		return result, false, err
 	}
-	anonymous, anonErr := call(append([]remote.Option{remote.WithAuth(authn.Anonymous)}, trust...)...)
-	if anonErr == nil {
+	opts, optsErr := c.requestOptions(remote.WithAuth(authn.Anonymous))
+	if optsErr != nil {
+		return none, false, optsErr
+	}
+	if anonymous, anonErr := read(opts...); anonErr == nil {
 		return anonymous, true, nil
 	}
 	return result, false, err

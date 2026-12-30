@@ -152,8 +152,8 @@ func LoadBlueprintIfTerraformProject(rt *runtime.Runtime, skipValidation bool, o
 // Public Methods
 // =============================================================================
 
-// UseOriginalRegistries makes the composer read each artifact from its original registry, and not from
-// a mirror of the context. A bundle and a pushed blueprint then do not depend on the site of the context.
+// UseOriginalRegistries makes the composer download each artifact from its original registry, and not from
+// a mirror of the context. It does not download a blueprint source that is already in the OCI cache.
 // The composer still trusts the CAs in pki.trusted_cas, but only when the directory is trusted.
 // It reads the settings of the context from disk and does not load them into the config of the command.
 // It returns one line for the user when the context sets a mirror, and one for each setting that it cannot use.

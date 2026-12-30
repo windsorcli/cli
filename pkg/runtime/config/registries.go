@@ -81,6 +81,7 @@ func NewMirrors(registries map[string]cliconfig.Registry) (Mirrors, error) {
 
 // NewRegistrySettings returns the registry settings of the context that handler loaded.
 // A nil handler gives empty settings. It returns an error when one host has two mirrors.
+// It does not read the schema defaults, because blueprint sources can load a schema at the same time.
 func NewRegistrySettings(handler ConfigHandler) (RegistrySettings, error) {
 	if handler == nil {
 		return RegistrySettings{}, nil
@@ -89,7 +90,12 @@ func NewRegistrySettings(handler ConfigHandler) (RegistrySettings, error) {
 	if err != nil {
 		return RegistrySettings{}, err
 	}
-	return RegistrySettings{Mirrors: mirrors, TrustedCAs: handler.GetStringSlice("pki.trusted_cas")}, nil
+	settings := RegistrySettings{Mirrors: mirrors}
+	entries, _ := getValueByPathFromMap(handler.GetSetValues(), []string{"pki", "trusted_cas"}).([]any)
+	for _, entry := range entries {
+		settings.TrustedCAs = append(settings.TrustedCAs, fmt.Sprint(entry))
+	}
+	return settings, nil
 }
 
 // LoadRegistrySettings reads the registry settings of contextName from the files of the project of sh.

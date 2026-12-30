@@ -361,6 +361,24 @@ func TestNewRegistrySettings(t *testing.T) {
 		}
 	})
 
+	t.Run("IsSafeWhileAnotherSourceLoadsASchema", func(t *testing.T) {
+		// Given a loaded context, and a second source that loads its schema
+		f := newFixture(t)
+		f.load(t)
+		done := make(chan error, 1)
+		go func() {
+			done <- f.handler.LoadSchemaFromBytes([]byte(testSchemaHeader + "type: object\nproperties:\n  a: {type: string}\n"))
+		}()
+
+		// When the registry settings are read at the same time
+		_, err := config.NewRegistrySettings(f.handler)
+
+		// Then both pass, and the race detector reports nothing
+		if loadErr := <-done; err != nil || loadErr != nil {
+			t.Errorf("expected no error, got %v and %v", err, loadErr)
+		}
+	})
+
 	t.Run("IsEmptyWithNoHandler", func(t *testing.T) {
 		// Given no handler
 		// When the registry settings are read

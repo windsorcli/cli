@@ -1465,6 +1465,24 @@ func TestArtifactBuilder_Push_Image(t *testing.T) {
 		}
 	})
 
+	t.Run("DoesNotPushWithoutTheLoginOfTheUser", func(t *testing.T) {
+		// Given a registry that rejects the login of the user
+		builder, mocks := setup(t, "name: test\nversion: 1.0.0\n")
+		writes := 0
+		mocks.Shims.RemoteWrite = func(name.Reference, v1.Image, ...remote.Option) error {
+			writes++
+			return &transport.Error{StatusCode: http.StatusUnauthorized}
+		}
+
+		// When Push is called
+		err := builder.Push("registry.example.com", "test", "1.0.0")
+
+		// Then it writes once and returns the authentication error
+		if writes != 1 || !artifact.IsAuthenticationError(err) {
+			t.Errorf("expected one write and an authentication error, got %d writes and %v", writes, err)
+		}
+	})
+
 	for title, tc := range map[string]struct {
 		fault func(*ArtifactMocks)
 		want  string

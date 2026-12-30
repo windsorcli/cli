@@ -199,7 +199,11 @@ func TestRegistryClient_LogsInRetriesAndTrustsAPrivateCA(t *testing.T) {
 					appendValues(t, dir, trustedCAValues(reg.caPEM))
 				}
 
-				_, stderr, err := helpers.RunCLI(dir, registryCommands(dir, reg.host)[command], env)
+				target := reg.host
+				if tc.access == anonymousAccess {
+					target = startClientRegistry(t, openAccess, false).host
+				}
+				_, stderr, err := helpers.RunCLI(dir, registryCommands(dir, target)[command], env)
 				if (err != nil) != tc.wantErr {
 					t.Fatalf("expected an error: %v, got %v\nstderr: %s", tc.wantErr, err, stderr)
 				}
@@ -214,6 +218,20 @@ func TestRegistryClient_LogsInRetriesAndTrustsAPrivateCA(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRegistryClient_PushFailsWhenTheRegistryRejectsTheLogin(t *testing.T) {
+	t.Parallel()
+	reg := startClientRegistry(t, anonymousAccess, false)
+	dir, env := prepareRegistryProject(t, reg.host, staleRegistryToken)
+
+	_, stderr, err := helpers.RunCLI(dir, registryCommands(dir, reg.host)["Push"], env)
+	if err == nil {
+		t.Fatal("expected push to fail and not to push without the login")
+	}
+	if !strings.Contains(string(stderr), "docker login "+reg.host) {
+		t.Errorf("expected the docker login hint, got: %s", stderr)
 	}
 }
 
