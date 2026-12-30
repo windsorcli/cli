@@ -2406,7 +2406,7 @@ func TestImageAddressParsers(t *testing.T) {
 			{name: "NoDomain", input: "oci://repo:v1", expectError: true},
 			{name: "OrgAndRepo", input: "oci://org/repo:v1", registry: "org", repository: "repo", tag: "v1"},
 		}
-		builder := artifact.NewArtifactBuilder(setupArtifactMocks(t).Runtime)
+		builder := NewArtifactBuilder(setupArtifactMocks(t).Runtime)
 
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -2446,7 +2446,7 @@ func TestImageAddressParsers(t *testing.T) {
 
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
-				info, err := artifact.ParseOCIReference(tc.input)
+				info, err := ParseOCIReference(tc.input)
 
 				if (err != nil) != tc.expectError {
 					t.Fatalf("Expected error %t, got %v", tc.expectError, err)
@@ -2482,7 +2482,7 @@ func TestImageAddressParsers(t *testing.T) {
 
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
-				registry, repo, tag, err := artifact.ParseRegistryURL(tc.input)
+				registry, repo, tag, err := ParseRegistryURL(tc.input)
 
 				if (err != nil) != tc.expectError {
 					t.Fatalf("Expected error %t, got %v", tc.expectError, err)

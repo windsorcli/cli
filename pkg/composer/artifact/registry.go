@@ -55,65 +55,27 @@ type OCIArtifactInfo struct {
 // Public Methods
 // =============================================================================
 
-<<<<<<< HEAD
-// ParseOCIRef parses an OCI reference into registry, repository, and tag.
-// It accepts "oci://registry/repository:tag" or "oci://registry/repository@sha256:digest".
-// The registry can have a port, so the repository and tag split on the last colon.
-// It rejects a repository with a colon, because the split would be wrong.
-// For a digest reference, tag is the bare "sha256:<hex>" string. FormatOCIRef adds the correct separator again.
-=======
 // ParseOCIRef parses "oci://registry/repository:tag" or "oci://registry/repository@sha256:digest".
 // The registry can have a port. It rejects a repository with a colon, and a tag with a digest.
 // For a digest reference, tag is the "sha256:<hex>" string, which FormatOCIRef accepts.
->>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 func (a *ArtifactBuilder) ParseOCIRef(ociRef string) (registry, repository, tag string, err error) {
 	if !strings.HasPrefix(ociRef, "oci://") {
 		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format: %s", ociRef), ociRefFormatHint, nil)
 	}
 
-<<<<<<< HEAD
 	ref := strings.TrimPrefix(ociRef, "oci://")
 
-	firstSlash := strings.Index(ref, "/")
-	if firstSlash <= 0 {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
-	}
-	registry = ref[:firstSlash]
-	repoAndVersion := ref[firstSlash+1:]
-
-	if atIdx := strings.Index(repoAndVersion, "@sha256:"); atIdx >= 0 {
-		repository = repoAndVersion[:atIdx]
-		tag = repoAndVersion[atIdx+1:]
-		if repository == "" || strings.Contains(repository, ":") {
-			return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository@sha256:digest: %s", ociRef), ociRefFormatHint, nil)
-		}
-		return registry, repository, tag, nil
-	}
-
-	lastColon := strings.LastIndex(repoAndVersion, ":")
-	if lastColon <= 0 || lastColon == len(repoAndVersion)-1 {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
-	}
-	repository = repoAndVersion[:lastColon]
-	tag = repoAndVersion[lastColon+1:]
-	if strings.Contains(repository, ":") {
-		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
-	}
-
-	return registry, repository, tag, nil
-=======
 	address := parseImageAddress(ref)
 	invalid := address.registry == "" || address.repository == "" || strings.Contains(address.repository, ":")
 	if address.digest != "" {
 		if invalid || address.tag != "" {
-			return "", "", "", invalidOCIRefError(digestRefFormat, ociRef)
+			return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository@sha256:digest: %s", ociRef), ociRefFormatHint, nil)
 		}
 	} else if invalid || address.tag == "" {
-		return "", "", "", invalidOCIRefError(tagRefFormat, ociRef)
+		return "", "", "", werror.New(fmt.Sprintf("invalid OCI reference format, expected registry/repository:tag: %s", ociRef), ociRefFormatHint, nil)
 	}
 
 	return address.registry, address.repository, address.version(), nil
->>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 }
 
 // ListTags returns the tags of the repository of an OCI reference. It ignores the tag in ociRef.
@@ -534,58 +496,11 @@ func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 		return nil, nil
 	}
 
-<<<<<<< HEAD
-	var name, version, fullURL string
-
-	if strings.HasPrefix(ociRef, "oci://") {
-		fullURL = ociRef
-		remaining := strings.TrimPrefix(ociRef, "oci://")
-		var pathPart string
-		if atIdx := strings.Index(remaining, "@sha256:"); atIdx >= 0 {
-			version = remaining[atIdx+1:]
-			pathPart = remaining[:atIdx]
-		} else if lastColon := strings.LastIndex(remaining, ":"); lastColon > 0 {
-			version = remaining[lastColon+1:]
-			pathPart = remaining[:lastColon]
-		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-		}
-		if lastSlash := strings.LastIndex(pathPart, "/"); lastSlash >= 0 {
-			name = pathPart[lastSlash+1:]
-		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-		}
-	} else {
-		var pathPart string
-		if atIdx := strings.Index(ociRef, "@sha256:"); atIdx >= 0 {
-			version = ociRef[atIdx+1:]
-			pathPart = ociRef[:atIdx]
-		} else if colonIdx := strings.LastIndex(ociRef, ":"); colonIdx > 0 {
-			version = ociRef[colonIdx+1:]
-			pathPart = ociRef[:colonIdx]
-		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-		}
-		if strings.Count(pathPart, "/") >= 1 {
-			if lastSlash := strings.LastIndex(pathPart, "/"); lastSlash >= 0 {
-				name = pathPart[lastSlash+1:]
-			} else {
-				return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-			}
-			fullURL = "oci://ghcr.io/" + ociRef
-		} else {
-			return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-		}
-	}
-
-	if version == "" || name == "" {
-		return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-=======
 	ref, hasScheme := strings.CutPrefix(ociRef, "oci://")
 	address := parseImageAddress(ref)
 	name := address.repository[strings.LastIndex(address.repository, "/")+1:]
 	if !address.hasRegistry || address.version() == "" || name == "" {
-		return nil, missingVersionError(ociRef)
+		return nil, werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
 	}
 
 	fullURL := ociRef
@@ -595,7 +510,6 @@ func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 		} else {
 			fullURL = "oci://ghcr.io/" + ociRef
 		}
->>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 	}
 
 	return &OCIArtifactInfo{
@@ -609,20 +523,6 @@ func ParseOCIReference(ociRef string) (*OCIArtifactInfo, error) {
 // The registry can have a port. It returns an error if the URL has no repository path.
 // A digest stays in the result as "repo@sha256" and the hex as the tag, so base/repo:tag rebuilds the URL.
 func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, err error) {
-<<<<<<< HEAD
-	arg := strings.TrimPrefix(registryURL, "oci://")
-
-	if lastColon := strings.LastIndex(arg, ":"); lastColon > 0 && lastColon < len(arg)-1 {
-		tag = arg[lastColon+1:]
-		arg = arg[:lastColon]
-	}
-
-	if firstSlash := strings.Index(arg, "/"); firstSlash >= 0 {
-		registryBase = arg[:firstSlash]
-		repoName = arg[firstSlash+1:]
-	} else {
-		return "", "", "", werror.New("invalid registry format: must include repository path", "Use a registry URL with a repository path, for example ghcr.io/namespace/repo.", nil)
-=======
 	address := parseImageAddress(strings.TrimPrefix(registryURL, "oci://"))
 	emptyAfterPort := address.repository == "" && address.digest == "" && strings.Contains(address.registry, ":")
 	if !address.hasRegistry || emptyAfterPort {
@@ -631,7 +531,6 @@ func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, e
 			"Use a registry URL with a repository path, for example ghcr.io/namespace/repo.",
 			nil,
 		)
->>>>>>> 98dfe8ac (fix(artifact): Use one parser for image addresses (#4184))
 	}
 
 	if address.digest != "" {
