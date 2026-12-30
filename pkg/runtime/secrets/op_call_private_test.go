@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/1password/onepassword-sdk-go"
+	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 )
 
@@ -35,6 +37,52 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
+
+// screen is a writer that renders the cursor moves of the console, so a test can read what
+// stays visible. It is safe for the ticker and timer goroutines.
+type screen struct {
+	mu    sync.Mutex
+	lines []string
+	row   int
+}
+
+func (s *screen) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, token := range screenTokens.FindAllString(string(p), -1) {
+		for s.row >= len(s.lines) {
+			s.lines = append(s.lines, "")
+		}
+		switch {
+		case token == "\n":
+			s.row++
+		case token == "\x1b[1A":
+			s.row = max(s.row-1, 0)
+		case token == "\x1b[2K":
+			s.lines[s.row] = ""
+		case token == "\r" || strings.HasPrefix(token, "\x1b["):
+		default:
+			s.lines[s.row] += token
+		}
+	}
+	return len(p), nil
+}
+
+// count returns how many visible lines contain text.
+func (s *screen) count(text string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, line := range s.lines {
+		if strings.Contains(line, text) {
+			n++
+		}
+	}
+	return n
+}
+
+// screenTokens splits console output into cursor moves, color codes, line breaks, and text.
+var screenTokens = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\r|\n|[^\x1b\r\n]+")
 
 // newTestCLIProvider returns an unlocked CLI provider whose shims never run a real command,
 // never watch a real signal, and report the given timeout.
@@ -182,6 +230,37 @@ func TestOnePasswordCLIProvider_PrintsApprovalHintWhenSlow(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Approve the request in the 1Password app") {
 		t.Errorf("expected approval hint, got %q", out.String())
+	}
+}
+
+func TestOnePasswordCLIProvider_ApprovalHintKeepsTheSpinnerLineClean(t *testing.T) {
+	old := opApprovalHintDelay
+	opApprovalHintDelay = 10 * time.Millisecond
+	t.Cleanup(func() { opApprovalHintDelay = old })
+
+	out := &screen{}
+	console := presenter.NewConsole(out, presenter.ConsoleOptions{Interactive: true})
+	presenter.SetDefault(console)
+	t.Cleanup(func() {
+		console.Close()
+		presenter.SetDefault(nil)
+	})
+
+	p := newTestCLIProvider("")
+	p.shims.HintWriter = out
+	p.shims.CmdOutput = func(context.Context, *exec.Cmd) ([]byte, []byte, error) {
+		time.Sleep(350 * time.Millisecond)
+		return []byte("[]"), nil, nil
+	}
+	ctx := presenter.NewContext(context.Background(), console)
+	if err := NewResolver([]Provider{p}, nil).CheckReachable(ctx); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if n := out.count("Checking 1Password access"); n != 1 {
+		t.Errorf("check lines = %d, want 1: %q", n, out.lines)
+	}
+	if n := out.count("Approve the request in the 1Password app"); n != 1 {
+		t.Errorf("hint lines = %d, want 1: %q", n, out.lines)
 	}
 }
 

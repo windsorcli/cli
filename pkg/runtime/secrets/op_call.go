@@ -46,7 +46,8 @@ func opTimeout(getenv func(string) string) time.Duration {
 }
 
 // runOnePasswordCall runs fn with a context that ends at the timeout or at an interrupt.
-// After opApprovalHintDelay it prints a hint that 1Password may ask for approval.
+// After opApprovalHintDelay it prints a hint that 1Password may ask for approval. The hint
+// pauses the live region, so it stays on screen and the spinner lines stay in place.
 // A timeout returns an error with the account and the fix. An interrupt returns an error that
 // names what the call was resolving. what is a short phrase such as `secret "op://V/I/F"`.
 // Any other error from fn is returned unchanged. The call returns at the timeout or interrupt
@@ -63,6 +64,7 @@ func runOnePasswordCall(shims *Shims, account, what string, fn func(ctx context.
 
 	hint := time.AfterFunc(opApprovalHintDelay, func() {
 		if shims.HintWriter != nil {
+			defer presenter.HandOff()()
 			fmt.Fprintf(shims.HintWriter, "Waiting for 1Password (%s) to resolve %s. Approve the request in the 1Password app if it is asking.\n", account, what)
 		}
 	})
