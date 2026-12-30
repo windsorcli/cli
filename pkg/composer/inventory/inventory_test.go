@@ -860,3 +860,102 @@ func TestCheckDestinationDigests(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckDestinationCharts(t *testing.T) {
+	list := func(t *testing.T, tags ...string) (*inventory.Result, error) {
+		t.Helper()
+		m := setupMocks(t)
+		project := t.TempDir()
+		writeFile(t, project, "kustomize/app/values.yaml", strings.Join(tags, ""))
+		m.runtime.ProjectRoot = project
+		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
+		blueprint := &blueprintv1alpha1.Blueprint{Metadata: blueprintv1alpha1.Metadata{Name: "app"}}
+		return lister.List(blueprint, inventory.Options{All: true, ChartsTo: "registry.example.com/windsor"})
+	}
+	chart := func(repo string) string {
+		return "# artifact: type=chart name=podinfo repo=" + repo + "\nversion: 6.0.0\n"
+	}
+
+	cases := map[string][2]string{
+		"FailsWhenTwoHTTPChartsHaveTheSameDestination": {"https://a.example.com/charts", "https://b.example.com/charts"},
+		"FailsWhenTwoOCIChartsHaveTheSameDestination":  {"oci://a.example.com/charts", "oci://b.example.com/charts"},
+		"FailsWhenAnHTTPAndAnOCIChartCollide":          {"https://a.example.com/charts", "oci://b.example.com/charts"},
+	}
+	for name, repos := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given two charts with one name and version in two repositories
+			// When the charts are listed
+			_, err := list(t, chart(repos[0]), chart(repos[1]))
+
+			// Then the error names both sources and the destination
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			for _, want := range append(repos[:], "registry.example.com/windsor/podinfo:6.0.0") {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("expected %q in the error, got %v", want, err)
+				}
+			}
+		})
+	}
+
+	for name, repo := range map[string]string{"HTTP": "https://a.example.com/charts", "OCI": "oci://a.example.com/charts"} {
+		t.Run("AllowsOne"+name+"ChartUsedTwoTimes", func(t *testing.T) {
+			// Given two tags that name one chart, one with a trailing slash
+			// When the charts are listed
+			result, err := list(t, chart(repo), chart(repo+"/"))
+
+			// Then the inventory holds the chart one time
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if len(result.Inventory.Artifacts) != 1 {
+				t.Errorf("expected one entry, got %+v", result.Inventory.Artifacts)
+			}
+		})
+	}
+
+	for name, repo := range map[string]string{"HTTP": "https://a.example.com/charts", "OCI": "oci://a.example.com/charts"} {
+		t.Run("AllowsAChartAtChartsToAndItsUpstream"+name+"Chart", func(t *testing.T) {
+			// Given one tag that names the chart under --charts-to and one that names its upstream
+			// When the charts are listed
+			_, err := list(t, chart("oci://registry.example.com/windsor"), chart(repo))
+
+			// Then the charts do not collide
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+		})
+	}
+
+	t.Run("FailsWhenAChartBelowChartsToCollides", func(t *testing.T) {
+		// Given a chart below --charts-to, which a copy would move to --charts-to, and an upstream chart
+		// When the charts are listed
+		_, err := list(t, chart("oci://registry.example.com/windsor/team"), chart("https://a.example.com/charts"))
+
+		// Then the charts collide
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+
+	t.Run("FailsWhenAChartAndAnImageHaveTheSameDestination", func(t *testing.T) {
+		// Given a mirror that puts an image where the chart goes
+		m := setupMocks(t)
+		setRegistries(t, m.configHandler, map[string]any{"ghcr.io": map[string]any{"endpoint": "registry.example.com"}})
+		project := t.TempDir()
+		writeFile(t, project, "kustomize/app/values.yaml", chart("https://a.example.com/charts")+
+			"# artifact: type=image name=ghcr.io/windsor/podinfo\nimage: ghcr.io/windsor/podinfo:6.0.0\n")
+		m.runtime.ProjectRoot = project
+		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
+		blueprint := &blueprintv1alpha1.Blueprint{Metadata: blueprintv1alpha1.Metadata{Name: "app"}}
+
+		// When List is called
+		_, err := lister.List(blueprint, inventory.Options{All: true, ChartsTo: "registry.example.com/windsor"})
+
+		// Then the error names the chart and the image
+		if err == nil || !strings.Contains(err.Error(), "https://a.example.com/charts/podinfo:6.0.0") || !strings.Contains(err.Error(), "ghcr.io/windsor/podinfo") {
+			t.Errorf("expected an error that names both artifacts, got %v", err)
+		}
+	})
+}
