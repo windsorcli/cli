@@ -581,9 +581,9 @@ func TestGetContextValues(t *testing.T) {
 	})
 
 	t.Run("FillsWorkstationArchAndClusterNodes", func(t *testing.T) {
-		// Given a docker handler with no workstation or cluster values
+		// Given a workstation handler with no arch or cluster values
 		f := newFixture(t)
-		_ = f.handler.LoadConfigString("platform: docker\n")
+		_ = f.handler.LoadConfigString("workstation:\n  runtime: docker\n")
 
 		// When the context values are read
 		values, _ := f.handler.GetContextValues()

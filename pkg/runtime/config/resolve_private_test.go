@@ -13,8 +13,8 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	t.Run("AppliesWorkstationArchDefaultWhenMissing", func(t *testing.T) {
 		handler, _ := setupPrivateTestHandler(t)
 
-		if err := handler.Set("platform", "docker"); err != nil {
-			t.Fatalf("Expected no error setting platform, got %v", err)
+		if err := handler.Set("workstation.runtime", "docker-desktop"); err != nil {
+			t.Fatalf("Expected no error setting workstation.runtime, got %v", err)
 		}
 
 		values, err := handler.GetContextValues()
@@ -36,42 +36,10 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 		}
 	})
 
-	t.Run("AppliesWorkstationArchDefaultForLocalContexts", func(t *testing.T) {
-		for name, settings := range map[string]map[string]any{
-			"Incus":              {"platform": "incus"},
-			"WorkstationRuntime": {"workstation.runtime": "colima"},
-		} {
-			t.Run(name, func(t *testing.T) {
-				// Given a context for a local cluster with no workstation.arch
-				handler, _ := setupPrivateTestHandler(t)
-				for key, value := range settings {
-					if err := handler.Set(key, value); err != nil {
-						t.Fatalf("Expected no error setting %s, got %v", key, err)
-					}
-				}
-
-				// When the effective values are read
-				values, err := handler.GetContextValues()
-				if err != nil {
-					t.Fatalf("Expected no error, got %v", err)
-				}
-
-				// Then the values have the CPU architecture of this machine
-				expectedArch := runtime.GOARCH
-				if expectedArch == "arm" {
-					expectedArch = "arm64"
-				}
-				if arch := getValueByPathFromMap(values, parsePath("workstation.arch")); arch != expectedArch {
-					t.Errorf("Expected workstation.arch=%s, got %v", expectedArch, arch)
-				}
-			})
-		}
-	})
-
 	t.Run("LeavesWorkstationArchUnsetForRemoteContexts", func(t *testing.T) {
-		for _, platform := range []string{"", "metal", "vsphere", "aws"} {
+		for _, platform := range []string{"", "docker", "incus", "metal", "vsphere", "aws"} {
 			t.Run("Platform"+platform, func(t *testing.T) {
-				// Given a context for a remote cluster
+				// Given a context with no workstation
 				handler, _ := setupPrivateTestHandler(t)
 				if err := handler.Set("platform", platform); err != nil {
 					t.Fatalf("Expected no error setting platform, got %v", err)
