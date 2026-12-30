@@ -17,7 +17,10 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/runtime"
+	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
 // =============================================================================
@@ -53,6 +56,12 @@ func (f *fakeDigests) sortedCalls() []string {
 	calls := append([]string(nil), f.calls...)
 	sort.Strings(calls)
 	return calls
+}
+
+// newRegistryDigests returns a RegistryDigests that reads OCI digests with a builder that has no mirrors.
+func newRegistryDigests() *inventory.RegistryDigests {
+	rt := &runtime.Runtime{Shell: shell.NewMockShell()}
+	return inventory.NewRegistryDigests(artifact.NewArtifactBuilder(rt))
 }
 
 // startRegistry starts an in-memory OCI registry and returns its host.
@@ -132,7 +141,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		entry := inventory.Entry{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: host + "/example/app", Version: "1.0.0"}
 
 		// When the digest of the image is read
-		got, err := inventory.NewRegistryDigests().Digest(entry)
+		got, err := newRegistryDigests().Digest(entry)
 
 		// Then it is the digest of the index
 		if err != nil {
@@ -154,7 +163,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		entry := inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportOCI, Reference: host + "/charts/openebs", Name: "openebs", Version: "4.6.2"}
 
 		// When the digest of the chart is read
-		got, err := inventory.NewRegistryDigests().Digest(entry)
+		got, err := newRegistryDigests().Digest(entry)
 
 		// Then it is the digest of the manifest
 		if err != nil {
@@ -171,7 +180,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		entry := inventory.Entry{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: host + "/example/app", Version: "1.0.0"}
 
 		// When the digest of a tag is read
-		_, err := inventory.NewRegistryDigests().Digest(entry)
+		_, err := newRegistryDigests().Digest(entry)
 
 		// Then the error names the reference
 		if err == nil || !strings.Contains(err.Error(), host+"/example/app:1.0.0") {
@@ -185,7 +194,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 			"/index.yaml": "apiVersion: v1\nentries:\n  cert-manager:\n  - version: v1.18.0\n    digest: " + strings.Repeat("b", 64) +
 				"\n  - version: v1.17.0\n    digest: " + strings.Repeat("a", 64) + "\n",
 		})
-		digests := inventory.NewRegistryDigests()
+		digests := newRegistryDigests()
 
 		// When the digests of 1.17.0 and v1.18.0 are read
 		first, err := digests.Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "cert-manager", Version: "1.17.0"})
@@ -216,7 +225,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		sum := sha256.Sum256([]byte(archive))
 
 		// When the digest of the chart is read
-		got, err := inventory.NewRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "app", Version: "1.0.0"})
+		got, err := newRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "app", Version: "1.0.0"})
 
 		// Then it is the sha256 of the archive
 		if err != nil {
@@ -232,7 +241,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		repo, _ := startChartRepo(t, map[string]string{"/index.yaml": "entries:\n  app:\n  - version: 1.0.0\n    digest: abc\n"})
 
 		// When the digest of app 2.0.0 is read
-		_, err := inventory.NewRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "app", Version: "2.0.0"})
+		_, err := newRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "app", Version: "2.0.0"})
 
 		// Then the error names the chart and its version
 		if err == nil || !strings.Contains(err.Error(), "chart app 2.0.0 is not in the index") {
@@ -245,7 +254,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		repo, _ := startChartRepo(t, nil)
 
 		// When the digest of a chart is read
-		_, err := inventory.NewRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "app", Version: "1.0.0"})
+		_, err := newRegistryDigests().Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: repo, Name: "app", Version: "1.0.0"})
 
 		// Then the error gives the status of the download
 		if err == nil || !strings.Contains(err.Error(), "404") {
@@ -258,7 +267,7 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		entry := inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportGit, Reference: "https://github.com/example/charts", Name: "app", Version: "1.0.0"}
 
 		// When its digest is read
-		_, err := inventory.NewRegistryDigests().Digest(entry)
+		_, err := newRegistryDigests().Digest(entry)
 
 		// Then it returns an error
 		if err == nil {

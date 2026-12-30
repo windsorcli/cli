@@ -1,6 +1,6 @@
 // The RegistryDigests looks up the digest that the tag of an artifact names in its registry now.
 // It provides the digests that windsor bundle writes into the BOM for tags with no @sha256 suffix.
-// It reads an OCI artifact from the registry that its reference names, and an HTTP chart from the repository index.
+// It reads an OCI artifact from its registry or the mirror of the context, and an HTTP chart from the index.
 // It keeps each chart index for the life of the value, so one repository costs one download.
 
 package inventory
@@ -18,11 +18,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
-	"github.com/google/go-containerregistry/pkg/authn"
-	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/internal/werror"
-	"github.com/windsorcli/cli/pkg/composer/artifact"
 )
 
 // =============================================================================
@@ -41,6 +37,7 @@ const httpTimeout = 2 * time.Minute
 
 // RegistryDigests is the default DigestLookup.
 type RegistryDigests struct {
+	oci     OCIDigests
 	client  *http.Client
 	mu      sync.Mutex
 	indexes map[string]*chartIndex
@@ -64,6 +61,12 @@ type chartVersion struct {
 // Interfaces
 // =============================================================================
 
+// OCIDigests returns the manifest digest of a "registry/repository:tag" reference. It reads the
+// mirror of the registry when the context has one.
+type OCIDigests interface {
+	HeadDigest(ctx context.Context, ref string) (string, error)
+}
+
 // DigestLookup returns the digest that the tag of an artifact names in its registry now.
 type DigestLookup interface {
 	Digest(e Entry) (string, error)
@@ -73,9 +76,10 @@ type DigestLookup interface {
 // Constructor
 // =============================================================================
 
-// NewRegistryDigests creates a RegistryDigests.
-func NewRegistryDigests() *RegistryDigests {
+// NewRegistryDigests creates a RegistryDigests that reads OCI digests from oci.
+func NewRegistryDigests(oci OCIDigests) *RegistryDigests {
 	return &RegistryDigests{
+		oci:     oci,
 		client:  &http.Client{Timeout: httpTimeout},
 		indexes: make(map[string]*chartIndex),
 	}
@@ -103,26 +107,11 @@ func (d *RegistryDigests) Digest(e Entry) (string, error) {
 // Private Methods
 // =============================================================================
 
-// ociDigest returns the digest of the manifest or index that ref names.
-// It uses the Docker keychain, and tries again without credentials when the registry rejects them.
-// The lookup stops after httpTimeout.
+// ociDigest returns the digest of the manifest or index that ref names. The lookup stops after httpTimeout.
 func (d *RegistryDigests) ociDigest(ref string) (string, error) {
-	parsed, err := name.ParseReference(ref)
-	if err != nil {
-		return "", werror.Wrap(err, "invalid reference %s", ref)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), httpTimeout)
 	defer cancel()
-	desc, err := remote.Head(parsed, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil && artifact.IsAuthenticationError(err) {
-		if anon, anonErr := remote.Head(parsed, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous)); anonErr == nil {
-			desc, err = anon, nil
-		}
-	}
-	if err != nil {
-		return "", werror.Wrap(err, "failed to read the digest of %s", parsed.String())
-	}
-	return desc.Digest.String(), nil
+	return d.oci.HeadDigest(ctx, ref)
 }
 
 // chartDigest returns the digest of the archive of chart chartName at version in the Helm repository repo.

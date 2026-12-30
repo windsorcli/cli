@@ -50,6 +50,10 @@ windsor bundle -t myapp:v1.0.0 -o ./dist/`,
 
 		rt := runtime.NewRuntime(rtOpts...)
 
+		if err := rt.ConfigHandler.LoadConfig(); err != nil {
+			return err
+		}
+
 		var opts []*composer.Composer
 		if overridesVal := cmd.Context().Value(composerOverridesKey); overridesVal != nil {
 			opts = []*composer.Composer{overridesVal.(*composer.Composer)}
