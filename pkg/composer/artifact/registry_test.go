@@ -2388,6 +2388,113 @@ func TestParseRegistryURL(t *testing.T) {
 	})
 }
 
+func TestImageAddressParsers(t *testing.T) {
+	const hex = "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"
+	const digest = "sha256:" + hex
+
+	t.Run("ParseOCIRef", func(t *testing.T) {
+		testCases := []struct {
+			name, input               string
+			registry, repository, tag string
+			expectError               bool
+		}{
+			{name: "Port", input: "oci://localhost:5000/repo:v1", registry: "localhost:5000", repository: "repo", tag: "v1"},
+			{name: "PortWithoutTag", input: "oci://localhost:5000/repo", expectError: true},
+			{name: "Digest", input: "oci://localhost:5000/org/repo@" + digest,
+				registry: "localhost:5000", repository: "org/repo", tag: digest},
+			{name: "TagWithDigest", input: "oci://ghcr.io/org/repo:v1@" + digest, expectError: true},
+			{name: "NoDomain", input: "oci://repo:v1", expectError: true},
+			{name: "OrgAndRepo", input: "oci://org/repo:v1", registry: "org", repository: "repo", tag: "v1"},
+		}
+		builder := NewArtifactBuilder(setupArtifactMocks(t).Runtime)
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				registry, repository, tag, err := builder.ParseOCIRef(tc.input)
+
+				if (err != nil) != tc.expectError {
+					t.Fatalf("Expected error %t, got %v", tc.expectError, err)
+				}
+				if registry != tc.registry || repository != tc.repository || tag != tc.tag {
+					t.Errorf("Expected %q %q %q, got %q %q %q",
+						tc.registry, tc.repository, tc.tag, registry, repository, tag)
+				}
+			})
+		}
+	})
+
+	t.Run("ParseOCIReference", func(t *testing.T) {
+		testCases := []struct {
+			name, input    string
+			repo, url, tag string
+			expectError    bool
+		}{
+			{name: "Port", input: "oci://localhost:5000/org/repo:v1",
+				repo: "repo", url: "oci://localhost:5000/org/repo:v1", tag: "v1"},
+			{name: "ShortPort", input: "registry:5000/repo:v1",
+				repo: "repo", url: "oci://registry:5000/repo:v1", tag: "v1"},
+			{name: "ShortLocalhost", input: "localhost/org/repo:v1",
+				repo: "repo", url: "oci://localhost/org/repo:v1", tag: "v1"},
+			{name: "PortWithoutTag", input: "localhost:5000/repo", expectError: true},
+			{name: "Digest", input: "localhost:5000/repo@" + digest,
+				repo: "repo", url: "oci://localhost:5000/repo@" + digest, tag: digest},
+			{name: "TagWithDigest", input: "org/repo:v1@" + digest,
+				repo: "repo", url: "oci://ghcr.io/org/repo:v1@" + digest, tag: digest},
+			{name: "NoDomain", input: "repo:v1", expectError: true},
+			{name: "OrgAndRepo", input: "org/repo:v1", repo: "repo", url: "oci://ghcr.io/org/repo:v1", tag: "v1"},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				info, err := ParseOCIReference(tc.input)
+
+				if (err != nil) != tc.expectError {
+					t.Fatalf("Expected error %t, got %v", tc.expectError, err)
+				}
+				if tc.expectError {
+					return
+				}
+				if info.Name != tc.repo || info.URL != tc.url || info.Tag != tc.tag {
+					t.Errorf("Expected %q %q %q, got %+v", tc.repo, tc.url, tc.tag, info)
+				}
+			})
+		}
+	})
+
+	t.Run("ParseRegistryURL", func(t *testing.T) {
+		testCases := []struct {
+			name, input         string
+			registry, repo, tag string
+			expectError         bool
+		}{
+			{name: "Port", input: "localhost:5000/name:v1", registry: "localhost:5000", repo: "name", tag: "v1"},
+			{name: "PortWithoutTag", input: "localhost:5000/name", registry: "localhost:5000", repo: "name"},
+			{name: "PortWithScheme", input: "oci://localhost:5000/org/name",
+				registry: "localhost:5000", repo: "org/name"},
+			{name: "Digest", input: "ghcr.io/org/repo@" + digest,
+				registry: "ghcr.io", repo: "org/repo@sha256", tag: hex},
+			{name: "TagWithDigest", input: "ghcr.io/org/repo:v1@" + digest,
+				registry: "ghcr.io", repo: "org/repo:v1@sha256", tag: hex},
+			{name: "NoDomain", input: "name:v1", expectError: true},
+			{name: "OnlyHostAndPort", input: "localhost:5000", expectError: true},
+			{name: "PortWithEmptyRepository", input: "localhost:5000/", expectError: true},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				registry, repo, tag, err := ParseRegistryURL(tc.input)
+
+				if (err != nil) != tc.expectError {
+					t.Fatalf("Expected error %t, got %v", tc.expectError, err)
+				}
+				if registry != tc.registry || repo != tc.repo || tag != tc.tag {
+					t.Errorf("Expected %q %q %q, got %q %q %q", tc.registry, tc.repo, tc.tag, registry, repo, tag)
+				}
+			})
+		}
+	})
+}
+
 func TestIsAuthenticationError(t *testing.T) {
 	t.Run("ReturnsTrueForWrappedTransportError401", func(t *testing.T) {
 		// Given a *transport.Error with HTTP 401 wrapped by fmt.Errorf %w (the shape the push
