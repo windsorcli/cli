@@ -34,15 +34,8 @@ const digestFilename = "digest"
 // Public Methods
 // =============================================================================
 
-<<<<<<< HEAD
-// GetCacheDir returns the cache directory path for an OCI artifact identified by registry, repository, and tag.
-// The cache directory is located at <projectRoot>/.windsor/cache/oci/<extractionKey> where extractionKey
-// is the cacheKey with /, :, and @ replaced with _ for filesystem safety.
-// Returns an error if project root is empty.
-=======
 // GetCacheDir returns the cache directory of the OCI artifact at registry/repository:tag.
 // OCICacheDir gives the directory layout. It returns an error if the project root is empty.
->>>>>>> cfb8c31a (fix(provisioner): Plan digest-pinned OCI sources (#4170))
 func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string, error) {
 	if a.runtime == nil || a.runtime.ProjectRoot == "" {
 		return "", fmt.Errorf("project root is not set")
