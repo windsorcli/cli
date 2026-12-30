@@ -1446,6 +1446,25 @@ func TestArtifactBuilder_Push_Image(t *testing.T) {
 		return builder, mocks
 	}
 
+	t.Run("PushesToTheNamedRegistryWhenItHasAMirror", func(t *testing.T) {
+		// Given a context with a mirror of the registry
+		builder, mocks := setup(t, "name: test\nversion: 1.0.0\n")
+		setMirror(mocks, "registry.example.com", "mirror.example.com")
+		var pushed string
+		mocks.Shims.RemoteWrite = func(ref name.Reference, _ v1.Image, _ ...remote.Option) error {
+			pushed = ref.Context().RegistryStr()
+			return nil
+		}
+
+		// When Push is called
+		err := builder.Push("registry.example.com", "test", "1.0.0")
+
+		// Then it pushes to the registry and not to the mirror
+		if err != nil || pushed != "registry.example.com" {
+			t.Errorf("expected a push to registry.example.com, got %q and %v", pushed, err)
+		}
+	})
+
 	for title, tc := range map[string]struct {
 		fault func(*ArtifactMocks)
 		want  string

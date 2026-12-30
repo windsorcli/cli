@@ -453,6 +453,77 @@ func TestLoadBlueprintIfTerraformProject(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+func TestComposer_UseOriginalRegistries(t *testing.T) {
+	setup := func(t *testing.T, values string, trusted bool) *Composer {
+		t.Helper()
+		mocks := setupComposerMocks(t)
+		mocks.Shell.(*shell.MockShell).CheckTrustedDirectoryFunc = func() error {
+			if trusted {
+				return nil
+			}
+			return fmt.Errorf("not trusted")
+		}
+		if values != "" {
+			if err := os.MkdirAll(mocks.Runtime.ConfigRoot, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(mocks.Runtime.ConfigRoot, "values.yaml"), []byte(values), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return NewComposer(mocks.Runtime)
+	}
+	const mirror = "registries:\n  ghcr.io:\n    endpoint: mirror.example.com\n"
+
+	for title, tc := range map[string]struct {
+		values  string
+		trusted bool
+		want    []string
+	}{
+		"SaysNothingWithNoContext":            {trusted: true},
+		"SaysNothingWithNoMirror":             {values: "registries:\n  ghcr.io: {}\n", trusted: true},
+		"NamesTheOriginalRegistries":          {values: mirror, trusted: true, want: []string{originalRegistriesNotice}},
+		"WarnsAboutAFileThatDoesNotParse":     {values: "registries: [", trusted: true, want: []string{"cannot read the registry settings"}},
+		"AcceptsTheCAsOfATrustedDirectory":    {values: "pki:\n  trusted_cas: [ca]\n", trusted: true},
+		"WarnsAboutCAsInAnUntrustedDirectory": {values: "pki:\n  trusted_cas: [ca]\n", want: []string{"pki.trusted_cas is not used"}},
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given a composer for a context with the values
+			composer := setup(t, tc.values, tc.trusted)
+
+			// When it uses the original registries
+			notices := composer.UseOriginalRegistries()
+
+			// Then it returns the expected lines
+			if len(notices) != len(tc.want) {
+				t.Fatalf("expected %d lines, got %q", len(tc.want), notices)
+			}
+			for i, want := range tc.want {
+				if !strings.Contains(notices[i], want) {
+					t.Errorf("expected a line with %q, got %q", want, notices[i])
+				}
+			}
+		})
+	}
+
+	t.Run("ReadsAReferenceFromItsOwnRegistry", func(t *testing.T) {
+		// Given a composer for a context with a mirror of ghcr.io
+		composer := setup(t, mirror, true)
+		composer.UseOriginalRegistries()
+
+		// When its registry client gets the reference to read
+		ref, err := composer.registry.ReadReference("ghcr.io/windsorcli/core:v0.1.0")
+
+		// Then the reference is on ghcr.io
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got := ref.Context().RegistryStr(); got != "ghcr.io" {
+			t.Errorf("expected ghcr.io, got %s", got)
+		}
+	})
+}
+
 func TestComposer_Bundle(t *testing.T) {
 	t.Run("SuccessWithExplicitPath", func(t *testing.T) {
 		// Given mocks with artifact builder
