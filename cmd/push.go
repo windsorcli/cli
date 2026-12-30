@@ -48,6 +48,10 @@ windsor push registry.example.com/myorg/myblueprint`,
 
 		rt := runtime.NewRuntime(rtOpts...)
 
+		if err := rt.ConfigHandler.LoadConfig(); err != nil {
+			return err
+		}
+
 		var compOpts []*composer.Composer
 		if overridesVal := cmd.Context().Value(composerOverridesKey); overridesVal != nil {
 			if c, ok := overridesVal.(*composer.Composer); ok {

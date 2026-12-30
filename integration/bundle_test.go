@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -279,6 +280,81 @@ func purls(bom extractedBOM) []string {
 	return out
 }
 
+// mirroredProject is a project whose context mirrors the registry of an image tag and a chart tag.
+type mirroredProject struct {
+	dir              string
+	env              []string
+	mirror           string
+	upstreamRequests *atomic.Int32
+	digests          map[string]string
+}
+
+// prepareMirroredProject points the OCI tags of the bundle fixture at a registry that fails each request,
+// and sets a mirror for it that holds the artifacts. The digests are keyed by the BOM component name.
+func prepareMirroredProject(t *testing.T) mirroredProject {
+	t.Helper()
+	dir, env := helpers.PrepareFixture(t, "bundle")
+	served := serveTaggedArtifacts(t, dir)
+	var upstreamRequests atomic.Int32
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamRequests.Add(1)
+		http.Error(w, "the mirror must serve this request", http.StatusInternalServerError)
+	}))
+	t.Cleanup(upstreamServer.Close)
+	upstream := strings.TrimPrefix(upstreamServer.URL, "http://")
+	chart, err := random.Image(64, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := name.ParseReference(served.registry + "/charts/openebs:4.6.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, chart); err != nil {
+		t.Fatalf("push the chart: %v", err)
+	}
+	chartDigest, err := chart.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	installer := filepath.Join(dir, "terraform", "main.tf")
+	data, err := os.ReadFile(installer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProjectFile(t, dir, "terraform/main.tf", strings.ReplaceAll(string(data), served.registry, upstream))
+	writeProjectFile(t, dir, "kustomize/extra.yaml", "# artifact: type=chart name=openebs repo=oci://"+upstream+"/charts\nversion: 4.6.2\n")
+	appendValues(t, dir, "registries:\n  \""+upstream+"\":\n    endpoint: http://"+served.registry+"\n")
+
+	return mirroredProject{dir: dir, env: env, mirror: served.registry, upstreamRequests: &upstreamRequests, digests: map[string]string{
+		upstream + "/siderolabs/installer": served.digests[served.registry+"/siderolabs/installer:v1.11.5"],
+		"openebs":                          chartDigest.String(),
+	}}
+}
+
+// checkMirroredDigests fails the test when the BOM of the artifact at path does not have each digest of the
+// project, or when a request reached the upstream registry.
+func checkMirroredDigests(t *testing.T, project mirroredProject, bom extractedBOM) {
+	t.Helper()
+	if n := project.upstreamRequests.Load(); n != 0 {
+		t.Errorf("expected no request to the upstream registry, got %d", n)
+	}
+	want := maps.Clone(project.digests)
+	for _, c := range bom.Components {
+		digest, ok := want[c.Name]
+		if !ok {
+			continue
+		}
+		delete(want, c.Name)
+		if len(c.Hashes) != 1 || "sha256:"+c.Hashes[0].Content != digest {
+			t.Errorf("expected the digest %s for %s, got %+v", digest, c.Name, c.Hashes)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("expected each OCI artifact in the BOM, missing %v", want)
+	}
+}
+
 // =============================================================================
 // Integration Tests
 // =============================================================================
@@ -328,67 +404,64 @@ func TestBundle_WritesTheCycloneDXBOMOfTheArtifactTags(t *testing.T) {
 func TestBundle_ReadsOCIDigestsFromTheMirrorOfTheContext(t *testing.T) {
 	t.Parallel()
 	// Given image and chart tags of a registry that the context mirrors
-	dir, env := helpers.PrepareFixture(t, "bundle")
-	served := serveTaggedArtifacts(t, dir)
-	var upstreamRequests atomic.Int32
-	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		upstreamRequests.Add(1)
-		http.Error(w, "the mirror must serve this request", http.StatusInternalServerError)
-	}))
-	t.Cleanup(upstreamServer.Close)
-	upstream := strings.TrimPrefix(upstreamServer.URL, "http://")
-	chart, err := random.Image(64, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref, err := name.ParseReference(served.registry + "/charts/openebs:4.6.2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := remote.Write(ref, chart); err != nil {
-		t.Fatalf("push the chart: %v", err)
-	}
-	chartDigest, err := chart.Digest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	installer := filepath.Join(dir, "terraform", "main.tf")
-	data, err := os.ReadFile(installer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeProjectFile(t, dir, "terraform/main.tf", strings.ReplaceAll(string(data), served.registry, upstream))
-	writeProjectFile(t, dir, "kustomize/extra.yaml", "# artifact: type=chart name=openebs repo=oci://"+upstream+"/charts\nversion: 4.6.2\n")
-	appendValues(t, dir, "registries:\n  \""+upstream+"\":\n    endpoint: http://"+served.registry+"\n")
+	project := prepareMirroredProject(t)
 
 	// When the project is bundled
-	outPath := filepath.Join(dir, "out.tar.gz")
-	_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "-t", "bundle-it:v1.0.0", "-o", outPath}, env)
+	outPath := filepath.Join(project.dir, "out.tar.gz")
+	_, stderr, err := helpers.RunCLI(project.dir, []string{"bundle", "-t", "bundle-it:v1.0.0", "-o", outPath}, project.env)
 	if err != nil {
 		t.Fatalf("bundle: %v\nstderr: %s", err, stderr)
 	}
 
 	// Then each OCI digest comes from the mirror, and no request goes to the upstream registry
-	if n := upstreamRequests.Load(); n != 0 {
-		t.Errorf("expected no request to the upstream registry, got %d", n)
+	checkMirroredDigests(t, project, readBOMFromBundle(t, outPath))
+}
+
+func TestPush_ReadsOCIDigestsFromTheMirrorOfTheContext(t *testing.T) {
+	t.Parallel()
+	// Given image and chart tags of a registry that the context mirrors
+	project := prepareMirroredProject(t)
+	target := project.mirror + "/blueprints/push-it:v1.0.0"
+
+	// When the project is pushed
+	_, stderr, err := helpers.RunCLI(project.dir, []string{"push", target}, project.env)
+	if err != nil {
+		t.Fatalf("push: %v\nstderr: %s", err, stderr)
 	}
-	want := map[string]string{
-		upstream + "/siderolabs/installer": served.digests[served.registry+"/siderolabs/installer:v1.11.5"],
-		"openebs":                          chartDigest.String(),
+
+	// Then each OCI digest comes from the mirror, and no request goes to the upstream registry
+	checkMirroredDigests(t, project, readBOMFromBundle(t, pullLayer(t, project.dir, target)))
+}
+
+// pullLayer writes the first layer of the artifact at ref to a file in dir and returns its path.
+func pullLayer(t *testing.T, dir, ref string) string {
+	t.Helper()
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range readBOMFromBundle(t, outPath).Components {
-		digest, ok := want[c.Name]
-		if !ok {
-			continue
-		}
-		delete(want, c.Name)
-		if len(c.Hashes) != 1 || "sha256:"+c.Hashes[0].Content != digest {
-			t.Errorf("expected the digest %s for %s, got %+v", digest, c.Name, c.Hashes)
-		}
+	img, err := remote.Image(parsed)
+	if err != nil {
+		t.Fatalf("pull %s: %v", ref, err)
 	}
-	if len(want) != 0 {
-		t.Errorf("expected each OCI artifact in the BOM, missing %v", want)
+	layers, err := img.Layers()
+	if err != nil || len(layers) == 0 {
+		t.Fatalf("read the layers of %s: %v", ref, err)
 	}
+	reader, err := layers[0].Compressed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "pushed.tar.gz")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestBundle_FailsWhenADigestCannotBeRead(t *testing.T) {
