@@ -314,6 +314,39 @@ contexts:
 		}
 	})
 
+	t.Run("DerivedTalosClusterDriverWithDockerChecksCPU", func(t *testing.T) {
+		// Given a docker platform, which derives cluster.driver: talos without
+		// an explicit value in the config
+		mocks, toolsManager := setup(t, `
+contexts:
+  test:
+    platform: docker
+    docker:
+      enabled: true
+`)
+		mocks.Shims.LookPath = func(name string) (string, error) {
+			return "/usr/bin/" + name, nil
+		}
+
+		originalCheckCPUMicroarchitecture := checkCPUMicroarchitecture
+		var called bool
+		checkCPUMicroarchitecture = func() error {
+			called = true
+			return nil
+		}
+		t.Cleanup(func() { checkCPUMicroarchitecture = originalCheckCPUMicroarchitecture })
+
+		// When CheckRequirements runs with Docker requested
+		if err := toolsManager.CheckRequirements(Requirements{Docker: true}); err != nil {
+			t.Errorf("Expected no error, got: %v", err)
+		}
+
+		// Then the CPU check runs
+		if !called {
+			t.Error("Expected checkCPUMicroarchitecture to be called for a derived talos driver")
+		}
+	})
+
 	t.Run("TalosClusterDriverWithoutDockerNeverChecksCPU", func(t *testing.T) {
 		// Given cluster.driver is talos but no docker-family workstation runtime is
 		// configured (e.g. Talos on bare metal/cloud) — the CPU microarchitecture

@@ -273,7 +273,7 @@ properties:
         enum:
           - amd64
           - arm64
-        description: CPU architecture. The default is the host architecture.
+        description: CPU architecture. For a workstation, the default is the host architecture.
       dns:
         type: object
         properties:
