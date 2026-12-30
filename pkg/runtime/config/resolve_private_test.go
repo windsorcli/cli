@@ -13,6 +13,10 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	t.Run("AppliesWorkstationArchDefaultWhenMissing", func(t *testing.T) {
 		handler, _ := setupPrivateTestHandler(t)
 
+		if err := handler.Set("workstation.runtime", "docker-desktop"); err != nil {
+			t.Fatalf("Expected no error setting workstation.runtime, got %v", err)
+		}
+
 		values, err := handler.GetContextValues()
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
@@ -29,6 +33,85 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 		}
 		if workstationValues["arch"] != expectedArch {
 			t.Errorf("Expected workstation.arch=%s, got %v", expectedArch, workstationValues["arch"])
+		}
+	})
+
+	t.Run("LeavesWorkstationArchUnsetForRemoteContexts", func(t *testing.T) {
+		for _, platform := range []string{"", "docker", "incus", "metal", "vsphere", "aws"} {
+			t.Run("Platform"+platform, func(t *testing.T) {
+				// Given a context with no workstation
+				handler, _ := setupPrivateTestHandler(t)
+				if err := handler.Set("platform", platform); err != nil {
+					t.Fatalf("Expected no error setting platform, got %v", err)
+				}
+
+				// When the effective values are read
+				values, err := handler.GetContextValues()
+				if err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+
+				// Then the values have no CPU architecture from this machine
+				if arch := getValueByPathFromMap(values, parsePath("workstation.arch")); arch != nil {
+					t.Errorf("Expected no workstation.arch, got %v", arch)
+				}
+			})
+		}
+	})
+
+	t.Run("KeepsExplicitWorkstationArch", func(t *testing.T) {
+		for _, platform := range []string{"docker", "metal"} {
+			t.Run(platform, func(t *testing.T) {
+				// Given a context with an explicit workstation.arch
+				handler, _ := setupPrivateTestHandler(t)
+				for key, value := range map[string]any{"platform": platform, "workstation.arch": "riscv64"} {
+					if err := handler.Set(key, value); err != nil {
+						t.Fatalf("Expected no error setting %s, got %v", key, err)
+					}
+				}
+
+				// When the effective values are read
+				values, err := handler.GetContextValues()
+				if err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+
+				// Then the explicit value stays
+				if arch := getValueByPathFromMap(values, parsePath("workstation.arch")); arch != "riscv64" {
+					t.Errorf("Expected workstation.arch=riscv64, got %v", arch)
+				}
+			})
+		}
+	})
+
+	t.Run("DoesNotChangeStoredConfig", func(t *testing.T) {
+		// Given stored config with nested workstation and cluster maps
+		handler, _ := setupPrivateTestHandler(t)
+		for key, value := range map[string]any{
+			"platform":            "docker",
+			"workstation.address": "10.0.0.1",
+			"cluster.endpoint":    "https://10.0.0.2:6443",
+		} {
+			if err := handler.Set(key, value); err != nil {
+				t.Fatalf("Expected no error setting %s, got %v", key, err)
+			}
+		}
+
+		// When the effective values are read and changed
+		values, err := handler.GetContextValues()
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		values["cluster"].(map[string]any)["endpoint"] = "changed"
+
+		// Then the stored config has none of the derived values or the changes
+		for _, path := range []string{"workstation.arch", "cluster.driver", "cluster.controlplanes", "cluster.workers"} {
+			if value := handler.Get(path); value != nil {
+				t.Errorf("Expected %s to be unset in the stored config, got %v", path, value)
+			}
+		}
+		if endpoint := handler.GetString("cluster.endpoint"); endpoint != "https://10.0.0.2:6443" {
+			t.Errorf("Expected the stored cluster.endpoint to stay, got %s", endpoint)
 		}
 	})
 

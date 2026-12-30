@@ -223,7 +223,7 @@ environment:
 | Field | Type | Description |
 |------|------|-------------|
 | `address` | `string` | Workstation address. The CLI uses it for SSH to configure workstation networking. |
-| `arch` | `string` | CPU architecture. The default is the host architecture. One of: `amd64`, `arm64`. |
+| `arch` | `string` | CPU architecture. For a workstation, the default is the host architecture. One of: `amd64`, `arm64`. |
 | `dns` | `object` |  |
 | `runtime` | `string` | Host runtime for local clusters. colima and docker-desktop run a VM. docker uses the Docker engine directly. One of: `colima`, `docker-desktop`, `docker`. |
 
