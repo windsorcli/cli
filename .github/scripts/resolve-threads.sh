@@ -32,7 +32,7 @@ allowed="$(gh api graphql -f query='
         | .id')"
 
 failed=0
-while IFS= read -r tid; do
+while IFS= read -r tid || [ -n "$tid" ]; do
   [ -n "$tid" ] || continue
   if ! grep -qxF "$tid" <<< "$allowed"; then
     echo "Skipping $tid: not an unresolved bot thread with no human reply on PR #${PR_NUMBER}"
