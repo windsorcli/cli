@@ -54,22 +54,52 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 		}
 	})
 
-	t.Run("ReturnsAnotherCacheForTheOriginalRegistries", func(t *testing.T) {
-		// Given a builder that reads from the original registries
+	t.Run("ReturnsAnotherDirectoryForAMirror", func(t *testing.T) {
+		// Given a context with a mirror of ghcr.io
 		builder, mocks := setup(t)
+		setMirror(mocks, "ghcr.io", "http://mirror.test:5000/ghcr")
+
+		// When getting cache dir for OCI artifact
+		cacheDir, err := builder.GetCacheDir("ghcr.io", "example/repo", "v1.0.0")
+
+		// Then the name of the directory is the location on the mirror
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if got := filepath.Base(cacheDir); got != "http___mirror.test_5000_ghcr_example_repo_v1.0.0" {
+			t.Errorf("Expected the location on the mirror, got %s", got)
+		}
+	})
+
+	t.Run("IgnoresTheMirrorForTheOriginalRegistries", func(t *testing.T) {
+		// Given a context with a mirror and a builder that reads from the original registries
+		builder, mocks := setup(t)
+		setMirror(mocks, "ghcr.io", "http://mirror.test:5000/ghcr")
 		builder.UseOriginalRegistries(nil)
 
 		// When getting cache dir for OCI artifact
 		cacheDir, err := builder.GetCacheDir("ghcr.io", "example/repo", "v1.0.0")
 
-		// Then the directory is not in the cache that can have an artifact from a mirror
+		// Then the name of the directory is the original location
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		expectedPath := filepath.Join(
-			mocks.Runtime.ProjectRoot, ".windsor", "cache", "oci-original", "ghcr.io_example_repo_v1.0.0")
-		if cacheDir != expectedPath {
-			t.Errorf("Expected cache dir %s, got %s", expectedPath, cacheDir)
+		if got := filepath.Base(cacheDir); got != "ghcr.io_example_repo_v1.0.0" {
+			t.Errorf("Expected the original location, got %s", got)
+		}
+	})
+
+	t.Run("ErrorWhenTheRegistrySettingsAreNotValid", func(t *testing.T) {
+		// Given a context with two mirrors for ghcr.io
+		builder, mocks := setup(t)
+		setTwoMirrors(mocks)
+
+		// When getting cache dir for OCI artifact
+		_, err := builder.GetCacheDir("ghcr.io", "example/repo", "v1.0.0")
+
+		// Then it fails
+		if err == nil || !strings.Contains(err.Error(), "two mirrors") {
+			t.Errorf("Expected an error about two mirrors, got %v", err)
 		}
 	})
 
@@ -278,7 +308,7 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		}
 	})
 
-	t.Run("PullsFromTheMirrorAndKeepsTheUpstreamCacheKey", func(t *testing.T) {
+	t.Run("PullsFromTheMirrorIntoTheDirectoryOfTheMirror", func(t *testing.T) {
 		// Given a mirror for registry.example.com
 		builder, mocks := setup(t)
 		setMirror(mocks, "registry.example.com", "mirror.test:5000")
@@ -299,10 +329,14 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			t.Errorf("expected the mirror reference, got %v", parsed)
 		}
 
-		// And the cache key and directory keep the upstream reference
-		cacheDir, ok := artifacts["registry.example.com/my-repo:v1.0.0"]
-		if !ok || !strings.HasSuffix(cacheDir, "registry.example.com_my-repo_v1.0.0") {
-			t.Errorf("expected the upstream cache key, got %v", artifacts)
+		// And the result keeps the upstream reference as the key of the mirror directory
+		cacheDir := artifacts["registry.example.com/my-repo:v1.0.0"]
+		if filepath.Base(cacheDir) != "mirror.test_5000_my-repo_v1.0.0" {
+			t.Errorf("expected the directory of the mirror, got %v", artifacts)
+		}
+		source, err := os.ReadFile(filepath.Join(cacheDir, "source"))
+		if err != nil || string(source) != "mirror.test:5000/my-repo:v1.0.0" {
+			t.Errorf("expected the location on the mirror in the source file, got %q, %v", source, err)
 		}
 	})
 
@@ -747,12 +781,11 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			t.Fatalf("Failed to write artifact.tar: %v", err)
 		}
 
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == cacheDir || name == artifactTarPath {
-				return &mockFileInfo{name: filepath.Base(name), isDir: name == cacheDir}, nil
-			}
-			return os.Stat(name)
-		}
+		writeTestFile(t, filepath.Join(cacheDir, "source"), "registry.example.com/my-repo:v1.0.0")
+		mocks.Shims.ReadFile = os.ReadFile
+		count := countDownloads(t, mocks)
+
+		mocks.Shims.Stat = os.Stat
 
 		artifacts, err := builder.Pull([]string{"oci://registry.example.com/my-repo:v1.0.0"})
 
@@ -764,6 +797,9 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		}
 		if artifacts["registry.example.com/my-repo:v1.0.0"] == "" {
 			t.Error("Expected cache directory path, got empty string")
+		}
+		if *count != 0 {
+			t.Errorf("Expected no download, got %d", *count)
 		}
 	})
 
@@ -789,13 +825,11 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 			t.Fatalf("Failed to write artifact.tar: %v", err)
 		}
 
-		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			if name == cacheDir || name == artifactTarPath {
-				return &mockFileInfo{name: filepath.Base(name), isDir: name == cacheDir}, nil
-			}
-			return os.Stat(name)
-		}
+		writeTestFile(t, filepath.Join(cacheDir, "source"), "registry.example.com/my-repo:v1.0.0")
 		mocks.Shims.ReadFile = os.ReadFile
+		count := countDownloads(t, mocks)
+
+		mocks.Shims.Stat = os.Stat
 
 		cacheKey := "registry.example.com/my-repo:v1.0.0"
 
@@ -838,6 +872,9 @@ func TestArtifactBuilder_Pull(t *testing.T) {
 		// And artifact data should match
 		if artifacts2[cacheKey] == "" {
 			t.Error("Expected artifact data to match on second call")
+		}
+		if *count != 0 {
+			t.Errorf("Expected no download, got %d", *count)
 		}
 	})
 
@@ -1242,6 +1279,10 @@ func TestArtifactBuilder_Pull_Extraction(t *testing.T) {
 			fault: func(s *artifact.Shims) { replaceFile(s, "/artifact.tar", &errorCloseWriteCloser{}) },
 			want:  "failed to close artifact.tar file",
 		},
+		"ErrorWhenTheSourceCannotBeWritten": {
+			fault: func(s *artifact.Shims) { replaceFile(s, "/source", &errorWriteCloser{}) },
+			want:  "failed to write source file",
+		},
 		"ErrorWhenTheDigestCannotBeWritten": {
 			fault: func(s *artifact.Shims) { replaceFile(s, "/digest", &errorWriteCloser{}) },
 			want:  "failed to write the digest file",
@@ -1334,6 +1375,99 @@ func TestArtifactBuilder_Pull_Extraction(t *testing.T) {
 		}
 		if *count != 1 {
 			t.Errorf("expected 1 download, got %d", *count)
+		}
+	})
+
+	t.Run("UsesACacheEntryWithTheSameSource", func(t *testing.T) {
+		// Given a cache entry that records the location of the reference
+		builder, mocks, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
+		writeTestFile(t, filepath.Join(cacheDir, "source"), "registry.example.com/my-repo:v1.0.0")
+		count := countDownloads(t, mocks)
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it does not download the artifact
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if *count != 0 {
+			t.Errorf("expected no download, got %d", *count)
+		}
+	})
+
+	for name, source := range map[string]string{
+		"DownloadsAgainWhenTheCacheEntryHasNoSource":      "",
+		"DownloadsAgainWhenTheCacheEntryHasAnotherSource": "mirror.test/my-repo:v1.0.0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a cache entry that does not record the location of the reference
+			builder, mocks, cacheDir := setup(t, blueprint)
+			writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
+			if source != "" {
+				writeTestFile(t, filepath.Join(cacheDir, "source"), source)
+			}
+			count := countDownloads(t, mocks)
+
+			// When Pull is called
+			_, err := builder.Pull([]string{ref})
+
+			// Then it downloads the artifact and records the location
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if *count != 1 {
+				t.Errorf("expected 1 download, got %d", *count)
+			}
+			got, err := os.ReadFile(filepath.Join(cacheDir, "source"))
+			if err != nil || string(got) != "registry.example.com/my-repo:v1.0.0" {
+				t.Errorf("expected the location of the reference, got %q, %v", got, err)
+			}
+		})
+	}
+
+	t.Run("DownloadsOneTimeForTwoReferencesWithOneLocation", func(t *testing.T) {
+		// Given NO_CACHE, a mirror, and one reference to the registry and one to its mirror
+		builder, mocks, _ := setup(t, blueprint)
+		setNoCache(mocks)
+		setMirror(mocks, "registry.example.com", "mirror.test")
+		count := countDownloads(t, mocks)
+
+		// When concurrent calls pull the two references
+		var group sync.WaitGroup
+		errs := make([]error, 2)
+		for i, ref := range []string{ref, "oci://mirror.test/my-repo:v1.0.0"} {
+			group.Go(func() { _, errs[i] = builder.Pull([]string{ref}) })
+		}
+		group.Wait()
+
+		// Then the artifact is downloaded one time
+		if err := errors.Join(errs...); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if *count != 1 {
+			t.Errorf("expected 1 download, got %d", *count)
+		}
+	})
+
+	t.Run("KeepsACacheEntryWithNoSourceWhenTheDownloadFails", func(t *testing.T) {
+		// Given a cache entry with no source and a registry that does not answer
+		builder, mocks, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
+		mocks.Shims.RemoteImage = func(name.Reference, ...remote.Option) (v1.Image, error) {
+			return nil, fmt.Errorf("network error")
+		}
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it fails and keeps the cache entry
+		if err == nil || !strings.Contains(err.Error(), "network error") {
+			t.Fatalf("expected a network error, got %v", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(cacheDir, "artifact.tar")); statErr != nil {
+			t.Errorf("expected the cache entry, got %v", statErr)
 		}
 	})
 

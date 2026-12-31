@@ -154,7 +154,7 @@ func LoadBlueprintIfTerraformProject(rt *runtime.Runtime, skipValidation bool, o
 // Public Methods
 // =============================================================================
 
-// UseOriginalRegistries makes the composer read each artifact from its original registry, with a separate cache.
+// UseOriginalRegistries makes the composer use no mirror and no cached artifact from a mirror.
 // It trusts the CAs in pki.trusted_cas only in a trusted directory. It does not change the config of the command.
 // It returns one line for the user when the context sets a mirror, and one for each setting that it cannot use.
 // Call it before the composer reads an artifact.

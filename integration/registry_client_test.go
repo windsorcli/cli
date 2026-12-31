@@ -171,11 +171,12 @@ func registryCommands(dir, host string) map[string][]string {
 	}
 }
 
-// cachedCoreDigest returns the digest of the core blueprint of host in the named cache of the project in dir.
-func cachedCoreDigest(t *testing.T, dir, cache, host string) string {
+// cachedCoreDigest returns the digest of the core blueprint of source in the OCI cache of the project in dir.
+// source is a registry host, with http:// for an http mirror.
+func cachedCoreDigest(t *testing.T, dir, source string) string {
 	t.Helper()
-	key := strings.ReplaceAll(host, ":", "_") + "_windsorcli_core_v0.1.0"
-	digest, err := os.ReadFile(filepath.Join(dir, ".windsor", "cache", cache, key, "digest"))
+	key := strings.NewReplacer("/", "_", ":", "_").Replace(source) + "_windsorcli_core_v0.1.0"
+	digest, err := os.ReadFile(filepath.Join(dir, ".windsor", "cache", "oci", key, "digest"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,9 +333,13 @@ func TestRegistryClient_BundleAndPushDoNotUseACachedBlueprintFromAMirror(t *test
 					t.Fatalf("%v: %v\nstderr: %s", args, err, stderr)
 				}
 			}
-			cached := cachedCoreDigest(t, dir, "oci", original.host)
-			if cached != mirror.core || mirror.core == original.core {
-				t.Fatalf("expected the blueprint of the mirror %s in the cache, got %s", mirror.core, cached)
+			for source, want := range map[string]string{"http://" + mirror.host: mirror.core, original.host: original.core} {
+				if cached := cachedCoreDigest(t, dir, source); cached != want {
+					t.Fatalf("expected the blueprint %s of %s in the cache, got %s", want, source, cached)
+				}
+			}
+			if mirror.core == original.core {
+				t.Fatal("expected two different blueprints")
 			}
 
 			var bom extractedBOM

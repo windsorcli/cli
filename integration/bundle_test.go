@@ -168,19 +168,17 @@ func withoutDigest(purl string) string {
 }
 
 // seedSourceArtifact writes a cached ghcr.io/windsorcli/<name>:<tag> artifact into the OCI cache of
-// the project in dir. bundle and push do not read this cache.
+// the project in dir. The artifact.tar holds files, and the cache directory holds them extracted, as
+// after a pull.
 func seedSourceArtifact(t *testing.T, dir, name, tag string, files map[string]string) {
 	t.Helper()
-	seedCacheArtifact(t, dir, "oci", name, tag, files)
-}
-
-// seedCacheArtifact writes a cached ghcr.io/windsorcli/<name>:<tag> artifact into the named cache of the
-// project in dir. The artifact.tar holds files, and the cache directory holds them extracted, as after a pull.
-func seedCacheArtifact(t *testing.T, dir, cache, name, tag string, files map[string]string) {
-	t.Helper()
-	cacheDir := filepath.Join(dir, ".windsor", "cache", cache, "ghcr.io_windsorcli_"+name+"_"+tag)
+	cacheDir := filepath.Join(dir, ".windsor", "cache", "oci", "ghcr.io_windsorcli_"+name+"_"+tag)
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		t.Fatalf("create cache dir: %v", err)
+	}
+	source := "ghcr.io/windsorcli/" + name + ":" + tag
+	if err := os.WriteFile(filepath.Join(cacheDir, "source"), []byte(source), 0644); err != nil {
+		t.Fatalf("write source: %v", err)
 	}
 	f, err := os.Create(filepath.Join(cacheDir, "artifact.tar"))
 	if err != nil {
@@ -411,11 +409,11 @@ func TestBundle_ListsTheArtifactsOfEachOCISource(t *testing.T) {
 	writeProjectFile(t, dir, "contexts/_template/blueprint.yaml", "kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: bundle-it\nsources:\n  - name: core\n    url: oci://ghcr.io/windsorcli/core:v0.1.0\n")
 	coreBOM := `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[` +
 		`{"bom-ref":"pkg:oci/etcd?repository_url=quay.io%2Fcoreos%2Fetcd&tag=v3.7.2","type":"container","name":"quay.io/coreos/etcd","version":"v3.7.2","purl":"pkg:oci/etcd?repository_url=quay.io%2Fcoreos%2Fetcd&tag=v3.7.2"}]}`
-	seedCacheArtifact(t, dir, "oci-original", "core", "v0.1.0", map[string]string{
+	seedSourceArtifact(t, dir, "core", "v0.1.0", map[string]string{
 		"metadata.yaml":              "name: core\nversion: v0.1.0\n",
 		"artifact-manifest.cdx.json": coreBOM,
 	})
-	writeProjectFile(t, dir, ".windsor/cache/oci-original/ghcr.io_windsorcli_core_v0.1.0/digest", "sha256:"+coreDigestHex)
+	writeProjectFile(t, dir, ".windsor/cache/oci/ghcr.io_windsorcli_core_v0.1.0/digest", "sha256:"+coreDigestHex)
 
 	outPath := filepath.Join(dir, "out.tar.gz")
 	if _, stderr, err := helpers.RunCLI(dir, []string{"bundle", "-t", "bundle-it:v1.0.0", "-o", outPath}, env); err != nil {

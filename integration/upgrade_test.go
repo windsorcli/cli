@@ -513,8 +513,12 @@ func (r *coreRegistry) coreCacheDirs(dir, tag string) []string {
 // It has one terraform module whose only variable is variable. A load reads the cache and pulls nothing.
 func (r *coreRegistry) seedCoreArtifact(t *testing.T, dir, tag, variable string) {
 	t.Helper()
-	for _, cacheDir := range r.coreCacheDirs(dir, tag) {
+	sources := []string{r.host + "/windsorcli/core:" + tag, r.host + "/windsorcli/core@" + r.digests[tag]}
+	for i, cacheDir := range r.coreCacheDirs(dir, tag) {
 		writeCoreArtifact(t, cacheDir, tag, variable)
+		if err := os.WriteFile(filepath.Join(cacheDir, "source"), []byte(sources[i]), 0644); err != nil {
+			t.Fatalf("write source: %v", err)
+		}
 	}
 }
 

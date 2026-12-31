@@ -18,6 +18,7 @@ import (
 
 	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -29,32 +30,34 @@ const artifactTarFilename = "artifact.tar"
 // digestFilename is the file in a cache directory that holds the manifest digest of the pulled artifact.
 const digestFilename = "digest"
 
-// originalCacheName is the cache with no artifact from a mirror. The contexts of a project share each cache.
-const originalCacheName = "oci-original"
+// sourceFilename is the file in a cache directory that holds the location that the pull read.
+const sourceFilename = "source"
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// GetCacheDir returns the cache directory of the OCI artifact at registry/repository:tag.
-// It is the directory that OCICacheDir gives. After UseOriginalRegistries, it is in the cache oci-original.
-// It returns an error if the project root is empty.
+// GetCacheDir returns the directory that OCICacheDir gives for the artifact at registry/repository:tag.
+// It uses the mirrors that the builder reads from.
+// It returns an error if the project root is empty or the registry settings are not valid.
 func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string, error) {
 	if a.runtime == nil || a.runtime.ProjectRoot == "" {
 		return "", werror.Errorf("project root is not set")
 	}
 
-	ref := FormatOCIRef(registry, repository, tag)
-	if a.originalRegistries {
-		return cacheDir(a.runtime.ProjectRoot, originalCacheName, ref), nil
+	settings, err := a.client.settings()
+	if err != nil {
+		return "", err
 	}
-	return OCICacheDir(a.runtime.ProjectRoot, ref), nil
+	return OCICacheDir(a.runtime.ProjectRoot, FormatOCIRef(registry, repository, tag), settings.Mirrors), nil
 }
 
 // OCICacheDir returns the cache directory under projectRoot for ref, an OCI reference without oci://.
-// The directory is under .windsor/cache/oci, and its name is ref with an underscore for each /, :, and @.
-func OCICacheDir(projectRoot, ref string) string {
-	return cacheDir(projectRoot, "oci", ref)
+// The directory is under .windsor/cache/oci. Its name is the source that a pull with mirrors reads,
+// with an underscore for each /, :, and @. Thus an artifact from a mirror has its own directory.
+func OCICacheDir(projectRoot, ref string, mirrors config.Mirrors) string {
+	name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(cacheSource(ref, mirrors))
+	return filepath.Join(projectRoot, ".windsor", "cache", "oci", name)
 }
 
 // Pull puts each oci:// reference in the disk cache and returns the cache directories by registry/repository:tag.
@@ -153,16 +156,21 @@ func (a *ArtifactBuilder) ExtractModulePath(registry, repository, tag, modulePat
 // =============================================================================
 
 // pullOne downloads and extracts ref to cacheDir if cacheDir does not have a usable entry.
-// A lock for each cache key makes concurrent callers of one reference wait for one download.
+// A lock for each cache directory makes concurrent callers of one artifact wait for one download.
 // It calls acquire before the first download, so the caller can open the shared presenter step.
 func (a *ArtifactBuilder) pullOne(ref, cacheKey, cacheDir string, noCache bool, acquire func()) error {
-	entry, _ := a.pulls.LoadOrStore(cacheKey, &ociPull{})
+	entry, _ := a.pulls.LoadOrStore(cacheDir, &ociPull{})
 	pull := entry.(*ociPull)
 	pull.mu.Lock()
 	defer pull.mu.Unlock()
 
+	settings, err := a.client.settings()
+	if err != nil {
+		return err
+	}
+	source := cacheSource(cacheKey, settings.Mirrors)
 	if !noCache || pull.downloaded {
-		validateErr := a.validateOCIDiskCache(cacheDir)
+		validateErr := a.validateOCIDiskCache(cacheDir, source)
 		if validateErr == nil {
 			return nil
 		}
@@ -183,7 +191,7 @@ func (a *ArtifactBuilder) pullOne(ref, cacheKey, cacheDir string, noCache bool, 
 	if err != nil {
 		return werror.Wrap(err, "failed to download OCI artifact %s", ref)
 	}
-	if err := a.extractArtifactToCache(artifactData, digest, cacheDir); err != nil {
+	if err := a.extractArtifactToCache(artifactData, source, digest, cacheDir); err != nil {
 		return werror.Wrap(err, "failed to extract artifact")
 	}
 
@@ -217,7 +225,9 @@ func (s *loadStep) release(err error) {
 }
 
 // validateOCIDiskCache returns an error if cacheDir does not exist or its artifact.tar is missing or empty.
-func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir string) error {
+// It also returns an error if cacheDir does not record source as the location of the artifact. An entry of an
+// older CLI records no location, and can hold an artifact from a mirror.
+func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir, source string) error {
 	if _, err := a.shims.Stat(cacheDir); err != nil {
 		return err
 	}
@@ -232,6 +242,13 @@ func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir string) error {
 		return werror.Errorf("artifact.tar is empty")
 	}
 
+	recorded, err := a.shims.ReadFile(filepath.Join(cacheDir, sourceFilename))
+	if err != nil {
+		return err
+	}
+	if string(recorded) != source {
+		return werror.Errorf("the artifact is from %s", recorded)
+	}
 	return nil
 }
 
@@ -324,15 +341,15 @@ func (a *ArtifactBuilder) extractTarEntry(tarReader TarReader, header *tar.Heade
 }
 
 // extractArtifactToCache extracts the artifact into extractionDir and keeps the archive as artifact.tar.
-// It writes digest, when it is not empty, to the digest file.
+// It writes source to the source file, and digest, when it is not empty, to the digest file.
 // It extracts into extractionDir.tmp and then renames that directory, so an entry is always complete.
-func (a *ArtifactBuilder) extractArtifactToCache(artifactData []byte, digest, extractionDir string) error {
+func (a *ArtifactBuilder) extractArtifactToCache(artifactData []byte, source, digest, extractionDir string) error {
 	tmpDir := extractionDir + ".tmp"
 	if err := a.removeIfExists(tmpDir); err != nil {
 		return werror.Wrap(err, "failed to clean up existing temporary extraction directory")
 	}
 
-	err := a.fillCacheDir(artifactData, digest, tmpDir)
+	err := a.fillCacheDir(artifactData, source, digest, tmpDir)
 	if err == nil {
 		err = a.replaceCacheDir(tmpDir, extractionDir)
 	}
@@ -345,8 +362,8 @@ func (a *ArtifactBuilder) extractArtifactToCache(artifactData []byte, digest, ex
 	return err
 }
 
-// fillCacheDir creates dir and writes the artifact files, artifact.tar, and the digest file to it.
-func (a *ArtifactBuilder) fillCacheDir(artifactData []byte, digest, dir string) error {
+// fillCacheDir creates dir and writes the artifact files, artifact.tar, the source file, and the digest file to it.
+func (a *ArtifactBuilder) fillCacheDir(artifactData []byte, source, digest, dir string) error {
 	if err := a.shims.MkdirAll(dir, 0755); err != nil {
 		return werror.Wrap(err, "failed to create temporary extraction directory")
 	}
@@ -356,6 +373,9 @@ func (a *ArtifactBuilder) fillCacheDir(artifactData []byte, digest, dir string) 
 		return err
 	}
 	if err := a.writeCacheFile(filepath.Join(dir, artifactTarFilename), artifactData); err != nil {
+		return err
+	}
+	if err := a.writeCacheFile(filepath.Join(dir, sourceFilename), []byte(source)); err != nil {
 		return err
 	}
 	if digest == "" {
@@ -409,10 +429,14 @@ func (a *ArtifactBuilder) removeIfExists(dir string) error {
 // Helpers
 // =============================================================================
 
-// cacheDir returns the directory of ref in the cache with the given name.
-func cacheDir(projectRoot, cache, ref string) string {
-	name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(ref)
-	return filepath.Join(projectRoot, ".windsor", "cache", cache, name)
+// cacheSource returns the location that a pull of ref with mirrors reads. An http mirror adds http://, because
+// a read of the same location with TLS must not use its artifact.
+func cacheSource(ref string, mirrors config.Mirrors) string {
+	location, insecure := readLocation(ref, mirrors)
+	if insecure {
+		return "http://" + location
+	}
+	return location
 }
 
 // isArtifactPath reports whether the CLI uses the tar entry at path. It ignores the other entries.

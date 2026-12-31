@@ -109,10 +109,10 @@ type ArtifactBuilder struct {
 	tarballPath string
 	metadata    BlueprintMetadataInput
 	bomWriter   BOMWriter
-	pulls       sync.Map // *ociPull by cache key
+	pulls       sync.Map // *ociPull by cache directory
 	loadStep    loadStep
 
-	// originalRegistries is true when the builder reads no mirror and uses the cache oci-original.
+	// originalRegistries is true when the builder reads no mirror.
 	originalRegistries bool
 }
 
@@ -189,7 +189,7 @@ func (a *ArtifactBuilder) RegistryClient() *RegistryClient {
 }
 
 // UseOriginalRegistries makes the builder read each artifact from its original registry, with trustedCAs.
-// The builder then uses a cache of its own, because the other cache can have an artifact from a mirror.
+// The builder then does not use a cached artifact from a mirror.
 // Call it before the first request.
 func (a *ArtifactBuilder) UseOriginalRegistries(trustedCAs []string) {
 	a.client.UseSettings(config.RegistrySettings{TrustedCAs: trustedCAs})
