@@ -25,6 +25,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
@@ -582,7 +583,7 @@ func TestComposer_SaveLayout(t *testing.T) {
 		return host, requests
 	}
 
-	t.Run("ReadsTheOriginalArtifactWhenTheMirrorHasAnother", func(t *testing.T) {
+	t.Run("SavesTheOriginalBlueprintWhenTheMirrorHasAnother", func(t *testing.T) {
 		// Given a mirror with another blueprint under the same tag, which a connected composer puts in the cache
 		original, _ := startRegistry(t, "name: original")
 		mirror, mirrorRequests := startRegistry(t, "name: mirror")
@@ -599,26 +600,23 @@ func TestComposer_SaveLayout(t *testing.T) {
 			t.Fatal("expected the connected composer to read from the mirror")
 		}
 
-		// When a composer that uses the original registries pulls the blueprint and saves a layout
+		// When a composer that uses the original registries lists the artifacts and saves the layout
 		composer := NewComposer(mocks.Runtime)
 		composer.UseOriginalRegistries()
-		cached, err := composer.ArtifactBuilder.Pull([]string{url})
+		if _, err := composer.ArtifactBuilder.Pull([]string{url}); err != nil {
+			t.Fatal(err)
+		}
+		result, err := inventory.NewLister(mocks.Runtime, composer.ArtifactBuilder).List(
+			&blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{{Name: "core", Url: url}}}, inventory.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := &inventory.Result{Inventory: inventory.Inventory{Artifacts: []inventory.Entry{
-			{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: original + "/core", Version: "v1"},
-		}}}
 		directory := filepath.Join(t.TempDir(), "oci")
 		artifacts, err := composer.SaveLayout(context.Background(), result, directory, "amd64")
 
-		// Then the cache and the layout have the original artifact, and the mirror gets no request
+		// Then the layout has the original blueprint, and the mirror gets no request
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
-		}
-		metadata, err := os.ReadFile(filepath.Join(cached[original+"/core:v1"], "metadata.yaml"))
-		if err != nil || string(metadata) != "name: original" {
-			t.Errorf("expected the original blueprint in the cache, got %q and %v", metadata, err)
 		}
 		ref, err := name.ParseReference(original + "/core:v1")
 		if err != nil {
@@ -629,10 +627,10 @@ func TestComposer_SaveLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(artifacts) != 1 || artifacts[0].Digest != want.Digest.String() {
-			t.Errorf("expected the artifact %s, got %+v", want.Digest, artifacts)
+			t.Errorf("expected the blueprint %s, got %+v", want.Digest, artifacts)
 		}
 		if _, err := os.Stat(filepath.Join(directory, "blobs", "sha256", want.Digest.Hex)); err != nil {
-			t.Errorf("expected the artifact in the layout, got %v", err)
+			t.Errorf("expected the blueprint in the layout, got %v", err)
 		}
 		if n := mirrorRequests.Load(); n != 0 {
 			t.Errorf("expected no request to the mirror, got %d", n)

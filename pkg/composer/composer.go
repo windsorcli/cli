@@ -177,8 +177,8 @@ func (r *Composer) UseOriginalRegistries() []string {
 	return notices
 }
 
-// SaveLayout saves the images of result in an OCI image layout in directory.
-// architecture is the CPU type of the cluster, such as amd64. It returns the digests.
+// SaveLayout saves the images and the blueprints of result in an OCI image layout in directory.
+// architecture is the CPU type of the cluster, such as amd64. SaveLayout does not save the charts.
 // Call UseOriginalRegistries first, and then make result. SaveLayout returns an error without that call.
 func (r *Composer) SaveLayout(
 	ctx context.Context, result *inventory.Result, directory, architecture string,
@@ -190,6 +190,7 @@ func (r *Composer) SaveLayout(
 		Inventory:    result,
 		Directory:    directory,
 		Architecture: architecture,
+		ProjectPaths: []string{r.configRoot, r.templateRoot},
 	})
 }
 
