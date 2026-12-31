@@ -82,8 +82,7 @@ type item struct {
 }
 
 // save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
-// hexadecimal text. parents has the name of each blueprint whose sources the call resolves now, by digest.
-// project is the text of the project files. cancel stops the downloads of the call.
+// hexadecimal text. project is the text of the project files. cancel stops the downloads of the call.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
@@ -91,7 +90,6 @@ type save struct {
 	architecture string
 	project      []byte
 	replaced     map[string]string
-	parents      map[string]string
 }
 
 // =============================================================================
@@ -149,13 +147,12 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 		architecture: request.Architecture,
 		project:      project,
 		replaced:     make(map[string]string),
-		parents:      make(map[string]string),
 	}
 	items, err := run.images(ctx, request.Inventory.Inventory.Artifacts)
 	if err != nil {
 		return nil, err
 	}
-	blueprints, err := run.blueprints(ctx, request.Inventory.Tree.Sources, make(map[string]bool))
+	blueprints, err := run.blueprints(ctx, request.Inventory.Tree.Sources)
 	if err != nil {
 		return nil, err
 	}

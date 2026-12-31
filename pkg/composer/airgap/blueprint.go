@@ -1,6 +1,6 @@
 // The blueprint functions save each blueprint source with the digests that the layout has.
 // They provide a copy of a blueprint image in which the digests of the saved artifacts replace the original ones.
-// They start with the sources that no other source needs, because a source can name another source by digest.
+// They resolve a source after the sources that it names by digest, because those digests can also change.
 // They keep the config, the annotations, and the media types of the original image.
 
 package airgap
@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/partial"
@@ -33,6 +34,19 @@ type blueprintImage struct {
 	manifest  []byte
 	config    []byte
 	layers    map[v1.Hash]v1.Layer
+}
+
+// blueprintSource is a blueprint as its registry has it.
+type blueprintSource struct {
+	entry      inventory.Entry
+	descriptor *remote.Descriptor
+	layers     []blueprintLayer
+}
+
+// blueprintLayer is one layer. archive is the gzip archive, and content is the tar archive in it.
+type blueprintLayer struct {
+	archive []byte
+	content []byte
 }
 
 // =============================================================================
@@ -67,54 +81,135 @@ func (b *blueprintImage) LayerByDigest(digest v1.Hash) (partial.CompressedLayer,
 // Private Methods
 // =============================================================================
 
-// blueprints resolves each blueprint in trees one time, the sources of a source before that source.
-// The digest of a tree entry is the digest that the inventory comes from. seen has the blueprints that it
-// started, so it skips a source that names a parent.
-func (s *save) blueprints(
-	ctx context.Context, trees []inventory.SourceTree, seen map[string]bool,
-) ([]item, error) {
+// blueprints returns each blueprint in trees one time, with the new digests. It resolves a blueprint after each
+// blueprint that it names by digest. That order comes from the content and not from trees, so the sources can
+// form a loop of tags. A loop of digests is not possible.
+func (s *save) blueprints(ctx context.Context, trees []inventory.SourceTree) ([]item, error) {
+	sources, err := s.readBlueprints(ctx, trees, make(map[string]bool))
+	if err != nil {
+		return nil, err
+	}
 	var items []item
+	started := make(map[*blueprintSource]bool)
+	var resolve func(source *blueprintSource) error
+	resolve = func(source *blueprintSource) error {
+		if started[source] {
+			return nil
+		}
+		started[source] = true
+		for _, other := range sources {
+			if source.names(other.descriptor.Digest) {
+				if err := resolve(other); err != nil {
+					return err
+				}
+			}
+		}
+		resolved, err := s.blueprint(ctx, source)
+		if err != nil {
+			return werror.Wrap(err, "failed to read the blueprint %s", source.entry.Upstream())
+		}
+		s.record(resolved.Artifact)
+		items = append(items, resolved)
+		return nil
+	}
+	for _, source := range sources {
+		if err := resolve(source); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+// readBlueprints downloads each blueprint in trees one time. seen has the blueprints that it started.
+// The digest of a tree entry is the digest that the inventory comes from.
+func (s *save) readBlueprints(
+	ctx context.Context, trees []inventory.SourceTree, seen map[string]bool,
+) ([]*blueprintSource, error) {
+	var sources []*blueprintSource
 	for _, tree := range trees {
 		key := tree.Entry.Upstream() + " " + tree.Entry.Digest
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		descriptor, err := s.get(ctx, tree.Entry)
-		if err != nil {
-			return nil, werror.Wrap(err, "failed to read the blueprint %s", tree.Entry.Upstream())
-		}
-		s.parents[descriptor.Digest.Hex] = tree.Entry.Upstream()
-		nested, err := s.blueprints(ctx, tree.Sources, seen)
+		nested, err := s.readBlueprints(ctx, tree.Sources, seen)
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, nested...)
-		delete(s.parents, descriptor.Digest.Hex)
-		resolved, err := s.blueprint(ctx, tree.Entry, descriptor)
+		source, err := s.readBlueprint(ctx, tree.Entry)
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to read the blueprint %s", tree.Entry.Upstream())
 		}
-		s.record(resolved.Artifact)
-		items = append(items, resolved)
+		sources = append(append(sources, nested...), source)
 	}
-	return items, nil
+	return sources, nil
 }
 
-// blueprint returns the blueprint of entry, which is at descriptor, with the new digests.
-// It returns an error when the digest of the blueprint changes and a project file names that digest.
-func (s *save) blueprint(ctx context.Context, entry inventory.Entry, descriptor *remote.Descriptor) (item, error) {
-	if descriptor.MediaType.IsIndex() {
-		return item{}, werror.Errorf("a blueprint must be one image, and this is an index")
+// readBlueprint downloads the manifest and the layers of the blueprint of entry.
+func (s *save) readBlueprint(ctx context.Context, entry inventory.Entry) (*blueprintSource, error) {
+	descriptor, err := s.get(ctx, entry)
+	if err != nil {
+		return nil, err
 	}
-	saved, open, err := s.rewrite(ctx, descriptor)
+	if descriptor.MediaType.IsIndex() {
+		return nil, werror.Errorf("a blueprint must be one image, and this is an index")
+	}
+	image, err := descriptor.Image()
+	if err != nil {
+		return nil, err
+	}
+	layers, err := image.Layers()
+	if err != nil {
+		return nil, err
+	}
+	source := &blueprintSource{entry: entry, descriptor: descriptor}
+	for _, layer := range layers {
+		read, err := s.readLayer(ctx, layer)
+		if err != nil {
+			return nil, err
+		}
+		source.layers = append(source.layers, read)
+	}
+	return source, nil
+}
+
+// readLayer downloads layer, which must be a gzip archive.
+func (s *save) readLayer(ctx context.Context, layer v1.Layer) (blueprintLayer, error) {
+	var archive []byte
+	err := s.download(ctx, func() error {
+		compressed, err := layer.Compressed()
+		if err != nil {
+			return err
+		}
+		defer compressed.Close()
+		archive, err = io.ReadAll(compressed)
+		return err
+	})
+	if err != nil {
+		return blueprintLayer{}, err
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return blueprintLayer{}, werror.Wrap(err, "a layer is not a gzip archive")
+	}
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		return blueprintLayer{}, werror.Wrap(err, "a layer is not a complete gzip archive")
+	}
+	return blueprintLayer{archive: archive, content: content}, nil
+}
+
+// blueprint returns the blueprint at source with the new digests.
+// It returns an error when the digest of the blueprint changes and a project file names that digest.
+func (s *save) blueprint(ctx context.Context, source *blueprintSource) (item, error) {
+	saved, open, err := s.rewrite(ctx, source)
 	if err != nil {
 		return item{}, err
 	}
-	resolved := newItem(entry, descriptor.Digest, saved, open)
-	if resolved.OriginalDigest != "" && s.inProject(descriptor.Digest.Hex) {
+	resolved := newItem(source.entry, source.descriptor.Digest, saved, open)
+	if resolved.OriginalDigest != "" && s.inProject(source.descriptor.Digest.Hex) {
 		return item{}, werror.New(
-			"The project names the blueprint "+entry.Reference+" by digest, and that digest changes in the bundle.",
+			"The project names the blueprint "+source.entry.Reference+" by digest, and that digest changes in the bundle.",
 			"Remove that source from the project files if another blueprint names it, or name it by its tag.",
 			nil,
 		)
@@ -125,9 +220,9 @@ func (s *save) blueprint(ctx context.Context, entry inventory.Entry, descriptor 
 // rewrite returns the descriptor and the content of the image at source with the new digests in its layers.
 // It returns the image itself when the layers name no digest that changed.
 func (s *save) rewrite(
-	ctx context.Context, source *remote.Descriptor,
+	ctx context.Context, source *blueprintSource,
 ) (v1.Descriptor, func() (any, error), error) {
-	image, err := source.Image()
+	image, err := source.descriptor.Image()
 	if err != nil {
 		return v1.Descriptor{}, nil, err
 	}
@@ -135,15 +230,11 @@ func (s *save) rewrite(
 	if err != nil {
 		return v1.Descriptor{}, nil, err
 	}
-	layers, err := image.Layers()
-	if err != nil {
-		return v1.Descriptor{}, nil, err
-	}
 	manifest := original.DeepCopy()
 	rewritten := &blueprintImage{layers: make(map[v1.Hash]v1.Layer)}
 	changed := false
-	for i, layer := range layers {
-		archive, found, err := s.rewriteLayer(ctx, layer)
+	for i, layer := range source.layers {
+		archive, found, err := s.rewriteLayer(layer)
 		if err != nil {
 			return v1.Descriptor{}, nil, err
 		}
@@ -157,10 +248,10 @@ func (s *save) rewrite(
 		rewritten.layers[descriptor.Digest] = copied
 	}
 	if !changed {
-		return source.Descriptor, func() (any, error) { return source.Image() }, nil
+		return source.descriptor.Descriptor, func() (any, error) { return source.descriptor.Image() }, nil
 	}
-	rewritten.mediaType = source.MediaType
-	if rewritten.config, err = s.readConfig(ctx, source); err != nil {
+	rewritten.mediaType = source.descriptor.MediaType
+	if rewritten.config, err = s.readConfig(ctx, source.descriptor); err != nil {
 		return v1.Descriptor{}, nil, err
 	}
 	if rewritten.manifest, err = json.Marshal(manifest); err != nil {
@@ -170,41 +261,15 @@ func (s *save) rewrite(
 	if err != nil {
 		return v1.Descriptor{}, nil, err
 	}
-	saved := v1.Descriptor{MediaType: source.MediaType, Size: size, Digest: digest}
+	saved := v1.Descriptor{MediaType: source.descriptor.MediaType, Size: size, Digest: digest}
 	return saved, func() (any, error) { return partial.CompressedToImage(rewritten) }, nil
 }
 
 // rewriteLayer returns the gzip archive of layer with the new digests, and reports whether it changed one.
 // The new text has the length of the old text, so the archive needs no new headers. The archive holds no time
-// of its own, so the same input gives the same digest. It returns an error when layer names a parent by digest,
-// because the new digest of the parent is not known yet.
-func (s *save) rewriteLayer(ctx context.Context, layer v1.Layer) ([]byte, bool, error) {
-	var archive []byte
-	err := s.download(ctx, func() error {
-		compressed, err := layer.Compressed()
-		if err != nil {
-			return err
-		}
-		defer compressed.Close()
-		archive, err = io.ReadAll(compressed)
-		return err
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(archive))
-	if err != nil {
-		return nil, false, werror.Wrap(err, "a layer is not a gzip archive")
-	}
-	content, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, false, werror.Wrap(err, "a layer is not a complete gzip archive")
-	}
-	for digest, parent := range s.parents {
-		if bytes.Contains(content, []byte(digest)) {
-			return nil, false, werror.Errorf("the sources form a loop, and this blueprint names %s by digest", parent)
-		}
-	}
+// of its own, so the same input gives the same digest.
+func (s *save) rewriteLayer(layer blueprintLayer) ([]byte, bool, error) {
+	content := layer.content
 	found := false
 	for old, digest := range s.replaced {
 		if bytes.Contains(content, []byte(old)) {
@@ -213,7 +278,7 @@ func (s *save) rewriteLayer(ctx context.Context, layer v1.Layer) ([]byte, bool, 
 		}
 	}
 	if !found {
-		return archive, false, nil
+		return layer.archive, false, nil
 	}
 	if err := checkTar(content); err != nil {
 		return nil, false, err
@@ -227,6 +292,13 @@ func (s *save) rewriteLayer(ctx context.Context, layer v1.Layer) ([]byte, bool, 
 		return nil, false, werror.Wrap(err, "failed to compress a layer")
 	}
 	return output.Bytes(), true, nil
+}
+
+// names reports whether a layer of the blueprint has digest.
+func (b *blueprintSource) names(digest v1.Hash) bool {
+	return slices.ContainsFunc(b.layers, func(layer blueprintLayer) bool {
+		return bytes.Contains(layer.content, []byte(digest.Hex))
+	})
 }
 
 // =============================================================================

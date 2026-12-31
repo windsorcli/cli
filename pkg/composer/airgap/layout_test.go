@@ -216,46 +216,38 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
-	t.Run("WritesTheNewDigestOfASourceThatNamesItsParentByTag", func(t *testing.T) {
+	t.Run("WritesTheNewDigestOfABlueprintForEachOrderOfTheSources", func(t *testing.T) {
 		// Given core, which names base by digest, and base, which names core by tag
 		r := setupRegistry(t)
 		index, _ := r.pushIndex("app", "1.0", "amd64")
 		base := r.pushBlueprint("base", "v1", "_template/blueprint.yaml", "url: oci://core:v2\nimage: "+index+"\n")
 		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
-		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)},
-			r.source("core", "v2", core, r.source("base", "", base, r.source("core", "v2", core))))
+		for title, sources := range map[string][]inventory.SourceTree{
+			"CoreFirst": {r.source("core", "v2", core, r.source("base", "", base, r.source("core", "v2", core)))},
+			"BaseFirst": {r.source("base", "", base, r.source("core", "v2", core, r.source("base", "", base)))},
+			"Siblings":  {r.source("core", "v2", core), r.source("base", "", base)},
+		} {
+			t.Run(title, func(t *testing.T) {
+				request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, sources...)
 
-		// When the layout is saved
-		artifacts, err := save(request)
+				// When the layout is saved
+				artifacts, err := save(request)
 
-		// Then the layout has each blueprint once, and core names the digest that base has in the layout
-		must(t, err)
-		if len(artifacts) != 3 {
-			t.Fatalf("expected 1 image and 2 blueprints, got %+v", artifacts)
+				// Then the layout has each blueprint once, and core names the digest that base has in the layout
+				must(t, err)
+				if len(artifacts) != 3 {
+					t.Fatalf("expected 1 image and 2 blueprints, got %+v", artifacts)
+				}
+				savedBase, savedCore := artifacts[1], artifacts[2]
+				if savedBase.OriginalDigest != base || savedCore.OriginalDigest != core {
+					t.Fatalf("expected base and then core, got %+v and %+v", savedBase, savedCore)
+				}
+				got := savedFile(t, request.Directory, savedCore.Digest)
+				if got != "url: oci://base@"+savedBase.Digest+"\n" {
+					t.Errorf("expected the digest of the saved source, got %q", got)
+				}
+			})
 		}
-		savedBase, savedCore := artifacts[1], artifacts[2]
-		if got := savedFile(t, request.Directory, savedCore.Digest); got != "url: oci://base@"+savedBase.Digest+"\n" {
-			t.Errorf("expected the digest of the saved source, got %q", got)
-		}
-	})
-
-	t.Run("FailsWhenASourceNamesItsParentByDigest", func(t *testing.T) {
-		// Given base, which names core by tag, and core, which names base by digest
-		r := setupRegistry(t)
-		index, _ := r.pushIndex("app", "1.0", "amd64")
-		base := r.pushBlueprint("base", "v1", "_template/blueprint.yaml", "url: oci://core:v2\nimage: "+index+"\n")
-		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
-		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)},
-			r.source("base", "v1", base, r.source("core", "v2", core, r.source("base", "v1", base))))
-
-		// When the layout is saved
-		_, err := save(request)
-
-		// Then it does not save a blueprint with a digest that the layout does not have
-		if err == nil || !strings.Contains(err.Error(), "loop") || !strings.Contains(err.Error(), r.host+"/base") {
-			t.Fatalf("expected an error about the loop, got %v", err)
-		}
-		assertMissing(t, request.Directory)
 	})
 
 	t.Run("KeepsTheConfigAndTheAnnotationsOfABlueprint", func(t *testing.T) {
