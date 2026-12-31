@@ -225,8 +225,8 @@ func (s *loadStep) release(err error) {
 }
 
 // validateOCIDiskCache returns an error if cacheDir does not exist or its artifact.tar is missing or empty.
-// It also returns an error if cacheDir does not record source as the location of the artifact. An entry of an
-// older CLI records no location, and can hold an artifact from a mirror.
+// It also returns an error if cacheDir records another source. An entry of an older CLI records no source and
+// can be from a mirror, so it is valid only when the builder can read from mirrors.
 func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir, source string) error {
 	if _, err := a.shims.Stat(cacheDir); err != nil {
 		return err
@@ -243,6 +243,9 @@ func (a *ArtifactBuilder) validateOCIDiskCache(cacheDir, source string) error {
 	}
 
 	recorded, err := a.shims.ReadFile(filepath.Join(cacheDir, sourceFilename))
+	if errors.Is(err, os.ErrNotExist) && !a.originalRegistries {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

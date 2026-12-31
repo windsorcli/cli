@@ -1397,13 +1397,34 @@ func TestArtifactBuilder_Pull_Extraction(t *testing.T) {
 		}
 	})
 
+	t.Run("UsesACacheEntryWithNoSource", func(t *testing.T) {
+		// Given a cache entry of an older CLI, which has no source
+		builder, mocks, cacheDir := setup(t, blueprint)
+		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
+		count := countDownloads(t, mocks)
+
+		// When Pull is called
+		_, err := builder.Pull([]string{ref})
+
+		// Then it does not download the artifact
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if *count != 0 {
+			t.Errorf("expected no download, got %d", *count)
+		}
+	})
+
 	for name, source := range map[string]string{
-		"DownloadsAgainWhenTheCacheEntryHasNoSource":      "",
-		"DownloadsAgainWhenTheCacheEntryHasAnotherSource": "mirror.test/my-repo:v1.0.0",
+		"DownloadsAgainFromTheOriginalRegistryWhenTheCacheEntryHasNoSource": "",
+		"DownloadsAgainWhenTheCacheEntryHasAnotherSource":                   "mirror.test/my-repo:v1.0.0",
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given a cache entry that does not record the location of the reference
 			builder, mocks, cacheDir := setup(t, blueprint)
+			if source == "" {
+				builder.UseOriginalRegistries(nil)
+			}
 			writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
 			if source != "" {
 				writeTestFile(t, filepath.Join(cacheDir, "source"), source)
@@ -1452,8 +1473,9 @@ func TestArtifactBuilder_Pull_Extraction(t *testing.T) {
 	})
 
 	t.Run("KeepsACacheEntryWithNoSourceWhenTheDownloadFails", func(t *testing.T) {
-		// Given a cache entry with no source and a registry that does not answer
+		// Given a cache entry with no source and an original registry that does not answer
 		builder, mocks, cacheDir := setup(t, blueprint)
+		builder.UseOriginalRegistries(nil)
 		writeTestFile(t, filepath.Join(cacheDir, "artifact.tar"), "old")
 		mocks.Shims.RemoteImage = func(name.Reference, ...remote.Option) (v1.Image, error) {
 			return nil, fmt.Errorf("network error")
