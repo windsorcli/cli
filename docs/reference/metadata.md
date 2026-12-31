@@ -20,7 +20,14 @@ compatibility before loading the blueprint.
 | `homepage` | `string` | URL to the blueprint's homepage or documentation. |
 | `license` | `string` | License identifier (e.g., MIT, Apache-2.0). |
 | `tags` | `array<string>` | Tags for categorizing or organizing the blueprint. |
+| `upgrade` | `object` | The earlier versions of the blueprint that can upgrade to this one. from is a semver range such as '>=0.10.4', and 'windsor push' copies it to the windsorcli.dev/upgrade-from annotation. |
 | `version` | `string` | Blueprint version. Used for artifact tagging when pushing to registries; serves as the default tag when --tag is omitted on 'windsor bundle' / 'windsor push'. |
+
+## upgrade
+
+| Field | Type | Description |
+|------|------|-------------|
+| `from` | `string` | Semver range of the versions that can upgrade to this one. **(required)** |
 
 ## Examples
 
@@ -36,6 +43,8 @@ homepage: https://example.com/my-blueprint
 changelogUrl: https://example.com/my-blueprint/releases
 license: MIT
 cliVersion: ">=0.9.0"
+upgrade:
+  from: ">=0.9.0"
 ```
 
 ## See also

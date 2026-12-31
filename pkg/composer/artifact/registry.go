@@ -32,6 +32,9 @@ import (
 // GetCliVersionConstraint can check it without a full Pull.
 const CliVersionAnnotationKey = "windsorcli.dev/cli-version"
 
+// UpgradeFromAnnotationKey mirrors the upgrade.from range of metadata.yaml into the OCI manifest.
+const UpgradeFromAnnotationKey = "windsorcli.dev/upgrade-from"
+
 const ociRefFormatHint = "Use an OCI reference in the format oci://registry/repository:tag " +
 	"or oci://registry/repository@sha256:digest."
 
@@ -182,14 +185,14 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 		return werror.Wrap(err, "failed to bundle files")
 	}
 
-	finalName, tagName, cliVersionConstraint, metadata, err := a.parseTagAndResolveMetadata(repoName, tag)
+	finalName, tagName, input, metadata, err := a.parseTagAndResolveMetadata(repoName, tag)
 	if err != nil {
 		return err
 	}
 
 	a.metadata.Name = finalName
 	a.metadata.Version = tagName
-	a.metadata.CliVersion = cliVersionConstraint
+	a.metadata.CliVersion = input.CliVersion
 	if err := a.refreshArtifactManifest(); err != nil {
 		return err
 	}
@@ -201,7 +204,7 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 
 	layer := static.NewLayer(tarballContent, types.DockerLayer)
 
-	img, err := a.createOCIArtifactImage(layer, finalName, tagName, cliVersionConstraint)
+	img, err := a.createOCIArtifactImage(layer, finalName, tagName, input)
 	if err != nil {
 		return werror.Wrap(err, "failed to create OCI image")
 	}
@@ -286,10 +289,11 @@ func (a *ArtifactBuilder) hasBlob(ref name.Reference, digest v1.Hash) bool {
 // createOCIArtifactImage makes an OCI image with a Windsor blueprint config from the layer.
 // The manifest annotations set the time, source, revision, title, and version.
 // The source and revision come from git, and are "unknown" if git cannot supply them.
-// GetCliVersionConstraint reads the annotation that a cliVersionConstraint adds.
+// The cliVersion and upgrade.from values of input add one annotation each.
 func (a *ArtifactBuilder) createOCIArtifactImage(
 	layer v1.Layer,
-	repoName, tagName, cliVersionConstraint string,
+	repoName, tagName string,
+	input BlueprintMetadataInput,
 ) (v1.Image, error) {
 	gitProvenance, err := a.getGitProvenance()
 	if err != nil {
@@ -346,8 +350,11 @@ func (a *ArtifactBuilder) createOCIArtifactImage(
 		"org.opencontainers.image.title":    repoName,
 		"org.opencontainers.image.version":  tagName,
 	}
-	if cliVersionConstraint != "" {
-		annotations[CliVersionAnnotationKey] = cliVersionConstraint
+	if input.CliVersion != "" {
+		annotations[CliVersionAnnotationKey] = input.CliVersion
+	}
+	if input.Upgrade != nil {
+		annotations[UpgradeFromAnnotationKey] = input.Upgrade.From
 	}
 
 	img = a.shims.Annotations(img, annotations)
@@ -527,6 +534,19 @@ func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, e
 	}
 
 	return address.registry, address.repository, address.tag, nil
+}
+
+// validateUpgradeInfo returns an error if the upgrade block has no from value that is a version range.
+// A nil block is valid.
+func validateUpgradeInfo(upgrade *UpgradeInfo) error {
+	if upgrade == nil {
+		return nil
+	}
+	if _, err := semver.NewConstraint(upgrade.From); err != nil {
+		return werror.New(fmt.Sprintf("upgrade.from %q in metadata.yaml is not a version range", upgrade.From),
+			`Set upgrade.from to a range such as ">=0.10.4", or remove the upgrade block.`, err)
+	}
+	return nil
 }
 
 // ValidateCliVersion checks that cliVersion satisfies the cliVersion constraint of the blueprint metadata.

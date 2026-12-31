@@ -1483,6 +1483,56 @@ func TestArtifactBuilder_Push_Image(t *testing.T) {
 		}
 	})
 
+	t.Run("AnnotatesAndKeepsTheUpgradeRange", func(t *testing.T) {
+		// Given a project with an upgrade.from range
+		builder, mocks := setup(t, "name: test\nversion: 1.0.0\nupgrade:\n  from: \">=0.10.4\"\n")
+		real := artifact.NewShims()
+		mocks.Shims.AppendLayers, mocks.Shims.ConfigFile = real.AppendLayers, real.ConfigFile
+		mocks.Shims.MediaType, mocks.Shims.ConfigMediaType = real.MediaType, real.ConfigMediaType
+		mocks.Shims.Annotations, mocks.Shims.EmptyImage = real.Annotations, real.EmptyImage
+		var pushed v1.Image
+		mocks.Shims.RemoteWrite = func(_ name.Reference, img v1.Image, _ ...remote.Option) error {
+			pushed = img
+			return nil
+		}
+
+		// When the artifact is pushed
+		if err := builder.Push("registry.example.com", "test", "1.0.0"); err != nil {
+			t.Fatalf("push failed: %v", err)
+		}
+
+		// Then the manifest has the annotation and metadata.yaml has the block
+		manifest, err := pushed.Manifest()
+		if err != nil {
+			t.Fatalf("no manifest: %v", err)
+		}
+		if got := manifest.Annotations[artifact.UpgradeFromAnnotationKey]; got != ">=0.10.4" {
+			t.Errorf("expected the upgrade-from annotation, got %q", got)
+		}
+		if got := pushedMetadata(t, pushed); !strings.Contains(got, "upgrade:\n  from: '>=0.10.4'") &&
+			!strings.Contains(got, "upgrade:\n  from: \">=0.10.4\"") {
+			t.Errorf("expected the upgrade block in metadata.yaml, got %q", got)
+		}
+	})
+
+	for title, block := range map[string]string{
+		"RefusesARangeThatDoesNotParse": "upgrade:\n  from: later\n",
+		"RefusesABlockWithNoRange":      "upgrade: {}\n",
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given a project with a bad upgrade block
+			builder, _ := setup(t, "name: test\nversion: 1.0.0\n"+block)
+
+			// When the artifact is pushed
+			err := builder.Push("registry.example.com", "test", "1.0.0")
+
+			// Then the error names the field
+			if err == nil || !strings.Contains(err.Error(), "upgrade.from") {
+				t.Errorf("expected an error that names upgrade.from, got %v", err)
+			}
+		})
+	}
+
 	for title, tc := range map[string]struct {
 		fault func(*ArtifactMocks)
 		want  string
@@ -1565,7 +1615,42 @@ func TestArtifactBuilder_Push_Image(t *testing.T) {
 			if got, ok := annotations[artifact.CliVersionAnnotationKey]; ok {
 				t.Errorf("expected no cliVersion annotation, got %q", got)
 			}
+			if got, ok := annotations[artifact.UpgradeFromAnnotationKey]; ok {
+				t.Errorf("expected no upgrade-from annotation, got %q", got)
+			}
 		})
+	}
+}
+
+// pushedMetadata returns metadata.yaml from the first layer of img.
+func pushedMetadata(t *testing.T, img v1.Image) string {
+	t.Helper()
+	layers, err := img.Layers()
+	if err != nil || len(layers) == 0 {
+		t.Fatalf("expected a layer, got %v", err)
+	}
+	blob, err := layers[0].Compressed()
+	if err != nil {
+		t.Fatalf("no layer content: %v", err)
+	}
+	defer blob.Close()
+	gz, err := gzip.NewReader(blob)
+	if err != nil {
+		t.Fatalf("the layer is not gzip: %v", err)
+	}
+	reader := tar.NewReader(gz)
+	for {
+		header, err := reader.Next()
+		if err != nil {
+			t.Fatalf("no metadata.yaml in the layer: %v", err)
+		}
+		if header.Name == "metadata.yaml" {
+			content, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatalf("cannot read metadata.yaml: %v", err)
+			}
+			return string(content)
+		}
 	}
 }
 
