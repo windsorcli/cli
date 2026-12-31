@@ -250,7 +250,9 @@ func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 // sha256Function returns the sha256(value) helper, which returns the SHA-256 digest of a string
 // as 64 lowercase hex characters. It resolves a nested expression in the argument first, because
 // a digest of the expression text would not change when the value becomes known.
-// Thus the digest of file() content that holds ${...} differs from the digest of the file bytes.
+// Thus sha256(file(path)) is not a checksum of the file when the file holds ${...}:
+//   - A name that is not a config key becomes empty, so a change of ${HOME} to ${USER} can keep the digest.
+//   - Text that is not a valid expression, such as ${VAR:-x}, returns a parse error.
 func (e *DefaultExpressionEvaluator) sha256Function(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
 		"sha256",
