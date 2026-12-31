@@ -176,6 +176,10 @@ func seedSourceArtifact(t *testing.T, dir, name, tag string, files map[string]st
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		t.Fatalf("create cache dir: %v", err)
 	}
+	source := "ghcr.io/windsorcli/" + name + ":" + tag
+	if err := os.WriteFile(filepath.Join(cacheDir, "source"), []byte(source), 0644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
 	f, err := os.Create(filepath.Join(cacheDir, "artifact.tar"))
 	if err != nil {
 		t.Fatalf("create artifact.tar: %v", err)

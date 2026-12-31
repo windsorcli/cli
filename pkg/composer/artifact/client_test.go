@@ -84,13 +84,13 @@ func TestRegistryClient_TrustedCAs(t *testing.T) {
 		// Given a client that read one registry with a private CA
 		first, _, firstCA := startTLSRegistry(t)
 		client := newClientWithCAs(firstCA)
-		if _, err := client.Get(first); err != nil {
+		if _, err := client.Get(context.Background(), first); err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
 
 		// When the settings lose the CA
 		client.UseSettings(config.RegistrySettings{})
-		_, err := client.Get(first)
+		_, err := client.Get(context.Background(), first)
 
 		// Then the client does not trust the registry
 		if err == nil {
@@ -104,7 +104,7 @@ func TestRegistryClient_TrustedCAs(t *testing.T) {
 		client := newClientWithCAs(`${file("ca.pem")}`, caPEM)
 
 		// When the client reads the image
-		_, err := client.Get(ref)
+		_, err := client.Get(context.Background(), ref)
 
 		// Then the certificate applies
 		if err != nil {
@@ -118,7 +118,7 @@ func TestRegistryClient_TrustedCAs(t *testing.T) {
 		client := newClientWithCAs(caPEM, "not a certificate")
 
 		// When the client reads the image
-		_, err := client.Get(ref)
+		_, err := client.Get(context.Background(), ref)
 
 		// Then the error names the entry and gives a hint
 		if err == nil || !strings.Contains(err.Error(), "Entry 2 of pki.trusted_cas") {
@@ -148,7 +148,7 @@ func TestRegistryClient_Settings(t *testing.T) {
 			return err
 		},
 		"Get": func(c *artifact.RegistryClient) error {
-			_, err := c.Get(ref)
+			_, err := c.Get(context.Background(), ref)
 			return err
 		},
 	} {

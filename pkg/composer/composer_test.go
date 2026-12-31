@@ -1,14 +1,33 @@
 package composer
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
+	"github.com/google/go-containerregistry/pkg/v1/types"
+	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
 	"github.com/windsorcli/cli/pkg/composer/terraform"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -512,7 +531,7 @@ func TestComposer_UseOriginalRegistries(t *testing.T) {
 		composer.UseOriginalRegistries()
 
 		// When its registry client gets the reference to read
-		ref, err := composer.registry.ReadReference("ghcr.io/windsorcli/core:v0.1.0")
+		ref, err := composer.builder.RegistryClient().ReadReference("ghcr.io/windsorcli/core:v0.1.0")
 
 		// Then the reference is on ghcr.io
 		if err != nil {
@@ -520,6 +539,116 @@ func TestComposer_UseOriginalRegistries(t *testing.T) {
 		}
 		if got := ref.Context().RegistryStr(); got != "ghcr.io" {
 			t.Errorf("expected ghcr.io, got %s", got)
+		}
+	})
+}
+
+func TestComposer_SaveLayout(t *testing.T) {
+	// startRegistry returns the host of a registry with the core:v1 blueprint, and its request count.
+	startRegistry := func(t *testing.T, content string) (string, *atomic.Int32) {
+		t.Helper()
+		requests := &atomic.Int32{}
+		backend := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			backend.ServeHTTP(w, r)
+		}))
+		t.Cleanup(server.Close)
+		var layer bytes.Buffer
+		gz := gzip.NewWriter(&layer)
+		tw := tar.NewWriter(gz)
+		if err := tw.WriteHeader(&tar.Header{Name: "metadata.yaml", Mode: 0644, Size: int64(len(content))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+			t.Fatal(err)
+		}
+		img, err := mutate.AppendLayers(empty.Image, static.NewLayer(layer.Bytes(), types.DockerLayer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := strings.TrimPrefix(server.URL, "http://")
+		ref, err := name.ParseReference(host + "/core:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.Write(ref, img); err != nil {
+			t.Fatal(err)
+		}
+		requests.Store(0)
+		return host, requests
+	}
+
+	t.Run("ReadsTheOriginalArtifactWhenTheMirrorHasAnother", func(t *testing.T) {
+		// Given a mirror with another blueprint under the same tag, which a connected composer puts in the cache
+		original, _ := startRegistry(t, "name: original")
+		mirror, mirrorRequests := startRegistry(t, "name: mirror")
+		endpoint := "http://" + mirror
+		mocks := setupComposerMocks(t)
+		mocks.ConfigHandler.(*config.MockConfigHandler).GetHeaderFunc = func() *cliconfig.Context {
+			return &cliconfig.Context{Registries: map[string]cliconfig.Registry{original: {Endpoint: &endpoint}}}
+		}
+		url := "oci://" + original + "/core:v1"
+		if _, err := NewComposer(mocks.Runtime).ArtifactBuilder.Pull([]string{url}); err != nil {
+			t.Fatal(err)
+		}
+		if mirrorRequests.Swap(0) == 0 {
+			t.Fatal("expected the connected composer to read from the mirror")
+		}
+
+		// When a composer that uses the original registries pulls the blueprint and saves a layout
+		composer := NewComposer(mocks.Runtime)
+		composer.UseOriginalRegistries()
+		cached, err := composer.ArtifactBuilder.Pull([]string{url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := &inventory.Result{Inventory: inventory.Inventory{Artifacts: []inventory.Entry{
+			{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: original + "/core", Version: "v1"},
+		}}}
+		directory := filepath.Join(t.TempDir(), "oci")
+		artifacts, err := composer.SaveLayout(context.Background(), result, directory, "amd64")
+
+		// Then the cache and the layout have the original artifact, and the mirror gets no request
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		metadata, err := os.ReadFile(filepath.Join(cached[original+"/core:v1"], "metadata.yaml"))
+		if err != nil || string(metadata) != "name: original" {
+			t.Errorf("expected the original blueprint in the cache, got %q and %v", metadata, err)
+		}
+		ref, err := name.ParseReference(original + "/core:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := remote.Head(ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(artifacts) != 1 || artifacts[0].Digest != want.Digest.String() {
+			t.Errorf("expected the artifact %s, got %+v", want.Digest, artifacts)
+		}
+		if _, err := os.Stat(filepath.Join(directory, "blobs", "sha256", want.Digest.Hex)); err != nil {
+			t.Errorf("expected the artifact in the layout, got %v", err)
+		}
+		if n := mirrorRequests.Load(); n != 0 {
+			t.Errorf("expected no request to the mirror, got %d", n)
+		}
+	})
+
+	t.Run("FailsWhenTheComposerCanReadAMirror", func(t *testing.T) {
+		// Given a composer that did not select the original registries
+		composer := NewComposer(setupComposerMocks(t).Runtime)
+
+		// When it saves a layout
+		_, err := composer.SaveLayout(context.Background(), &inventory.Result{}, t.TempDir(), "amd64")
+
+		// Then it returns an error
+		if err == nil || !strings.Contains(err.Error(), "original registries") {
+			t.Errorf("expected an error about the original registries, got %v", err)
 		}
 	})
 }

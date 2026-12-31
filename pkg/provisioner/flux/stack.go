@@ -22,6 +22,7 @@ import (
 	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/runtime"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 	"github.com/windsorcli/cli/pkg/tui"
 	sigsyaml "sigs.k8s.io/yaml"
 )
@@ -251,7 +252,10 @@ func (s *FluxStack) planOne(blueprint *blueprintv1alpha1.Blueprint, k blueprintv
 		exists = false
 	}
 
-	sourceRoot := s.resolveSourceRoot(blueprint, k)
+	sourceRoot, err := s.resolveSourceRoot(blueprint, k)
+	if err != nil {
+		return err
+	}
 	fluxK := kubernetes.FluxKustomization(&k, s.runtime.BaseRel(), namespace, blueprint.Metadata.Name, blueprint.Sources, s.gitopsMode(), blueprint.ConfigMaps)
 	localPath := filepath.Join(sourceRoot, fluxK.Spec.Path)
 
@@ -267,10 +271,12 @@ func (s *FluxStack) planOne(blueprint *blueprintv1alpha1.Blueprint, k blueprintv
 }
 
 // resolveSourceRoot returns the local filesystem root directory for a kustomization's source.
-// For OCI sources (url starts with oci://), the root is the extracted OCI cache directory at
-// <projectRoot>/.windsor/cache/oci/<key>. For Git/local sources it is the project root.
-// artifact.OCICacheDir names the OCI directory, so plan reads the directory that the pull wrote.
-func (s *FluxStack) resolveSourceRoot(blueprint *blueprintv1alpha1.Blueprint, k blueprintv1alpha1.Kustomization) string {
+// For an oci:// source, it is the directory that artifact.OCICacheDir gives, which is where the pull wrote.
+// For a Git or local source, it is the project root.
+// It returns an error when the registry settings of the context are not valid.
+func (s *FluxStack) resolveSourceRoot(
+	blueprint *blueprintv1alpha1.Blueprint, k blueprintv1alpha1.Kustomization,
+) (string, error) {
 	sourceName := k.Source
 	if sourceName == "" {
 		sourceName = blueprint.Metadata.Name
@@ -287,10 +293,14 @@ func (s *FluxStack) resolveSourceRoot(blueprint *blueprintv1alpha1.Blueprint, k 
 			break
 		}
 		ref := strings.TrimPrefix(source.Url, "oci://")
-		return artifact.OCICacheDir(s.runtime.ProjectRoot, ref)
+		settings, err := config.NewRegistrySettings(s.runtime.ConfigHandler)
+		if err != nil {
+			return "", err
+		}
+		return artifact.OCICacheDir(s.runtime.ProjectRoot, ref, settings.Mirrors), nil
 	}
 
-	return s.runtime.ProjectRoot
+	return s.runtime.ProjectRoot, nil
 }
 
 // runFromScratch renders the raw kustomize manifests for a kustomization that has not yet
@@ -513,7 +523,10 @@ func (s *FluxStack) encodeKustomizationsJSON(w io.Writer, blueprint *blueprintv1
 	var results []entry
 	for _, k := range targets {
 		fluxK := kubernetes.FluxKustomization(&k, s.runtime.BaseRel(), namespace, blueprint.Metadata.Name, blueprint.Sources, s.gitopsMode(), blueprint.ConfigMaps)
-		sourceRoot := s.resolveSourceRoot(blueprint, k)
+		sourceRoot, err := s.resolveSourceRoot(blueprint, k)
+		if err != nil {
+			return err
+		}
 		localPath := filepath.Join(sourceRoot, fluxK.Spec.Path)
 
 		yamlStr, err := s.captureKustomizeBuild(k, fluxK.Spec.Components, localPath, sourceRoot)

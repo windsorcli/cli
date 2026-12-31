@@ -39,6 +39,19 @@ func setMirror(mocks *ArtifactMocks, host, endpoint string) {
 	mocks.Runtime.ConfigHandler = handler
 }
 
+// setTwoMirrors makes the context of the runtime have two mirrors for ghcr.io, which is not valid.
+func setTwoMirrors(mocks *ArtifactMocks) {
+	upstream, first, second := "ghcr.io", "http://first.test", "http://second.test"
+	handler := config.NewMockConfigHandler()
+	handler.GetHeaderFunc = func() *cliconfig.Context {
+		return &cliconfig.Context{Registries: map[string]cliconfig.Registry{
+			"ghcr.io": {Endpoint: &first},
+			"other":   {Endpoint: &second, Local: &upstream},
+		}}
+	}
+	mocks.Runtime.ConfigHandler = handler
+}
+
 // setTestCliVersion sets constants.Version for one test and restores it at the end.
 // constants.Version is global to the process, so a caller MUST NOT run in parallel.
 func setTestCliVersion(t *testing.T, v string) {

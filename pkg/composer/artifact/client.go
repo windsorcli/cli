@@ -103,9 +103,10 @@ func (c *RegistryClient) Image(ref name.Reference) (v1.Image, bool, error) {
 }
 
 // Get returns the descriptor and the content of the manifest at ref.
-func (c *RegistryClient) Get(ref name.Reference) (*remote.Descriptor, error) {
+// Each later download from the descriptor also uses ctx.
+func (c *RegistryClient) Get(ctx context.Context, ref name.Reference) (*remote.Descriptor, error) {
 	desc, _, err := readRegistry(c, func(opts ...remote.Option) (*remote.Descriptor, error) {
-		return c.shims.RemoteGet(ref, opts...)
+		return c.shims.RemoteGet(ref, append(opts, remote.WithContext(ctx))...)
 	})
 	return desc, err
 }
@@ -150,12 +151,11 @@ func (c *RegistryClient) mirror(ref string) (string, []name.Option, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	url, insecure := settings.Mirrors.OCIURL("oci://" + ref)
-	ref = strings.TrimPrefix(url, "oci://")
+	location, insecure := readLocation(ref, settings.Mirrors)
 	if insecure {
-		return ref, []name.Option{name.Insecure}, nil
+		return location, []name.Option{name.Insecure}, nil
 	}
-	return ref, nil, nil
+	return location, nil, nil
 }
 
 // requestOptions returns opts and, when the settings have private CAs, the option that trusts them.
@@ -185,6 +185,13 @@ func (c *RegistryClient) requestOptions(opts ...remote.Option) ([]remote.Option,
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// readLocation returns ref, or its place on the mirror of its registry when mirrors has one.
+// ref has no oci:// prefix. The boolean result is true when the mirror uses http.
+func readLocation(ref string, mirrors config.Mirrors) (string, bool) {
+	url, insecure := mirrors.OCIURL("oci://" + ref)
+	return strings.TrimPrefix(url, "oci://"), insecure
+}
 
 // readRegistry runs read with the keychain credentials and the private CAs of c. If the registry rejects
 // the credentials, it runs read again without credentials, because the keychain can hold an old token for

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
+	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
@@ -575,6 +576,70 @@ func TestFluxStack_Plan(t *testing.T) {
 		expectedCacheDir := filepath.Join(m.runtime.ProjectRoot, ".windsor", "cache", "oci", "ghcr.io_windsorcli_core_sha256_0123abcd")
 		if !strings.HasPrefix(capturedBuildPath, expectedCacheDir+string(filepath.Separator)) {
 			t.Errorf("expected build path inside OCI cache %q, got %q", expectedCacheDir, capturedBuildPath)
+		}
+	})
+}
+
+func TestFluxStack_Plan_RegistryMirrors(t *testing.T) {
+	// setup returns a stack and a blueprint with a new kustomization from ghcr.io. It also returns the build path.
+	setup := func(t *testing.T, registries map[string]cliconfig.Registry) (Stack, *blueprintv1alpha1.Blueprint, *string) {
+		t.Helper()
+		m := setupFluxMocks(t)
+		m.kubernetesManager.KustomizationExistsFunc = func(name, namespace string) (bool, error) { return false, nil }
+		m.shims.ReadFile = func(name string) ([]byte, error) { return []byte(validKustomizationYAML), nil }
+		handler := config.NewMockConfigHandler()
+		handler.GetHeaderFunc = func() *cliconfig.Context { return &cliconfig.Context{Registries: registries} }
+		m.runtime.ConfigHandler = handler
+		var buildPath string
+		m.shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+			if command == "kustomize" && len(args) >= 2 && args[0] == "build" {
+				buildPath = args[1]
+			}
+			return "rendered: yaml", nil
+		}
+		return newTestFluxStack(m), &blueprintv1alpha1.Blueprint{
+			Metadata:       blueprintv1alpha1.Metadata{Name: "test"},
+			Sources:        []blueprintv1alpha1.Source{{Name: "upstream", Url: "oci://ghcr.io/windsorcli/core:v1.0.0"}},
+			Kustomizations: []blueprintv1alpha1.Kustomization{{Name: "dns", Source: "upstream"}},
+		}, &buildPath
+	}
+	upstream, first, second := "ghcr.io", "http://mirror.test:5000", "http://second.test"
+
+	t.Run("ReadsTheDirectoryOfTheMirror", func(t *testing.T) {
+		// Given a context with a mirror of ghcr.io
+		stack, blueprint, buildPath := setup(t, map[string]cliconfig.Registry{"ghcr.io": {Endpoint: &first}})
+
+		// When Plan is called
+		err := stack.Plan(blueprint, "dns")
+
+		// Then the build path is in the directory that a pull from the mirror writes
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		want := filepath.Join("cache", "oci", "http___mirror.test_5000_windsorcli_core_v1.0.0")
+		if !strings.Contains(*buildPath, want) {
+			t.Errorf("expected a build path in %s, got %s", want, *buildPath)
+		}
+	})
+
+	t.Run("ErrorWhenTheRegistrySettingsAreNotValid", func(t *testing.T) {
+		// Given a context with two mirrors for ghcr.io
+		stack, blueprint, _ := setup(t, map[string]cliconfig.Registry{
+			"ghcr.io": {Endpoint: &first}, "other": {Endpoint: &second, Local: &upstream},
+		})
+
+		// When each plan is made
+		errs := map[string]error{
+			"Plan":                 stack.Plan(blueprint, "dns"),
+			"PlanJSON":             stack.PlanJSON(blueprint, "dns"),
+			"PlanComponentSummary": stack.PlanComponentSummary(blueprint, "dns").Err,
+		}
+
+		// Then each plan returns the error
+		for name, err := range errs {
+			if err == nil || !strings.Contains(err.Error(), "two mirrors") {
+				t.Errorf("expected an error about two mirrors from %s, got %v", name, err)
+			}
 		}
 	})
 }

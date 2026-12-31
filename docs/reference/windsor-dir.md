@@ -31,7 +31,7 @@ the next command that touches a file regenerates it.
 | `context` | text | The current context name, one line. Read by every command that resolves the active context; written by `windsor set context`. |
 | `.build-id` | text | Per-day build identifier emitted as `BUILD_ID`. Format: `YYMMDD.<random>.<counter>`. Updated by `windsor build-id --new`. |
 | `.session.<token>` | empty marker | Shell-session reset signal. Created when the runtime needs the next hook tick to re-export env; consumed by the shell hook. |
-| `cache/oci/<key>/` | directory | Extracted contents of OCI artifacts (blueprints, modules). Persisted across runs; re-extraction is cheap on cache hit. |
+| `cache/oci/<key>/` | directory | Extracted contents of OCI artifacts (blueprints, modules). Persisted across runs; re-extraction is cheap on cache hit. `<key>` is the location that Windsor pulled from, so an artifact from a mirror in `registries` has its own directory. |
 | `plan/<name>/kustomization.yaml` | YAML | Synthetic kustomization written during `flux diff` for kustomizations that are not yet deployed. Deleted at the end of the diff run. |
 
 ## `contexts/<context-name>/`
