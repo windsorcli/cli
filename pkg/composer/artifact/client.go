@@ -103,9 +103,10 @@ func (c *RegistryClient) Image(ref name.Reference) (v1.Image, bool, error) {
 }
 
 // Get returns the descriptor and the content of the manifest at ref.
-func (c *RegistryClient) Get(ref name.Reference) (*remote.Descriptor, error) {
+// Each later download from the descriptor also uses ctx.
+func (c *RegistryClient) Get(ctx context.Context, ref name.Reference) (*remote.Descriptor, error) {
 	desc, _, err := readRegistry(c, func(opts ...remote.Option) (*remote.Descriptor, error) {
-		return c.shims.RemoteGet(ref, opts...)
+		return c.shims.RemoteGet(ref, append(opts, remote.WithContext(ctx))...)
 	})
 	return desc, err
 }

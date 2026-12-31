@@ -55,6 +55,7 @@ const (
 // It counts the requests and the rejected requests that it receives after the setup.
 type clientRegistry struct {
 	host     string
+	core     string // the digest of the blueprint
 	caPEM    string
 	requests atomic.Int32
 	rejected atomic.Int32
@@ -90,7 +91,12 @@ func startClientRegistry(t *testing.T, access registryAccess, useTLS bool) *clie
 	t.Cleanup(server.Close)
 	reg.host = server.Listener.Addr().String()
 
-	img := blueprintImage(t)
+	img := blueprintImage(t, reg.host)
+	digest, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.core = digest.String()
 	for _, repo := range []string{"/windsorcli/core:v0.1.0", "/example/app:1.0.0"} {
 		ref, err := name.ParseReference(reg.host + repo)
 		if err != nil {
@@ -104,14 +110,14 @@ func startClientRegistry(t *testing.T, access registryAccess, useTLS bool) *clie
 	return reg
 }
 
-// blueprintImage returns an image with one gzipped tar layer that holds a small blueprint.
-func blueprintImage(t *testing.T) v1.Image {
+// blueprintImage returns an image with one gzipped tar layer that holds a small blueprint with a description.
+func blueprintImage(t *testing.T, description string) v1.Image {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
 	for path, content := range map[string]string{
-		"metadata.yaml":            "name: core\nversion: v0.1.0\n",
+		"metadata.yaml":            "name: core\nversion: v0.1.0\ndescription: " + description + "\n",
 		"_template/blueprint.yaml": "kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\nmetadata:\n  name: core\n",
 	} {
 		if err := tw.WriteHeader(&tar.Header{Name: path, Mode: 0644, Size: int64(len(content))}); err != nil {
@@ -163,6 +169,48 @@ func registryCommands(dir, host string) map[string][]string {
 		"ShowArtifacts": {"show", "artifacts"},
 		"PullBlueprint": {"show", "blueprint"},
 	}
+}
+
+// cachedCoreDigest returns the digest of the core blueprint of host in the named cache of the project in dir.
+func cachedCoreDigest(t *testing.T, dir, cache, host string) string {
+	t.Helper()
+	key := strings.ReplaceAll(host, ":", "_") + "_windsorcli_core_v0.1.0"
+	digest, err := os.ReadFile(filepath.Join(dir, ".windsor", "cache", cache, key, "digest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(digest)
+}
+
+// pushedBOM returns the BOM of the blueprint at ref in a registry.
+func pushedBOM(t *testing.T, ref string) extractedBOM {
+	t.Helper()
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := remote.Image(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layers, err := img.Layers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := layers[0].Compressed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "pushed.tar.gz")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return readBOMFromBundle(t, path)
 }
 
 // trustedCAValues returns the values that add caPEM to pki.trusted_cas.
@@ -264,6 +312,45 @@ func TestRegistryClient_BundleAndPushIgnoreTheMirrors(t *testing.T) {
 			}
 			if got := strings.Count(string(stderr), originalRegistriesLine); got != wantLines {
 				t.Errorf("expected the notice %d times, got %d\nstderr: %s", wantLines, got, stderr)
+			}
+		})
+	}
+}
+
+func TestRegistryClient_BundleAndPushDoNotUseACachedBlueprintFromAMirror(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"Push", "Bundle"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			original := startClientRegistry(t, openAccess, false)
+			mirror := startClientRegistry(t, openAccess, false)
+			dir, env := prepareRegistryProject(t, original.host, "")
+			appendValues(t, dir, "registries:\n  \""+original.host+"\":\n    endpoint: http://"+mirror.host+"\n")
+
+			for _, args := range [][]string{{"show", "blueprint"}, registryCommands(dir, original.host)[command]} {
+				if _, stderr, err := helpers.RunCLI(dir, args, env); err != nil {
+					t.Fatalf("%v: %v\nstderr: %s", args, err, stderr)
+				}
+			}
+			cached := cachedCoreDigest(t, dir, "oci", original.host)
+			if cached != mirror.core || mirror.core == original.core {
+				t.Fatalf("expected the blueprint of the mirror %s in the cache, got %s", mirror.core, cached)
+			}
+
+			var bom extractedBOM
+			if command == "Bundle" {
+				bom = readBOMFromBundle(t, filepath.Join(dir, "out.tar.gz"))
+			} else {
+				bom = pushedBOM(t, original.host+"/example/client:v1.0.0")
+			}
+			var found bool
+			for _, c := range bom.Components {
+				if c.Type == "data" {
+					found = strings.Contains(c.Purl, original.core)
+				}
+			}
+			if !found {
+				t.Errorf("expected the blueprint of the original registry %s, got %+v", original.core, bom.Components)
 			}
 		})
 	}

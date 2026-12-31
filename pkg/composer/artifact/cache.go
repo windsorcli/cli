@@ -29,25 +29,32 @@ const artifactTarFilename = "artifact.tar"
 // digestFilename is the file in a cache directory that holds the manifest digest of the pulled artifact.
 const digestFilename = "digest"
 
+// originalCacheName is the cache with no artifact from a mirror. The contexts of a project share each cache.
+const originalCacheName = "oci-original"
+
 // =============================================================================
 // Public Methods
 // =============================================================================
 
 // GetCacheDir returns the cache directory of the OCI artifact at registry/repository:tag.
-// OCICacheDir gives the directory layout. It returns an error if the project root is empty.
+// It is the directory that OCICacheDir gives. After UseOriginalRegistries, it is in the cache oci-original.
+// It returns an error if the project root is empty.
 func (a *ArtifactBuilder) GetCacheDir(registry, repository, tag string) (string, error) {
 	if a.runtime == nil || a.runtime.ProjectRoot == "" {
 		return "", werror.Errorf("project root is not set")
 	}
 
-	return OCICacheDir(a.runtime.ProjectRoot, FormatOCIRef(registry, repository, tag)), nil
+	ref := FormatOCIRef(registry, repository, tag)
+	if a.originalRegistries {
+		return cacheDir(a.runtime.ProjectRoot, originalCacheName, ref), nil
+	}
+	return OCICacheDir(a.runtime.ProjectRoot, ref), nil
 }
 
 // OCICacheDir returns the cache directory under projectRoot for ref, an OCI reference without oci://.
 // The directory is under .windsor/cache/oci, and its name is ref with an underscore for each /, :, and @.
 func OCICacheDir(projectRoot, ref string) string {
-	name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(ref)
-	return filepath.Join(projectRoot, ".windsor", "cache", "oci", name)
+	return cacheDir(projectRoot, "oci", ref)
 }
 
 // Pull puts each oci:// reference in the disk cache and returns the cache directories by registry/repository:tag.
@@ -401,6 +408,12 @@ func (a *ArtifactBuilder) removeIfExists(dir string) error {
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// cacheDir returns the directory of ref in the cache with the given name.
+func cacheDir(projectRoot, cache, ref string) string {
+	name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(ref)
+	return filepath.Join(projectRoot, ".windsor", "cache", cache, name)
+}
 
 // isArtifactPath reports whether the CLI uses the tar entry at path. It ignores the other entries.
 func isArtifactPath(path string) bool {

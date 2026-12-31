@@ -5,12 +5,14 @@
 package composer
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/windsorcli/cli/internal/werror"
+	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
@@ -44,8 +46,8 @@ type Composer struct {
 	contextName   string
 	shims         *Shims
 
-	// registry is the client of the default artifact builder, and nil with another builder.
-	registry *artifact.RegistryClient
+	// builder is the ArtifactBuilder when it is an artifact.ArtifactBuilder, and nil for another type.
+	builder *artifact.ArtifactBuilder
 
 	// Resource-specific dependencies
 	ArtifactBuilder   artifact.Artifact
@@ -105,8 +107,8 @@ func NewComposer(rt *runtime.Runtime, opts ...*Composer) *Composer {
 		composer.ArtifactBuilder = artifact.NewArtifactBuilder(rt)
 	}
 	if builder, ok := composer.ArtifactBuilder.(*artifact.ArtifactBuilder); ok {
-		composer.registry = builder.RegistryClient()
-		builder.SetBOMWriter(inventory.BundleBOMWriter(builder, inventory.NewRegistryDigests(composer.registry)))
+		composer.builder = builder
+		builder.SetBOMWriter(inventory.BundleBOMWriter(builder, inventory.NewRegistryDigests(builder.RegistryClient())))
 	}
 
 	if composer.BlueprintHandler == nil {
@@ -152,10 +154,8 @@ func LoadBlueprintIfTerraformProject(rt *runtime.Runtime, skipValidation bool, o
 // Public Methods
 // =============================================================================
 
-// UseOriginalRegistries makes the composer download each artifact from its original registry, and not from
-// a mirror of the context. It does not download a blueprint source that is already in the OCI cache.
-// The composer still trusts the CAs in pki.trusted_cas, but only when the directory is trusted.
-// It reads the settings of the context from disk and does not load them into the config of the command.
+// UseOriginalRegistries makes the composer read each artifact from its original registry, with a separate cache.
+// It trusts the CAs in pki.trusted_cas only in a trusted directory. It does not change the config of the command.
 // It returns one line for the user when the context sets a mirror, and one for each setting that it cannot use.
 // Call it before the composer reads an artifact.
 func (r *Composer) UseOriginalRegistries() []string {
@@ -167,15 +167,30 @@ func (r *Composer) UseOriginalRegistries() []string {
 	if settings.Mirrors.Any() {
 		notices = append(notices, originalRegistriesNotice)
 	}
-	settings.Mirrors = nil
 	if len(settings.TrustedCAs) > 0 && r.shell.CheckTrustedDirectory() != nil {
 		settings.TrustedCAs = nil
 		notices = append(notices, "warning: pki.trusted_cas is not used, because this directory is not trusted. Run windsor init to trust it.")
 	}
-	if r.registry != nil {
-		r.registry.UseSettings(settings)
+	if r.builder != nil {
+		r.builder.UseOriginalRegistries(settings.TrustedCAs)
 	}
 	return notices
+}
+
+// SaveLayout saves the images of result in an OCI image layout in directory.
+// architecture is the CPU type of the cluster, such as amd64. It returns the digests.
+// Call UseOriginalRegistries first, and then make result. SaveLayout returns an error without that call.
+func (r *Composer) SaveLayout(
+	ctx context.Context, result *inventory.Result, directory, architecture string,
+) ([]airgap.Artifact, error) {
+	if r.builder == nil || !r.builder.UsesOriginalRegistries() {
+		return nil, werror.Errorf("the composer does not read from the original registries")
+	}
+	return airgap.NewLayoutWriter(r.builder.RegistryClient()).Save(ctx, airgap.LayoutRequest{
+		Inventory:    result,
+		Directory:    directory,
+		Architecture: architecture,
+	})
 }
 
 // Bundle writes an artifact of the project templates, kustomize files, and terraform files to outputPath.

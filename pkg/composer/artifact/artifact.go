@@ -111,6 +111,9 @@ type ArtifactBuilder struct {
 	bomWriter   BOMWriter
 	pulls       sync.Map // *ociPull by cache key
 	loadStep    loadStep
+
+	// originalRegistries is true when the builder reads no mirror and uses the cache oci-original.
+	originalRegistries bool
 }
 
 // =============================================================================
@@ -183,6 +186,19 @@ func NewArtifactBuilder(rt *runtime.Runtime) *ArtifactBuilder {
 // RegistryClient returns the client that the builder uses for each registry request.
 func (a *ArtifactBuilder) RegistryClient() *RegistryClient {
 	return a.client
+}
+
+// UseOriginalRegistries makes the builder read each artifact from its original registry, with trustedCAs.
+// The builder then uses a cache of its own, because the other cache can have an artifact from a mirror.
+// Call it before the first request.
+func (a *ArtifactBuilder) UseOriginalRegistries(trustedCAs []string) {
+	a.client.UseSettings(config.RegistrySettings{TrustedCAs: trustedCAs})
+	a.originalRegistries = true
+}
+
+// UsesOriginalRegistries reports whether the builder reads only from the original registries.
+func (a *ArtifactBuilder) UsesOriginalRegistries() bool {
+	return a.originalRegistries
 }
 
 // Write bundles the project files and writes them to a tar.gz artifact. It returns the path of the artifact.

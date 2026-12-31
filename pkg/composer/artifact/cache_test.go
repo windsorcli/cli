@@ -54,6 +54,25 @@ func TestArtifactBuilder_GetCacheDir(t *testing.T) {
 		}
 	})
 
+	t.Run("ReturnsAnotherCacheForTheOriginalRegistries", func(t *testing.T) {
+		// Given a builder that reads from the original registries
+		builder, mocks := setup(t)
+		builder.UseOriginalRegistries(nil)
+
+		// When getting cache dir for OCI artifact
+		cacheDir, err := builder.GetCacheDir("ghcr.io", "example/repo", "v1.0.0")
+
+		// Then the directory is not in the cache that can have an artifact from a mirror
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		expectedPath := filepath.Join(
+			mocks.Runtime.ProjectRoot, ".windsor", "cache", "oci-original", "ghcr.io_example_repo_v1.0.0")
+		if cacheDir != expectedPath {
+			t.Errorf("Expected cache dir %s, got %s", expectedPath, cacheDir)
+		}
+	})
+
 	t.Run("HandlesComplexRegistryPaths", func(t *testing.T) {
 		// Given a builder with project root
 		builder, mocks := setup(t)

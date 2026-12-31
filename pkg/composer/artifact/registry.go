@@ -6,6 +6,7 @@
 package artifact
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -105,7 +106,7 @@ func (a *ArtifactBuilder) ResolveDigest(ociRef string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	desc, err := a.client.Get(parsedRef)
+	desc, err := a.client.Get(context.Background(), parsedRef)
 	if err != nil {
 		return "", werror.Wrap(err, "failed to resolve %s", FormatOCIRef(registry, repository, tag))
 	}
@@ -279,7 +280,7 @@ func (a *ArtifactBuilder) uploadConfig(ref name.Reference, img v1.Image) error {
 
 // hasBlob reports whether the repository of ref returns the blob with digest.
 func (a *ArtifactBuilder) hasBlob(ref name.Reference, digest v1.Hash) bool {
-	_, err := a.client.Get(ref.Context().Digest(digest.String()))
+	_, err := a.client.Get(context.Background(), ref.Context().Digest(digest.String()))
 	return err == nil
 }
 
