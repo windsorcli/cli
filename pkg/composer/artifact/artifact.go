@@ -41,9 +41,15 @@ type BlueprintMetadata struct {
 	ChangelogUrl string        `json:"changelogUrl,omitempty"`
 	License      string        `json:"license,omitempty"`
 	CliVersion   string        `json:"cliVersion,omitempty"`
+	Upgrade      *UpgradeInfo  `json:"upgrade,omitempty"`
 	Timestamp    string        `json:"timestamp"`
 	Git          GitProvenance `json:"git"`
 	Builder      BuilderInfo   `json:"builder"`
+}
+
+// UpgradeInfo tells which earlier versions of a blueprint can upgrade to this one.
+type UpgradeInfo struct {
+	From string `json:"from,omitempty" yaml:"from,omitempty"`
 }
 
 // GitProvenance contains git repository information for traceability
@@ -70,6 +76,8 @@ type BlueprintMetadataInput struct {
 	ChangelogUrl string   `yaml:"changelogUrl,omitempty"`
 	License      string   `yaml:"license,omitempty"`
 	CliVersion   string   `yaml:"cliVersion,omitempty"`
+
+	Upgrade *UpgradeInfo `yaml:"upgrade,omitempty"`
 }
 
 // FileInfo holds file content and permission information
@@ -421,43 +429,48 @@ func (a *ArtifactBuilder) shouldSkipTerraformFile(filename string) bool {
 	return false
 }
 
-// parseTagAndResolveMetadata returns the artifact name, version, cliVersion constraint, and metadata.yaml.
+// parseTagAndResolveMetadata returns the artifact name, version, metadata.yaml input, and metadata.yaml output.
 // Write has no repoName, so its tag is "name:version" or a version. The tag of Push is a version.
 // A tag value overrides the metadata.yaml value, and repoName is the name if no other name is set.
-// It returns an error if the cliVersion constraint excludes the running CLI.
-func (a *ArtifactBuilder) parseTagAndResolveMetadata(repoName, tag string) (string, string, string, []byte, error) {
+// It returns an error if cliVersion excludes the running CLI, or upgrade.from is not a version range.
+func (a *ArtifactBuilder) parseTagAndResolveMetadata(
+	repoName, tag string,
+) (string, string, BlueprintMetadataInput, []byte, error) {
+	var input BlueprintMetadataInput
 	tagName, tagVersion, err := splitTag(repoName, tag)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", input, nil, err
 	}
 
-	var input BlueprintMetadataInput
 	if file, ok := a.files["_template/metadata.yaml"]; ok {
 		if err := a.shims.YamlUnmarshal(file.Content, &input); err != nil {
-			return "", "", "", nil, werror.Wrap(err, "failed to parse metadata.yaml")
+			return "", "", input, nil, werror.Wrap(err, "failed to parse metadata.yaml")
 		}
 		if err := ValidateCliVersion(constants.Version, input.CliVersion); err != nil {
-			return "", "", "", nil, err
+			return "", "", input, nil, err
+		}
+		if err := validateUpgradeInfo(input.Upgrade); err != nil {
+			return "", "", input, nil, err
 		}
 	}
 
 	finalName := cmp.Or(tagName, input.Name, repoName)
 	finalVersion := cmp.Or(tagVersion, input.Version)
 	if finalName == "" {
-		return "", "", "", nil, werror.New("name is required",
+		return "", "", input, nil, werror.New("name is required",
 			"Pass a tag in the format name:version, or set name in metadata.yaml.", nil)
 	}
 	if finalVersion == "" {
-		return "", "", "", nil, werror.New("version is required",
+		return "", "", input, nil, werror.New("version is required",
 			"Pass a tag in the format name:version, or set version in metadata.yaml.", nil)
 	}
 
 	metadata, err := a.generateMetadata(input, finalName, finalVersion)
 	if err != nil {
-		return "", "", "", nil, werror.Wrap(err, "failed to generate metadata")
+		return "", "", input, nil, werror.Wrap(err, "failed to generate metadata")
 	}
 
-	return finalName, finalVersion, input.CliVersion, metadata, nil
+	return finalName, finalVersion, input, metadata, nil
 }
 
 // generateMetadata returns the metadata.yaml content for the artifact. It keeps the input values and
@@ -482,6 +495,7 @@ func (a *ArtifactBuilder) generateMetadata(input BlueprintMetadataInput, name, v
 		Git:          gitProvenance,
 		Builder:      a.getBuilderInfo(),
 		CliVersion:   input.CliVersion,
+		Upgrade:      input.Upgrade,
 	}
 
 	return a.shims.YamlMarshal(metadata)

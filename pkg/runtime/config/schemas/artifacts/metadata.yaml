@@ -43,6 +43,19 @@ properties:
       that its current version satisfies this constraint before loading the
       blueprint. Examples: '>=0.9.0', '~0.9.0', '>=0.9.0 <0.10.0'. If the constraint
       is not satisfied, blueprint loading fails with an explanatory error.
+  upgrade:
+    type: object
+    required:
+      - from
+    additionalProperties: false
+    description: |
+      The earlier versions of the blueprint that can upgrade to this one. from is
+      a semver range such as '>=0.10.4', and 'windsor push' copies it
+      to the windsorcli.dev/upgrade-from annotation.
+    properties:
+      from:
+        type: string
+        description: Semver range of the versions that can upgrade to this one.
 examples:
   - name: my-blueprint
     version: 1.0.0
@@ -55,3 +68,5 @@ examples:
     changelogUrl: https://example.com/my-blueprint/releases
     license: MIT
     cliVersion: ">=0.9.0"
+    upgrade:
+      from: ">=0.9.0"
