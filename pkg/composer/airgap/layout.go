@@ -359,20 +359,20 @@ func newItem(entry inventory.Entry, original v1.Hash, saved v1.Descriptor, open 
 	return item{Artifact: artifact, descriptor: saved, open: open}
 }
 
-// writeNames adds the descriptor of each item to index.json, with the name of the artifact.
-// The name is reference:tag, or reference@digest for an artifact with no tag.
+// writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name.
+// The name of an entry with a digest has the digest in the layout, because its tag can now name another image.
 func writeNames(path layout.Path, items []item) error {
 	added := make(map[string]bool)
 	for _, item := range items {
-		refName := item.Entry.Reference + ":" + item.Entry.Version
-		if item.Entry.Version == "" {
-			refName = item.Entry.Reference + "@" + item.Digest
+		entry := item.Entry
+		if entry.Digest != "" {
+			entry.Digest = item.Digest
 		}
-		key := refName + " " + item.Digest
-		if added[key] {
+		refName := entry.Upstream()
+		if added[refName] {
 			continue
 		}
-		added[key] = true
+		added[refName] = true
 		descriptor := v1.Descriptor{
 			MediaType:   item.descriptor.MediaType,
 			Size:        item.descriptor.Size,

@@ -167,24 +167,28 @@ func TestLayoutWriter_Save(t *testing.T) {
 	})
 
 	t.Run("WritesTheNameOfEachArtifactToTheIndex", func(t *testing.T) {
-		// Given one image with two entries, and an image with no tag
+		// Given a digest of an index, a tag that now names another image, and an image with no tag
 		r := setupRegistry(t)
-		app := r.pushImage("app", "1.0", "amd64")
+		pinned, children := r.pushIndex("app", "1.0", "amd64")
+		tagged := r.pushImage("app", "1.0", "amd64")
 		other := r.pushImage("other", "1.0", "amd64")
 		request := requestFor(t, []inventory.Entry{
-			r.image("app", "1.0", ""), r.image("app", "1.0", app), r.image("other", "", other),
+			r.image("app", "1.0", ""), r.image("app", "1.0", pinned), r.image("other", "", other),
 		})
 
 		// When the layout is saved
 		_, err := save(request)
 
-		// Then the index has each name one time
+		// Then each image has its own name, with the digest in the layout when the entry has a digest
 		must(t, err)
 		var names []string
 		for _, descriptor := range savedIndex(t, request.Directory).Manifests {
-			names = append(names, descriptor.Annotations["org.opencontainers.image.ref.name"])
+			names = append(names, descriptor.Annotations["org.opencontainers.image.ref.name"], descriptor.Digest.String())
 		}
-		want := r.host + "/app:1.0 " + r.host + "/other@" + other
+		child := children["amd64"]
+		want := strings.Join([]string{
+			r.host + "/app:1.0", tagged, r.host + "/app:1.0@" + child, child, r.host + "/other@" + other, other,
+		}, " ")
 		if got := strings.Join(names, " "); got != want {
 			t.Errorf("expected %q, got %q", want, got)
 		}
