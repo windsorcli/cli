@@ -309,3 +309,130 @@ func TestRegistriesMerge(t *testing.T) {
 		}
 	})
 }
+
+func TestMirrors_Any(t *testing.T) {
+	for title, tc := range map[string]struct {
+		registries map[string]cliconfig.Registry
+		want       bool
+	}{
+		"FalseWithNoEntries":                {registries: nil, want: false},
+		"FalseWithAnEntryWithNoEndpoint":    {registries: map[string]cliconfig.Registry{"ghcr.io": {}}, want: false},
+		"FalseWhenTheEndpointIsTheHost":     {registries: map[string]cliconfig.Registry{"ghcr.io": endpoint("https://ghcr.io")}, want: false},
+		"TrueWithAMirrorOfOneHost":          {registries: map[string]cliconfig.Registry{"ghcr.io": endpoint("harbor.example.com")}, want: true},
+		"TrueWithAMirrorOfEachOtherHost":    {registries: map[string]cliconfig.Registry{"*": endpoint("harbor.example.com")}, want: true},
+		"TrueWhenOnlyOneOfTwoHostsHasAnURL": {registries: map[string]cliconfig.Registry{"a.test": {}, "b.test": endpoint("c.test")}, want: true},
+	} {
+		t.Run(title, func(t *testing.T) {
+			// Given the mirrors of a registries map
+			mirrors, err := config.NewMirrors(tc.registries)
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+
+			// When Any is called
+			got := mirrors.Any()
+
+			// Then it reports whether a host has a mirror
+			if got != tc.want {
+				t.Errorf("expected %v, got %v", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestNewRegistrySettings(t *testing.T) {
+	t.Run("ReadsTheMirrorsAndTheCAsOfTheHandler", func(t *testing.T) {
+		// Given a loaded context with a mirror and a private CA
+		f := newFixture(t)
+		f.write(t, "contexts/local/values.yaml",
+			"registries:\n  ghcr.io:\n    endpoint: harbor.example.com\npki:\n  trusted_cas: [first, second]\n")
+		f.load(t)
+
+		// When the registry settings are read
+		settings, err := config.NewRegistrySettings(f.handler)
+
+		// Then they hold the mirror and both CAs
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if settings.Mirrors["ghcr.io"].Location != "harbor.example.com" ||
+			!reflect.DeepEqual(settings.TrustedCAs, []string{"first", "second"}) {
+			t.Errorf("got settings %+v", settings)
+		}
+	})
+
+	t.Run("IsSafeWhileAnotherSourceLoadsASchema", func(t *testing.T) {
+		// Given a loaded context, and a second source that loads its schema
+		f := newFixture(t)
+		f.load(t)
+		done := make(chan error, 1)
+		go func() {
+			done <- f.handler.LoadSchemaFromBytes([]byte(testSchemaHeader + "type: object\nproperties:\n  a: {type: string}\n"))
+		}()
+
+		// When the registry settings are read at the same time
+		_, err := config.NewRegistrySettings(f.handler)
+
+		// Then both pass, and the race detector reports nothing
+		if loadErr := <-done; err != nil || loadErr != nil {
+			t.Errorf("expected no error, got %v and %v", err, loadErr)
+		}
+	})
+
+	t.Run("IsEmptyWithNoHandler", func(t *testing.T) {
+		// Given no handler
+		// When the registry settings are read
+		settings, err := config.NewRegistrySettings(nil)
+
+		// Then they are empty
+		if err != nil || settings.Mirrors.Any() || len(settings.TrustedCAs) != 0 {
+			t.Errorf("expected empty settings, got %+v and %v", settings, err)
+		}
+	})
+}
+
+func TestLoadRegistrySettings(t *testing.T) {
+	t.Run("ReadsAContextThatTheHandlerDidNotLoad", func(t *testing.T) {
+		// Given a context on disk, and a handler that did not load it
+		f := newFixture(t)
+		f.write(t, "contexts/site/values.yaml", "registries:\n  ghcr.io:\n    endpoint: harbor.example.com\n")
+
+		// When the registry settings of the context are loaded
+		settings, err := config.LoadRegistrySettings(f.shell, "site")
+
+		// Then they hold the mirror, and the handler stays empty
+		if err != nil || !settings.Mirrors.Any() {
+			t.Errorf("expected the mirror, got %+v and %v", settings, err)
+		}
+		if f.handler.IsLoaded() || f.handler.Get("registries") != nil {
+			t.Error("expected the handler to stay empty")
+		}
+	})
+
+	t.Run("IsEmptyWithNoFiles", func(t *testing.T) {
+		// Given an empty project
+		f := newFixture(t)
+
+		// When the registry settings are loaded
+		settings, err := config.LoadRegistrySettings(f.shell, "local")
+
+		// Then they are empty
+		if err != nil || settings.Mirrors.Any() || len(settings.TrustedCAs) != 0 {
+			t.Errorf("expected empty settings, got %+v and %v", settings, err)
+		}
+	})
+
+	t.Run("ReturnsErrorForAValuesFileThatIsNotYAML", func(t *testing.T) {
+		// Given a values file that does not parse
+		f := newFixture(t)
+		f.write(t, "contexts/local/values.yaml", "registries: [")
+
+		// When the registry settings are loaded
+		_, err := config.LoadRegistrySettings(f.shell, "local")
+
+		// Then the error names the file
+		if err == nil || !strings.Contains(err.Error(), "values.yaml") {
+			t.Errorf("expected an error that names values.yaml, got %v", err)
+		}
+	})
+}

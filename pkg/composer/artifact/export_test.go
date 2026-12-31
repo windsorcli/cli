@@ -7,9 +7,10 @@ package artifact
 // Test Seams
 // =============================================================================
 
-// SetShims sets the shims field of the ArtifactBuilder.
+// SetShims sets the shims field of the ArtifactBuilder and of its registry client.
 func (a *ArtifactBuilder) SetShims(v *Shims) {
 	a.shims = v
+	a.client.shims = v
 }
 
 // Shims returns the shims field of the ArtifactBuilder.

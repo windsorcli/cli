@@ -13,6 +13,8 @@ The registry argument is required. When the tag is omitted, metadata.yaml ('name
 
 Authentication uses your existing Docker credential helper. If push fails with an auth error, the CLI suggests 'docker login <registry>'.
 
+The command reads the sources of the blueprint from the original registries, and not from the mirrors in registries.
+
 ## Examples
 
 ```sh

@@ -9,24 +9,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/constants"
-	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -91,15 +86,7 @@ func (a *ArtifactBuilder) ListTags(ociRef string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	location, opts, err := a.mirrorReference(registry + "/" + repository)
-	if err != nil {
-		return nil, err
-	}
-	repo, err := a.shims.NewRepository(location, opts...)
-	if err != nil {
-		return nil, werror.Wrap(err, "invalid repository %q/%q", registry, repository)
-	}
-	tags, err := a.shims.RemoteList(repo, keychainAuth())
+	tags, err := a.client.ListTags(registry + "/" + repository)
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to list tags for %s/%s", registry, repository)
 	}
@@ -114,13 +101,11 @@ func (a *ArtifactBuilder) ResolveDigest(ociRef string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parsedRef, err := a.parsePullReference(registry, repository, tag)
+	parsedRef, err := a.client.ReadReference(FormatOCIRef(registry, repository, tag))
 	if err != nil {
 		return "", err
 	}
-	desc, _, err := withAnonymousRetry(func(auth remote.Option) (*remote.Descriptor, error) {
-		return a.shims.RemoteGet(parsedRef, auth)
-	})
+	desc, err := a.client.Get(parsedRef)
 	if err != nil {
 		return "", werror.Wrap(err, "failed to resolve %s", FormatOCIRef(registry, repository, tag))
 	}
@@ -136,12 +121,12 @@ func (a *ArtifactBuilder) GetCliVersionConstraint(ociRef string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	parsedRef, err := a.parsePullReference(registry, repository, tag)
+	parsedRef, err := a.client.ReadReference(FormatOCIRef(registry, repository, tag))
 	if err != nil {
 		return "", err
 	}
 
-	img, _, err := a.fetchImage(parsedRef)
+	img, _, err := a.client.Image(parsedRef)
 	if err != nil {
 		return "", werror.Wrap(err, "failed to get image manifest for %s", parsedRef)
 	}
@@ -191,7 +176,7 @@ func (a *ArtifactBuilder) VerifyCliVersionCompatibility(ociRef string) error {
 // Push bundles the project files and pushes the artifact to registryBase/repoName:tag.
 // It uploads each layer and the config blob that the registry does not have, then writes the manifest.
 // This order prevents MANIFEST_BLOB_UNKNOWN errors from the registry.
-// It uses the Docker keychain for credentials, and writes the manifest with a retry backoff.
+// It pushes to registryBase, also when the context has a mirror for it.
 func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string) error {
 	if err := a.Bundle(); err != nil {
 		return werror.Wrap(err, "failed to bundle files")
@@ -238,8 +223,7 @@ func (a *ArtifactBuilder) Push(registryBase string, repoName string, tag string)
 		return err
 	}
 
-	backoff := remote.Backoff{Duration: 1.0, Factor: 3.0, Jitter: 0.1, Steps: 5}
-	if err := a.shims.RemoteWrite(ref, img, keychainAuth(), remote.WithRetryBackoff(backoff)); err != nil {
+	if err := a.client.Write(ref, img); err != nil {
 		return werror.Wrap(err, "failed to push artifact to registry")
 	}
 
@@ -265,7 +249,7 @@ func (a *ArtifactBuilder) uploadLayers(ref name.Reference, img v1.Image) error {
 		if a.hasBlob(ref, layerDesc.Digest) {
 			continue
 		}
-		if err := a.shims.RemoteWriteLayer(ref.Context(), layer, keychainAuth()); err != nil {
+		if err := a.client.WriteLayer(ref.Context(), layer); err != nil {
 			return werror.Wrap(err, "failed to upload layer %s", layerDesc.Digest)
 		}
 	}
@@ -287,7 +271,7 @@ func (a *ArtifactBuilder) uploadConfig(ref name.Reference, img v1.Image) error {
 		return werror.Wrap(err, "failed to get config file")
 	}
 	layer := static.NewLayer(blob, types.DockerConfigJSON)
-	if err := a.shims.RemoteWriteLayer(ref.Context(), layer, keychainAuth()); err != nil {
+	if err := a.client.WriteLayer(ref.Context(), layer); err != nil {
 		return werror.Wrap(err, "failed to upload config")
 	}
 	return nil
@@ -295,7 +279,7 @@ func (a *ArtifactBuilder) uploadConfig(ref name.Reference, img v1.Image) error {
 
 // hasBlob reports whether the repository of ref returns the blob with digest.
 func (a *ArtifactBuilder) hasBlob(ref name.Reference, digest v1.Hash) bool {
-	_, err := a.shims.RemoteGet(ref.Context().Digest(digest.String()), keychainAuth())
+	_, err := a.client.Get(ref.Context().Digest(digest.String()))
 	return err == nil
 }
 
@@ -376,12 +360,12 @@ func (a *ArtifactBuilder) createOCIArtifactImage(
 // A retry without credentials lets a public artifact pull when the keychain has old tokens.
 // In verbose mode, it reports a successful retry with the name of the registry.
 func (a *ArtifactBuilder) downloadOCIArtifact(registry, repository, tag string) ([]byte, string, error) {
-	parsedRef, err := a.parsePullReference(registry, repository, tag)
+	parsedRef, err := a.client.ReadReference(FormatOCIRef(registry, repository, tag))
 	if err != nil {
 		return nil, "", err
 	}
 
-	img, anonymous, err := a.fetchImage(parsedRef)
+	img, anonymous, err := a.client.Image(parsedRef)
 	if err != nil {
 		return nil, "", werror.Wrap(err, "failed to get image")
 	}
@@ -420,48 +404,6 @@ func (a *ArtifactBuilder) downloadOCIArtifact(registry, repository, tag string) 
 	return data, digest.String(), nil
 }
 
-// fetchImage reads the image manifest at ref. If the registry rejects the keychain credentials,
-// it tries again without credentials. The boolean result reports a successful retry.
-func (a *ArtifactBuilder) fetchImage(ref name.Reference) (v1.Image, bool, error) {
-	return withAnonymousRetry(func(auth remote.Option) (v1.Image, error) {
-		return a.shims.RemoteImage(ref, auth)
-	})
-}
-
-// parsePullReference returns the reference that a pull of registry/repository:tag reads.
-// When the context has a mirror for registry, the reference is on the mirror.
-// The cache key of the artifact keeps the upstream reference.
-func (a *ArtifactBuilder) parsePullReference(registry, repository, tag string) (name.Reference, error) {
-	ref, opts, err := a.mirrorReference(FormatOCIRef(registry, repository, tag))
-	if err != nil {
-		return nil, err
-	}
-	parsedRef, err := a.shims.ParseReference(ref, opts...)
-	if err != nil {
-		return nil, werror.Wrap(err, "failed to parse reference %s", ref)
-	}
-	return parsedRef, nil
-}
-
-// mirrorReference returns ref, or its mirror reference when the context has a mirror for the host of ref.
-// ref has no oci:// prefix and no tag or a tag. An http mirror adds name.Insecure to the options.
-// The tag lookups and the pull use it, so they all read the same registry.
-func (a *ArtifactBuilder) mirrorReference(ref string) (string, []name.Option, error) {
-	if a.runtime == nil || a.runtime.ConfigHandler == nil {
-		return ref, nil, nil
-	}
-	mirrors, err := config.NewMirrors(a.runtime.ConfigHandler.GetHeader().Registries)
-	if err != nil {
-		return "", nil, err
-	}
-	url, insecure := mirrors.OCIURL("oci://" + ref)
-	ref = strings.TrimPrefix(url, "oci://")
-	if insecure {
-		return ref, []name.Option{name.Insecure}, nil
-	}
-	return ref, nil, nil
-}
-
 // =============================================================================
 // Helpers
 // =============================================================================
@@ -474,25 +416,6 @@ func invalidOCIRefError(problem, ociRef string) error {
 // missingVersionError returns the error for a blueprint reference that has no tag and no digest.
 func missingVersionError(ociRef string) error {
 	return werror.New(fmt.Sprintf("blueprint reference '%s' is missing a version", ociRef), blueprintVersionHint, nil)
-}
-
-// keychainAuth returns the option that reads registry credentials from the Docker keychain.
-func keychainAuth() remote.Option {
-	return remote.WithAuthFromKeychain(authn.DefaultKeychain)
-}
-
-// withAnonymousRetry calls fetch with the keychain credentials. If the registry rejects them, it
-// calls fetch again without credentials. The boolean result reports a successful retry.
-// If the retry also fails, it returns the keychain error.
-func withAnonymousRetry[T any](fetch func(auth remote.Option) (T, error)) (T, bool, error) {
-	result, err := fetch(keychainAuth())
-	if err == nil || !IsAuthenticationError(err) {
-		return result, false, err
-	}
-	if anonymous, anonErr := fetch(remote.WithAuth(authn.Anonymous)); anonErr == nil {
-		return anonymous, true, nil
-	}
-	return result, false, err
 }
 
 // FormatOCIRef builds "registry/repository:tag", or "registry/repository@tag" when tag is a
@@ -604,29 +527,6 @@ func ParseRegistryURL(registryURL string) (registryBase, repoName, tag string, e
 	}
 
 	return address.registry, address.repository, address.tag, nil
-}
-
-// IsAuthenticationError reports whether err comes from a registry authentication or authorization failure.
-// It looks for a go-containerregistry *transport.Error with HTTP 401 or 403, or an UNAUTHORIZED or DENIED code.
-// It uses errors.As, so a werror.Wrap frame or a fmt.Errorf %w wrap does not hide the error.
-// The push command uses it to tell the user to run `docker login`.
-func IsAuthenticationError(err error) bool {
-	if err == nil {
-		return false
-	}
-	var tErr *transport.Error
-	if !errors.As(err, &tErr) {
-		return false
-	}
-	if tErr.StatusCode == http.StatusUnauthorized || tErr.StatusCode == http.StatusForbidden {
-		return true
-	}
-	for _, d := range tErr.Errors {
-		if d.Code == transport.UnauthorizedErrorCode || d.Code == transport.DeniedErrorCode {
-			return true
-		}
-	}
-	return false
 }
 
 // ValidateCliVersion checks that cliVersion satisfies the cliVersion constraint of the blueprint metadata.

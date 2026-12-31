@@ -41,7 +41,11 @@ type Composer struct {
 	baseRel       string
 	configRoot    string
 	templateRoot  string
+	contextName   string
 	shims         *Shims
+
+	// registry is the client of the default artifact builder, and nil with another builder.
+	registry *artifact.RegistryClient
 
 	// Resource-specific dependencies
 	ArtifactBuilder   artifact.Artifact
@@ -80,6 +84,7 @@ func NewComposer(rt *runtime.Runtime, opts ...*Composer) *Composer {
 		baseRel:       rt.BaseRel(),
 		configRoot:    rt.ConfigRoot,
 		templateRoot:  rt.TemplateRoot,
+		contextName:   rt.ContextName,
 		shims:         NewShims(),
 	}
 
@@ -100,7 +105,8 @@ func NewComposer(rt *runtime.Runtime, opts ...*Composer) *Composer {
 		composer.ArtifactBuilder = artifact.NewArtifactBuilder(rt)
 	}
 	if builder, ok := composer.ArtifactBuilder.(*artifact.ArtifactBuilder); ok {
-		builder.SetBOMWriter(inventory.BundleBOMWriter(builder, inventory.NewRegistryDigests()))
+		composer.registry = builder.RegistryClient()
+		builder.SetBOMWriter(inventory.BundleBOMWriter(builder, inventory.NewRegistryDigests(composer.registry)))
 	}
 
 	if composer.BlueprintHandler == nil {
@@ -113,6 +119,10 @@ func NewComposer(rt *runtime.Runtime, opts ...*Composer) *Composer {
 
 	return composer
 }
+
+// originalRegistriesNotice tells the user that the command does not read from the mirrors of the context.
+const originalRegistriesNotice = "Reading from the original registries. " +
+	"This command does not use the mirrors in `registries`."
 
 // =============================================================================
 // Public Functions
@@ -141,6 +151,32 @@ func LoadBlueprintIfTerraformProject(rt *runtime.Runtime, skipValidation bool, o
 // =============================================================================
 // Public Methods
 // =============================================================================
+
+// UseOriginalRegistries makes the composer download each artifact from its original registry, and not from
+// a mirror of the context. It does not download a blueprint source that is already in the OCI cache.
+// The composer still trusts the CAs in pki.trusted_cas, but only when the directory is trusted.
+// It reads the settings of the context from disk and does not load them into the config of the command.
+// It returns one line for the user when the context sets a mirror, and one for each setting that it cannot use.
+// Call it before the composer reads an artifact.
+func (r *Composer) UseOriginalRegistries() []string {
+	var notices []string
+	settings, err := config.LoadRegistrySettings(r.shell, r.contextName)
+	if err != nil {
+		notices = append(notices, fmt.Sprintf("warning: cannot read the registry settings of context %s: %v", r.contextName, err))
+	}
+	if settings.Mirrors.Any() {
+		notices = append(notices, originalRegistriesNotice)
+	}
+	settings.Mirrors = nil
+	if len(settings.TrustedCAs) > 0 && r.shell.CheckTrustedDirectory() != nil {
+		settings.TrustedCAs = nil
+		notices = append(notices, "warning: pki.trusted_cas is not used, because this directory is not trusted. Run windsor init to trust it.")
+	}
+	if r.registry != nil {
+		r.registry.UseSettings(settings)
+	}
+	return notices
+}
 
 // Bundle writes an artifact of the project templates, kustomize files, and terraform files to outputPath.
 // The tag sets the artifact name and version. It returns the path of the artifact.

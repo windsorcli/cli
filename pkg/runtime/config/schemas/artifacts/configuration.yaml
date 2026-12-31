@@ -347,7 +347,10 @@ properties:
       Registries, keyed by upstream registry host. The key '*' applies to each
       host with no entry. An entry with endpoint is a mirror: cluster nodes
       pull the images of its host from the mirror, and the CLI and Flux pull
-      the oci:// blueprint sources of its host from the mirror.
+      the oci:// blueprint sources of its host from the mirror. The bundle and
+      push commands read from the original registries. The CLI also trusts the
+      PEM certificates in pki.trusted_cas for each registry. It ignores an
+      expression in that list.
     additionalProperties:
       type: object
       properties:

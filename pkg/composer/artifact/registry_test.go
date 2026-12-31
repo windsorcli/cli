@@ -1446,6 +1446,43 @@ func TestArtifactBuilder_Push_Image(t *testing.T) {
 		return builder, mocks
 	}
 
+	t.Run("PushesToTheNamedRegistryWhenItHasAMirror", func(t *testing.T) {
+		// Given a context with a mirror of the registry
+		builder, mocks := setup(t, "name: test\nversion: 1.0.0\n")
+		setMirror(mocks, "registry.example.com", "mirror.example.com")
+		var pushed string
+		mocks.Shims.RemoteWrite = func(ref name.Reference, _ v1.Image, _ ...remote.Option) error {
+			pushed = ref.Context().RegistryStr()
+			return nil
+		}
+
+		// When Push is called
+		err := builder.Push("registry.example.com", "test", "1.0.0")
+
+		// Then it pushes to the registry and not to the mirror
+		if err != nil || pushed != "registry.example.com" {
+			t.Errorf("expected a push to registry.example.com, got %q and %v", pushed, err)
+		}
+	})
+
+	t.Run("DoesNotPushWithoutTheLoginOfTheUser", func(t *testing.T) {
+		// Given a registry that rejects the login of the user
+		builder, mocks := setup(t, "name: test\nversion: 1.0.0\n")
+		writes := 0
+		mocks.Shims.RemoteWrite = func(name.Reference, v1.Image, ...remote.Option) error {
+			writes++
+			return &transport.Error{StatusCode: http.StatusUnauthorized}
+		}
+
+		// When Push is called
+		err := builder.Push("registry.example.com", "test", "1.0.0")
+
+		// Then it writes once and returns the authentication error
+		if writes != 1 || !artifact.IsAuthenticationError(err) {
+			t.Errorf("expected one write and an authentication error, got %d writes and %v", writes, err)
+		}
+	})
+
 	for title, tc := range map[string]struct {
 		fault func(*ArtifactMocks)
 		want  string
