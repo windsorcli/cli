@@ -186,11 +186,14 @@ func (r *Composer) SaveLayout(
 	if r.builder == nil || !r.builder.UsesOriginalRegistries() {
 		return nil, werror.Errorf("the composer does not read from the original registries")
 	}
+	base := filepath.Join(r.projectRoot, filepath.FromSlash(r.baseRel))
 	return airgap.NewLayoutWriter(r.builder.RegistryClient()).Save(ctx, airgap.LayoutRequest{
 		Inventory:    result,
 		Directory:    directory,
 		Architecture: architecture,
-		ProjectPaths: []string{r.configRoot, r.templateRoot},
+		ProjectPaths: []string{
+			r.configRoot, r.templateRoot, filepath.Join(base, "kustomize"), filepath.Join(base, "terraform"),
+		},
 	})
 }
 

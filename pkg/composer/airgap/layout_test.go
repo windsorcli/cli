@@ -216,6 +216,48 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("WritesTheNewDigestOfASourceThatNamesItsParentByTag", func(t *testing.T) {
+		// Given core, which names base by digest, and base, which names core by tag
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		base := r.pushBlueprint("base", "v1", "_template/blueprint.yaml", "url: oci://core:v2\nimage: "+index+"\n")
+		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)},
+			r.source("core", "v2", core, r.source("base", "", base, r.source("core", "v2", core))))
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout has each blueprint once, and core names the digest that base has in the layout
+		must(t, err)
+		if len(artifacts) != 3 {
+			t.Fatalf("expected 1 image and 2 blueprints, got %+v", artifacts)
+		}
+		savedBase, savedCore := artifacts[1], artifacts[2]
+		if got := savedFile(t, request.Directory, savedCore.Digest); got != "url: oci://base@"+savedBase.Digest+"\n" {
+			t.Errorf("expected the digest of the saved source, got %q", got)
+		}
+	})
+
+	t.Run("FailsWhenASourceNamesItsParentByDigest", func(t *testing.T) {
+		// Given base, which names core by tag, and core, which names base by digest
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		base := r.pushBlueprint("base", "v1", "_template/blueprint.yaml", "url: oci://core:v2\nimage: "+index+"\n")
+		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)},
+			r.source("base", "v1", base, r.source("core", "v2", core, r.source("base", "v1", base))))
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then it does not save a blueprint with a digest that the layout does not have
+		if err == nil || !strings.Contains(err.Error(), "loop") || !strings.Contains(err.Error(), r.host+"/base") {
+			t.Fatalf("expected an error about the loop, got %v", err)
+		}
+		assertMissing(t, request.Directory)
+	})
+
 	t.Run("KeepsTheConfigAndTheAnnotationsOfABlueprint", func(t *testing.T) {
 		// Given a blueprint whose digest changes
 		r := setupRegistry(t)
@@ -318,6 +360,36 @@ func TestLayoutWriter_Save(t *testing.T) {
 			saved, err := root.ImageIndex(hash)
 			must(t, err)
 			must(t, validate.Index(saved))
+		}
+	})
+
+	t.Run("KeepsTheIndexThatASymlinkedProjectFileNames", func(t *testing.T) {
+		// Given a symlink to a context directory, which has symlinks to files, to a directory, and to itself
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64", "arm64")
+		other, _ := r.pushIndex("other", "1.0", "amd64", "arm64")
+		shared := writeFile(t, "values.yaml", "image: app@"+index)
+		root := t.TempDir()
+		configRoot := filepath.Join(root, "real")
+		must(t, os.Mkdir(configRoot, 0o755))
+		link := filepath.Join(root, "link")
+		if err := os.Symlink(configRoot, link); err != nil {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+		must(t, os.Symlink(filepath.Join(shared, "values.yaml"), filepath.Join(configRoot, "values.yaml")))
+		must(t, os.Symlink(filepath.Join(shared, "missing.yaml"), filepath.Join(configRoot, "missing.yaml")))
+		must(t, os.Symlink(writeFile(t, "app.yaml", "image: other@"+other), filepath.Join(configRoot, "patches")))
+		must(t, os.Symlink(configRoot, filepath.Join(configRoot, "loop")))
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index), r.image("other", "1.0", other)})
+		request.ProjectPaths = []string{link}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout has each complete index
+		must(t, err)
+		if artifacts[0].Digest != index || artifacts[1].Digest != other {
+			t.Errorf("expected %s and %s, got %+v", index, other, artifacts)
 		}
 	})
 
@@ -502,6 +574,28 @@ func TestLayoutWriter_Save(t *testing.T) {
 			t.Errorf("expected an error that names the image, got %v", err)
 		}
 		assertMissing(t, request.Directory)
+	})
+
+	t.Run("KeepsNoFileInTheWorkingDirectoryWhenADownloadFails", func(t *testing.T) {
+		// Given the working directory as the directory, and a registry that breaks each download of a layer
+		r := setupRegistry(t)
+		r.pushIndex("app", "1.0", "amd64")
+		directory := t.TempDir()
+		t.Chdir(directory)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", "")})
+		request.Directory = "."
+		r.blobFailures.Store(1000)
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then no file of the layout stays
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		for _, file := range []string{"oci-layout", "index.json", "blobs"} {
+			assertMissing(t, filepath.Join(directory, file))
+		}
 	})
 }
 

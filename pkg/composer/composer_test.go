@@ -19,8 +19,10 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
@@ -634,6 +636,68 @@ func TestComposer_SaveLayout(t *testing.T) {
 		}
 		if n := mirrorRequests.Load(); n != 0 {
 			t.Errorf("expected no request to the mirror, got %d", n)
+		}
+	})
+
+	t.Run("FailsWhenAProjectFileNamesABlueprintWhoseDigestChanges", func(t *testing.T) {
+		// Given an index, and a blueprint that names it by digest
+		image, err := random.Image(16, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := mutate.AppendManifests(empty.Index, mutate.IndexAddendum{
+			Add: image, Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "amd64"}},
+		})
+		digest, err := index.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, _ := startRegistry(t, "image: app@"+digest.String())
+		app, err := name.ParseReference(host + "/app:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		core, err := name.ParseReference(host + "/core:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.WriteIndex(app, index); err != nil {
+			t.Fatal(err)
+		}
+		blueprint, err := remote.Head(core)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := inventory.Entry{Kind: inventory.KindBlueprint, Reference: host + "/core", Digest: blueprint.Digest.String()}
+		result := &inventory.Result{
+			Inventory: inventory.Inventory{Artifacts: []inventory.Entry{
+				{Kind: inventory.KindImage, Reference: host + "/app", Version: "v1", Digest: digest.String()},
+			}},
+			Tree: inventory.SourceTree{Sources: []inventory.SourceTree{{Name: "core", Entry: entry}}},
+		}
+
+		for _, directory := range []string{"contexts/test-context", "contexts/_template", "kustomize", "terraform"} {
+			// And a file in a directory of the project that names the blueprint by digest
+			mocks := setupComposerMocks(t)
+			mocks.Runtime.ConfigRoot = filepath.Join(mocks.Runtime.ProjectRoot, "contexts", "test-context")
+			mocks.Runtime.TemplateRoot = filepath.Join(mocks.Runtime.ProjectRoot, "contexts", "_template")
+			path := filepath.Join(mocks.Runtime.ProjectRoot, filepath.FromSlash(directory), "app", "file.yaml")
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("url: oci://core@"+entry.Digest), 0644); err != nil {
+				t.Fatal(err)
+			}
+			composer := NewComposer(mocks.Runtime)
+			composer.UseOriginalRegistries()
+
+			// When the layout is saved
+			_, err := composer.SaveLayout(context.Background(), result, filepath.Join(t.TempDir(), "oci"), "amd64")
+
+			// Then the build stops
+			if err == nil || !strings.Contains(err.Error(), "by digest") {
+				t.Errorf("expected an error for a file in %s, got %v", directory, err)
+			}
 		}
 	})
 

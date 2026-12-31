@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,7 +82,8 @@ type item struct {
 }
 
 // save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
-// hexadecimal text. project is the text of the project files. cancel stops the downloads of the call.
+// hexadecimal text. parents has the name of each blueprint whose sources the call resolves now, by digest.
+// project is the text of the project files. cancel stops the downloads of the call.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
@@ -89,6 +91,7 @@ type save struct {
 	architecture string
 	project      []byte
 	replaced     map[string]string
+	parents      map[string]string
 }
 
 // =============================================================================
@@ -129,6 +132,10 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 	if err := checkEmpty(request.Directory); err != nil {
 		return nil, err
 	}
+	directory, err := filepath.Abs(request.Directory)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to find the directory %s", request.Directory)
+	}
 	project, err := readProject(request)
 	if err != nil {
 		return nil, err
@@ -142,6 +149,7 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 		architecture: request.Architecture,
 		project:      project,
 		replaced:     make(map[string]string),
+		parents:      make(map[string]string),
 	}
 	items, err := run.images(ctx, request.Inventory.Inventory.Artifacts)
 	if err != nil {
@@ -152,8 +160,8 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 		return nil, err
 	}
 	items = append(items, blueprints...)
-	if err := run.write(ctx, request.Directory, items); err != nil {
-		return nil, errors.Join(err, os.RemoveAll(request.Directory))
+	if err := run.write(ctx, directory, items); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(directory))
 	}
 	artifacts := make([]Artifact, 0, len(items))
 	for _, item := range items {
@@ -400,23 +408,41 @@ func checkEmpty(directory string) error {
 
 // readProject returns the text of each project file and each digest that an artifact tag of the project has.
 // It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
+// It follows each symlink and reads each directory one time, so a loop of symlinks stops.
 func readProject(request LayoutRequest) ([]byte, error) {
 	var text bytes.Buffer
 	for _, entry := range request.Inventory.Tree.Artifacts {
 		text.WriteString(entry.Digest + "\n")
 	}
-	for _, root := range request.ProjectPaths {
-		err := filepath.WalkDir(root, func(path string, file fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
+	paths := slices.Clone(request.ProjectPaths)
+	seen := make(map[string]bool)
+	for i := 0; i < len(paths); i++ {
+		root, err := filepath.EvalSymlinks(paths[i])
+		if errors.Is(err, fs.ErrNotExist) || seen[root] {
+			continue
+		}
+		if err != nil {
+			return nil, werror.Wrap(err, "failed to find the project files in %s", paths[i])
+		}
+		seen[root] = true
+		err = filepath.WalkDir(root, func(path string, file fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if file.IsDir() && path != root && strings.HasPrefix(file.Name(), ".") {
 				return fs.SkipDir
 			}
-			if !file.Type().IsRegular() {
+			info, err := os.Stat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if info.IsDir() && !file.IsDir() && !strings.HasPrefix(file.Name(), ".") {
+				paths = append(paths, path)
+			}
+			if !info.Mode().IsRegular() {
 				return nil
 			}
 			data, err := os.ReadFile(path) // #nosec G304 G122 -- a file of the project of the user
