@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -86,6 +87,16 @@ type Artifact struct {
 	Chart          string
 	PinnedBy       []string
 	ExtraSize      int64
+}
+
+// Note returns the line for the user about an image whose index the layout keeps because charts pin it.
+// It returns an empty string for each other artifact.
+func (a Artifact) Note() string {
+	if len(a.PinnedBy) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The image %s keeps each CPU type, because a chart pins its digest: %s. "+
+		"The other CPU types add %.1f MB.", a.Entry.Upstream(), strings.Join(a.PinnedBy, ", "), float64(a.ExtraSize)/1e6)
 }
 
 // item is an artifact with the descriptor of its saved manifest. open returns its content, which is a v1.Image

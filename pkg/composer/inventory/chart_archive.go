@@ -17,6 +17,7 @@ import (
 func (d *RegistryDigests) ChartArchive(e Entry) ([]byte, error) {
 	index := d.index(e.Reference)
 	if index.err != nil {
+		d.forget(e.Reference, index)
 		return nil, index.err
 	}
 	for _, v := range index.entries[e.Name] {
@@ -50,4 +51,17 @@ func (d *RegistryDigests) ChartArchive(e Entry) ([]byte, error) {
 		return data, nil
 	}
 	return nil, fmt.Errorf("chart %s %s is not in the index of %s", e.Name, e.Version, e.Reference)
+}
+
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// forget removes a failed index of repo from the cache, so that the next call downloads it again.
+func (d *RegistryDigests) forget(repo string, index *chartIndex) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.indexes[repo] == index {
+		delete(d.indexes, repo)
+	}
 }

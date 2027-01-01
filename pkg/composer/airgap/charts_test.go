@@ -166,6 +166,10 @@ func TestLayoutWriter_Save_Charts(t *testing.T) {
 		if pinned.Digest != digest || !slices.Equal(pinned.PinnedBy, []string{"parent"}) || pinned.ExtraSize <= 0 {
 			t.Errorf("expected the whole index that parent pins, got %+v", pinned)
 		}
+		if note := pinned.Note(); !strings.Contains(note, "/app:1.0") || !strings.Contains(note, "parent") ||
+			other.Note() != "" {
+			t.Errorf("expected a note for the pinned image only, got %q and %q", note, other.Note())
+		}
 		if other.OriginalDigest == "" || other.PinnedBy != nil || other.ExtraSize != 0 {
 			t.Errorf("expected one image for the other, got %+v", other)
 		}
@@ -235,6 +239,22 @@ func TestLayoutWriter_Save_Charts(t *testing.T) {
 		// Then the error names the chart
 		if err == nil || !strings.Contains(err.Error(), "app:2.0.0") {
 			t.Errorf("expected an error that names the chart, got %v", err)
+		}
+	})
+
+	t.Run("RejectsAChartWithAFileThatIsTooLarge", func(t *testing.T) {
+		// Given a chart with a template over the size limit
+		r := setupRegistry(t)
+		chart, _ := r.pushChart("big", "1.0.0",
+			chartArchive(t, "big", "1.0.0", map[string]string{"templates/a.yaml": strings.Repeat("a", 16<<20+1)}))
+		request := requestFor(t, []inventory.Entry{chart})
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the error names the file
+		if err == nil || !strings.Contains(err.Error(), "templates/a.yaml") {
+			t.Errorf("expected an error that names the file, got %v", err)
 		}
 	})
 

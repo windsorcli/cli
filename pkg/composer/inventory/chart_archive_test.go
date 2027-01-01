@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -25,6 +26,36 @@ func TestRegistryDigests_ChartArchive(t *testing.T) {
 		t.Cleanup(server.Close)
 		return server.URL
 	}
+	t.Run("DownloadsTheIndexAgainAfterAFailure", func(t *testing.T) {
+		// Given a repository whose first request fails
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if requests.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if r.URL.Path == "/index.yaml" {
+				_, _ = w.Write([]byte("entries:\n  app:\n    - version: 1.0.0\n      urls: [app.tgz]\n"))
+				return
+			}
+			_, _ = w.Write([]byte("archive"))
+		}))
+		t.Cleanup(server.Close)
+		digests := NewRegistryDigests(nil)
+		entry := Entry{Reference: server.URL, Name: "app", Version: "1.0.0"}
+		if _, err := digests.ChartArchive(entry); err == nil {
+			t.Fatal("expected the first call to fail")
+		}
+
+		// When the archive is read again
+		data, err := digests.ChartArchive(entry)
+
+		// Then the call passes
+		if err != nil || string(data) != "archive" {
+			t.Errorf("expected the archive, got %q and %v", data, err)
+		}
+	})
+
 	const entries = "entries:\n  app:\n    - version: 1.0.0\n"
 	cases := []struct {
 		name  string

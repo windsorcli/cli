@@ -320,7 +320,10 @@ func walkArchive(archive []byte, work func(name string, data []byte) error) erro
 		if header.Typeflag != tar.TypeReg {
 			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(reader, maxChartFile))
+		if header.Size > maxChartFile {
+			return werror.Errorf("the chart file %s is larger than %d bytes", header.Name, maxChartFile)
+		}
+		data, err := io.ReadAll(reader)
 		if err != nil {
 			return werror.Wrap(err, "the chart is not a complete archive")
 		}
