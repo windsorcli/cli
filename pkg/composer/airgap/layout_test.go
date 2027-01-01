@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -444,6 +446,47 @@ func TestLayoutWriter_Save(t *testing.T) {
 		runtime.ReadMemStats(&after)
 		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size/2 {
 			t.Errorf("expected less than %d bytes, got %d", size/2, allocated)
+		}
+	})
+
+	t.Run("SkipsASymlinkThatResolvesToNothing", func(t *testing.T) {
+		// Given a project directory with a symlink to itself, a loop of two, and a link through a file
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+		root := writeFile(t, "values.yaml", "a: 1")
+		for link, target := range map[string]string{
+			"self": "self", "first": "second", "second": "first", "through": "values.yaml/file", "gone": "missing",
+		} {
+			if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+				t.Skipf("this system cannot make a symlink: %v", err)
+			}
+		}
+		request.ProjectPaths = []string{root, filepath.Join(root, "self")}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the save passes
+		must(t, err)
+	})
+
+	t.Run("FailsWhenAProjectFileCannotBeRead", func(t *testing.T) {
+		// Given a project file with no read permission
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("this user can read each file")
+		}
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+		root := writeFile(t, "values.yaml", "a: 1")
+		must(t, os.Chmod(filepath.Join(root, "values.yaml"), 0))
+		request.ProjectPaths = []string{root}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the save fails
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("expected a permission error, got %v", err)
 		}
 	})
 

@@ -13,8 +13,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -43,6 +45,9 @@ const maxAttempts = 10
 
 // digestLength is the number of characters of a SHA-256 digest in hexadecimal.
 const digestLength = 64
+
+// windowsCannotResolve is the Windows error ERROR_CANT_RESOLVE_FILENAME, which a loop of symlinks gives.
+const windowsCannotResolve syscall.Errno = 1921
 
 // defaultRetryDelay is the wait after the first failed download. Each later wait is longer by this time.
 const defaultRetryDelay = 200 * time.Millisecond
@@ -455,7 +460,8 @@ func checkEmpty(directory string) error {
 
 // readProject returns the digests in each project file and each digest that an artifact tag of the project has.
 // It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
-// It follows each symlink and reads each directory one time, so a loop of symlinks stops.
+// It follows each symlink and reads each directory one time, so a loop of directories stops.
+// It skips a symlink that resolves to nothing, such as a link to itself.
 func readProject(request LayoutRequest) (*hexRuns, error) {
 	digests := &hexRuns{found: make(map[string]bool)}
 	for _, entry := range request.Inventory.Tree.Artifacts {
@@ -465,8 +471,11 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 	paths := slices.Clone(request.ProjectPaths)
 	seen := make(map[string]bool)
 	for i := 0; i < len(paths); i++ {
+		if _, err := os.Stat(paths[i]); resolvesToNothing(err) {
+			continue
+		}
 		root, err := filepath.EvalSymlinks(paths[i])
-		if errors.Is(err, fs.ErrNotExist) || seen[root] {
+		if seen[root] {
 			continue
 		}
 		if err != nil {
@@ -481,7 +490,7 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 				return fs.SkipDir
 			}
 			info, err := os.Stat(path)
-			if errors.Is(err, fs.ErrNotExist) {
+			if resolvesToNothing(err) {
 				return nil
 			}
 			if err != nil {
@@ -500,6 +509,14 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 		}
 	}
 	return digests, nil
+}
+
+// resolvesToNothing reports whether err says that a path leads to no file: it does not exist, its symlinks
+// form a loop, or it goes through a file. Each other error, such as a missing permission, is a real failure.
+func resolvesToNothing(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) ||
+		runtime.GOOS == "windows" && errors.As(err, &errno) && errno == windowsCannotResolve
 }
 
 // newItem returns the item of entry. original is its digest in the registry, and saved describes its manifest
