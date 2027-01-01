@@ -567,7 +567,8 @@ func (h *BaseBlueprintHandler) GetConfigScope() map[string]any {
 // withoutNestedSources returns sources without those that only a published blueprint names.
 // It keeps a source that the context's blueprint.yaml declares, a source that LoadBlueprint got a
 // URL for, the local template, and a source that the local template names. The last one stays
-// because upgrade moves only declared sources.
+// because upgrade moves only declared sources. It also keeps a source that two blueprints pin
+// differently, so that the declared entry decides which version loads.
 func (h *BaseBlueprintHandler) withoutNestedSources(sources []blueprintv1alpha1.Source) []blueprintv1alpha1.Source {
 	named := map[string]bool{"template": true}
 	for _, name := range h.initLoaderNames {
@@ -589,19 +590,23 @@ func (h *BaseBlueprintHandler) withoutNestedSources(sources []blueprintv1alpha1.
 		}
 	}
 
-	nested := make(map[string]bool)
+	pins := make(map[string]map[string]bool)
 	for loaderName, loader := range h.sourceBlueprintLoaders {
 		if bp := loader.GetBlueprint(); bp != nil {
 			for _, source := range bp.Sources {
-				if source.Name != loaderName && !named[source.Name] {
-					nested[source.Name] = true
+				if source.Name == loaderName || named[source.Name] {
+					continue
 				}
+				if pins[source.Name] == nil {
+					pins[source.Name] = make(map[string]bool)
+				}
+				pins[source.Name][fmt.Sprintf("%s %+v", source.Url, source.Ref)] = true
 			}
 		}
 	}
 
 	return slices.DeleteFunc(slices.Clone(sources), func(source blueprintv1alpha1.Source) bool {
-		return nested[source.Name]
+		return len(pins[source.Name]) == 1
 	})
 }
 

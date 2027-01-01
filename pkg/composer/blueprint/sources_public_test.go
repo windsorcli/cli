@@ -229,6 +229,26 @@ func TestWrite(t *testing.T) {
 		t.Error("expected a core source")
 	})
 
+	t.Run("KeepsASourceThatTwoBlueprintsPinDifferently", func(t *testing.T) {
+		// Given a manager artifact and an other artifact that name different versions of core
+		f := newFixture(t)
+		f.withNestedCore(t)
+		otherURL := "oci://ghcr.io/acme/other:v1.0.0"
+		f.publish(t, nextURL, map[string]string{"_template/blueprint.yaml": blueprintHeader + "metadata:\n  name: core\n"})
+		f.publish(t, otherURL, map[string]string{"_template/blueprint.yaml": blueprintHeader + "metadata:\n  name: other\nsources:\n- name: core\n  url: " + nextURL + "\n"})
+
+		// When the blueprint is loaded from both and written
+		h := f.mustLoad(t, managerURL, otherURL)
+		if err := h.Write(); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+
+		// Then the file declares core, so one version loads on each run
+		if got := f.readUserBlueprint(t); !strings.Contains(got, "name: core\n") {
+			t.Errorf("expected a core source, got\n%s", got)
+		}
+	})
+
 	t.Run("FailsBeforeABlueprintComposes", func(t *testing.T) {
 		// Given a handler that has not loaded a blueprint
 		f := newFixture(t)
