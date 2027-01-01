@@ -73,7 +73,7 @@ branch resolves an issue: a single `Closes #N` line (`Fixes #N` / `Resolves
 or a commit message — never the title — so without this line the issue stays
 open and has to be closed by hand after merge. Nothing else goes in the body.
 
-This is safe against CI: `.github/scripts/publish-review.sh` reads the
+This is safe against CI: the publish step of the shared review reads the
 existing body, strips only its own delimited marker block, and re-appends the
 summary *after* whatever prose remains (`new = body + "\n\n" + block`). A
 `Closes #N` line at the top survives every push and stays intact through
