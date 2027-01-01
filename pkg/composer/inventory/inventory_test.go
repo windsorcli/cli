@@ -562,6 +562,79 @@ func TestBaseLister_List(t *testing.T) {
 		}
 	})
 
+	t.Run("NotesEachDigestThatNoEntryHas", func(t *testing.T) {
+		// Given a used file with untagged digests, a tagged digest and an unused directory
+		m := setupMocks(t)
+		project, core := t.TempDir(), t.TempDir()
+		tagged, loose, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+		writeFile(t, project, "kustomize/app/a.yaml",
+			"image: ghcr.io/example/worker:v1@sha256:"+tagged+"\n"+
+				"tag: 1.2.3@sha256:"+loose+"\n"+
+				"image: ghcr.io/example/utils@sha256:"+loose+"\n")
+		writeFile(t, project, "kustomize/unused/a.yaml", "image: x@sha256:"+other+"\n")
+		writeFile(t, core, "kustomize/plain/a.yaml",
+			"# artifact: type=image\nimage: ghcr.io/example/worker:v1@sha256:"+tagged+"\n"+
+				"# artifact: type=chart name=foo repo=oci://ghcr.io/example/charts\nversion: 1.0.0@sha256:"+other+"\n")
+		m.runtime.ProjectRoot = project
+		m.artifactBuilder.GetCacheDirFunc = func(registry, repository, tag string) (string, error) { return core, nil }
+		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
+		blueprint := &blueprintv1alpha1.Blueprint{
+			Metadata: blueprintv1alpha1.Metadata{Name: "app"},
+			Sources:  []blueprintv1alpha1.Source{{Name: "core", Url: "oci://ghcr.io/windsorcli/core:v0.9.0"}},
+			Kustomizations: []blueprintv1alpha1.Kustomization{
+				{Name: "app"},
+				{Name: "plain", Source: "core"},
+			},
+		}
+
+		// When List is called
+		result, err := lister.List(blueprint, inventory.Options{})
+
+		// Then one note names the first line of the untagged digest, and the tagged digest has no note
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		want := []string{`Source "app": kustomize/app/a.yaml:2 names "1.2.3@sha256:` + loose +
+			`", and no artifact tag lists that digest. Add an artifact tag for the image.`}
+		if !reflect.DeepEqual(result.Notes, want) {
+			t.Errorf("expected %q, got %q", want, result.Notes)
+		}
+	})
+
+	t.Run("NotesNoDigestOnAnUnusedFacetValue", func(t *testing.T) {
+		// Given a facet with a digest on a used line and a digest on an unused line
+		m := setupMocks(t)
+		project := t.TempDir()
+		used, idle := strings.Repeat("a", 64), strings.Repeat("b", 64)
+		writeFile(t, project, "contexts/_template/facets/f.yaml",
+			"used: a@sha256:"+used+"\nidle: b@sha256:"+idle+"\n")
+		m.runtime.ProjectRoot = project
+		lister := inventory.NewLister(m.runtime, m.artifactBuilder)
+
+		// When List is called with a trace that also cannot resolve the used line
+		blueprint := &blueprintv1alpha1.Blueprint{Metadata: blueprintv1alpha1.Metadata{Name: "app"}}
+		result, err := lister.List(blueprint, inventory.Options{Trace: fakeTrace{unusedLine: 2, noteLine: 1, note: "no"}})
+
+		// Then only the used digest has a note, and the trace note does not show
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(result.Notes) != 1 || !strings.Contains(result.Notes[0], used) {
+			t.Errorf("expected one note for the used digest, got %q", result.Notes)
+		}
+
+		// When the list is made for whole sources
+		result, err = lister.List(blueprint, inventory.Options{All: true, Trace: fakeTrace{unusedLine: 2}})
+
+		// Then each digest has a note
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(result.Notes) != 2 {
+			t.Errorf("expected two notes, got %q", result.Notes)
+		}
+	})
+
 	t.Run("ReturnsErrorForAMalformedTag", func(t *testing.T) {
 		// Given a project file with a tag that has no version line
 		m := setupMocks(t)

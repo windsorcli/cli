@@ -186,6 +186,27 @@ func TestShowArtifacts_ScopesTheListToTheBlueprintUnlessAll(t *testing.T) {
 	}
 }
 
+func TestShowArtifacts_NotesADigestWithNoArtifactTag(t *testing.T) {
+	t.Parallel()
+	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")
+	helpers.MarkAsGitRepo(t, dir)
+	if _, stderr, err := helpers.RunCLI(dir, []string{"init", "local", "--backend", "local"}, env); err != nil {
+		t.Fatalf("init local: %v\nstderr: %s", err, stderr)
+	}
+	env = append(env, "WINDSOR_CONTEXT=local")
+	digest := "sha256:" + strings.Repeat("a", 64)
+	values := filepath.Join(dir, "contexts", "local", "values.yaml")
+	appendValues(t, dir, "\nuntagged: ghcr.io/example/untagged@"+digest+"\n")
+
+	_, stderr, err := helpers.RunCLI(dir, []string{"show", "artifacts"}, env)
+	if err != nil {
+		t.Fatalf("show artifacts: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(string(stderr), "ghcr.io/example/untagged@"+digest) {
+		t.Errorf("expected a note for the digest in %s, got: %s", values, stderr)
+	}
+}
+
 func TestShowArtifacts_RejectsAnUnknownOutputFormat(t *testing.T) {
 	t.Parallel()
 	dir, env := helpers.CopyFixtureOnly(t, "show-artifacts")

@@ -106,8 +106,35 @@ func ScanTags(filePath string, content []byte) ([]ArtifactTag, error) {
 // terraform, contexts and _template directories of root. This covers facets and values files.
 // A root with none of these directories gives no tags. File paths are relative to root.
 func ScanTagsDir(root string) ([]ArtifactTag, error) {
-	fsys := os.DirFS(root)
 	var tags []ArtifactTag
+	err := walkTagFiles(root, func(path string, content []byte) error {
+		found, err := ScanTags(path, content)
+		if err != nil {
+			return err
+		}
+		tags = append(tags, found...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(tags, func(i, j int) bool {
+		if tags[i].File != tags[j].File {
+			return tags[i].File < tags[j].File
+		}
+		return tags[i].Line < tags[j].Line
+	})
+	return tags, nil
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+// walkTagFiles calls visit with the path and the content of each tag file of root.
+// A root with no tag directory gives no calls.
+func walkTagFiles(root string, visit func(path string, content []byte) error) error {
+	fsys := os.DirFS(root)
 	for _, dir := range tagRoots {
 		err := fs.WalkDir(fsys, dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -129,29 +156,14 @@ func ScanTagsDir(root string) ([]ArtifactTag, error) {
 			if err != nil {
 				return err
 			}
-			found, err := ScanTags(path, content)
-			if err != nil {
-				return err
-			}
-			tags = append(tags, found...)
-			return nil
+			return visit(path, content)
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	sort.SliceStable(tags, func(i, j int) bool {
-		if tags[i].File != tags[j].File {
-			return tags[i].File < tags[j].File
-		}
-		return tags[i].Line < tags[j].Line
-	})
-	return tags, nil
+	return nil
 }
-
-// =============================================================================
-// Helpers
-// =============================================================================
 
 // isTagPath reports whether the tag scan reads the file at path. It accepts YAML, Terraform and
 // tfvars files under the kustomize, terraform, contexts and _template directories.

@@ -37,20 +37,22 @@ type sourceRoot struct {
 // tagEntries returns the entries of the artifact tags in the project and in each oci:// source of
 // blueprint. By default it reads the files that blueprint uses. When all is true, it reads whole
 // sources. A source with no cache directory, or that is not oci://, gives a note. With a trace, it
-// leaves out each facet tag on a value that blueprint does not use. It also returns the roots that it read.
-func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Options) ([]Entry, []sourceRoot, []string, error) {
+// leaves out each facet tag on a value that blueprint does not use. It also returns the roots that it read,
+// and the digest of each tag, which includes the digest of a chart tag.
+func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Options) ([]Entry, []sourceRoot, map[string]bool, []string, error) {
 	roots, notes, err := l.sourceRoots(blueprint)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	if !opts.All {
 		notes = append(notes, addScopes(blueprint, roots)...)
 	}
 	var entries []Entry
+	digests := make(map[string]bool)
 	for _, root := range roots {
 		tags, rootNotes, err := scanRoot(root, opts.All)
 		if err != nil {
-			return nil, nil, nil, werror.Wrap(err, "failed to read the artifact tags of source %q", root.name)
+			return nil, nil, nil, nil, werror.Wrap(err, "failed to read the artifact tags of source %q", root.name)
 		}
 		for _, note := range rootNotes {
 			notes = append(notes, fmt.Sprintf("Source %q: %s", root.name, note))
@@ -62,9 +64,10 @@ func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Opt
 		}
 		for _, tag := range tags {
 			entries = append(entries, tagEntry(root.name, tag))
+			digests[strings.ToLower(tag.Digest)] = true
 		}
 	}
-	return entries, roots, notes, nil
+	return entries, roots, digests, notes, nil
 }
 
 // sourceRoots returns the project root, named for the blueprint, and the cache directory of each
@@ -98,9 +101,44 @@ func (l *BaseLister) sourceRoots(blueprint *blueprintv1alpha1.Blueprint) ([]sour
 	return roots, notes, nil
 }
 
+// untaggedDigestNotes returns one note for each digest that the files of roots name and that listed
+// does not hold. It reads the same files as tagEntries. With a trace, it leaves out each digest on a facet value
+// that the blueprint does not use. The note names the first place of the digest.
+func (l *BaseLister) untaggedDigestNotes(roots []sourceRoot, listed map[string]bool, opts Options) ([]string, error) {
+	var notes []string
+	for _, root := range roots {
+		refs, err := scanRootDigests(root, opts.All)
+		if err != nil {
+			return nil, werror.Wrap(err, "failed to read the digests of source %q", root.name)
+		}
+		for _, ref := range refs {
+			if listed[ref.Digest] {
+				continue
+			}
+			if !opts.All && opts.Trace != nil {
+				if unused, _ := opts.Trace.UnusedFacetValue(filepath.Join(root.dir, filepath.FromSlash(ref.File)), ref.Line); unused {
+					continue
+				}
+			}
+			listed[ref.Digest] = true
+			notes = append(notes, fmt.Sprintf("Source %q: %s:%d names %q, and no artifact tag lists that digest. Add an artifact tag for the image.",
+				root.name, ref.File, ref.Line, ref.Value))
+		}
+	}
+	return notes, nil
+}
+
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// scanRootDigests returns the digest references of root, from the files that scanRoot reads.
+func scanRootDigests(root sourceRoot, all bool) ([]artifact.DigestReference, error) {
+	if all {
+		return artifact.ScanDigestsDir(root.dir)
+	}
+	return artifact.ScanDigestsScoped(root.dir, root.scope)
+}
 
 // scanRoot returns the artifact tags of root: the tags of the whole source when all is true, and the
 // tags of the scope of root when all is false.
