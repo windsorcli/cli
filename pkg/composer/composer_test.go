@@ -28,6 +28,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
+	"github.com/windsorcli/cli/pkg/composer/airgap"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
@@ -714,6 +715,64 @@ func TestComposer_SaveLayout(t *testing.T) {
 		// Then it returns an error
 		if err == nil || !strings.Contains(err.Error(), "original registries") {
 			t.Errorf("expected an error about the original registries, got %v", err)
+		}
+	})
+}
+
+func TestComposer_ChooseArchitecture(t *testing.T) {
+	t.Run("ReadsThePlatformAndTheValuesOfTheContext", func(t *testing.T) {
+		// Given a metal context with a board
+		mocks := setupComposerMocks(t)
+		handler := mocks.ConfigHandler.(*config.MockConfigHandler)
+		handler.GetStringFunc = func(key string, _ ...string) string {
+			return map[string]string{"platform": "metal"}[key]
+		}
+		handler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{"cluster": map[string]any{"controlplanes": map[string]any{"board": "rpi_5"}}}, nil
+		}
+
+		// When the CPU type is chosen
+		choice, err := NewComposer(mocks.Runtime).ChooseArchitecture("")
+
+		// Then it is the CPU type of the board
+		if err != nil || choice.Architecture != "arm64" {
+			t.Errorf("expected arm64, got %+v, %v", choice, err)
+		}
+	})
+
+	t.Run("FailsWhenTheValuesCannotBeRead", func(t *testing.T) {
+		// Given a context with values that cannot be read
+		mocks := setupComposerMocks(t)
+		mocks.ConfigHandler.(*config.MockConfigHandler).GetContextValuesFunc = func() (map[string]any, error) {
+			return nil, errors.New("the file is not valid")
+		}
+
+		// When the CPU type is chosen
+		_, err := NewComposer(mocks.Runtime).ChooseArchitecture("")
+
+		// Then the error stays
+		if err == nil || !strings.Contains(err.Error(), "the file is not valid") {
+			t.Errorf("expected the error of the values, got %v", err)
+		}
+	})
+}
+
+func TestComposer_BundleAirGap(t *testing.T) {
+	t.Run("FailsWhenTheComposerCanReadAMirror", func(t *testing.T) {
+		// Given a composer that did not select the original registries
+		directory := filepath.Join(t.TempDir(), "prod")
+		composer := NewComposer(setupComposerMocks(t).Runtime)
+
+		// When it writes a bundle
+		_, err := composer.BundleAirGap(
+			context.Background(), &inventory.Result{}, directory, airgap.Choice{Architecture: "amd64"})
+
+		// Then it returns an error and leaves no directory
+		if err == nil || !strings.Contains(err.Error(), "original registries") {
+			t.Errorf("expected an error about the original registries, got %v", err)
+		}
+		if _, err := os.Stat(directory); !os.IsNotExist(err) {
+			t.Errorf("expected no directory, got %v", err)
 		}
 	})
 }

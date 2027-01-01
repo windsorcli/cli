@@ -2,13 +2,45 @@ package inventory_test
 
 import (
 	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
+	"github.com/kaptinlin/jsonschema"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
 )
+
+// =============================================================================
+// Test Setup
+// =============================================================================
+
+// assertValidBOM checks data against the CycloneDX 1.6 schema, which the encoder module has in its source.
+func assertValidBOM(t *testing.T, data []byte) {
+	t.Helper()
+	module, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/CycloneDX/cyclonedx-go").Output()
+	if err != nil {
+		t.Fatalf("failed to find the CycloneDX module: %v", err)
+	}
+	compiler := jsonschema.NewCompiler()
+	var schema *jsonschema.Schema
+	for _, file := range []string{"spdx.schema.json", "jsf-0.82.schemax.json", "bom-1.6.schema.json"} {
+		text, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(module)), "schema", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if schema, err = compiler.Compile(text); err != nil {
+			t.Fatalf("failed to compile %s: %v", file, err)
+		}
+	}
+	if result := schema.ValidateJSON(data); !result.IsValid() {
+		t.Errorf("expected a valid CycloneDX 1.6 BOM, got %v", result.DetailedErrors())
+	}
+}
 
 // =============================================================================
 // Test Public Methods
@@ -22,9 +54,7 @@ func TestContents_CycloneDX(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if raw := decodeBOM(t, data); raw.BOMFormat != "CycloneDX" || raw.SpecVersion != "1.6" {
-			t.Errorf("expected CycloneDX 1.6, got %s %s", raw.BOMFormat, raw.SpecVersion)
-		}
+		assertValidBOM(t, data)
 		var bom cdx.BOM
 		if err := cdx.NewBOMDecoder(bytes.NewReader(data), cdx.BOMFileFormatJSON).Decode(&bom); err != nil {
 			t.Fatal(err)
