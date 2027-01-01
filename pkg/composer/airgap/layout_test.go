@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -745,6 +746,21 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("SavesAnEmptyLayoutWithNoImageAndNoBlueprint", func(t *testing.T) {
+		// Given an inventory with a chart only
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.entry(inventory.KindChart, "chart", "1.0", "")})
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout is valid and empty
+		must(t, err)
+		if len(artifacts) != 0 || len(savedIndex(t, request.Directory).Manifests) != 0 {
+			t.Errorf("expected an empty layout, got %+v", artifacts)
+		}
+	})
+
 	t.Run("RemovesTheDirectoryWhenADownloadFails", func(t *testing.T) {
 		// Given a registry that breaks each download of a layer
 		r := setupRegistry(t)
@@ -789,6 +805,63 @@ func TestLayoutWriter_Save(t *testing.T) {
 // =============================================================================
 // Test Helpers
 // =============================================================================
+
+func TestSetBlobModes(t *testing.T) {
+	// setupLayout returns a directory with index.json and two blobs.
+	setupLayout := func(t *testing.T) string {
+		t.Helper()
+		directory := t.TempDir()
+		blobs := filepath.Join(directory, "blobs", "sha256")
+		if err := os.MkdirAll(blobs, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		files := []string{filepath.Join(directory, "index.json"), filepath.Join(blobs, "a"), filepath.Join(blobs, "b")}
+		for _, file := range files {
+			if err := os.WriteFile(file, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return directory
+	}
+	// failWith returns a chmod that fails with cause, and the number of its calls.
+	failWith := func(cause error) (func(string, fs.FileMode) error, *int) {
+		calls := 0
+		return func(path string, _ fs.FileMode) error {
+			calls++
+			return &fs.PathError{Op: "chmod", Path: path, Err: cause}
+		}, &calls
+	}
+
+	for name, cause := range map[string]error{
+		"NotPermitted": syscall.EPERM, "AccessDenied": syscall.EACCES, "Unsupported": errors.ErrUnsupported,
+	} {
+		t.Run("KeepsTheLayoutWhenChmodIs"+name, func(t *testing.T) {
+			// Given a file system that refuses chmod
+			chmod, calls := failWith(cause)
+
+			// When the modes are set
+			err := airgap.SetBlobModes(setupLayout(t), chmod)
+
+			// Then it tries each blob and returns no error
+			if err != nil || *calls != 2 {
+				t.Errorf("expected no error and 2 calls, got %v and %d", err, *calls)
+			}
+		})
+	}
+
+	t.Run("FailsForAnotherChmodError", func(t *testing.T) {
+		// Given a disk that fails
+		chmod, _ := failWith(syscall.EIO)
+
+		// When the modes are set
+		err := airgap.SetBlobModes(setupLayout(t), chmod)
+
+		// Then it returns the error
+		if !errors.Is(err, syscall.EIO) {
+			t.Errorf("expected the error of the disk, got %v", err)
+		}
+	})
+}
 
 func must(t *testing.T, err error) {
 	t.Helper()
