@@ -153,7 +153,8 @@ func NewLister(rt *runtime.Runtime, artifactBuilder artifact.Artifact) *BaseList
 // that an artifact tag names in the files that blueprint uses, in the project and in the cache of
 // each oci:// source. With opts.All, it reads whole sources.
 // Each entry gets a destination, and the entries are unique and sorted. The tree of the result
-// groups the tags of each source under that source.
+// groups the tags of each source under that source. The notes of the result name each image digest in
+// those files that no artifact tag lists.
 func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) (*Result, error) {
 	if blueprint == nil {
 		return nil, fmt.Errorf("blueprint not provided")
@@ -163,12 +164,18 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 
 	entries := blueprintEntries(blueprint)
 
-	tagEntries, roots, notes, err := l.tagEntries(blueprint, opts)
+	tagEntries, roots, listed, notes, err := l.tagEntries(blueprint, opts)
 	if err != nil {
 		return nil, err
 	}
 	entries = append(entries, tagEntries...)
 	result.Notes = append(result.Notes, notes...)
+
+	digestNotes, err := l.untaggedDigestNotes(roots, listed, opts)
+	if err != nil {
+		return nil, err
+	}
+	result.Notes = append(result.Notes, digestNotes...)
 
 	mirrors, err := config.NewMirrors(l.runtime.ConfigHandler.GetHeader().Registries)
 	if err != nil {
