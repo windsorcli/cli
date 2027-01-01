@@ -342,7 +342,10 @@ func (s *save) write(ctx context.Context, directory string, items []item) error 
 	if err != nil {
 		return err
 	}
-	return writeNames(path, items)
+	if err := writeNames(path, items); err != nil {
+		return err
+	}
+	return setBlobModes(directory)
 }
 
 // parallel calls work with each number below count, with at most maxParallel calls at the same time.
@@ -618,6 +621,23 @@ func writePlainBlob(path layout.Path, index v1.ImageIndex, digest v1.Hash) error
 		}
 	}
 	return nil
+}
+
+// setBlobModes gives each blob the mode of index.json without the execute bits, which keeps the umask of the user.
+// A blob that goes through a temporary file has mode 0600, so another user could not read the layout.
+func setBlobModes(directory string) error {
+	index, err := os.Stat(filepath.Join(directory, "index.json"))
+	if err != nil {
+		return werror.Wrap(err, "failed to read the mode of index.json")
+	}
+	mode := index.Mode().Perm() &^ 0o111
+	err = filepath.WalkDir(filepath.Join(directory, "blobs"), func(path string, file fs.DirEntry, err error) error {
+		if err != nil || file.IsDir() {
+			return err
+		}
+		return os.Chmod(path, mode) // #nosec G122 -- a file that this save wrote in a directory that was empty
+	})
+	return werror.Wrap(err, "failed to set the mode of the blobs")
 }
 
 // writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name.

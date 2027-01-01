@@ -717,6 +717,34 @@ func TestLayoutWriter_Save(t *testing.T) {
 		assertComplete(t, request.Directory)
 	})
 
+	t.Run("GivesEachBlobTheModeOfANormalFile", func(t *testing.T) {
+		// Given an image, whose layers the layout package writes through temporary files
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no file mode")
+		}
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then each blob has the mode of index.json, without the execute bits
+		must(t, err)
+		index, err := os.Stat(filepath.Join(request.Directory, "index.json"))
+		must(t, err)
+		want := index.Mode().Perm() &^ 0o111
+		blobs := filepath.Join(request.Directory, "blobs", "sha256")
+		files, err := os.ReadDir(blobs)
+		must(t, err)
+		for _, file := range files {
+			info, err := file.Info()
+			must(t, err)
+			if info.Mode().Perm() != want {
+				t.Errorf("expected the mode %o for %s, got %o", want, file.Name(), info.Mode().Perm())
+			}
+		}
+	})
+
 	t.Run("RemovesTheDirectoryWhenADownloadFails", func(t *testing.T) {
 		// Given a registry that breaks each download of a layer
 		r := setupRegistry(t)
