@@ -39,9 +39,11 @@ import (
 const blueprintConfigType = types.MediaType("application/vnd.windsorcli.blueprint.v1+json")
 
 // testRegistry is a local registry. It fails the next blobFailures downloads of a blob after 10 bytes.
+// When brokenBlob is set, only a download of that digest fails.
 type testRegistry struct {
 	t            *testing.T
 	host         string
+	brokenBlob   string
 	blobFailures atomic.Int32
 }
 
@@ -50,7 +52,8 @@ func setupRegistry(t *testing.T) *testRegistry {
 	r := &testRegistry{t: t}
 	backend := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/blobs/") && r.blobFailures.Add(-1) >= 0 {
+		if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/blobs/") &&
+			strings.HasSuffix(req.URL.Path, r.brokenBlob) && r.blobFailures.Add(-1) >= 0 {
 			_, _ = w.Write([]byte("incomplete"))
 			w.(http.Flusher).Flush()
 			return
@@ -547,6 +550,36 @@ func TestLayoutWriter_Save(t *testing.T) {
 		// Then each file of the layout has the content that its name gives
 		must(t, err)
 		must(t, validate.Image(savedImage(t, request.Directory, children["amd64"])))
+		assertComplete(t, request.Directory)
+	})
+
+	t.Run("DownloadsAnIncompleteBlobOfAnIndexAgain", func(t *testing.T) {
+		// Given an index with a child that is a plain blob, and a registry that breaks its first download
+		r := setupRegistry(t)
+		blob := static.NewLayer([]byte("an attestation that is longer than the broken answer"), "application/json")
+		index := mutate.IndexMediaType(empty.Index, types.OCIImageIndex)
+		index = mutate.AppendManifests(index,
+			mutate.IndexAddendum{
+				Add:        newImage(t, "amd64"),
+				Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "amd64"}},
+			},
+			mutate.IndexAddendum{Add: blob},
+		)
+		must(t, remote.WriteIndex(r.tag("app", "1.0"), index))
+		digest := digestOf(t, index)
+		r.brokenBlob = digestOf(t, blob)
+		r.blobFailures.Store(1)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", digest)})
+		request.ProjectPaths = []string{writeFile(t, "app.yaml", "image: app@"+digest)}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then each blob is complete
+		must(t, err)
+		if r.blobFailures.Load() >= 0 {
+			t.Fatal("expected a broken download of the blob")
+		}
 		assertComplete(t, request.Directory)
 	})
 

@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -471,12 +472,87 @@ func writeContent(path layout.Path, item item) error {
 	}
 	switch content := content.(type) {
 	case v1.ImageIndex:
+		if err := writePlainBlobs(path, content); err != nil {
+			return err
+		}
 		return path.WriteIndex(content)
 	case v1.Image:
 		return path.WriteImage(content)
 	default:
 		return werror.Errorf("the content type %T is not supported", content)
 	}
+}
+
+// writePlainBlobs writes each child of index that is not an image or an index, and of each child index.
+// WriteIndex of the layout package writes such a child in place with no size, so a broken download leaves
+// a file that the next attempt accepts. A child that is here already is complete, and WriteIndex skips it.
+func writePlainBlobs(path layout.Path, index v1.ImageIndex) error {
+	manifest, err := index.IndexManifest()
+	if err != nil {
+		return err
+	}
+	for _, child := range manifest.Manifests {
+		switch {
+		case child.MediaType.IsImage():
+		case child.MediaType.IsIndex():
+			nested, err := index.ImageIndex(child.Digest)
+			if err != nil {
+				return err
+			}
+			if err := writePlainBlobs(path, nested); err != nil {
+				return err
+			}
+		default:
+			if err := writePlainBlob(path, index, child.Digest); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// writePlainBlob downloads the blob with digest to a temporary file, and renames it after the download
+// passes the digest check. Other downloads write to the same directory, so the file appears complete or not at all.
+func writePlainBlob(path layout.Path, index v1.ImageIndex, digest v1.Hash) error {
+	directory := filepath.Join(string(path), "blobs", digest.Algorithm)
+	target := filepath.Join(directory, digest.Hex)
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	}
+	source, ok := index.(interface {
+		Layer(v1.Hash) (v1.Layer, error)
+	})
+	if !ok {
+		return werror.Errorf("the index cannot read the blob %s", digest)
+	}
+	layer, err := source.Layer(digest)
+	if err != nil {
+		return err
+	}
+	content, err := layer.Compressed()
+	if err != nil {
+		return err
+	}
+	defer content.Close()
+	if err := os.MkdirAll(directory, os.ModePerm); err != nil { // #nosec G301 -- the mode of the layout package
+		return err
+	}
+	temporary, err := os.CreateTemp(directory, digest.Hex)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temporary.Name())
+	_, err = io.Copy(temporary, content)
+	if err := errors.Join(err, temporary.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary.Name(), target); err != nil {
+		// Windows refuses to replace a file that another download reads.
+		if _, statErr := os.Stat(target); statErr != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name.
