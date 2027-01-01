@@ -1,15 +1,19 @@
-// The LayoutWriter saves the images of a context in an OCI image layout.
+// The LayoutWriter saves the images and the blueprints of a context in an OCI image layout.
 // It provides one image for one CPU type from each multi-platform image, so the digest of that image changes.
-// It returns the original digest and the new digest of each image.
-// It resolves every image before it writes a file, so most errors come before the long download.
+// It writes the new digests into the saved blueprints, because a blueprint can name an image by digest.
+// It resolves every artifact before it writes a file, so most errors come before the long download.
 
 package airgap
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -43,7 +47,7 @@ const defaultRetryDelay = 200 * time.Millisecond
 // Types
 // =============================================================================
 
-// LayoutWriter saves images that it reads with its registry client.
+// LayoutWriter saves artifacts that it reads with its registry client.
 type LayoutWriter struct {
 	// RetryDelay is the wait after the first failed download.
 	RetryDelay time.Duration
@@ -52,10 +56,13 @@ type LayoutWriter struct {
 }
 
 // LayoutRequest names the artifacts to save, the directory of the layout, and the CPU type, such as amd64.
+// ProjectPaths are the files and the directories of the project that can name an artifact by digest.
+// The writer cannot change a digest in those files.
 type LayoutRequest struct {
 	Inventory    *inventory.Result
 	Directory    string
 	Architecture string
+	ProjectPaths []string
 }
 
 // Artifact is one saved artifact. Entry names it as the context does, and Digest is its digest in the layout.
@@ -66,20 +73,23 @@ type Artifact struct {
 	OriginalDigest string
 }
 
-// item is an artifact with the descriptor of its saved manifest. open returns its image.
-// Each download needs a new image, because an image keeps a config that is not complete.
+// item is an artifact with the descriptor of its saved manifest. open returns its content, which is a v1.Image
+// or a v1.ImageIndex. Each download needs a new content, because an image keeps a config that is not complete.
 type item struct {
 	Artifact
 	descriptor v1.Descriptor
-	open       func() (v1.Image, error)
+	open       func() (any, error)
 }
 
-// save holds the state of one Save call. cancel stops the downloads of the call.
+// save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
+// hexadecimal text. project is the text of the project files. cancel stops the downloads of the call.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
 	registry     Registry
 	architecture string
+	project      []byte
+	replaced     map[string]string
 }
 
 // =============================================================================
@@ -109,14 +119,23 @@ func NewLayoutWriter(registry Registry) *LayoutWriter {
 // Public Methods
 // =============================================================================
 
-// Save writes the images of the request, and returns them in the order of the inventory.
-// It does not save the blueprints and the charts. A blueprint can name the original digest of an image.
-// The directory must be missing or empty, and Save removes it after an error.
+// Save writes the images and the blueprints of the request, and returns the images and then the blueprints.
+// It does not save the charts. The directory must be missing or empty, and Save removes it after an error.
+// It keeps the complete index of an image that a project file names by digest.
+// It fails when a project file names a blueprint by a digest that changes.
 func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artifact, error) {
 	if request.Architecture == "" {
 		return nil, werror.Errorf("the CPU type is not set")
 	}
 	if err := checkEmpty(request.Directory); err != nil {
+		return nil, err
+	}
+	directory, err := filepath.Abs(request.Directory)
+	if err != nil {
+		return nil, werror.Wrap(err, "failed to find the directory %s", request.Directory)
+	}
+	project, err := readProject(request)
+	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -126,13 +145,20 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 		retryDelay:   w.RetryDelay,
 		registry:     w.registry,
 		architecture: request.Architecture,
+		project:      project,
+		replaced:     make(map[string]string),
 	}
 	items, err := run.images(ctx, request.Inventory.Inventory.Artifacts)
 	if err != nil {
 		return nil, err
 	}
-	if err := run.write(ctx, request.Directory, items); err != nil {
-		return nil, errors.Join(err, os.RemoveAll(request.Directory))
+	blueprints, err := run.blueprints(ctx, request.Inventory.Tree.Sources)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, blueprints...)
+	if err := run.write(ctx, directory, items); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(directory))
 	}
 	artifacts := make([]Artifact, 0, len(items))
 	for _, item := range items {
@@ -145,7 +171,7 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 // Private Methods
 // =============================================================================
 
-// images resolves each image in entries, in the order of entries.
+// images resolves each image in entries, in the order of entries, and records each digest that changes.
 func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, error) {
 	var items []item
 	for _, entry := range entries {
@@ -164,10 +190,14 @@ func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, e
 	if err != nil {
 		return nil, err
 	}
+	for _, item := range items {
+		s.record(item.Artifact)
+	}
 	return items, nil
 }
 
 // image returns the image of entry for the CPU type of s. For an index, that is one image of the index.
+// It returns the index itself when a project file names the digest of the index.
 func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	descriptor, err := s.get(ctx, entry)
 	if err != nil {
@@ -177,7 +207,12 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 		if err := s.checkArchitecture(ctx, descriptor); err != nil {
 			return item{}, err
 		}
-		return newItem(entry, descriptor.Digest, descriptor.Descriptor, descriptor.Image), nil
+		return newItem(
+			entry,
+			descriptor.Digest,
+			descriptor.Descriptor,
+			func() (any, error) { return descriptor.Image() },
+		), nil
 	}
 	index, err := descriptor.ImageIndex()
 	if err != nil {
@@ -187,7 +222,10 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	if err != nil {
 		return item{}, err
 	}
-	return newItem(entry, descriptor.Digest, child, func() (v1.Image, error) { return index.Image(child.Digest) }), nil
+	if s.inProject(descriptor.Digest.Hex) {
+		return newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil }), nil
+	}
+	return newItem(entry, descriptor.Digest, child, func() (any, error) { return index.Image(child.Digest) }), nil
 }
 
 // get reads the manifest of entry, by digest when the entry has one and by tag when it does not.
@@ -232,22 +270,32 @@ func (s *save) checkArchitecture(ctx context.Context, descriptor *remote.Descrip
 	if !manifest.Config.MediaType.IsConfig() {
 		return nil
 	}
-	var config *v1.ConfigFile
-	err = s.download(ctx, func() error {
-		image, err := descriptor.Image()
-		if err != nil {
-			return err
-		}
-		config, err = image.ConfigFile()
-		return err
-	})
+	data, err := s.readConfig(ctx, descriptor)
 	if err != nil {
 		return err
+	}
+	config, err := v1.ParseConfigFile(bytes.NewReader(data))
+	if err != nil {
+		return werror.Wrap(err, "the config of the image is not valid")
 	}
 	if config.Architecture != "" && config.Architecture != s.architecture || config.OS != "" && config.OS != "linux" {
 		return s.noImageError()
 	}
 	return nil
+}
+
+// readConfig returns the config of the image at descriptor.
+func (s *save) readConfig(ctx context.Context, descriptor *remote.Descriptor) ([]byte, error) {
+	var config []byte
+	err := s.download(ctx, func() error {
+		image, err := descriptor.Image()
+		if err != nil {
+			return err
+		}
+		config, err = image.RawConfigFile()
+		return err
+	})
+	return config, err
 }
 
 // noImageError returns the error for an artifact with no image for the CPU type of s.
@@ -271,14 +319,8 @@ func (s *save) write(ctx context.Context, directory string, items []item) error 
 		}
 	}
 	err = s.parallel(ctx, len(contents), func(i int) error {
-		err := s.download(ctx, func() error {
-			image, err := contents[i].open()
-			if err != nil {
-				return err
-			}
-			return path.WriteImage(image)
-		})
-		return werror.Wrap(err, "failed to save the image %s", contents[i].Entry.Upstream())
+		err := s.download(ctx, func() error { return writeContent(path, contents[i]) })
+		return werror.Wrap(err, "failed to save the %s %s", contents[i].Entry.Kind, contents[i].Entry.Upstream())
 	})
 	if err != nil {
 		return err
@@ -330,6 +372,18 @@ func (s *save) download(ctx context.Context, read func() error) error {
 	}
 }
 
+// record keeps the new digest of an artifact whose digest changed.
+func (s *save) record(artifact Artifact) {
+	if artifact.OriginalDigest != "" {
+		s.replaced[hexOf(artifact.OriginalDigest)] = hexOf(artifact.Digest)
+	}
+}
+
+// inProject reports whether a project file has the hexadecimal digest hex.
+func (s *save) inProject(hex string) bool {
+	return bytes.Contains(s.project, []byte(hex))
+}
+
 // =============================================================================
 // Helpers
 // =============================================================================
@@ -349,14 +403,80 @@ func checkEmpty(directory string) error {
 	return nil
 }
 
+// readProject returns the text of each project file and each digest that an artifact tag of the project has.
+// It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
+// It follows each symlink and reads each directory one time, so a loop of symlinks stops.
+func readProject(request LayoutRequest) ([]byte, error) {
+	var text bytes.Buffer
+	for _, entry := range request.Inventory.Tree.Artifacts {
+		text.WriteString(entry.Digest + "\n")
+	}
+	paths := slices.Clone(request.ProjectPaths)
+	seen := make(map[string]bool)
+	for i := 0; i < len(paths); i++ {
+		root, err := filepath.EvalSymlinks(paths[i])
+		if errors.Is(err, fs.ErrNotExist) || seen[root] {
+			continue
+		}
+		if err != nil {
+			return nil, werror.Wrap(err, "failed to find the project files in %s", paths[i])
+		}
+		seen[root] = true
+		err = filepath.WalkDir(root, func(path string, file fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if file.IsDir() && path != root && strings.HasPrefix(file.Name(), ".") {
+				return fs.SkipDir
+			}
+			info, err := os.Stat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if info.IsDir() && !file.IsDir() && !strings.HasPrefix(file.Name(), ".") {
+				paths = append(paths, path)
+			}
+			if !info.Mode().IsRegular() {
+				return nil
+			}
+			data, err := os.ReadFile(path) // #nosec G304 G122 -- a file of the project of the user
+			text.Write(append(data, '\n'))
+			return err
+		})
+		if err != nil {
+			return nil, werror.Wrap(err, "failed to read the project files in %s", root)
+		}
+	}
+	return text.Bytes(), nil
+}
+
 // newItem returns the item of entry. original is its digest in the registry, and saved describes its manifest
 // in the layout.
-func newItem(entry inventory.Entry, original v1.Hash, saved v1.Descriptor, open func() (v1.Image, error)) item {
+func newItem(entry inventory.Entry, original v1.Hash, saved v1.Descriptor, open func() (any, error)) item {
 	artifact := Artifact{Entry: entry, Digest: saved.Digest.String()}
 	if saved.Digest != original {
 		artifact.OriginalDigest = original.String()
 	}
 	return item{Artifact: artifact, descriptor: saved, open: open}
+}
+
+// writeContent writes the image or the index of item to path. It does not download a layer that path has.
+func writeContent(path layout.Path, item item) error {
+	content, err := item.open()
+	if err != nil {
+		return err
+	}
+	switch content := content.(type) {
+	case v1.ImageIndex:
+		return path.WriteIndex(content)
+	case v1.Image:
+		return path.WriteImage(content)
+	default:
+		return werror.Errorf("the content type %T is not supported", content)
+	}
 }
 
 // writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name.
@@ -385,4 +505,9 @@ func writeNames(path layout.Path, items []item) error {
 		}
 	}
 	return nil
+}
+
+// hexOf returns the hexadecimal part of digest.
+func hexOf(digest string) string {
+	return strings.TrimPrefix(digest, "sha256:")
 }

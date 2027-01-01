@@ -1,7 +1,9 @@
 package airgap_test
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"log"
@@ -22,6 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/google/go-containerregistry/pkg/v1/validate"
 	"github.com/windsorcli/cli/pkg/composer/airgap"
@@ -32,6 +35,8 @@ import (
 // =============================================================================
 // Test Setup
 // =============================================================================
+
+const blueprintConfigType = types.MediaType("application/vnd.windsorcli.blueprint.v1+json")
 
 // testRegistry is a local registry. It fails the next blobFailures downloads of a blob after 10 bytes.
 type testRegistry struct {
@@ -89,18 +94,47 @@ func (r *testRegistry) pushIndex(repository, tag string, architectures ...string
 	return digestOf(r.t, index), digests
 }
 
-func (r *testRegistry) image(repository, tag, digest string) inventory.Entry {
+// pushBlueprint pushes a blueprint that holds content in one file, and returns its digest.
+func (r *testRegistry) pushBlueprint(repository, tag, file, content string) string {
+	r.t.Helper()
+	return r.pushLayer(repository, tag, archiveOf(r.t, file, content))
+}
+
+func (r *testRegistry) pushLayer(repository, tag string, layer []byte) string {
+	r.t.Helper()
+	image, err := mutate.AppendLayers(empty.Image, static.NewLayer(layer, types.DockerLayer))
+	must(r.t, err)
+	image = mutate.ConfigMediaType(mutate.MediaType(image, types.OCIManifestSchema1), blueprintConfigType)
+	image = mutate.Annotations(image, map[string]string{"org.opencontainers.image.version": tag}).(v1.Image)
+	must(r.t, remote.Write(r.tag(repository, tag), image))
+	return digestOf(r.t, image)
+}
+
+func (r *testRegistry) entry(kind inventory.Kind, repository, tag, digest string) inventory.Entry {
 	return inventory.Entry{
-		Kind: inventory.KindImage, Transport: inventory.TransportOCI,
+		Kind: kind, Transport: inventory.TransportOCI,
 		Reference: r.host + "/" + repository, Version: tag, Digest: digest,
 	}
 }
 
-// requestFor returns a request for amd64 with the images.
-func requestFor(t *testing.T, images []inventory.Entry) airgap.LayoutRequest {
+func (r *testRegistry) image(repository, tag, digest string) inventory.Entry {
+	return r.entry(inventory.KindImage, repository, tag, digest)
+}
+
+func (r *testRegistry) source(repository, tag, digest string, sources ...inventory.SourceTree) inventory.SourceTree {
+	return inventory.SourceTree{
+		Name: repository, Entry: r.entry(inventory.KindBlueprint, repository, tag, digest), Sources: sources,
+	}
+}
+
+// requestFor returns a request for amd64 with the images and the sources.
+func requestFor(t *testing.T, images []inventory.Entry, sources ...inventory.SourceTree) airgap.LayoutRequest {
 	t.Helper()
 	return airgap.LayoutRequest{
-		Inventory:    &inventory.Result{Inventory: inventory.Inventory{Artifacts: images}},
+		Inventory: &inventory.Result{
+			Inventory: inventory.Inventory{Artifacts: images},
+			Tree:      inventory.SourceTree{Sources: sources},
+		},
 		Directory:    filepath.Join(t.TempDir(), "oci"),
 		Architecture: "amd64",
 	}
@@ -136,33 +170,108 @@ func TestNewLayoutWriter(t *testing.T) {
 // =============================================================================
 
 func TestLayoutWriter_Save(t *testing.T) {
-	t.Run("SavesEachImageForOneCPUType", func(t *testing.T) {
-		// Given two indexes, an image of one CPU type, and a chart
+	t.Run("SavesEachArtifactWithTheDigestsOfOneCPUType", func(t *testing.T) {
+		// Given a blueprint that names a source by digest, which names an index and an image by digest
 		r := setupRegistry(t)
 		index, children := r.pushIndex("app", "1.0", "arm64", "amd64")
 		single := r.pushImage("single", "2.0", "amd64")
-		tagged, taggedChildren := r.pushIndex("tagged", "3.0", "amd64", "arm64")
+		_, tagged := r.pushIndex("tagged", "3.0", "amd64", "arm64")
+		base := r.pushBlueprint("base", "v1", "kustomize/app.yaml", "app@"+index+"\nsingle@"+single+"\n")
+		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
 		request := requestFor(t, []inventory.Entry{
 			r.image("app", "1.0", index), r.image("single", "2.0", single), r.image("tagged", "3.0", ""),
 			{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: "https://127.0.0.1:1", Name: "chart"},
-		})
+		}, r.source("core", "v2", core, r.source("base", "", base)))
 
 		// When the layout is saved
 		artifacts, err := save(request)
 
-		// Then the layout has each amd64 image by digest, and the result has the original digest of each index
+		// Then the layout has each artifact by digest, and each blueprint names the digests in the layout
 		must(t, err)
-		wants := []struct{ digest, original string }{
-			{children["amd64"], index}, {single, ""}, {taggedChildren["amd64"], tagged},
+		if len(artifacts) != 5 {
+			t.Fatalf("expected 3 images and 2 blueprints, got %+v", artifacts)
 		}
-		if len(artifacts) != len(wants) {
-			t.Fatalf("expected %d images, got %+v", len(wants), artifacts)
-		}
-		for i, want := range wants {
-			if got := artifacts[i]; got.Digest != want.digest || got.OriginalDigest != want.original {
+		for i, want := range []struct{ digest, original string }{
+			{children["amd64"], index}, {single, ""}, {tagged["amd64"], ""},
+		} {
+			got := artifacts[i]
+			if got.Digest != want.digest || (want.original != "" && got.OriginalDigest != want.original) {
 				t.Errorf("expected %+v, got %+v", want, got)
 			}
-			must(t, validate.Image(savedImage(t, request.Directory, want.digest)))
+			must(t, validate.Image(savedImage(t, request.Directory, got.Digest)))
+		}
+		if artifacts[1].OriginalDigest != "" {
+			t.Errorf("expected no original digest for an unchanged image, got %s", artifacts[1].OriginalDigest)
+		}
+		savedBase, savedCore := artifacts[3], artifacts[4]
+		if savedBase.OriginalDigest != base || savedCore.OriginalDigest != core {
+			t.Errorf("expected the original digests of the blueprints, got %+v and %+v", savedBase, savedCore)
+		}
+		wantBase := "app@" + children["amd64"] + "\nsingle@" + single + "\n"
+		if got := savedFile(t, request.Directory, savedBase.Digest); got != wantBase {
+			t.Errorf("expected %q, got %q", wantBase, got)
+		}
+		if got := savedFile(t, request.Directory, savedCore.Digest); got != "url: oci://base@"+savedBase.Digest+"\n" {
+			t.Errorf("expected the digest of the saved source, got %q", got)
+		}
+	})
+
+	t.Run("WritesTheNewDigestOfABlueprintForEachOrderOfTheSources", func(t *testing.T) {
+		// Given core, which names base by digest, and base, which names core by tag
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		base := r.pushBlueprint("base", "v1", "_template/blueprint.yaml", "url: oci://core:v2\nimage: "+index+"\n")
+		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
+		for title, sources := range map[string][]inventory.SourceTree{
+			"CoreFirst": {r.source("core", "v2", core, r.source("base", "", base, r.source("core", "v2", core)))},
+			"BaseFirst": {r.source("base", "", base, r.source("core", "v2", core, r.source("base", "", base)))},
+			"Siblings":  {r.source("core", "v2", core), r.source("base", "", base)},
+		} {
+			t.Run(title, func(t *testing.T) {
+				request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, sources...)
+
+				// When the layout is saved
+				artifacts, err := save(request)
+
+				// Then the layout has each blueprint once, and core names the digest that base has in the layout
+				must(t, err)
+				if len(artifacts) != 3 {
+					t.Fatalf("expected 1 image and 2 blueprints, got %+v", artifacts)
+				}
+				savedBase, savedCore := artifacts[1], artifacts[2]
+				if savedBase.OriginalDigest != base || savedCore.OriginalDigest != core {
+					t.Fatalf("expected base and then core, got %+v and %+v", savedBase, savedCore)
+				}
+				got := savedFile(t, request.Directory, savedCore.Digest)
+				if got != "url: oci://base@"+savedBase.Digest+"\n" {
+					t.Errorf("expected the digest of the saved source, got %q", got)
+				}
+			})
+		}
+	})
+
+	t.Run("KeepsTheConfigAndTheAnnotationsOfABlueprint", func(t *testing.T) {
+		// Given a blueprint whose digest changes
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		core := r.pushBlueprint("core", "v2", "kustomize/app.yaml", index)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, r.source("core", "v2", core))
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then only the layer of the manifest differs from the original
+		must(t, err)
+		original, err := remote.Image(r.tag("core", "v2"))
+		must(t, err)
+		want, err := original.Manifest()
+		must(t, err)
+		got, err := savedImage(t, request.Directory, artifacts[1].Digest).Manifest()
+		must(t, err)
+		if got.Config.Digest != want.Config.Digest || got.Config.MediaType != blueprintConfigType ||
+			got.MediaType != want.MediaType || got.Layers[0].MediaType != want.Layers[0].MediaType ||
+			got.Annotations["org.opencontainers.image.version"] != "v2" {
+			t.Errorf("expected the fields of %+v, got %+v", want, got)
 		}
 	})
 
@@ -194,6 +303,123 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("GivesTheSameDigestsForTheSameInput", func(t *testing.T) {
+		// Given a blueprint whose digest changes
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		core := r.pushBlueprint("core", "v2", "kustomize/app.yaml", index)
+		images := []inventory.Entry{r.image("app", "1.0", index)}
+
+		// When the layout is saved two times
+		first, err := save(requestFor(t, images, r.source("core", "v2", core)))
+		must(t, err)
+		second, err := save(requestFor(t, images, r.source("core", "v2", core)))
+		must(t, err)
+
+		// Then the blueprint has the same digest
+		if first[1].Digest != second[1].Digest {
+			t.Errorf("expected one digest, got %s and %s", first[1].Digest, second[1].Digest)
+		}
+	})
+
+	t.Run("KeepsTheIndexThatAProjectFileNames", func(t *testing.T) {
+		// Given an index that a file of the context names, and one that an artifact tag of the project names
+		r := setupRegistry(t)
+		inFile, _ := r.pushIndex("file", "1.0", "amd64", "arm64")
+		inTag, _ := r.pushIndex("tag", "1.0", "amd64", "arm64")
+		core := r.pushBlueprint("core", "v2", "kustomize/app.yaml", inFile+inTag)
+		request := requestFor(t,
+			[]inventory.Entry{r.image("file", "1.0", inFile), r.image("tag", "1.0", inTag)},
+			r.source("core", "v2", core))
+		request.Inventory.Tree.Artifacts = []inventory.Entry{r.image("tag", "1.0", inTag)}
+		request.ProjectPaths = []string{writeFile(t, "patches/app.yaml", "image: file@"+inFile), "missing"}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then no digest changes, and the layout has each image of the indexes
+		must(t, err)
+		for i, want := range []string{inFile, inTag, core} {
+			if artifacts[i].Digest != want || artifacts[i].OriginalDigest != "" {
+				t.Errorf("expected %s, got %+v", want, artifacts[i])
+			}
+		}
+		root, err := layout.ImageIndexFromPath(request.Directory)
+		must(t, err)
+		for _, digest := range []string{inFile, inTag} {
+			hash, err := v1.NewHash(digest)
+			must(t, err)
+			saved, err := root.ImageIndex(hash)
+			must(t, err)
+			must(t, validate.Index(saved))
+		}
+	})
+
+	t.Run("KeepsTheIndexThatASymlinkedProjectFileNames", func(t *testing.T) {
+		// Given a symlink to a context directory, which has symlinks to files, to a directory, and to itself
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64", "arm64")
+		other, _ := r.pushIndex("other", "1.0", "amd64", "arm64")
+		shared := writeFile(t, "values.yaml", "image: app@"+index)
+		root := t.TempDir()
+		configRoot := filepath.Join(root, "real")
+		must(t, os.Mkdir(configRoot, 0o755))
+		link := filepath.Join(root, "link")
+		if err := os.Symlink(configRoot, link); err != nil {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+		must(t, os.Symlink(filepath.Join(shared, "values.yaml"), filepath.Join(configRoot, "values.yaml")))
+		must(t, os.Symlink(filepath.Join(shared, "missing.yaml"), filepath.Join(configRoot, "missing.yaml")))
+		must(t, os.Symlink(writeFile(t, "app.yaml", "image: other@"+other), filepath.Join(configRoot, "patches")))
+		must(t, os.Symlink(configRoot, filepath.Join(configRoot, "loop")))
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index), r.image("other", "1.0", other)})
+		request.ProjectPaths = []string{link}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout has each complete index
+		must(t, err)
+		if artifacts[0].Digest != index || artifacts[1].Digest != other {
+			t.Errorf("expected %s and %s, got %+v", index, other, artifacts)
+		}
+	})
+
+	t.Run("IgnoresADigestInADirectoryWithState", func(t *testing.T) {
+		// Given an index that only a file under a directory with a dot names
+		r := setupRegistry(t)
+		index, children := r.pushIndex("app", "1.0", "amd64", "arm64")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+		request.ProjectPaths = []string{writeFile(t, ".terraform/state.json", index)}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout has the image of one CPU type
+		must(t, err)
+		if artifacts[0].Digest != children["amd64"] {
+			t.Errorf("expected %s, got %+v", children["amd64"], artifacts[0])
+		}
+	})
+
+	t.Run("FailsWhenTheProjectNamesABlueprintWhoseDigestChanges", func(t *testing.T) {
+		// Given a project file that names a blueprint by digest
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		core := r.pushBlueprint("core", "v2", "kustomize/app.yaml", index)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, r.source("core", "", core))
+		request.ProjectPaths = []string{writeFile(t, "blueprint.yaml", "url: oci://core@"+core)}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the error names the blueprint, and no directory exists
+		if err == nil || !strings.Contains(err.Error(), r.host+"/core by digest") {
+			t.Fatalf("expected an error that names the blueprint, got %v", err)
+		}
+		assertMissing(t, request.Directory)
+	})
+
 	t.Run("FailsWhenAnImageHasNoCPUType", func(t *testing.T) {
 		r := setupRegistry(t)
 		r.pushIndex("index", "1.0", "arm64", "s390x")
@@ -211,6 +437,50 @@ func TestLayoutWriter_Save(t *testing.T) {
 				t.Errorf("expected an error for %s, got %v", repository, err)
 			}
 			assertMissing(t, request.Directory)
+		}
+	})
+
+	t.Run("FailsWhenABlueprintIsAnIndex", func(t *testing.T) {
+		// Given a blueprint source that names an index
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("core", "v2", "amd64")
+
+		// When the layout is saved
+		_, err := save(requestFor(t, nil, r.source("core", "v2", index)))
+
+		// Then the error names the problem
+		if err == nil || !strings.Contains(err.Error(), "this is an index") {
+			t.Errorf("expected an error about the index, got %v", err)
+		}
+	})
+
+	t.Run("FailsWhenABlueprintIsNotAGzipArchive", func(t *testing.T) {
+		// Given a blueprint with a plain layer
+		r := setupRegistry(t)
+		core := r.pushLayer("core", "v2", []byte("plain text"))
+
+		// When the layout is saved
+		_, err := save(requestFor(t, nil, r.source("core", "v2", core)))
+
+		// Then the error names the problem
+		if err == nil || !strings.Contains(err.Error(), "not a gzip archive") {
+			t.Errorf("expected an error about the archive, got %v", err)
+		}
+	})
+
+	t.Run("FailsWhenAFileNameOfABlueprintHasAReplacedDigest", func(t *testing.T) {
+		// Given a blueprint with the digest of an index in a file name
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		core := r.pushBlueprint("core", "v2", strings.TrimPrefix(index, "sha256:"), "text")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, r.source("core", "v2", core))
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then it does not save a damaged archive
+		if err == nil || !strings.Contains(err.Error(), "not a valid tar archive") {
+			t.Errorf("expected an error about the archive, got %v", err)
 		}
 	})
 
@@ -264,9 +534,11 @@ func TestLayoutWriter_Save(t *testing.T) {
 	t.Run("TriesAgainAfterAnIncompleteDownload", func(t *testing.T) {
 		// Given a registry that breaks the first downloads
 		r := setupRegistry(t)
-		_, children := r.pushIndex("app", "1.0", "amd64")
+		index, children := r.pushIndex("app", "1.0", "amd64")
 		r.pushImage("single", "1.0", "amd64")
-		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", ""), r.image("single", "1.0", "")})
+		core := r.pushBlueprint("core", "v2", "kustomize/app.yaml", index)
+		request := requestFor(t,
+			[]inventory.Entry{r.image("app", "1.0", ""), r.image("single", "1.0", "")}, r.source("core", "v2", core))
 		r.blobFailures.Store(8)
 
 		// When the layout is saved
@@ -294,6 +566,28 @@ func TestLayoutWriter_Save(t *testing.T) {
 			t.Errorf("expected an error that names the image, got %v", err)
 		}
 		assertMissing(t, request.Directory)
+	})
+
+	t.Run("KeepsNoFileInTheWorkingDirectoryWhenADownloadFails", func(t *testing.T) {
+		// Given the working directory as the directory, and a registry that breaks each download of a layer
+		r := setupRegistry(t)
+		r.pushIndex("app", "1.0", "amd64")
+		directory := t.TempDir()
+		t.Chdir(directory)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", "")})
+		request.Directory = "."
+		r.blobFailures.Store(1000)
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then no file of the layout stays
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		for _, file := range []string{"oci-layout", "index.json", "blobs"} {
+			assertMissing(t, filepath.Join(directory, file))
+		}
 	})
 }
 
@@ -360,6 +654,19 @@ func digestOf(t *testing.T, content interface{ Digest() (v1.Hash, error) }) stri
 	return digest.String()
 }
 
+func archiveOf(t *testing.T, file, content string) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	compressor := gzip.NewWriter(&buffer)
+	writer := tar.NewWriter(compressor)
+	must(t, writer.WriteHeader(&tar.Header{Name: file, Mode: 0o644, Size: int64(len(content))}))
+	_, err := writer.Write([]byte(content))
+	must(t, err)
+	must(t, writer.Close())
+	must(t, compressor.Close())
+	return buffer.Bytes()
+}
+
 func savedIndex(t *testing.T, directory string) *v1.IndexManifest {
 	t.Helper()
 	index, err := layout.ImageIndexFromPath(directory)
@@ -378,4 +685,22 @@ func savedImage(t *testing.T, directory, digest string) v1.Image {
 	image, err := index.Image(hash)
 	must(t, err)
 	return image
+}
+
+// savedFile returns the content of the one file in the blueprint with digest.
+func savedFile(t *testing.T, directory, digest string) string {
+	t.Helper()
+	layers, err := savedImage(t, directory, digest).Layers()
+	must(t, err)
+	compressed, err := layers[0].Compressed()
+	must(t, err)
+	defer compressed.Close()
+	content, err := gzip.NewReader(compressed)
+	must(t, err)
+	reader := tar.NewReader(content)
+	_, err = reader.Next()
+	must(t, err)
+	data, err := io.ReadAll(reader)
+	must(t, err)
+	return string(data)
 }

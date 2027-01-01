@@ -19,12 +19,15 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
@@ -582,7 +585,7 @@ func TestComposer_SaveLayout(t *testing.T) {
 		return host, requests
 	}
 
-	t.Run("ReadsTheOriginalArtifactWhenTheMirrorHasAnother", func(t *testing.T) {
+	t.Run("SavesTheOriginalBlueprintWhenTheMirrorHasAnother", func(t *testing.T) {
 		// Given a mirror with another blueprint under the same tag, which a connected composer puts in the cache
 		original, _ := startRegistry(t, "name: original")
 		mirror, mirrorRequests := startRegistry(t, "name: mirror")
@@ -599,26 +602,23 @@ func TestComposer_SaveLayout(t *testing.T) {
 			t.Fatal("expected the connected composer to read from the mirror")
 		}
 
-		// When a composer that uses the original registries pulls the blueprint and saves a layout
+		// When a composer that uses the original registries lists the artifacts and saves the layout
 		composer := NewComposer(mocks.Runtime)
 		composer.UseOriginalRegistries()
-		cached, err := composer.ArtifactBuilder.Pull([]string{url})
+		if _, err := composer.ArtifactBuilder.Pull([]string{url}); err != nil {
+			t.Fatal(err)
+		}
+		result, err := inventory.NewLister(mocks.Runtime, composer.ArtifactBuilder).List(
+			&blueprintv1alpha1.Blueprint{Sources: []blueprintv1alpha1.Source{{Name: "core", Url: url}}}, inventory.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := &inventory.Result{Inventory: inventory.Inventory{Artifacts: []inventory.Entry{
-			{Kind: inventory.KindImage, Transport: inventory.TransportOCI, Reference: original + "/core", Version: "v1"},
-		}}}
 		directory := filepath.Join(t.TempDir(), "oci")
 		artifacts, err := composer.SaveLayout(context.Background(), result, directory, "amd64")
 
-		// Then the cache and the layout have the original artifact, and the mirror gets no request
+		// Then the layout has the original blueprint, and the mirror gets no request
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
-		}
-		metadata, err := os.ReadFile(filepath.Join(cached[original+"/core:v1"], "metadata.yaml"))
-		if err != nil || string(metadata) != "name: original" {
-			t.Errorf("expected the original blueprint in the cache, got %q and %v", metadata, err)
 		}
 		ref, err := name.ParseReference(original + "/core:v1")
 		if err != nil {
@@ -629,13 +629,75 @@ func TestComposer_SaveLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(artifacts) != 1 || artifacts[0].Digest != want.Digest.String() {
-			t.Errorf("expected the artifact %s, got %+v", want.Digest, artifacts)
+			t.Errorf("expected the blueprint %s, got %+v", want.Digest, artifacts)
 		}
 		if _, err := os.Stat(filepath.Join(directory, "blobs", "sha256", want.Digest.Hex)); err != nil {
-			t.Errorf("expected the artifact in the layout, got %v", err)
+			t.Errorf("expected the blueprint in the layout, got %v", err)
 		}
 		if n := mirrorRequests.Load(); n != 0 {
 			t.Errorf("expected no request to the mirror, got %d", n)
+		}
+	})
+
+	t.Run("FailsWhenAProjectFileNamesABlueprintWhoseDigestChanges", func(t *testing.T) {
+		// Given an index, and a blueprint that names it by digest
+		image, err := random.Image(16, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := mutate.AppendManifests(empty.Index, mutate.IndexAddendum{
+			Add: image, Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "amd64"}},
+		})
+		digest, err := index.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, _ := startRegistry(t, "image: app@"+digest.String())
+		app, err := name.ParseReference(host + "/app:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		core, err := name.ParseReference(host + "/core:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.WriteIndex(app, index); err != nil {
+			t.Fatal(err)
+		}
+		blueprint, err := remote.Head(core)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := inventory.Entry{Kind: inventory.KindBlueprint, Reference: host + "/core", Digest: blueprint.Digest.String()}
+		result := &inventory.Result{
+			Inventory: inventory.Inventory{Artifacts: []inventory.Entry{
+				{Kind: inventory.KindImage, Reference: host + "/app", Version: "v1", Digest: digest.String()},
+			}},
+			Tree: inventory.SourceTree{Sources: []inventory.SourceTree{{Name: "core", Entry: entry}}},
+		}
+
+		for _, directory := range []string{"contexts/test-context", "contexts/_template", "kustomize", "terraform"} {
+			// And a file in a directory of the project that names the blueprint by digest
+			mocks := setupComposerMocks(t)
+			mocks.Runtime.ConfigRoot = filepath.Join(mocks.Runtime.ProjectRoot, "contexts", "test-context")
+			mocks.Runtime.TemplateRoot = filepath.Join(mocks.Runtime.ProjectRoot, "contexts", "_template")
+			path := filepath.Join(mocks.Runtime.ProjectRoot, filepath.FromSlash(directory), "app", "file.yaml")
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("url: oci://core@"+entry.Digest), 0644); err != nil {
+				t.Fatal(err)
+			}
+			composer := NewComposer(mocks.Runtime)
+			composer.UseOriginalRegistries()
+
+			// When the layout is saved
+			_, err := composer.SaveLayout(context.Background(), result, filepath.Join(t.TempDir(), "oci"), "amd64")
+
+			// Then the build stops
+			if err == nil || !strings.Contains(err.Error(), "by digest") {
+				t.Errorf("expected an error for a file in %s, got %v", directory, err)
+			}
 		}
 	})
 
