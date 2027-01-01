@@ -5,14 +5,18 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,9 +43,11 @@ import (
 const blueprintConfigType = types.MediaType("application/vnd.windsorcli.blueprint.v1+json")
 
 // testRegistry is a local registry. It fails the next blobFailures downloads of a blob after 10 bytes.
+// When brokenBlob is set, only a download of that digest fails.
 type testRegistry struct {
 	t            *testing.T
 	host         string
+	brokenBlob   string
 	blobFailures atomic.Int32
 }
 
@@ -50,7 +56,8 @@ func setupRegistry(t *testing.T) *testRegistry {
 	r := &testRegistry{t: t}
 	backend := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/blobs/") && r.blobFailures.Add(-1) >= 0 {
+		if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/blobs/") &&
+			strings.HasSuffix(req.URL.Path, r.brokenBlob) && r.blobFailures.Add(-1) >= 0 {
 			_, _ = w.Write([]byte("incomplete"))
 			w.(http.Flusher).Flush()
 			return
@@ -385,6 +392,105 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("FindsADigestAtEachPositionOfALargeProjectFile", func(t *testing.T) {
+		// Given a project file with the digest of an index across the edges of the read buffers
+		for _, offset := range []int{0, 32*1024 - 70, 32*1024 - 63, 32*1024 - 1, 64*1024 - 32} {
+			r := setupRegistry(t)
+			index, _ := r.pushIndex("app", "1.0", "amd64")
+			request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+			content := strings.Repeat(" ", offset) + index + strings.Repeat("z", 100)
+			request.ProjectPaths = []string{writeFile(t, "values.yaml", content)}
+
+			// When the layout is saved
+			artifacts, err := save(request)
+
+			// Then the layout keeps the index
+			must(t, err)
+			if artifacts[0].Digest != index {
+				t.Errorf("expected the index at offset %d, got %s", offset, artifacts[0].Digest)
+			}
+		}
+	})
+
+	t.Run("FindsADigestInALongerHexadecimalText", func(t *testing.T) {
+		// Given a project file in which other hexadecimal text touches the digest
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+		content := "abc" + strings.TrimPrefix(index, "sha256:") + "def"
+		request.ProjectPaths = []string{writeFile(t, "values.yaml", content)}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout keeps the index
+		must(t, err)
+		if artifacts[0].Digest != index {
+			t.Errorf("expected the index, got %s", artifacts[0].Digest)
+		}
+	})
+
+	t.Run("KeepsTheTextOfALargeProjectFileOutOfMemory", func(t *testing.T) {
+		// Given a large project file with no digest
+		const size = 64 << 20
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+		request.ProjectPaths = []string{writeFile(t, "bundle.tar", strings.Repeat("x", size))}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the memory that the save allocates is less than the file
+		must(t, err)
+		runtime.ReadMemStats(&after)
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size/2 {
+			t.Errorf("expected less than %d bytes, got %d", size/2, allocated)
+		}
+	})
+
+	t.Run("SkipsASymlinkThatResolvesToNothing", func(t *testing.T) {
+		// Given a project directory with a symlink to itself, a loop of two, and a link through a file
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+		root := writeFile(t, "values.yaml", "a: 1")
+		for link, target := range map[string]string{
+			"self": "self", "first": "second", "second": "first", "through": "values.yaml/file", "gone": "missing",
+		} {
+			if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+				t.Skipf("this system cannot make a symlink: %v", err)
+			}
+		}
+		request.ProjectPaths = []string{root, filepath.Join(root, "self")}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the save passes
+		must(t, err)
+	})
+
+	t.Run("FailsWhenAProjectFileCannotBeRead", func(t *testing.T) {
+		// Given a project file with no read permission
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("this user can read each file")
+		}
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+		root := writeFile(t, "values.yaml", "a: 1")
+		must(t, os.Chmod(filepath.Join(root, "values.yaml"), 0))
+		request.ProjectPaths = []string{root}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the save fails
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("expected a permission error, got %v", err)
+		}
+	})
+
 	t.Run("IgnoresADigestInADirectoryWithState", func(t *testing.T) {
 		// Given an index that only a file under a directory with a dot names
 		r := setupRegistry(t)
@@ -454,8 +560,40 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("SavesABlueprintWithAPlainTarLayer", func(t *testing.T) {
+		// Given a blueprint with a plain tar layer that names the digest of an index
+		r := setupRegistry(t)
+		index, images := r.pushIndex("app", "1.0", "amd64")
+		compressed, err := gzip.NewReader(bytes.NewReader(archiveOf(t, "app.yaml", "image: app@"+index)))
+		must(t, err)
+		plain, err := io.ReadAll(compressed)
+		must(t, err)
+		core := r.pushLayer("core", "v2", plain)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, r.source("core", "v2", core))
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the saved layer is a plain tar archive with the new digest
+		must(t, err)
+		layers, err := savedImage(t, request.Directory, artifacts[1].Digest).Layers()
+		must(t, err)
+		reader, err := layers[0].Compressed()
+		must(t, err)
+		defer reader.Close()
+		files := tar.NewReader(reader)
+		_, err = files.Next()
+		must(t, err)
+		data, err := io.ReadAll(files)
+		must(t, err)
+		if string(data) != "image: app@"+images["amd64"] {
+			t.Errorf("expected the digest of the image, got %q", data)
+		}
+		assertComplete(t, request.Directory)
+	})
+
 	t.Run("FailsWhenABlueprintIsNotAGzipArchive", func(t *testing.T) {
-		// Given a blueprint with a plain layer
+		// Given a blueprint with a layer that is not an archive
 		r := setupRegistry(t)
 		core := r.pushLayer("core", "v2", []byte("plain text"))
 
@@ -550,6 +688,79 @@ func TestLayoutWriter_Save(t *testing.T) {
 		assertComplete(t, request.Directory)
 	})
 
+	t.Run("DownloadsAnIncompleteBlobOfAnIndexAgain", func(t *testing.T) {
+		// Given an index with a child that is a plain blob, and a registry that breaks its first download
+		r := setupRegistry(t)
+		blob := static.NewLayer([]byte("an attestation that is longer than the broken answer"), "application/json")
+		index := mutate.IndexMediaType(empty.Index, types.OCIImageIndex)
+		index = mutate.AppendManifests(index,
+			mutate.IndexAddendum{
+				Add:        newImage(t, "amd64"),
+				Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "amd64"}},
+			},
+			mutate.IndexAddendum{Add: blob},
+		)
+		must(t, remote.WriteIndex(r.tag("app", "1.0"), index))
+		digest := digestOf(t, index)
+		r.brokenBlob = digestOf(t, blob)
+		r.blobFailures.Store(1)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", digest)})
+		request.ProjectPaths = []string{writeFile(t, "app.yaml", "image: app@"+digest)}
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then each blob is complete
+		must(t, err)
+		if r.blobFailures.Load() >= 0 {
+			t.Fatal("expected a broken download of the blob")
+		}
+		assertComplete(t, request.Directory)
+	})
+
+	t.Run("GivesEachBlobTheModeOfANormalFile", func(t *testing.T) {
+		// Given an image, whose layers the layout package writes through temporary files
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no file mode")
+		}
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then each blob has the mode of index.json, without the execute bits
+		must(t, err)
+		index, err := os.Stat(filepath.Join(request.Directory, "index.json"))
+		must(t, err)
+		want := index.Mode().Perm() &^ 0o111
+		blobs := filepath.Join(request.Directory, "blobs", "sha256")
+		files, err := os.ReadDir(blobs)
+		must(t, err)
+		for _, file := range files {
+			info, err := file.Info()
+			must(t, err)
+			if info.Mode().Perm() != want {
+				t.Errorf("expected the mode %o for %s, got %o", want, file.Name(), info.Mode().Perm())
+			}
+		}
+	})
+
+	t.Run("SavesAnEmptyLayoutWithNoImageAndNoBlueprint", func(t *testing.T) {
+		// Given an inventory with a chart only
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.entry(inventory.KindChart, "chart", "1.0", "")})
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout is valid and empty
+		must(t, err)
+		if len(artifacts) != 0 || len(savedIndex(t, request.Directory).Manifests) != 0 {
+			t.Errorf("expected an empty layout, got %+v", artifacts)
+		}
+	})
+
 	t.Run("RemovesTheDirectoryWhenADownloadFails", func(t *testing.T) {
 		// Given a registry that breaks each download of a layer
 		r := setupRegistry(t)
@@ -594,6 +805,63 @@ func TestLayoutWriter_Save(t *testing.T) {
 // =============================================================================
 // Test Helpers
 // =============================================================================
+
+func TestSetBlobModes(t *testing.T) {
+	// setupLayout returns a directory with index.json and two blobs.
+	setupLayout := func(t *testing.T) string {
+		t.Helper()
+		directory := t.TempDir()
+		blobs := filepath.Join(directory, "blobs", "sha256")
+		if err := os.MkdirAll(blobs, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		files := []string{filepath.Join(directory, "index.json"), filepath.Join(blobs, "a"), filepath.Join(blobs, "b")}
+		for _, file := range files {
+			if err := os.WriteFile(file, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return directory
+	}
+	// failWith returns a chmod that fails with cause, and the number of its calls.
+	failWith := func(cause error) (func(string, fs.FileMode) error, *int) {
+		calls := 0
+		return func(path string, _ fs.FileMode) error {
+			calls++
+			return &fs.PathError{Op: "chmod", Path: path, Err: cause}
+		}, &calls
+	}
+
+	for name, cause := range map[string]error{
+		"NotPermitted": syscall.EPERM, "AccessDenied": syscall.EACCES, "Unsupported": errors.ErrUnsupported,
+	} {
+		t.Run("KeepsTheLayoutWhenChmodIs"+name, func(t *testing.T) {
+			// Given a file system that refuses chmod
+			chmod, calls := failWith(cause)
+
+			// When the modes are set
+			err := airgap.SetBlobModes(setupLayout(t), chmod)
+
+			// Then it tries each blob and returns no error
+			if err != nil || *calls != 2 {
+				t.Errorf("expected no error and 2 calls, got %v and %d", err, *calls)
+			}
+		})
+	}
+
+	t.Run("FailsForAnotherChmodError", func(t *testing.T) {
+		// Given a disk that fails
+		chmod, _ := failWith(syscall.EIO)
+
+		// When the modes are set
+		err := airgap.SetBlobModes(setupLayout(t), chmod)
+
+		// Then it returns the error
+		if !errors.Is(err, syscall.EIO) {
+			t.Errorf("expected the error of the disk, got %v", err)
+		}
+	})
+}
 
 func must(t *testing.T, err error) {
 	t.Helper()

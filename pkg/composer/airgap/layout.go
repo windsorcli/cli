@@ -9,11 +9,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -39,6 +42,12 @@ const maxParallel = 8
 
 // maxAttempts is large because a public registry can stop a large download several times.
 const maxAttempts = 10
+
+// digestLength is the number of characters of a SHA-256 digest in hexadecimal.
+const digestLength = 64
+
+// windowsCannotResolve is the Windows error ERROR_CANT_RESOLVE_FILENAME, which a loop of symlinks gives.
+const windowsCannotResolve syscall.Errno = 1921
 
 // defaultRetryDelay is the wait after the first failed download. Each later wait is longer by this time.
 const defaultRetryDelay = 200 * time.Millisecond
@@ -82,14 +91,22 @@ type item struct {
 }
 
 // save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
-// hexadecimal text. project is the text of the project files. cancel stops the downloads of the call.
+// hexadecimal text. project has the digests of the project files. cancel stops the downloads of the call.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
 	registry     Registry
 	architecture string
-	project      []byte
+	project      *hexRuns
 	replaced     map[string]string
+}
+
+// hexRuns collects each run of lowercase hexadecimal characters that can hold a SHA-256 digest.
+// It is an io.Writer, so a file goes in as a stream, and a run can cross the edge of two writes.
+// run is the run that the last write did not end.
+type hexRuns struct {
+	found map[string]bool
+	run   []byte
 }
 
 // =============================================================================
@@ -325,7 +342,10 @@ func (s *save) write(ctx context.Context, directory string, items []item) error 
 	if err != nil {
 		return err
 	}
-	return writeNames(path, items)
+	if err := writeNames(path, items); err != nil {
+		return err
+	}
+	return setBlobModes(directory, os.Chmod)
 }
 
 // parallel calls work with each number below count, with at most maxParallel calls at the same time.
@@ -381,7 +401,45 @@ func (s *save) record(artifact Artifact) {
 
 // inProject reports whether a project file has the hexadecimal digest hex.
 func (s *save) inProject(hex string) bool {
-	return bytes.Contains(s.project, []byte(hex))
+	for run := range s.project.found {
+		if strings.Contains(run, hex) {
+			return true
+		}
+	}
+	return false
+}
+
+// Write reads the characters of data. It returns no error.
+func (h *hexRuns) Write(data []byte) (int, error) {
+	for _, char := range data {
+		if char >= '0' && char <= '9' || char >= 'a' && char <= 'f' {
+			h.run = append(h.run, char)
+		} else {
+			h.end()
+		}
+	}
+	return len(data), nil
+}
+
+// readFile reads the file at path as a stream and ends its last run.
+func (h *hexRuns) readFile(path string) error {
+	file, err := os.Open(path) // #nosec G304 G122 -- a file of the project of the user
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = io.Copy(h, file)
+	h.end()
+	return err
+}
+
+// end closes the current run, and keeps it when it is long enough for a digest.
+// Call it after the last write of a text, so that two texts do not make one run.
+func (h *hexRuns) end() {
+	if len(h.run) >= digestLength {
+		h.found[string(h.run)] = true
+	}
+	h.run = h.run[:0]
 }
 
 // =============================================================================
@@ -403,19 +461,24 @@ func checkEmpty(directory string) error {
 	return nil
 }
 
-// readProject returns the text of each project file and each digest that an artifact tag of the project has.
+// readProject returns the digests in each project file and each digest that an artifact tag of the project has.
 // It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
-// It follows each symlink and reads each directory one time, so a loop of symlinks stops.
-func readProject(request LayoutRequest) ([]byte, error) {
-	var text bytes.Buffer
+// It follows each symlink and reads each directory one time, so a loop of directories stops.
+// It skips a symlink that resolves to nothing, such as a link to itself.
+func readProject(request LayoutRequest) (*hexRuns, error) {
+	digests := &hexRuns{found: make(map[string]bool)}
 	for _, entry := range request.Inventory.Tree.Artifacts {
-		text.WriteString(entry.Digest + "\n")
+		_, _ = digests.Write([]byte(entry.Digest))
+		digests.end()
 	}
 	paths := slices.Clone(request.ProjectPaths)
 	seen := make(map[string]bool)
 	for i := 0; i < len(paths); i++ {
+		if _, err := os.Stat(paths[i]); resolvesToNothing(err) {
+			continue
+		}
 		root, err := filepath.EvalSymlinks(paths[i])
-		if errors.Is(err, fs.ErrNotExist) || seen[root] {
+		if seen[root] {
 			continue
 		}
 		if err != nil {
@@ -430,7 +493,7 @@ func readProject(request LayoutRequest) ([]byte, error) {
 				return fs.SkipDir
 			}
 			info, err := os.Stat(path)
-			if errors.Is(err, fs.ErrNotExist) {
+			if resolvesToNothing(err) {
 				return nil
 			}
 			if err != nil {
@@ -442,15 +505,21 @@ func readProject(request LayoutRequest) ([]byte, error) {
 			if !info.Mode().IsRegular() {
 				return nil
 			}
-			data, err := os.ReadFile(path) // #nosec G304 G122 -- a file of the project of the user
-			text.Write(append(data, '\n'))
-			return err
+			return digests.readFile(path)
 		})
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to read the project files in %s", root)
 		}
 	}
-	return text.Bytes(), nil
+	return digests, nil
+}
+
+// resolvesToNothing reports whether err says that a path leads to no file. The path does not exist, its
+// symlinks form a loop, or it goes through a file. A missing permission and other errors are real failures.
+func resolvesToNothing(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) ||
+		runtime.GOOS == "windows" && errors.As(err, &errno) && errno == windowsCannotResolve
 }
 
 // newItem returns the item of entry. original is its digest in the registry, and saved describes its manifest
@@ -471,12 +540,113 @@ func writeContent(path layout.Path, item item) error {
 	}
 	switch content := content.(type) {
 	case v1.ImageIndex:
+		if err := writePlainBlobs(path, content); err != nil {
+			return err
+		}
 		return path.WriteIndex(content)
 	case v1.Image:
 		return path.WriteImage(content)
 	default:
 		return werror.Errorf("the content type %T is not supported", content)
 	}
+}
+
+// writePlainBlobs writes each child of index that is not an image or an index, and of each child index.
+// WriteIndex of the layout package writes such a child in place with no size. A broken download thus leaves
+// a file that the next attempt accepts. A child that is here already is complete, and WriteIndex keeps it.
+func writePlainBlobs(path layout.Path, index v1.ImageIndex) error {
+	manifest, err := index.IndexManifest()
+	if err != nil {
+		return err
+	}
+	for _, child := range manifest.Manifests {
+		switch {
+		case child.MediaType.IsImage():
+		case child.MediaType.IsIndex():
+			nested, err := index.ImageIndex(child.Digest)
+			if err != nil {
+				return err
+			}
+			if err := writePlainBlobs(path, nested); err != nil {
+				return err
+			}
+		default:
+			if err := writePlainBlob(path, index, child.Digest); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// writePlainBlob downloads the blob with digest to a temporary file, and renames it after the download
+// passes the digest check. Other downloads write to the same directory, so the file appears complete or not at all.
+// A failed rename is not an error when the file is there, because Windows refuses to replace a file in use.
+func writePlainBlob(path layout.Path, index v1.ImageIndex, digest v1.Hash) error {
+	directory := filepath.Join(string(path), "blobs", digest.Algorithm)
+	target := filepath.Join(directory, digest.Hex)
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	}
+	source, ok := index.(interface {
+		Layer(v1.Hash) (v1.Layer, error)
+	})
+	if !ok {
+		return werror.Errorf("the index cannot read the blob %s", digest)
+	}
+	layer, err := source.Layer(digest)
+	if err != nil {
+		return err
+	}
+	content, err := layer.Compressed()
+	if err != nil {
+		return err
+	}
+	defer content.Close()
+	if err := os.MkdirAll(directory, os.ModePerm); err != nil { // #nosec G301 -- the mode of the layout package
+		return err
+	}
+	temporary, err := os.CreateTemp(directory, digest.Hex)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temporary.Name())
+	_, err = io.Copy(temporary, content)
+	if err := errors.Join(err, temporary.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary.Name(), target); err != nil {
+		if _, statErr := os.Stat(target); statErr != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setBlobModes gives each blob the mode of index.json without the execute bits, which keeps the umask of the user.
+// A blob that goes through a temporary file has mode 0600. Some file systems refuse chmod, such as a FAT drive
+// of another user. The layout is complete there, so that refusal is not an error.
+func setBlobModes(directory string, chmod func(string, fs.FileMode) error) error {
+	index, err := os.Stat(filepath.Join(directory, "index.json"))
+	if err != nil {
+		return werror.Wrap(err, "failed to read the mode of index.json")
+	}
+	mode := index.Mode().Perm() &^ 0o111
+	blobs := filepath.Join(directory, "blobs")
+	err = filepath.WalkDir(blobs, func(path string, file fs.DirEntry, err error) error {
+		if path == blobs && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil || file.IsDir() {
+			return err
+		}
+		err = chmod(path, mode) // #nosec G122 -- a file that this save wrote in a directory that was empty
+		if errors.Is(err, fs.ErrPermission) || errors.Is(err, errors.ErrUnsupported) {
+			return nil
+		}
+		return err
+	})
+	return werror.Wrap(err, "failed to set the mode of the blobs")
 }
 
 // writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name.

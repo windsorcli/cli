@@ -180,6 +180,7 @@ func (r *Composer) UseOriginalRegistries() []string {
 // SaveLayout saves the images and the blueprints of result in an OCI image layout in directory.
 // architecture is the CPU type of the cluster, such as amd64. SaveLayout does not save the charts.
 // Call UseOriginalRegistries first, and then make result. SaveLayout returns an error without that call.
+// The root windsor.yaml is at the project root, not the base path, and it can pin a digest for the context.
 func (r *Composer) SaveLayout(
 	ctx context.Context, result *inventory.Result, directory, architecture string,
 ) ([]airgap.Artifact, error) {
@@ -192,6 +193,7 @@ func (r *Composer) SaveLayout(
 		Directory:    directory,
 		Architecture: architecture,
 		ProjectPaths: []string{
+			filepath.Join(r.projectRoot, "windsor.yaml"),
 			r.configRoot, r.templateRoot, filepath.Join(base, "kustomize"), filepath.Join(base, "terraform"),
 		},
 	})
