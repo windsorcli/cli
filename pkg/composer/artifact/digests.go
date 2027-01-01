@@ -1,7 +1,7 @@
 // The digest scanner finds the image references with a digest in a blueprint source tree.
 // It provides one DigestReference for each @sha256 digest that is outside a comment.
 // It reads the same files as the artifact tag scan, and no blueprint test files.
-// A bare sha256 value, such as a checksum, and a URL with a scheme give no reference.
+// A bare sha256 value and a URL give no reference, but a docker:// image URL does, without its scheme.
 
 package artifact
 
@@ -66,11 +66,12 @@ func ScanDigests(filePath string, content []byte) []DigestReference {
 			}
 		}
 		for _, m := range digestReferencePattern.FindAllStringSubmatch(code, -1) {
-			if strings.Contains(m[1], "://") {
+			image := strings.TrimPrefix(m[1], "docker://")
+			if strings.Contains(image, "://") {
 				continue
 			}
 			refs = append(refs, DigestReference{
-				Value:  m[1] + "@" + m[2],
+				Value:  image + "@" + m[2],
 				Digest: strings.ToLower(m[2]),
 				File:   filePath,
 				Line:   i + 1,

@@ -56,6 +56,7 @@ func TestScanDigests(t *testing.T) {
 		},
 		{"DoubledSingleQuote", "k/a.yaml", "d: 'it''s # a@sha256:" + hexA + "'", []string{"a@sha256:" + hexA}},
 		{"Checksum", "k/a.yaml", "checksum: sha256:" + hexA + "\ndigest: sha256:" + hexB, nil},
+		{"DockerURL", "k/a.yaml", "url: docker://quay.io/a/disk@sha256:" + hexA, []string{"quay.io/a/disk@sha256:" + hexA}},
 		{"SourceURL", "k/a.yaml", "url: oci://ghcr.io/windsorcli/core:v1@sha256:" + hexA, nil},
 		{"ShortDigest", "k/a.yaml", "image: a@sha256:abc123", nil},
 	}
