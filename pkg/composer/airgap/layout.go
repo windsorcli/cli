@@ -511,12 +511,8 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 	return digests, nil
 }
 
-// resolvesToNothing reports whether err says that a path leads to no file. The three causes are:
-//   - The path does not exist.
-//   - Its symlinks form a loop.
-//   - It goes through a file.
-//
-// Each other error, such as a missing permission, is a real failure.
+// resolvesToNothing reports whether err says that a path leads to no file. The path does not exist, its
+// symlinks form a loop, or it goes through a file. A missing permission and other errors are real failures.
 func resolvesToNothing(err error) bool {
 	var errno syscall.Errno
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) ||
