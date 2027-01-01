@@ -95,21 +95,9 @@ type scopedScan struct {
 // modules of each kustomization and component. It enters a subdirectory with its own root only by an entry.
 // A name that holds an expression widens the scan. That name and a missing path each give a note.
 func ScanTagsScoped(root string, scope TagScope) ([]ArtifactTag, []string, error) {
-	scan := &scopedScan{fsys: os.DirFS(root), files: make(map[string]bool), seen: make(map[string]bool)}
-	for _, dir := range scopedWholeDirs {
-		if err := scan.addTree(dir, noBoundary); err != nil {
-			return nil, nil, err
-		}
-	}
-	for _, k := range scope.Kustomizations {
-		if err := scan.addKustomization(k); err != nil {
-			return nil, nil, err
-		}
-	}
-	for _, t := range scope.Terraform {
-		if err := scan.addTerraform(t); err != nil {
-			return nil, nil, err
-		}
+	scan, err := newScopedScan(root, scope)
+	if err != nil {
+		return nil, nil, err
 	}
 	tags, err := scan.readTags()
 	if err != nil {
@@ -407,15 +395,20 @@ func (s *scopedScan) addTree(dir string, boundary func(string) bool) error {
 	})
 }
 
-// readTags returns the artifact tags of the added files, sorted by file and line.
-func (s *scopedScan) readTags() ([]ArtifactTag, error) {
+// sortedFiles returns the added files in order.
+func (s *scopedScan) sortedFiles() []string {
 	files := make([]string, 0, len(s.files))
 	for file := range s.files {
 		files = append(files, file)
 	}
 	sort.Strings(files)
+	return files
+}
+
+// readTags returns the artifact tags of the added files, sorted by file and line.
+func (s *scopedScan) readTags() ([]ArtifactTag, error) {
 	var tags []ArtifactTag
-	for _, file := range files {
+	for _, file := range s.sortedFiles() {
 		content, err := fs.ReadFile(s.fsys, file)
 		if err != nil {
 			return nil, err
@@ -492,6 +485,27 @@ func (s *scopedScan) notef(format string, args ...any) {
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// newScopedScan returns a scan that holds the files of root that scope uses, and the notes for them.
+func newScopedScan(root string, scope TagScope) (*scopedScan, error) {
+	scan := &scopedScan{fsys: os.DirFS(root), files: make(map[string]bool), seen: make(map[string]bool)}
+	for _, dir := range scopedWholeDirs {
+		if err := scan.addTree(dir, noBoundary); err != nil {
+			return nil, err
+		}
+	}
+	for _, k := range scope.Kustomizations {
+		if err := scan.addKustomization(k); err != nil {
+			return nil, err
+		}
+	}
+	for _, t := range scope.Terraform {
+		if err := scan.addTerraform(t); err != nil {
+			return nil, err
+		}
+	}
+	return scan, nil
+}
 
 // all returns each entry of e that names a file or a directory.
 func (e kustomizationEntries) all() []string {
