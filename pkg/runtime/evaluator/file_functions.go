@@ -97,7 +97,7 @@ func (e *DefaultExpressionEvaluator) evaluateFileFunction(pathArg string, facetP
 // Used by yamlString(path, input) for Terraform variables that expect a YAML string.
 // Template expressions must use the input prefix, e.g. ${input.certSANs}, ${input.registryMirrors}.
 // A pathArg that names no file is the content. A file or template data out of scope is an error.
-// A network path is also an error.
+// A network path is also an error. A template that includes itself with the same input is an error.
 func (e *DefaultExpressionEvaluator) evaluateYamlStringFromFile(pathArg string, facetPath string, input any) (string, error) {
 	var raw []byte
 	path := e.resolvePath(pathArg, facetPath)
@@ -123,7 +123,11 @@ func (e *DefaultExpressionEvaluator) evaluateYamlStringFromFile(pathArg string, 
 		scope := make(map[string]any)
 		maps.Copy(scope, enrichedConfig)
 		scope["input"] = input
-		interpolated, err := e.evaluate(content, facetPath, scope, true)
+		child, err := e.enterResolution(fmt.Sprintf("template %q %#v", content, input), templateCycleError("yamlString"))
+		if err != nil {
+			return "", err
+		}
+		interpolated, err := child.evaluate(content, facetPath, scope, true)
 		if err != nil {
 			return "", werror.Wrap(err, "yamlString() failed to template")
 		}
@@ -141,6 +145,7 @@ func (e *DefaultExpressionEvaluator) evaluateYamlStringFromFile(pathArg string, 
 // Otherwise it tries the template data and the filesystem, then parses the argument as YAML.
 // When input is not nil, it templates the content with the context plus {"input": input}.
 // It returns an error when the file or the YAML is not valid, or an existing file is out of scope.
+// A template that includes itself with the same input is also an error.
 func (e *DefaultExpressionEvaluator) evaluateYamlFunction(arg string, facetPath string, input any) (any, error) {
 	var raw []byte
 	if strings.Contains(arg, "\n") {
@@ -177,7 +182,11 @@ func (e *DefaultExpressionEvaluator) evaluateYamlFunction(arg string, facetPath 
 		scope := make(map[string]any)
 		maps.Copy(scope, enrichedConfig)
 		scope["input"] = input
-		interpolated, err := e.evaluate(content, facetPath, scope, true)
+		child, err := e.enterResolution(fmt.Sprintf("template %q %#v", content, input), templateCycleError("yaml"))
+		if err != nil {
+			return nil, err
+		}
+		interpolated, err := child.evaluate(content, facetPath, scope, true)
 		if err != nil {
 			return nil, werror.Wrap(err, "yaml() failed to template")
 		}
@@ -443,6 +452,12 @@ func isInsideAny(path string, roots []string) bool {
 		}
 	}
 	return false
+}
+
+// templateCycleError reports a template that includes itself with the same input.
+func templateCycleError(helper string) error {
+	return werror.New(fmt.Sprintf("The %s() helper cannot template its input, because the template includes itself.", helper),
+		"Remove the reference from the template to itself.", nil)
 }
 
 // yamlFileNotFoundError reports a yaml() argument that names no file and is not YAML content.

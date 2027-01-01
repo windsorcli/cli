@@ -11,6 +11,7 @@ import (
 	"maps"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/expr-lang/expr"
@@ -19,6 +20,13 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/config"
 	secretsRuntime "github.com/windsorcli/cli/pkg/runtime/secrets"
 )
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+// maxResolutionDepth is the number of nested arguments and templates that one evaluation can resolve.
+const maxResolutionDepth = 100
 
 // =============================================================================
 // Types
@@ -57,6 +65,7 @@ type DefaultExpressionEvaluator struct {
 	templateData  map[string][]byte
 	helpers       []func(allowDeferred bool) expr.Option
 	configScope   map[string]any
+	resolving     []string
 }
 
 // =============================================================================
@@ -372,6 +381,23 @@ func (e *DefaultExpressionEvaluator) evaluateExpression(expression string, facet
 		return nil, werror.Wrap(err, "failed to evaluate expression '%s'", expression)
 	}
 	return result, nil
+}
+
+// enterResolution returns a copy of e that records key as a value under resolution. The caller
+// resolves the value with the copy, so that the record stays inside one evaluation. It returns cycle
+// when an outer level already resolves key, because that resolution would never end. It also returns
+// an error after maxResolutionDepth levels, which stops a recursion that changes its key each time.
+func (e *DefaultExpressionEvaluator) enterResolution(key string, cycle error) (*DefaultExpressionEvaluator, error) {
+	if slices.Contains(e.resolving, key) {
+		return nil, cycle
+	}
+	if len(e.resolving) >= maxResolutionDepth {
+		return nil, werror.New(fmt.Sprintf("The expressions nest more than %d levels deep.", maxResolutionDepth),
+			"Remove the reference from a value or a template to itself.", nil)
+	}
+	child := *e
+	child.resolving = append(slices.Clip(e.resolving), key)
+	return &child, nil
 }
 
 // getConfig retrieves the current configuration context as a map of string keys to values.
