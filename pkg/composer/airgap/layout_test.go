@@ -559,8 +559,40 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("SavesABlueprintWithAPlainTarLayer", func(t *testing.T) {
+		// Given a blueprint with a plain tar layer that names the digest of an index
+		r := setupRegistry(t)
+		index, images := r.pushIndex("app", "1.0", "amd64")
+		compressed, err := gzip.NewReader(bytes.NewReader(archiveOf(t, "app.yaml", "image: app@"+index)))
+		must(t, err)
+		plain, err := io.ReadAll(compressed)
+		must(t, err)
+		core := r.pushLayer("core", "v2", plain)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)}, r.source("core", "v2", core))
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the saved layer is a plain tar archive with the new digest
+		must(t, err)
+		layers, err := savedImage(t, request.Directory, artifacts[1].Digest).Layers()
+		must(t, err)
+		reader, err := layers[0].Compressed()
+		must(t, err)
+		defer reader.Close()
+		files := tar.NewReader(reader)
+		_, err = files.Next()
+		must(t, err)
+		data, err := io.ReadAll(files)
+		must(t, err)
+		if string(data) != "image: app@"+images["amd64"] {
+			t.Errorf("expected the digest of the image, got %q", data)
+		}
+		assertComplete(t, request.Directory)
+	})
+
 	t.Run("FailsWhenABlueprintIsNotAGzipArchive", func(t *testing.T) {
-		// Given a blueprint with a plain layer
+		// Given a blueprint with a layer that is not an archive
 		r := setupRegistry(t)
 		core := r.pushLayer("core", "v2", []byte("plain text"))
 

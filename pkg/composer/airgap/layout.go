@@ -578,6 +578,7 @@ func writePlainBlobs(path layout.Path, index v1.ImageIndex) error {
 
 // writePlainBlob downloads the blob with digest to a temporary file, and renames it after the download
 // passes the digest check. Other downloads write to the same directory, so the file appears complete or not at all.
+// A failed rename is not an error when the file is there, because Windows refuses to replace a file in use.
 func writePlainBlob(path layout.Path, index v1.ImageIndex, digest v1.Hash) error {
 	directory := filepath.Join(string(path), "blobs", digest.Algorithm)
 	target := filepath.Join(directory, digest.Hex)
@@ -612,7 +613,6 @@ func writePlainBlob(path layout.Path, index v1.ImageIndex, digest v1.Hash) error
 		return err
 	}
 	if err := os.Rename(temporary.Name(), target); err != nil {
-		// Windows refuses to replace a file that another download reads.
 		if _, statErr := os.Stat(target); statErr != nil {
 			return err
 		}

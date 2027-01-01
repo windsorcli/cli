@@ -25,6 +25,13 @@ import (
 )
 
 // =============================================================================
+// Constants
+// =============================================================================
+
+// gzipMagic is the first bytes of each gzip archive.
+var gzipMagic = []byte{0x1f, 0x8b}
+
+// =============================================================================
 // Types
 // =============================================================================
 
@@ -43,10 +50,12 @@ type blueprintSource struct {
 	layers     []blueprintLayer
 }
 
-// blueprintLayer is one layer. archive is the gzip archive, and content is the tar archive in it.
+// blueprintLayer is one layer. archive is the layer as its registry has it, and content is the tar archive
+// in it. They are the same bytes for a plain tar layer, which is not compressed.
 type blueprintLayer struct {
-	archive []byte
-	content []byte
+	archive    []byte
+	content    []byte
+	compressed bool
 }
 
 // =============================================================================
@@ -173,7 +182,7 @@ func (s *save) readBlueprint(ctx context.Context, entry inventory.Entry) (*bluep
 	return source, nil
 }
 
-// readLayer downloads layer, which must be a gzip archive.
+// readLayer downloads layer, which must be a gzip archive or a plain tar archive. The normal pull accepts both.
 func (s *save) readLayer(ctx context.Context, layer v1.Layer) (blueprintLayer, error) {
 	var archive []byte
 	err := s.download(ctx, func() error {
@@ -188,6 +197,9 @@ func (s *save) readLayer(ctx context.Context, layer v1.Layer) (blueprintLayer, e
 	if err != nil {
 		return blueprintLayer{}, err
 	}
+	if !bytes.HasPrefix(archive, gzipMagic) && checkTar(archive) == nil {
+		return blueprintLayer{archive: archive, content: archive}, nil
+	}
 	reader, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return blueprintLayer{}, werror.Wrap(err, "a layer is not a gzip archive")
@@ -196,7 +208,7 @@ func (s *save) readLayer(ctx context.Context, layer v1.Layer) (blueprintLayer, e
 	if err != nil {
 		return blueprintLayer{}, werror.Wrap(err, "a layer is not a complete gzip archive")
 	}
-	return blueprintLayer{archive: archive, content: content}, nil
+	return blueprintLayer{archive: archive, content: content, compressed: true}, nil
 }
 
 // blueprint returns the blueprint at source with the new digests.
@@ -265,9 +277,10 @@ func (s *save) rewrite(
 	return saved, func() (any, error) { return partial.CompressedToImage(rewritten) }, nil
 }
 
-// rewriteLayer returns the gzip archive of layer with the new digests, and reports whether it changed one.
-// The new text has the length of the old text, so the archive needs no new headers. The archive holds no time
-// of its own, so the same input gives the same digest.
+// rewriteLayer returns layer with the new digests, and reports whether it changed one. It keeps the
+// compression of the layer, so the media type stays correct. The new text has the length of the old text, so
+// the archive needs no new headers. A gzip archive holds no time of its own, so the same input gives the same
+// digest.
 func (s *save) rewriteLayer(layer blueprintLayer) ([]byte, bool, error) {
 	content := layer.content
 	found := false
@@ -282,6 +295,9 @@ func (s *save) rewriteLayer(layer blueprintLayer) ([]byte, bool, error) {
 	}
 	if err := checkTar(content); err != nil {
 		return nil, false, err
+	}
+	if !layer.compressed {
+		return content, true, nil
 	}
 	var output bytes.Buffer
 	writer := gzip.NewWriter(&output)
