@@ -252,6 +252,7 @@ func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 // a digest of the expression text would not change when the value becomes known.
 // Thus sha256(file(path)) is not a checksum of the file when the file holds ${...}:
 //   - A name that is not a config key becomes empty, so a change of ${HOME} to ${USER} can keep the digest.
+//     A file that holds only such a name returns a type error.
 //   - Text that is not a valid expression, such as ${VAR:-x}, returns a parse error.
 func (e *DefaultExpressionEvaluator) sha256Function(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
