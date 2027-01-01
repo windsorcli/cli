@@ -127,7 +127,8 @@ resolverFile := fmt.Sprintf("/etc/resolver/%s", tld)
 ```
 
 Delete a comment that repeats the next line, or that points to another comment ("see X for the full
-note"). Do not move a long explanation into the body to get round the 4-line limit.
+note"). If a function needs more than 4 lines above it, put the detail in a comment next to the code
+that it explains.
 
 ### Long headers
 
