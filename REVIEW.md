@@ -7,7 +7,7 @@ The `windsor` CLI runs Terraform and Flux on live environments, and it handles t
 Layer boundaries:
 
 - `cmd/` has domain logic. It MUST only parse flags, call `pkg/`, and print results.
-- Code outside `pkg/provisioner` runs `terraform init`, `plan`, `apply`, or `destroy`, or changes a cluster.
+- A change adds code outside `pkg/provisioner` that runs `terraform init`, `plan`, `apply`, or `destroy`, or that changes a cluster. `pkg/runtime/terraform/outputs.go` already runs `init` to read outputs.
 - `pkg/runtime/evaluator` branches on a provider or a platform.
 - `api/v1alpha1` has workflow logic or policy of the code that uses its types.
 
@@ -29,11 +29,11 @@ Blueprint and config schema:
 ## Report as a nit
 
 - A schema field or a flag has no description.
-- A page in `docs/reference/` does not match a schema.
+- A hand-written page in `docs/reference/`, such as `contexts.md`, does not match the code.
 
 ## Do not report
 
 - Style that `task lint` or `gofmt` checks.
-- A guard that is missing from `claude-code-review.yaml`, such as a job condition or a credential scan. The shared workflow that it calls sets the job conditions, permissions, concurrency, and scan.
+- A guard that is missing from `claude-code-review.yaml`, such as a job condition or a credential scan. The shared workflow that it calls sets the job conditions, permissions, concurrency, and scan. This applies only when the PR keeps its `uses:` line, triggers, permissions, and secrets.
 - A generated page in `docs/reference/` that is out of date. CI checks it.
 - A retired YAML field that the CLI ignores with no warning. This is a decision.
