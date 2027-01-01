@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -385,6 +386,64 @@ func TestLayoutWriter_Save(t *testing.T) {
 		must(t, err)
 		if artifacts[0].Digest != index || artifacts[1].Digest != other {
 			t.Errorf("expected %s and %s, got %+v", index, other, artifacts)
+		}
+	})
+
+	t.Run("FindsADigestAtEachPositionOfALargeProjectFile", func(t *testing.T) {
+		// Given a project file with the digest of an index across the edges of the read buffers
+		for _, offset := range []int{0, 32*1024 - 70, 32*1024 - 63, 32*1024 - 1, 64*1024 - 32} {
+			r := setupRegistry(t)
+			index, _ := r.pushIndex("app", "1.0", "amd64")
+			request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+			content := strings.Repeat(" ", offset) + index + strings.Repeat("z", 100)
+			request.ProjectPaths = []string{writeFile(t, "values.yaml", content)}
+
+			// When the layout is saved
+			artifacts, err := save(request)
+
+			// Then the layout keeps the index
+			must(t, err)
+			if artifacts[0].Digest != index {
+				t.Errorf("expected the index at offset %d, got %s", offset, artifacts[0].Digest)
+			}
+		}
+	})
+
+	t.Run("FindsADigestInALongerHexadecimalText", func(t *testing.T) {
+		// Given a project file in which other hexadecimal text touches the digest
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+		content := "abc" + strings.TrimPrefix(index, "sha256:") + "def"
+		request.ProjectPaths = []string{writeFile(t, "values.yaml", content)}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout keeps the index
+		must(t, err)
+		if artifacts[0].Digest != index {
+			t.Errorf("expected the index, got %s", artifacts[0].Digest)
+		}
+	})
+
+	t.Run("KeepsTheTextOfALargeProjectFileOutOfMemory", func(t *testing.T) {
+		// Given a large project file with no digest
+		const size = 64 << 20
+		r := setupRegistry(t)
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", r.pushImage("app", "1.0", "amd64"))})
+		request.ProjectPaths = []string{writeFile(t, "bundle.tar", strings.Repeat("x", size))}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+
+		// When the layout is saved
+		_, err := save(request)
+
+		// Then the memory that the save allocates is less than the file
+		must(t, err)
+		runtime.ReadMemStats(&after)
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size/2 {
+			t.Errorf("expected less than %d bytes, got %d", size/2, allocated)
 		}
 	})
 

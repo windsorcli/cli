@@ -41,6 +41,9 @@ const maxParallel = 8
 // maxAttempts is large because a public registry can stop a large download several times.
 const maxAttempts = 10
 
+// digestLength is the number of characters of a SHA-256 digest in hexadecimal.
+const digestLength = 64
+
 // defaultRetryDelay is the wait after the first failed download. Each later wait is longer by this time.
 const defaultRetryDelay = 200 * time.Millisecond
 
@@ -83,14 +86,22 @@ type item struct {
 }
 
 // save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
-// hexadecimal text. project is the text of the project files. cancel stops the downloads of the call.
+// hexadecimal text. project has the digests of the project files. cancel stops the downloads of the call.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
 	registry     Registry
 	architecture string
-	project      []byte
+	project      *hexRuns
 	replaced     map[string]string
+}
+
+// hexRuns collects each run of lowercase hexadecimal characters that can hold a SHA-256 digest.
+// It is an io.Writer, so a file goes in as a stream, and a run can cross the edge of two writes.
+// run is the run that the last write did not end.
+type hexRuns struct {
+	found map[string]bool
+	run   []byte
 }
 
 // =============================================================================
@@ -382,7 +393,45 @@ func (s *save) record(artifact Artifact) {
 
 // inProject reports whether a project file has the hexadecimal digest hex.
 func (s *save) inProject(hex string) bool {
-	return bytes.Contains(s.project, []byte(hex))
+	for run := range s.project.found {
+		if strings.Contains(run, hex) {
+			return true
+		}
+	}
+	return false
+}
+
+// Write reads the characters of data. It returns no error.
+func (h *hexRuns) Write(data []byte) (int, error) {
+	for _, char := range data {
+		if char >= '0' && char <= '9' || char >= 'a' && char <= 'f' {
+			h.run = append(h.run, char)
+		} else {
+			h.end()
+		}
+	}
+	return len(data), nil
+}
+
+// readFile reads the file at path as a stream and ends its last run.
+func (h *hexRuns) readFile(path string) error {
+	file, err := os.Open(path) // #nosec G304 G122 -- a file of the project of the user
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = io.Copy(h, file)
+	h.end()
+	return err
+}
+
+// end closes the current run, and keeps it when it is long enough for a digest.
+// Call it after the last write of a text, so that two texts do not make one run.
+func (h *hexRuns) end() {
+	if len(h.run) >= digestLength {
+		h.found[string(h.run)] = true
+	}
+	h.run = h.run[:0]
 }
 
 // =============================================================================
@@ -404,13 +453,14 @@ func checkEmpty(directory string) error {
 	return nil
 }
 
-// readProject returns the text of each project file and each digest that an artifact tag of the project has.
+// readProject returns the digests in each project file and each digest that an artifact tag of the project has.
 // It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
 // It follows each symlink and reads each directory one time, so a loop of symlinks stops.
-func readProject(request LayoutRequest) ([]byte, error) {
-	var text bytes.Buffer
+func readProject(request LayoutRequest) (*hexRuns, error) {
+	digests := &hexRuns{found: make(map[string]bool)}
 	for _, entry := range request.Inventory.Tree.Artifacts {
-		text.WriteString(entry.Digest + "\n")
+		_, _ = digests.Write([]byte(entry.Digest))
+		digests.end()
 	}
 	paths := slices.Clone(request.ProjectPaths)
 	seen := make(map[string]bool)
@@ -443,15 +493,13 @@ func readProject(request LayoutRequest) ([]byte, error) {
 			if !info.Mode().IsRegular() {
 				return nil
 			}
-			data, err := os.ReadFile(path) // #nosec G304 G122 -- a file of the project of the user
-			text.Write(append(data, '\n'))
-			return err
+			return digests.readFile(path)
 		})
 		if err != nil {
 			return nil, werror.Wrap(err, "failed to read the project files in %s", root)
 		}
 	}
-	return text.Bytes(), nil
+	return digests, nil
 }
 
 // newItem returns the item of entry. original is its digest in the registry, and saved describes its manifest
