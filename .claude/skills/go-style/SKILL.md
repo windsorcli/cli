@@ -51,16 +51,36 @@ Use section dividers in this exact format:
 
 ## Documentation style
 
-Every implementation file begins with a 4-line class header:
+Comments are Go doc comments. Write them as an open source developer does: direct, with technical
+terms and contractions where they fit. Use "Note that" for a trap. Simplified Technical English
+does not apply to comments.
+
+Every implementation file starts with a comment that says what the file is for and what would catch
+the reader out. It has no fixed opening, and a long block can have paragraphs:
 
 ```go
-// The <Name> is a <brief noun phrase>.
-// It provides <primary capability>.
-// <Line 3: role context or constraint.>
-// <Line 4: secondary capability or design note.>
+// macOS host networking for clusters that run in a VM. Sets up a route to the cluster network and a
+// resolver entry for the cluster domain, and removes them on revert. Changes need sudo, so setup
+// checks the current state first and skips anything that's already in place.
 ```
 
-Every function and method has a header comment. No explanatory comments inside function bodies — context belongs in the header.
+Every function and method, private ones too, has a comment above it:
+
+- One block of 4 lines or fewer, with no empty `//` line. `task lint` checks the line count.
+- It starts with the function name.
+- It says what the function does, then what would catch the reader out.
+- It does not walk through the steps. The code shows them.
+
+```go
+// ❌ Walks through the steps, and does not say what is surprising
+// ConfigureDNS reads the domain and the DNS address from the configuration, checks the resolver
+// file, creates the resolver directory, and then writes the resolver file.
+
+// ✅ What it does, then what catches the reader out
+// ConfigureDNS writes /etc/resolver/<domain> so macOS sends lookups for the cluster domain to the
+// cluster's DNS server. It's a no-op if the file already has the right nameserver. Otherwise the
+// file is overwritten, even if we didn't create it.
+```
 
 ### Function limits
 
@@ -93,69 +113,41 @@ A comment documents current behavior only. It never contains:
 - **Phase or wave labels** — "Phase 2:", "Wave 1 cleanup:" — these are release-planning vocabulary,
   not descriptions of behavior, and go stale the moment the release ships.
 
-## No comments in function bodies
+## Comments in function bodies
 
-Do not write a comment in a function body, except a `//nolint`, `//go:`, or `#nosec` directive. `task lint`
-reports one. Test files keep their Given, When, and Then comments. If you want to explain the code,
-put the explanation in one of these places:
-
-1. The function header, for behavior that callers and future readers must understand.
-2. The PR description or chat reply, for the reason of an implementation choice.
-3. Nowhere, when names and structure make the code clear.
-
-### Anti-patterns to delete on sight
-
-These shapes are common Claude failure modes; if you find yourself typing one, stop and either move the content to the header or delete it:
+A short comment in a function body is fine where the code needs one: a surprising branch, a safety
+argument, or an ordering that matters.
 
 ```go
-// ❌ Multi-line "what + why + how" novel in body
-output, err := s.runtime.Shell.ExecSilentWithEnv(...)
-// Surface terraform's per-resource diagnostics to the operator on failure.
-// ExecSilentWithEnv captures stdout+stderr but discarding it would leave the
-// operator with only "exit status 1" — terraform's own message naming the
-// failed resource and provider error is the actionable signal. Routed through
-// warningWriter (rather than os.Stderr directly) so tests can capture it
-// deterministically and Windows TUI redirection stays safe.
-if err != nil { ... }
+// No service to persist the route on, so settle for a live route.
+if routeInKernel {
 
-// ❌ "See X for the full note" cross-reference inside a body
-// Set is in-memory only; restore-failure is a stale in-process value, not a
-// persisted-config corruption — see runFullCycleDestroyAll for the full note.
-if err := i.configHandler.Set(...); err != nil { ... }
-
-// ❌ Restating what the next line does
-// Capture the skip list and treat non-empty as a hard error.
-skipped, err := i.MigrateState(blueprint)
+// Runs as root. tld is safe to use in the path because validateDomain rejects names like "..".
+resolverFile := fmt.Sprintf("/etc/resolver/%s", tld)
 ```
 
-The replacement for all three is the same: delete the comment. If the rationale truly cannot be reconstructed from the code and the function header together, expand the function header.
+Delete a comment that repeats the next line, or that points to another comment ("see X for the full
+note"). Do not move a long explanation into the body to get round the 4-line limit.
 
-### Header novels are also bad, just less obvious
+### Long headers
 
-Function headers should describe behavior, not narrate motivation. **Hard ceiling: 4 lines for function and method headers, 1 line for struct fields.** `task lint` checks the function headers. A header that runs longer is usually doing the same job as an in-body novel — moved up to a "legal" location. Trim to: *what it does*, *what it returns*, and *the one constraint a caller must know about*. Drop incident history, design alternatives considered, and "Note on X" tangents — those belong in the commit message.
+Keep incident history, design alternatives, and "Note on X" tangents in the commit message.
 
-Struct fields are not docstring real estate. They get one short line — the name and the type already carry most of the meaning, and the surrounding type's header carries the rest. A 5-line explanation of *what this field means and how downstream code uses it* belongs in the type header or the consuming function's header, never on the field itself.
+Struct fields, constants, package-level variables, and type aliases get one line. The name and the
+type carry most of the meaning, and the comment on the type carries the rest.
 
 ```go
-// ❌ Multi-line struct field "what + why + downstream usage" novel
-//
+// ❌ The field explains the model and its downstream use
 // Backend names the terraform component that terminates the backend's
 // component chain — the component whose apply provisions the remote-state
 // store every other component will use. When set, this component plus every
-// terraform component declared before it in the TerraformComponents list
-// form that chain; it is brought up with local state and migrated to the
-// configured terraform.backend.* on every bootstrap, and torn down with
-// state pulled back to local on full destroy. When empty, the blueprint
-// declares no backend components and every component uses the configured
-// backend directly (the "external backend" case).
+// terraform component declared before it form that chain.
 Backend string `yaml:"backend,omitempty"`
 
-// ✅ One line — name carries the meaning, type header carries the model
+// ✅ One line
 // Backend names the terraform component that terminates the backend's component chain.
 Backend string `yaml:"backend,omitempty"`
 ```
-
-The same hard ceiling applies to constants, package-level variables, and type aliases. If you cannot say what it is in one line, the name is wrong.
 
 ## Construct errors with werror
 
@@ -237,9 +229,9 @@ All tests for public methods belong under a single `// Test Public Methods` head
 ## Editing checklist
 
 - Section headers are valid, in required order, and use generic category names only.
-- All functions have header comments of 4 lines or fewer.
-- No comments inside function bodies, except directives.
-- No header comment cites an ADR, ticket/issue number, WIP marker, phase/wave label, or "previously
+- Every function has a comment of 4 lines or fewer, in one block, that starts with its name.
+- No function comment walks through the steps of the code.
+- No comment cites an ADR, ticket/issue number, WIP marker, phase/wave label, or "previously
   X now Y" narrative — it describes current behavior only.
 - `task lint` passes.
 - Naming is consistent with existing package terminology.
