@@ -613,10 +613,39 @@ func TestComposer_SaveLayout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var archive bytes.Buffer
+		gz := gzip.NewWriter(&archive)
+		tw := tar.NewWriter(gz)
+		chart := "name: app\nversion: 1.0.0\n"
+		if err := tw.WriteHeader(&tar.Header{Name: "app/Chart.yaml", Mode: 0644, Size: int64(len(chart))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(chart)); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+			t.Fatal(err)
+		}
+		chartImage, err := mutate.AppendLayers(empty.Image,
+			static.NewLayer(archive.Bytes(), types.MediaType("application/vnd.cncf.helm.chart.content.v1.tar+gzip")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		chartRef, err := name.ParseReference(original + "/charts/app:1.0.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.Write(chartRef, chartImage); err != nil {
+			t.Fatal(err)
+		}
+		result.Inventory.Artifacts = append(result.Inventory.Artifacts, inventory.Entry{
+			Kind: inventory.KindChart, Transport: inventory.TransportOCI,
+			Reference: original + "/charts/app", Name: "app", Version: "1.0.0",
+		})
 		directory := filepath.Join(t.TempDir(), "oci")
 		artifacts, err := composer.SaveLayout(context.Background(), result, directory, "amd64")
 
-		// Then the layout has the original blueprint, and the mirror gets no request
+		// Then the layout has the original blueprint and the chart, and the mirror gets no request
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -628,8 +657,8 @@ func TestComposer_SaveLayout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(artifacts) != 1 || artifacts[0].Digest != want.Digest.String() {
-			t.Errorf("expected the blueprint %s, got %+v", want.Digest, artifacts)
+		if len(artifacts) != 2 || artifacts[0].Digest != want.Digest.String() || artifacts[1].Chart != "app:1.0.0" {
+			t.Errorf("expected the blueprint %s and the chart, got %+v", want.Digest, artifacts)
 		}
 		if _, err := os.Stat(filepath.Join(directory, "blobs", "sha256", want.Digest.Hex)); err != nil {
 			t.Errorf("expected the blueprint in the layout, got %v", err)

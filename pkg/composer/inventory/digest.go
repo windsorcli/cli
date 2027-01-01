@@ -84,6 +84,12 @@ func NewRegistryDigests(registry *artifact.RegistryClient) *RegistryDigests {
 // Public Methods
 // =============================================================================
 
+// UseTransport makes the downloads of a chart index and of a chart archive use transport.
+// Give it the transport of the registry client, which trusts the private CAs.
+func (d *RegistryDigests) UseTransport(transport http.RoundTripper) {
+	d.client.Transport = transport
+}
+
 // Digest returns the sha256 digest of e. An OCI image or chart gets the digest of its manifest or index.
 // An HTTP chart gets the digest of its archive from the repository index, or the sha256 of the archive
 // when the index gives none. It returns an error for an artifact that it cannot read, and for a Git chart.

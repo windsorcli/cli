@@ -187,7 +187,6 @@ func TestLayoutWriter_Save(t *testing.T) {
 		core := r.pushBlueprint("core", "v2", "_template/blueprint.yaml", "url: oci://base@"+base+"\n")
 		request := requestFor(t, []inventory.Entry{
 			r.image("app", "1.0", index), r.image("single", "2.0", single), r.image("tagged", "3.0", ""),
-			{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: "https://127.0.0.1:1", Name: "chart"},
 		}, r.source("core", "v2", core, r.source("base", "", base)))
 
 		// When the layout is saved
@@ -747,9 +746,8 @@ func TestLayoutWriter_Save(t *testing.T) {
 	})
 
 	t.Run("SavesAnEmptyLayoutWithNoImageAndNoBlueprint", func(t *testing.T) {
-		// Given an inventory with a chart only
-		r := setupRegistry(t)
-		request := requestFor(t, []inventory.Entry{r.entry(inventory.KindChart, "chart", "1.0", "")})
+		// Given an inventory with no artifact
+		request := requestFor(t, nil)
 
 		// When the layout is saved
 		artifacts, err := save(request)

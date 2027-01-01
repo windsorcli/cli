@@ -1,4 +1,4 @@
-// The LayoutWriter saves the images and the blueprints of a context in an OCI image layout.
+// The LayoutWriter saves the images, the blueprints, and the charts of a context in an OCI image layout.
 // It provides one image for one CPU type from each multi-platform image, so the digest of that image changes.
 // It writes the new digests into the saved blueprints, because a blueprint can name an image by digest.
 // It resolves every artifact before it writes a file, so most errors come before the long download.
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -76,10 +77,15 @@ type LayoutRequest struct {
 
 // Artifact is one saved artifact. Entry names it as the context does, and Digest is its digest in the layout.
 // OriginalDigest is its digest in the original registry. It is empty when the two digests are the same.
+// Chart is <name>:<version> of a chart. PinnedBy names the charts that pin an image whose index the layout
+// keeps, and ExtraSize is the number of bytes that the other CPU types of that image add.
 type Artifact struct {
 	Entry          inventory.Entry
 	Digest         string
 	OriginalDigest string
+	Chart          string
+	PinnedBy       []string
+	ExtraSize      int64
 }
 
 // item is an artifact with the descriptor of its saved manifest. open returns its content, which is a v1.Image
@@ -91,13 +97,17 @@ type item struct {
 }
 
 // save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
-// hexadecimal text. project has the digests of the project files. cancel stops the downloads of the call.
+// hexadecimal text. project has the digests of the project files. pins has the charts that name each digest.
+// overridden has each image that a blueprint names by digest. cancel stops the downloads of the call.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
 	registry     Registry
+	repositories *inventory.RegistryDigests
 	architecture string
 	project      *hexRuns
+	pins         map[string][]string
+	overridden   map[string]bool
 	replaced     map[string]string
 }
 
@@ -117,6 +127,7 @@ type hexRuns struct {
 type Registry interface {
 	ReadReference(ref string) (name.Reference, error)
 	Get(ctx context.Context, ref name.Reference) (*remote.Descriptor, error)
+	Transport() (http.RoundTripper, error)
 }
 
 // =============================================================================
@@ -136,9 +147,9 @@ func NewLayoutWriter(registry Registry) *LayoutWriter {
 // Public Methods
 // =============================================================================
 
-// Save writes the images and the blueprints of the request, and returns the images and then the blueprints.
-// It does not save the charts. The directory must be missing or empty, and Save removes it after an error.
-// It keeps the complete index of an image that a project file names by digest.
+// Save writes the images, blueprints, and charts of the request, and returns them in that order.
+// The directory must be missing or empty, and Save removes it after an error. It keeps the complete index of an
+// image that a project file names by digest, or that a chart pins and no blueprint names by digest.
 // It fails when a project file names a blueprint by a digest that changes.
 func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artifact, error) {
 	if request.Architecture == "" {
@@ -157,13 +168,25 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	transport, err := w.registry.Transport()
+	if err != nil {
+		return nil, err
+	}
+	repositories := inventory.NewRegistryDigests(nil)
+	repositories.UseTransport(transport)
 	run := &save{
+		repositories: repositories,
+		pins:         make(map[string][]string),
 		cancel:       cancel,
 		retryDelay:   w.RetryDelay,
 		registry:     w.registry,
 		architecture: request.Architecture,
 		project:      project,
 		replaced:     make(map[string]string),
+	}
+	charts, err := run.charts(ctx, request.Inventory.Inventory.Artifacts)
+	if err != nil {
+		return nil, err
 	}
 	items, err := run.images(ctx, request.Inventory.Inventory.Artifacts)
 	if err != nil {
@@ -174,6 +197,7 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 		return nil, err
 	}
 	items = append(items, blueprints...)
+	items = append(items, charts...)
 	if err := run.write(ctx, directory, items); err != nil {
 		return nil, errors.Join(err, os.RemoveAll(directory))
 	}
@@ -191,6 +215,12 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 // images resolves each image in entries, in the order of entries, and records each digest that changes.
 func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, error) {
 	var items []item
+	s.overridden = make(map[string]bool)
+	for _, entry := range entries {
+		if entry.Kind == inventory.KindImage && entry.Digest != "" {
+			s.overridden[entry.Reference+":"+entry.Version] = true
+		}
+	}
 	for _, entry := range entries {
 		if entry.Kind == inventory.KindImage {
 			items = append(items, item{Artifact: Artifact{Entry: entry}})
@@ -214,7 +244,8 @@ func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, e
 }
 
 // image returns the image of entry for the CPU type of s. For an index, that is one image of the index.
-// It returns the index itself when a project file names the digest of the index.
+// It returns the index itself when a project file names the digest of the index, or when a chart pins that
+// digest and no blueprint names the image by digest.
 func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	descriptor, err := s.get(ctx, entry)
 	if err != nil {
@@ -239,8 +270,16 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	if err != nil {
 		return item{}, err
 	}
+	whole := newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil })
 	if s.inProject(descriptor.Digest.Hex) {
-		return newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil }), nil
+		return whole, nil
+	}
+	if charts := s.pinned(descriptor.Digest.Hex); len(charts) > 0 && !s.overridden[entry.Reference+":"+entry.Version] {
+		whole.PinnedBy = charts
+		if whole.ExtraSize, err = extraSize(index, child.Digest); err != nil {
+			return item{}, err
+		}
+		return whole, nil
 	}
 	return newItem(entry, descriptor.Digest, child, func() (any, error) { return index.Image(child.Digest) }), nil
 }
@@ -522,6 +561,53 @@ func resolvesToNothing(err error) bool {
 		runtime.GOOS == "windows" && errors.As(err, &errno) && errno == windowsCannotResolve
 }
 
+// extraSize returns the bytes that index holds beyond the image with the digest selected. A blob that the
+// selected image also has counts one time, so it is not extra.
+func extraSize(index v1.ImageIndex, selected v1.Hash) (int64, error) {
+	manifest, err := index.IndexManifest()
+	if err != nil {
+		return 0, err
+	}
+	kept, err := index.Image(selected)
+	if err != nil {
+		return 0, err
+	}
+	base, err := kept.Manifest()
+	if err != nil {
+		return 0, err
+	}
+	seen := map[v1.Hash]bool{selected: true, base.Config.Digest: true}
+	for _, layer := range base.Layers {
+		seen[layer.Digest] = true
+	}
+	var total int64
+	add := func(descriptor v1.Descriptor) {
+		if !seen[descriptor.Digest] {
+			seen[descriptor.Digest] = true
+			total += descriptor.Size
+		}
+	}
+	for _, child := range manifest.Manifests {
+		add(child)
+		if child.Digest == selected || !child.MediaType.IsImage() {
+			continue
+		}
+		image, err := index.Image(child.Digest)
+		if err != nil {
+			return 0, err
+		}
+		other, err := image.Manifest()
+		if err != nil {
+			return 0, err
+		}
+		add(other.Config)
+		for _, layer := range other.Layers {
+			add(layer)
+		}
+	}
+	return total, nil
+}
+
 // newItem returns the item of entry. original is its digest in the registry, and saved describes its manifest
 // in the layout.
 func newItem(entry inventory.Entry, original v1.Hash, saved v1.Descriptor, open func() (any, error)) item {
@@ -649,7 +735,8 @@ func setBlobModes(directory string, chmod func(string, fs.FileMode) error) error
 	return werror.Wrap(err, "failed to set the mode of the blobs")
 }
 
-// writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name.
+// writeNames adds the descriptor of each item to index.json, with the pull reference of the artifact as its name,
+// or <name>:<version> for a chart.
 // The name of an entry with a digest has the digest in the layout, because its tag can now name another image.
 func writeNames(path layout.Path, items []item) error {
 	added := make(map[string]bool)
@@ -659,6 +746,9 @@ func writeNames(path layout.Path, items []item) error {
 			entry.Digest = item.Digest
 		}
 		refName := entry.Upstream()
+		if item.Chart != "" {
+			refName = item.Chart
+		}
 		if added[refName] {
 			continue
 		}

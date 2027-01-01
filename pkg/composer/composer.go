@@ -177,8 +177,8 @@ func (r *Composer) UseOriginalRegistries() []string {
 	return notices
 }
 
-// SaveLayout saves the images and the blueprints of result in an OCI image layout in directory.
-// architecture is the CPU type of the cluster, such as amd64. SaveLayout does not save the charts.
+// SaveLayout saves the images, blueprints, and charts of result in an OCI image layout in directory.
+// architecture is the CPU type of the cluster, such as amd64.
 // Call UseOriginalRegistries first, and then make result. SaveLayout returns an error without that call.
 // The root windsor.yaml is at the project root, not the base path, and it can pin a digest for the context.
 func (r *Composer) SaveLayout(
