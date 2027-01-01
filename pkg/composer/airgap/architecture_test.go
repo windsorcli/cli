@@ -1,0 +1,155 @@
+package airgap_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/windsorcli/cli/pkg/composer/airgap"
+)
+
+// =============================================================================
+// Test Public Methods
+// =============================================================================
+
+func TestChooseArchitecture(t *testing.T) {
+	// cluster returns context values with the control plane pool and the worker pool.
+	cluster := func(controlPlanes, workers map[string]any) map[string]any {
+		return map[string]any{"cluster": map[string]any{"controlplanes": controlPlanes, "workers": workers}}
+	}
+	nodes := func(nodes ...map[string]any) map[string]any {
+		named := make(map[string]any)
+		for i, node := range nodes {
+			named["node-"+string(rune('a'+i))] = node
+		}
+		return map[string]any{"nodes": named}
+	}
+	arm := map[string]any{"arch": "arm64"}
+	board := map[string]any{"board": "rpi_5"}
+	plain := map[string]any{"node": "192.0.2.10"}
+
+	for name, tc := range map[string]struct {
+		flag     string
+		platform string
+		values   map[string]any
+		host     string
+		want     string
+		reason   string
+	}{
+		"VSphere": {platform: "vsphere", host: "arm64", want: "amd64", reason: "default of the platform vsphere"},
+		"HyperV":  {platform: "hyperv", host: "arm64", want: "amd64", reason: "default of the platform hyperv"},
+		"Nutanix": {platform: "nutanix", host: "arm64", want: "amd64", reason: "default of the platform nutanix"},
+		"AWS":     {platform: "aws", host: "arm64", want: "amd64", reason: "default of the platform aws"},
+		"Azure":   {platform: "azure", host: "arm64", want: "amd64", reason: "default of the platform azure"},
+		"GCP":     {platform: "gcp", host: "arm64", want: "amd64", reason: "default of the platform gcp"},
+		"Metal":   {platform: "metal", host: "arm64", want: "amd64", reason: "default of the platform metal"},
+		"MetalWithABoardOnEachNode": {
+			platform: "metal", values: cluster(nodes(board), nil), host: "amd64", want: "arm64", reason: "cluster nodes",
+		},
+		"MetalWithABoardOnThePool": {
+			platform: "metal", values: cluster(board, nil), host: "amd64", want: "arm64", reason: "cluster nodes",
+		},
+		"MetalWithABoardOnOneNode": {
+			platform: "metal", values: cluster(nodes(plain), nodes(board)), want: "all", reason: "amd64 and arm64 nodes",
+		},
+		"MetalWithAnArchOnThePool": {
+			platform: "metal", values: cluster(arm, nil), want: "arm64", reason: "cluster nodes",
+		},
+		"ABoardOnAnotherPlatformHasNoEffect": {
+			platform: "vsphere", values: cluster(nodes(board), nil), want: "amd64", reason: "default of the platform",
+		},
+		"AMetalWorkerWithABoardOnAnotherPlatform": {
+			platform: "vsphere", want: "all", reason: "amd64 and arm64 nodes",
+			values: cluster(nil, nodes(map[string]any{"platform": "metal", "board": "rpi_5"})),
+		},
+		"AWorkerCountAsTextAddsWorkers": {
+			platform: "proxmox", want: "all", reason: "amd64 and arm64 nodes",
+			values: cluster(arm, map[string]any{"count": "2"}),
+		},
+		"Proxmox": {platform: "proxmox", host: "arm64", want: "amd64", reason: "default of the platform proxmox"},
+		"ProxmoxWithAnArch": {
+			platform: "proxmox", values: map[string]any{"proxmox": arm}, host: "amd64",
+			want: "arm64", reason: "proxmox.arch",
+		},
+		"Hetzner": {platform: "hetzner", host: "arm64", want: "amd64", reason: "default of the platform hetzner"},
+		"HetznerWithArmServers": {
+			platform: "hetzner", want: "arm64", reason: "cluster nodes",
+			values: cluster(map[string]any{"instance_type": "cax21"}, map[string]any{"instance_type": "cax31"}),
+		},
+		"HetznerWithTheDefaultWorker": {
+			platform: "hetzner", want: "all", reason: "amd64 and arm64 nodes",
+			values: cluster(map[string]any{"instance_type": "cax21"}, nil),
+		},
+		"HetznerWithNoWorker": {
+			platform: "hetzner", want: "arm64", reason: "cluster nodes",
+			values: cluster(map[string]any{"instance_type": "cax21"}, map[string]any{"count": 0}),
+		},
+		"DockerOnArm": {platform: "docker", host: "arm64", want: "arm64", reason: "this machine"},
+		"IncusOnAMD":  {platform: "incus", host: "amd64", want: "amd64", reason: "this machine"},
+		"DockerWithAWorkstation": {
+			platform: "docker", values: map[string]any{"workstation": arm}, host: "amd64",
+			want: "arm64", reason: "workstation.arch",
+		},
+		"IncusWithAWorkstation": {
+			platform: "incus", values: map[string]any{"workstation": arm}, host: "amd64",
+			want: "arm64", reason: "workstation.arch",
+		},
+		"NoPlatform": {host: "arm64", want: "amd64", reason: "because it is the default"},
+		"TheFlagWinsOverTheNodes": {
+			flag: "amd64", platform: "metal", values: cluster(nodes(board), nil), want: "amd64", reason: "--arch",
+		},
+		"TheFlagSelectsAll": {flag: "all", platform: "metal", want: "all", reason: "--arch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given the values of a context and a machine that builds the bundle
+			// When the CPU type is chosen
+			choice, err := airgap.ChooseArchitecture(tc.flag, tc.platform, tc.values, tc.host)
+
+			// Then it is the CPU type of the cluster, with the reason
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if choice.Architecture != tc.want || !strings.Contains(choice.Reason, tc.reason) {
+				t.Errorf("expected %s with a reason like %q, got %+v", tc.want, tc.reason, choice)
+			}
+		})
+	}
+
+	for name, tc := range map[string]struct {
+		flag   string
+		values map[string]any
+		want   string
+	}{
+		"AnUnknownFlag":      {flag: "riscv64", want: `"riscv64" is not supported`},
+		"AnUnknownArch":      {values: cluster(map[string]any{"arch": "s390x"}, nil), want: `"s390x" is not supported`},
+		"NodesThatAreNoMaps": {values: cluster(map[string]any{"nodes": "three"}, nil), want: "failed to read the cluster"},
+	} {
+		t.Run("FailsFor"+name, func(t *testing.T) {
+			// Given a CPU type that no bundle can have, or values that are not valid
+			// When the CPU type is chosen
+			_, err := airgap.ChooseArchitecture(tc.flag, "metal", tc.values, "amd64")
+
+			// Then the error names the problem
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestChoice_Architectures(t *testing.T) {
+	for architecture, want := range map[string][]string{
+		"amd64": {"amd64"}, "arm64": {"arm64"}, airgap.ArchitectureAll: {"amd64", "arm64"},
+	} {
+		// Given a choice
+		choice := airgap.Choice{Architecture: architecture}
+
+		// When its CPU types are listed
+		got := choice.Architectures()
+
+		// Then the list has each CPU type of the cluster
+		if !slices.Equal(got, want) {
+			t.Errorf("expected %v for %s, got %v", want, architecture, got)
+		}
+	}
+}

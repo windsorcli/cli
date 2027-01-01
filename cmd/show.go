@@ -79,23 +79,7 @@ windsor show artifacts --all -o cyclonedx`,
 		if err != nil {
 			return err
 		}
-		var trace inventory.FacetTrace
-		if bh, ok := proj.Composer.BlueprintHandler.(*blueprintcomposer.BaseBlueprintHandler); ok && !showArtifactsAll {
-			collector := blueprintcomposer.NewTraceCollector()
-			bh.SetTraceCollector(collector)
-			trace = collector
-		}
-		if err := proj.ComposeBlueprint(); err != nil {
-			return err
-		}
-		blueprint := proj.Composer.BlueprintHandler.Generate()
-		if blueprint == nil {
-			return fmt.Errorf("failed to generate blueprint")
-		}
-		display, _ := blueprintcomposer.RenderForDisplay(blueprint, false, proj.Composer.BlueprintHandler.GetDeferredPaths()).(*blueprintv1alpha1.Blueprint)
-
-		lister := inventory.NewLister(proj.Runtime, proj.Composer.ArtifactBuilder)
-		result, err := lister.List(display, inventory.Options{ChartsTo: showArtifactsChartsTo, All: showArtifactsAll, Trace: trace})
+		result, err := listArtifacts(proj, inventory.Options{ChartsTo: showArtifactsChartsTo, All: showArtifactsAll})
 		if err != nil {
 			return err
 		}
@@ -270,6 +254,25 @@ windsor show values --json`,
 		fmt.Print(config.RenderValuesWithDescriptions(values, schema))
 		return nil
 	},
+}
+
+// listArtifacts composes the blueprint of proj and returns its artifact inventory. It adds the facet trace to
+// opts, except for whole sources, because the trace must collect during composition.
+func listArtifacts(proj *project.Project, opts inventory.Options) (*inventory.Result, error) {
+	if bh, ok := proj.Composer.BlueprintHandler.(*blueprintcomposer.BaseBlueprintHandler); ok && !opts.All {
+		collector := blueprintcomposer.NewTraceCollector()
+		bh.SetTraceCollector(collector)
+		opts.Trace = collector
+	}
+	if err := proj.ComposeBlueprint(); err != nil {
+		return nil, err
+	}
+	blueprint := proj.Composer.BlueprintHandler.Generate()
+	if blueprint == nil {
+		return nil, fmt.Errorf("failed to generate blueprint")
+	}
+	display, _ := blueprintcomposer.RenderForDisplay(blueprint, false, proj.Composer.BlueprintHandler.GetDeferredPaths()).(*blueprintv1alpha1.Blueprint)
+	return inventory.NewLister(proj.Runtime, proj.Composer.ArtifactBuilder).List(display, opts)
 }
 
 // init registers the show command, its subcommands and its flags with the root command.

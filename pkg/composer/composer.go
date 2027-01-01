@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
+	"time"
 
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer/airgap"
@@ -17,6 +19,7 @@ import (
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
 	"github.com/windsorcli/cli/pkg/composer/terraform"
+	"github.com/windsorcli/cli/pkg/constants"
 	"github.com/windsorcli/cli/pkg/provisioner/kubernetes"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -178,7 +181,7 @@ func (r *Composer) UseOriginalRegistries() []string {
 }
 
 // SaveLayout saves the images and the blueprints of result in an OCI image layout in directory.
-// architecture is the CPU type of the cluster, such as amd64. SaveLayout does not save the charts.
+// architecture is the CPU type of the cluster, such as amd64, or airgap.ArchitectureAll. SaveLayout does not save the charts.
 // Call UseOriginalRegistries first, and then make result. SaveLayout returns an error without that call.
 // The root windsor.yaml is at the project root, not the base path, and it can pin a digest for the context.
 func (r *Composer) SaveLayout(
@@ -196,6 +199,33 @@ func (r *Composer) SaveLayout(
 			filepath.Join(r.projectRoot, "windsor.yaml"),
 			r.configRoot, r.templateRoot, filepath.Join(base, "kustomize"), filepath.Join(base, "terraform"),
 		},
+	})
+}
+
+// ChooseArchitecture returns the CPU type for an air gap bundle of the context. flag is the value of --arch,
+// or empty for the default of the platform.
+func (r *Composer) ChooseArchitecture(flag string) (airgap.Choice, error) {
+	values, err := r.configHandler.GetContextValues()
+	if err != nil {
+		return airgap.Choice{}, werror.Wrap(err, "failed to read the values of the context")
+	}
+	return airgap.ChooseArchitecture(flag, r.configHandler.GetString("platform"), values, goruntime.GOARCH)
+}
+
+// BundleAirGap writes an air gap bundle with the artifacts of result to directory.
+// It has the conditions of SaveLayout: call UseOriginalRegistries first, and then make result.
+func (r *Composer) BundleAirGap(
+	ctx context.Context, result *inventory.Result, directory string, choice airgap.Choice,
+) (*airgap.Bundle, error) {
+	return airgap.WriteBundle(ctx, airgap.BundleRequest{
+		Inventory:  result,
+		Directory:  directory,
+		Choice:     choice,
+		Platform:   r.configHandler.GetString("platform"),
+		CLIVersion: constants.Version,
+		Built:      time.Now(),
+	}, func(ctx context.Context, layout string) ([]airgap.Artifact, error) {
+		return r.SaveLayout(ctx, result, layout, choice.Architecture)
 	})
 }
 

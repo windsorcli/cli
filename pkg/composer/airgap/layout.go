@@ -64,7 +64,8 @@ type LayoutWriter struct {
 	registry Registry
 }
 
-// LayoutRequest names the artifacts to save, the directory of the layout, and the CPU type, such as amd64.
+// LayoutRequest names the artifacts to save, the directory of the layout, and the CPU type.
+// The CPU type is a name such as amd64, or ArchitectureAll to keep each image as its registry has it.
 // ProjectPaths are the files and the directories of the project that can name an artifact by digest.
 // The writer cannot change a digest in those files.
 type LayoutRequest struct {
@@ -191,10 +192,8 @@ func (w *LayoutWriter) Save(ctx context.Context, request LayoutRequest) ([]Artif
 // images resolves each image in entries, in the order of entries, and records each digest that changes.
 func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, error) {
 	var items []item
-	for _, entry := range entries {
-		if entry.Kind == inventory.KindImage {
-			items = append(items, item{Artifact: Artifact{Entry: entry}})
-		}
+	for _, entry := range imagesToSave(entries) {
+		items = append(items, item{Artifact: Artifact{Entry: entry}})
 	}
 	err := s.parallel(ctx, len(items), func(i int) error {
 		resolved, err := s.image(ctx, items[i].Entry)
@@ -214,15 +213,19 @@ func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, e
 }
 
 // image returns the image of entry for the CPU type of s. For an index, that is one image of the index.
-// It returns the index itself when a project file names the digest of the index.
+// It returns the index itself when a project file names the digest of the index, and for ArchitectureAll.
+// ArchitectureAll accepts an image for only some CPU types, because its publisher can have no other.
 func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	descriptor, err := s.get(ctx, entry)
 	if err != nil {
 		return item{}, err
 	}
+	all := s.architecture == ArchitectureAll
 	if !descriptor.MediaType.IsIndex() {
-		if err := s.checkArchitecture(ctx, descriptor); err != nil {
-			return item{}, err
+		if !all {
+			if err := s.checkArchitecture(ctx, descriptor); err != nil {
+				return item{}, err
+			}
 		}
 		return newItem(
 			entry,
@@ -235,12 +238,16 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	if err != nil {
 		return item{}, err
 	}
+	complete := newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil })
+	if all {
+		return complete, nil
+	}
 	child, err := s.selectImage(index)
 	if err != nil {
 		return item{}, err
 	}
 	if s.inProject(descriptor.Digest.Hex) {
-		return newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil }), nil
+		return complete, nil
 	}
 	return newItem(entry, descriptor.Digest, child, func() (any, error) { return index.Image(child.Digest) }), nil
 }
@@ -445,6 +452,18 @@ func (h *hexRuns) end() {
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// imagesToSave returns the images among entries that the layout gets. Each image that the writer copies
+// comes from this list, so leave an image out here and nowhere else.
+func imagesToSave(entries []inventory.Entry) []inventory.Entry {
+	var images []inventory.Entry
+	for _, entry := range entries {
+		if entry.Kind == inventory.KindImage {
+			images = append(images, entry)
+		}
+	}
+	return images
+}
 
 // checkEmpty returns an error when directory exists and is not an empty directory.
 func checkEmpty(directory string) error {
