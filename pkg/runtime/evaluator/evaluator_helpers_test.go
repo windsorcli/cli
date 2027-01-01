@@ -1055,3 +1055,92 @@ func TestToJSONNestedExpressions(t *testing.T) {
 		}
 	})
 }
+
+func TestSha256Helper(t *testing.T) {
+	const helloDigest = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+
+	newSubject := func() evaluator.ExpressionEvaluator {
+		mockConfigHandler := config.NewMockConfigHandler()
+		mockConfigHandler.GetContextValuesFunc = func() (map[string]any, error) {
+			return map[string]any{
+				"ready":   `${secret("vault", "item", "field")}`,
+				"waiting": "${pending()}",
+			}, nil
+		}
+		subject := evaluator.NewExpressionEvaluator(mockConfigHandler, "/project", "/template")
+		subject.Register("secret", func(params []any, deferred bool) (any, error) {
+			return "hello", nil
+		}, new(func(string, string, string) any))
+		subject.Register("pending", func(params []any, deferred bool) (any, error) {
+			if !deferred {
+				return nil, &evaluator.DeferredError{}
+			}
+			return "hello", nil
+		}, new(func() any))
+		return subject
+	}
+
+	t.Run("HashesText", func(t *testing.T) {
+		// Given an evaluator
+		subject := newSubject()
+
+		// When hashing a known text and an empty string
+		text, textErr := subject.Evaluate(`${sha256("hello")}`, "", nil, false)
+		empty, emptyErr := subject.Evaluate(`${sha256("")}`, "", nil, false)
+
+		// Then each result is the lowercase hex digest
+		if textErr != nil || emptyErr != nil {
+			t.Fatalf("Expected no errors, got %v and %v", textErr, emptyErr)
+		}
+		if text != helloDigest {
+			t.Errorf("Expected %s, got %v", helloDigest, text)
+		}
+		if want := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; empty != want {
+			t.Errorf("Expected %s, got %v", want, empty)
+		}
+	})
+
+	t.Run("RejectsNonString", func(t *testing.T) {
+		// Given an evaluator
+		subject := newSubject()
+
+		// When hashing a number, a list, and an undefined value
+		for _, input := range []string{`${sha256(42)}`, `${sha256(["a"])}`, `${sha256(missing)}`} {
+			_, err := subject.Evaluate(input, "", nil, false)
+
+			// Then the error names the function
+			if err == nil || !strings.Contains(err.Error(), "sha256() argument must be a string") {
+				t.Errorf("Expected a sha256() type error for %s, got %v", input, err)
+			}
+		}
+	})
+
+	t.Run("HashesResolvedNestedExpression", func(t *testing.T) {
+		// Given a value that holds an expression which can resolve
+		subject := newSubject()
+
+		// When hashing the value
+		result, err := subject.Evaluate(`${sha256(ready)}`, "", nil, true)
+
+		// Then the digest is of the resolved value
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if result != helloDigest {
+			t.Errorf("Expected %s, got %v", helloDigest, result)
+		}
+	})
+
+	t.Run("StaysDeferred", func(t *testing.T) {
+		// Given a helper and a value that cannot resolve yet
+		subject := newSubject()
+
+		for _, input := range []string{`${sha256(pending())}`, `${sha256(waiting)}`} {
+			// When hashing before deferred values are available
+			result, err := subject.Evaluate(input, "", nil, false)
+
+			// Then the whole expression is preserved
+			assertDeferredExpression(t, result, err, input)
+		}
+	})
+}

@@ -1,5 +1,5 @@
 // The built-in functions are the expression helpers that every evaluation registers.
-// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), toJSON(), and split().
+// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), toJSON(), split(), and sha256().
 // Each factory returns one expr option that checks the argument count and types.
 // The CIDR functions are in cidr.go.
 
@@ -7,6 +7,8 @@ package evaluator
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -190,10 +192,19 @@ func (e *DefaultExpressionEvaluator) toJSONFunction(facetPath string, deferred b
 
 // resolveJSONArgument evaluates the nested ${...} strings in a map or list argument of a JSON helper.
 // The JSON then holds the resolved values and not escaped expression text, which Windsor cannot parse again.
-// The function returns other values unchanged. When a nested expression stays unresolved and deferred is
-// false, it returns a DeferredError, and Windsor keeps the whole expression for a later pass.
+// The function returns other values unchanged. resolveNestedArgument describes the unresolved case.
 func (e *DefaultExpressionEvaluator) resolveJSONArgument(name string, value any, facetPath string, deferred bool, scope map[string]any) (any, error) {
-	if !isStructuredValue(value) || !ContainsExpression(value) {
+	if !isStructuredValue(value) {
+		return value, nil
+	}
+	return e.resolveNestedArgument(name, value, facetPath, deferred, scope)
+}
+
+// resolveNestedArgument evaluates the ${...} expressions in the argument of the helper name.
+// The function returns a value with no expression unchanged. When an expression stays unresolved and
+// deferred is false, it returns a DeferredError, and Windsor keeps the whole expression for a later pass.
+func (e *DefaultExpressionEvaluator) resolveNestedArgument(name string, value any, facetPath string, deferred bool, scope map[string]any) (any, error) {
+	if !ContainsExpression(value) {
 		return value, nil
 	}
 	resolved, err := e.evaluateValue(value, facetPath, deferred, scope)
@@ -233,5 +244,38 @@ func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 			return result, nil
 		},
 		new(func(string, string) []any),
+	)
+}
+
+// sha256Function returns the sha256(value) helper, which returns the SHA-256 digest of a string
+// as 64 lowercase hex characters. It resolves a nested expression in the argument first, because
+// a digest of the expression text would not change when the value becomes known.
+// Thus sha256(file(path)) is not a checksum of the file when the file holds ${...}:
+//   - A name that is not a config key becomes empty, so a change of ${HOME} to ${USER} can keep the digest.
+//     A file that holds only such a name returns a type error.
+//   - Text that is not a valid expression, such as ${VAR:-x}, returns a parse error.
+func (e *DefaultExpressionEvaluator) sha256Function(facetPath string, deferred bool, scope map[string]any) expr.Option {
+	return expr.Function(
+		"sha256",
+		func(params ...any) (any, error) {
+			if len(params) != 1 {
+				return nil, fmt.Errorf("sha256() requires exactly 1 argument, got %d", len(params))
+			}
+			value := params[0]
+			if _, ok := value.(string); ok {
+				resolved, err := e.resolveNestedArgument("sha256", value, facetPath, deferred, scope)
+				if err != nil {
+					return nil, err
+				}
+				value = resolved
+			}
+			str, ok := value.(string)
+			if !ok {
+				return nil, fmt.Errorf("sha256() argument must be a string, got %T", value)
+			}
+			digest := sha256.Sum256([]byte(str))
+			return hex.EncodeToString(digest[:]), nil
+		},
+		new(func(any) string),
 	)
 }
