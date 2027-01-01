@@ -676,12 +676,15 @@ func TestComposer_SaveLayout(t *testing.T) {
 			Tree: inventory.SourceTree{Sources: []inventory.SourceTree{{Name: "core", Entry: entry}}},
 		}
 
-		for _, directory := range []string{"contexts/test-context", "contexts/_template", "kustomize", "terraform"} {
-			// And a file in a directory of the project that names the blueprint by digest
+		for _, file := range []string{
+			"contexts/test-context/app/file.yaml", "contexts/_template/app/file.yaml",
+			"kustomize/app/file.yaml", "terraform/app/file.yaml", "windsor.yaml",
+		} {
+			// And a file of the project that names the blueprint by digest
 			mocks := setupComposerMocks(t)
 			mocks.Runtime.ConfigRoot = filepath.Join(mocks.Runtime.ProjectRoot, "contexts", "test-context")
 			mocks.Runtime.TemplateRoot = filepath.Join(mocks.Runtime.ProjectRoot, "contexts", "_template")
-			path := filepath.Join(mocks.Runtime.ProjectRoot, filepath.FromSlash(directory), "app", "file.yaml")
+			path := filepath.Join(mocks.Runtime.ProjectRoot, filepath.FromSlash(file))
 			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -696,7 +699,7 @@ func TestComposer_SaveLayout(t *testing.T) {
 
 			// Then the build stops
 			if err == nil || !strings.Contains(err.Error(), "by digest") {
-				t.Errorf("expected an error for a file in %s, got %v", directory, err)
+				t.Errorf("expected an error for the file %s, got %v", file, err)
 			}
 		}
 	})
