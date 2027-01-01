@@ -79,6 +79,47 @@ func TestScanDigests(t *testing.T) {
 	}
 }
 
+func TestScanDigestsNoneMarker(t *testing.T) {
+	image := "image: a@sha256:" + hexA
+	cases := []struct {
+		name    string
+		file    string
+		content string
+		want    []int
+	}{
+		{"LineOfItsOwn", "k/a.yaml", "# artifact: none\n" + image, nil},
+		{"SkipsBlankAndCommentLines", "k/a.yaml", "# artifact: none\n\n# builds only\n" + image, nil},
+		{"EndOfLine", "k/a.yaml", image + " # artifact: none", nil},
+		{"SlashesOnItsOwnLine", "t/a.tf", "// artifact: none\nx = \"a@sha256:" + hexA + "\"", nil},
+		{"SlashesAtEndOfLine", "t/a.tf", "x = \"a@sha256:" + hexA + "\" // artifact: none", nil},
+		{"SameDigestOnAnotherLine", "k/a.yaml", "# artifact: none\n" + image + "\n" + image, []int{3}},
+		{"EndOfLineBindsOnlyItsLine", "k/a.yaml", image + " # artifact: none\n" + image, []int{2}},
+		{"AboveALineWithNoDigest", "k/a.yaml", "# artifact: none\nx: y\n" + image, []int{3}},
+		{"AnotherWord", "k/a.yaml", "# artifact: nonesuch\n" + image, []int{2}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a file body with a marker
+
+			// When it is scanned for digests and for tags
+			refs := artifact.ScanDigests(tc.file, []byte(tc.content))
+			tags, err := artifact.ScanTags(tc.file, []byte(tc.content))
+
+			// Then only the lines with no marker give references, and the marker is not a tag
+			var got []int
+			for _, ref := range refs {
+				got = append(got, ref.Line)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("expected lines %v, got %v", tc.want, got)
+			}
+			if err != nil || len(tags) != 0 {
+				t.Errorf("expected no tags and no error, got %v and %v", tags, err)
+			}
+		})
+	}
+}
+
 func TestScanDigestsScoped(t *testing.T) {
 	t.Run("ReadsOnlyTheFilesOfTheScopeAndNoTestFiles", func(t *testing.T) {
 		// Given a used file, an unused file, a facet and a blueprint test

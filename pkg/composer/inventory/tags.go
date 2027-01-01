@@ -121,7 +121,7 @@ func (l *BaseLister) untaggedDigestNotes(roots []sourceRoot, listed map[string]b
 				}
 			}
 			listed[ref.Digest] = true
-			notes = append(notes, fmt.Sprintf("Source %q: %s:%d names %q, and no artifact tag lists that digest. Add an artifact tag for the image.",
+			notes = append(notes, fmt.Sprintf("Source %q: %s:%d names %q, and no artifact tag lists that digest. Add an artifact tag, or \"# artifact: none\" if no cluster pulls the image.",
 				root.name, ref.File, ref.Line, ref.Value))
 		}
 	}

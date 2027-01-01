@@ -7,7 +7,7 @@ description: "List the charts and images that the context pulls."
 windsor show artifacts [flags]
 ```
 
-Print each chart and image that an artifact tag names in the files that the composed blueprint uses, and each oci:// blueprint source. The command reads the blueprint paths, the resources and components of each kustomization file, and local Terraform modules. It also reads all of contexts/, _template/ and kustomize/crds/, and it lists a tag in a facet only when the blueprint uses the tagged value. The command also writes a note to stderr for each image digest in those files that no artifact tag lists. Use --all to read whole sources. The command copies nothing. Use -o flux-mirror or -o list to give the list to a relocation tool. Use -o cyclonedx to print a CycloneDX 1.6 BOM.
+Print each chart and image that an artifact tag names in the files that the composed blueprint uses, and each oci:// blueprint source. The command reads the blueprint paths, the resources and components of each kustomization file, and local Terraform modules. It also reads all of contexts/, _template/ and kustomize/crds/, and it lists a tag in a facet only when the blueprint uses the tagged value. The command also writes a note to stderr for each image digest in those files that no artifact tag lists. The comment # artifact: none stops the note for an image that no cluster pulls. Use --all to read whole sources. The command copies nothing. Use -o flux-mirror or -o list to give the list to a relocation tool. Use -o cyclonedx to print a CycloneDX 1.6 BOM.
 
 ## Flags
 

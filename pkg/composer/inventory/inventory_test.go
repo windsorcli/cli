@@ -595,7 +595,7 @@ func TestBaseLister_List(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		want := []string{`Source "app": kustomize/app/a.yaml:2 names "1.2.3@sha256:` + loose +
-			`", and no artifact tag lists that digest. Add an artifact tag for the image.`}
+			`", and no artifact tag lists that digest. Add an artifact tag, or "# artifact: none" if no cluster pulls the image.`}
 		if !reflect.DeepEqual(result.Notes, want) {
 			t.Errorf("expected %q, got %q", want, result.Notes)
 		}

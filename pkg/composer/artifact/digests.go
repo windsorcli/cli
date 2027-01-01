@@ -18,6 +18,10 @@ import (
 // heredocPattern matches the start of a Terraform heredoc, and captures its end word.
 var heredocPattern = regexp.MustCompile(`<<-?([A-Za-z_]\w*)\s*$`)
 
+// noArtifactPattern matches the comment that says no cluster pulls the image on its line. It has no
+// key=value pair, so the artifact tag scan does not read it.
+var noArtifactPattern = regexp.MustCompile(`(?:#|//)\s*artifact:\s+none(?:\s|$)`)
+
 // digestReferencePattern matches an image reference or a value that ends with an @sha256 digest.
 var digestReferencePattern = regexp.MustCompile(`([^\s"'=,\[\]<>|]*)@(sha256:[0-9a-fA-F]{64})(?:[^0-9a-fA-F]|$)`)
 
@@ -44,12 +48,15 @@ type DigestReference struct {
 // ScanDigests returns the digest references in the content of one file, in line order.
 // It does not read the text of a # comment, or of a // or /* */ comment in a Terraform file.
 // A Terraform heredoc holds text, such as a script, so only a # comment applies in it.
+// A line that an "artifact: none" comment binds to gives no reference.
 func ScanDigests(filePath string, content []byte) []DigestReference {
 	terraformFile := strings.HasSuffix(filePath, ".tf") || strings.HasSuffix(filePath, ".tfvars")
 	var refs []DigestReference
 	inBlock := false
 	heredocEnd := ""
-	for i, line := range strings.Split(string(content), "\n") {
+	lines := strings.Split(string(content), "\n")
+	unpulled := unpulledLines(lines)
+	for i, line := range lines {
 		var code string
 		switch {
 		case heredocEnd != "":
@@ -64,6 +71,9 @@ func ScanDigests(filePath string, content []byte) []DigestReference {
 					heredocEnd = m[1]
 				}
 			}
+		}
+		if unpulled[i+1] {
+			continue
 		}
 		for _, m := range digestReferencePattern.FindAllStringSubmatch(code, -1) {
 			image := strings.TrimPrefix(m[1], "docker://")
@@ -120,6 +130,25 @@ func ScanDigestsScoped(root string, scope TagScope) ([]DigestReference, error) {
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// unpulledLines returns the 1-based numbers of the lines that an "artifact: none" comment binds to.
+// It binds as an artifact tag does: to its own line after code, and to the next code line otherwise.
+func unpulledLines(lines []string) map[int]bool {
+	unpulled := make(map[int]bool)
+	for i, line := range lines {
+		loc := noArtifactPattern.FindStringIndex(line)
+		if loc == nil {
+			continue
+		}
+		code := strings.TrimSpace(line[:loc[0]])
+		if code != "" && !strings.HasPrefix(code, "#") && !strings.HasPrefix(code, "//") {
+			unpulled[i+1] = true
+		} else if _, next := nextValueLine(lines, i+1); next > 0 {
+			unpulled[next] = true
+		}
+	}
+	return unpulled
+}
 
 // isTestFile reports whether the file at path is a blueprint test file.
 func isTestFile(path string) bool {
