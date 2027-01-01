@@ -344,6 +344,37 @@ func TestScanTagsDir(t *testing.T) {
 		}
 	})
 
+	t.Run("ReadsEachNameOfAKustomizeRootFile", func(t *testing.T) {
+		// Given a tag in a root file of each name that Kustomize accepts
+		root := t.TempDir()
+		want := []string{"kustomize/a/Kustomization", "kustomize/b/kustomization.yaml", "kustomize/c/kustomization.yml"}
+		for _, rel := range want {
+			path := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			content := "# artifact: type=image name=ghcr.io/example/a\nimage: ghcr.io/example/a:v1\n"
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// When the tree is scanned
+		tags, err := artifact.ScanTagsDir(root)
+
+		// Then each root file gives its tag
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		var got []string
+		for _, tag := range tags {
+			got = append(got, tag.File)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("expected files %v, got %v", want, got)
+		}
+	})
+
 	t.Run("ReadsTfvarsFilesWithAnUnquotedVersionAndSkipsTfvarsJSON", func(t *testing.T) {
 		// Given a context with a tag in a .tfvars file and a tag-like line in a .tfvars.json file
 		root := t.TempDir()

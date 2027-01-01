@@ -9,7 +9,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -102,8 +104,8 @@ func ScanTags(filePath string, content []byte) ([]ArtifactTag, error) {
 	return tags, nil
 }
 
-// ScanTagsDir returns the artifact tags in the .yaml, .yml, .tf and .tfvars files under the kustomize,
-// terraform, contexts and _template directories of root. This covers facets and values files.
+// ScanTagsDir returns the artifact tags in the YAML, Terraform, tfvars and Kustomize root files under the
+// kustomize, terraform, contexts and _template directories of root. This covers facets and values files.
 // A root with none of these directories gives no tags. File paths are relative to root.
 func ScanTagsDir(root string) ([]ArtifactTag, error) {
 	var tags []ArtifactTag
@@ -165,8 +167,8 @@ func walkTagFiles(root string, visit func(path string, content []byte) error) er
 	return nil
 }
 
-// isTagPath reports whether the tag scan reads the file at path. It accepts YAML, Terraform and
-// tfvars files under the kustomize, terraform, contexts and _template directories.
+// isTagPath reports whether the tag scan reads the file at path. It accepts the files that hasTagExtension
+// accepts under the kustomize, terraform, contexts and _template directories.
 func isTagPath(path string) bool {
 	for _, dir := range tagRoots {
 		if strings.HasPrefix(path, dir+"/") {
@@ -176,11 +178,12 @@ func isTagPath(path string) bool {
 	return false
 }
 
-// hasTagExtension reports whether the file at path is a YAML, Terraform or tfvars file.
-// It does not accept .tfvars.json, because JSON has no comments and cannot hold a tag.
-func hasTagExtension(path string) bool {
-	return strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml") || strings.HasSuffix(path, ".tf") ||
-		strings.HasSuffix(path, ".tfvars")
+// hasTagExtension reports whether the file at filePath is a YAML, Terraform, tfvars or Kustomize root file.
+// It rejects .tfvars.json, because JSON has no comments and cannot hold a tag.
+func hasTagExtension(filePath string) bool {
+	return strings.HasSuffix(filePath, ".yaml") || strings.HasSuffix(filePath, ".yml") ||
+		strings.HasSuffix(filePath, ".tf") || strings.HasSuffix(filePath, ".tfvars") ||
+		slices.Contains(kustomizationFileNames, path.Base(filePath))
 }
 
 // parseTag reads the key=value pairs of a tag body and checks them.
