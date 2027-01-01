@@ -511,8 +511,12 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 	return digests, nil
 }
 
-// resolvesToNothing reports whether err says that a path leads to no file: it does not exist, its symlinks
-// form a loop, or it goes through a file. Each other error, such as a missing permission, is a real failure.
+// resolvesToNothing reports whether err says that a path leads to no file. The three causes are:
+//   - The path does not exist.
+//   - Its symlinks form a loop.
+//   - It goes through a file.
+//
+// Each other error, such as a missing permission, is a real failure.
 func resolvesToNothing(err error) bool {
 	var errno syscall.Errno
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) ||
@@ -549,8 +553,8 @@ func writeContent(path layout.Path, item item) error {
 }
 
 // writePlainBlobs writes each child of index that is not an image or an index, and of each child index.
-// WriteIndex of the layout package writes such a child in place with no size, so a broken download leaves
-// a file that the next attempt accepts. A child that is here already is complete, and WriteIndex skips it.
+// WriteIndex of the layout package writes such a child in place with no size. A broken download thus leaves
+// a file that the next attempt accepts. A child that is here already is complete, and WriteIndex keeps it.
 func writePlainBlobs(path layout.Path, index v1.ImageIndex) error {
 	manifest, err := index.IndexManifest()
 	if err != nil {
