@@ -24,6 +24,21 @@ func (f *fixture) withCoreSource(t *testing.T) {
 	f.write(t, "contexts/local/blueprint.yaml", blueprintHeader+"metadata:\n  name: local\nsources:\n- name: core\n  url: "+coreURL+"\n")
 }
 
+const (
+	managerURL = "oci://ghcr.io/acme/manager:v1.0.0"
+	nextURL    = "oci://ghcr.io/acme/core:v2.0.0"
+)
+
+// withNestedCore publishes a core artifact at coreURL and a manager artifact at managerURL that
+// names core in its sources. The project has no local template and no user blueprint.
+func (f *fixture) withNestedCore(t *testing.T) {
+	t.Helper()
+	f.write(t, "windsor.yaml", "version: v1alpha1\n")
+	f.write(t, "contexts/local/values.yaml", "platform: docker\n")
+	f.publish(t, coreURL, map[string]string{"_template/blueprint.yaml": blueprintHeader + "metadata:\n  name: core\n"})
+	f.publish(t, managerURL, map[string]string{"_template/blueprint.yaml": blueprintHeader + "metadata:\n  name: manager\nsources:\n- name: core\n  url: " + coreURL + "\n"})
+}
+
 // readUserBlueprint returns the content of the local context's blueprint.yaml.
 func (f *fixture) readUserBlueprint(t *testing.T) string {
 	t.Helper()
@@ -113,6 +128,105 @@ func TestWrite(t *testing.T) {
 		if got := f.readUserBlueprint(t); !strings.Contains(got, "- name: core\n  url: "+coreURL+"\n  install: true\n") {
 			t.Errorf("expected an installed core source, got\n%s", got)
 		}
+	})
+
+	t.Run("LeavesOutASourceThatOnlyTheInitBlueprintNames", func(t *testing.T) {
+		// Given a manager artifact that names core
+		f := newFixture(t)
+		f.withNestedCore(t)
+
+		// When the blueprint is loaded from the manager URL and written
+		h := f.mustLoad(t, managerURL)
+		if err := h.Write(); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+
+		// Then the file declares manager only
+		got := f.readUserBlueprint(t)
+		if !strings.Contains(got, "- name: manager\n") || strings.Contains(got, "name: core") {
+			t.Errorf("expected only the manager source, got\n%s", got)
+		}
+	})
+
+	t.Run("KeepsANamedSourceThatAnotherBlueprintAlsoNames", func(t *testing.T) {
+		// Given a manager artifact that names core
+		f := newFixture(t)
+		f.withNestedCore(t)
+
+		// When the user names both blueprints
+		h := f.mustLoad(t, managerURL, coreURL)
+		if err := h.Write(); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+
+		// Then the file declares both
+		got := f.readUserBlueprint(t)
+		if !strings.Contains(got, "name: manager\n") || !strings.Contains(got, "name: core\n") {
+			t.Errorf("expected manager and core, got\n%s", got)
+		}
+	})
+
+	t.Run("KeepsADeclaredSourceThatAnotherBlueprintNames", func(t *testing.T) {
+		// Given a user blueprint that declares manager and core
+		f := newFixture(t)
+		f.withNestedCore(t)
+		f.write(t, "contexts/local/blueprint.yaml", blueprintHeader+"metadata:\n  name: local\nsources:\n- name: manager\n  url: "+managerURL+"\n- name: core\n  url: "+coreURL+"\n")
+
+		// When the blueprint is written with overwrite
+		h := f.mustLoad(t)
+		if err := h.Write(true); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+
+		// Then the file still declares core
+		if got := f.readUserBlueprint(t); !strings.Contains(got, "name: core\n") {
+			t.Errorf("expected the declared core source, got\n%s", got)
+		}
+	})
+
+	t.Run("KeepsASourceThatTheLocalTemplateNames", func(t *testing.T) {
+		// Given a local template that names core, and no user blueprint
+		f := newFixture(t)
+		f.withNestedCore(t)
+		f.write(t, "contexts/_template/blueprint.yaml", blueprintHeader+"metadata:\n  name: site\nsources:\n- name: core\n  url: "+coreURL+"\n")
+
+		// When the blueprint is written
+		h := f.mustLoad(t)
+		if err := h.Write(); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+
+		// Then the file declares core too, so upgrade can move it
+		got := f.readUserBlueprint(t)
+		if !strings.Contains(got, "name: template\n") || !strings.Contains(got, "name: core\n") {
+			t.Errorf("expected the template and core sources, got\n%s", got)
+		}
+	})
+
+	t.Run("FollowsTheNestedPinOfANewerBlueprint", func(t *testing.T) {
+		// Given a context written from manager
+		f := newFixture(t)
+		f.withNestedCore(t)
+		if err := f.mustLoad(t, managerURL).Write(); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		f.publish(t, nextURL, map[string]string{"_template/blueprint.yaml": blueprintHeader + "metadata:\n  name: core\n"})
+		f.publish(t, "oci://ghcr.io/acme/manager:v2.0.0", map[string]string{"_template/blueprint.yaml": blueprintHeader + "metadata:\n  name: manager\nsources:\n- name: core\n  url: " + nextURL + "\n"})
+		f.write(t, "contexts/local/blueprint.yaml", strings.Replace(f.readUserBlueprint(t), "manager:v1.0.0", "manager:v2.0.0", 1))
+
+		// When the context moves to the newer manager
+		h := f.mustLoad(t)
+
+		// Then core follows the pin of that manager
+		for _, source := range h.Generate().Sources {
+			if source.Name == "core" {
+				if source.Url != nextURL {
+					t.Errorf("expected %s, got %s", nextURL, source.Url)
+				}
+				return
+			}
+		}
+		t.Error("expected a core source")
 	})
 
 	t.Run("FailsBeforeABlueprintComposes", func(t *testing.T) {

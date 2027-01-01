@@ -4,6 +4,12 @@
 package integration
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"log"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +17,13 @@ import (
 	"testing"
 
 	"github.com/goccy/go-yaml"
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/windsorcli/cli/integration/helpers"
 )
 
@@ -1056,5 +1069,73 @@ func TestInit_NewContextGetsAutoPrefix(t *testing.T) {
 	values = readYAMLFile(t, valuesPath)
 	if got, ok := getPathValue(values, "terraform", "backend", "auto_prefix"); ok {
 		t.Errorf("expected no auto_prefix for an existing context, got %v", got)
+	}
+}
+
+// pushBlueprint pushes a one-layer blueprint artifact that holds the given blueprint.yaml to ref.
+func pushBlueprint(t *testing.T, ref, blueprint string) {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "_template/blueprint.yaml", Mode: 0644, Size: int64(len(blueprint))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte(blueprint)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	img, err := mutate.AppendLayers(empty.Image, static.NewLayer(buf.Bytes(), types.DockerLayer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(parsed, img); err != nil {
+		t.Fatalf("push %s: %v", ref, err)
+	}
+}
+
+func TestInit_LeavesOutASourceThatOnlyAnotherBlueprintNames(t *testing.T) {
+	t.Parallel()
+	// Given a manager blueprint on a local registry that names a core blueprint
+	server := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
+	t.Cleanup(server.Close)
+	host := server.Listener.Addr().String()
+	header := "kind: Blueprint\napiVersion: blueprints.windsorcli.dev/v1alpha1\n"
+	pushBlueprint(t, host+"/acme/core:v1.0.0", header+"metadata:\n  name: core\n")
+	pushBlueprint(t, host+"/acme/manager:v1.0.0", header+"metadata:\n  name: manager\nsources:\n  - name: core\n    url: oci://"+host+"/acme/core:v1.0.0\n")
+	dir, env := helpers.PrepareFixture(t, "default")
+	if err := os.RemoveAll(filepath.Join(dir, "contexts")); err != nil {
+		t.Fatal(err)
+	}
+
+	// When a context is initialized from the manager blueprint
+	_, stderr, err := helpers.RunCLI(dir, []string{"init", "site", "--platform", "metal", "--blueprint", "oci://" + host + "/acme/manager:v1.0.0"}, env)
+	if err != nil {
+		t.Fatalf("init: %v\nstderr: %s", err, stderr)
+	}
+
+	// Then blueprint.yaml declares manager only, and the composed blueprint still has core
+	written, err := os.ReadFile(filepath.Join(dir, "contexts", "site", "blueprint.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(written), "name: manager") || strings.Contains(string(written), "name: core") {
+		t.Errorf("expected only the manager source, got\n%s", written)
+	}
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"show", "blueprint"}, append(env, "WINDSOR_CONTEXT=site"))
+	if err != nil {
+		t.Fatalf("show blueprint: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(string(stdout), "name: core") {
+		t.Errorf("expected the composed blueprint to have core, got\n%s", stdout)
 	}
 }

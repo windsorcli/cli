@@ -239,7 +239,8 @@ func (h *BaseBlueprintHandler) SetSkipValidation(skip bool) {
 // the referential form (metadata, repository, sources only). If overwrite is true, an existing
 // file is replaced; if false or omitted, the file is only written if it does not already exist,
 // preserving user modifications. It leaves out a repository that holds only dev-mode defaults,
-// because Windsor derives those from the project directory name on every run.
+// because Windsor derives those from the project directory name on every run. It also leaves out
+// a source that only a published blueprint names, so that source follows the pin of that blueprint.
 func (h *BaseBlueprintHandler) Write(overwrite ...bool) error {
 	shouldOverwrite := false
 	if len(overwrite) > 0 {
@@ -249,10 +250,13 @@ func (h *BaseBlueprintHandler) Write(overwrite ...bool) error {
 	h.setRepositoryDefaults()
 
 	toWrite := h.composedBlueprint
-	if toWrite != nil && h.isDevDefaultRepository(toWrite.Repository) {
-		withoutRepository := *toWrite
-		withoutRepository.Repository = blueprintv1alpha1.Repository{}
-		toWrite = &withoutRepository
+	if toWrite != nil {
+		trimmed := *toWrite
+		if h.isDevDefaultRepository(trimmed.Repository) {
+			trimmed.Repository = blueprintv1alpha1.Repository{}
+		}
+		trimmed.Sources = h.withoutNestedSources(trimmed.Sources)
+		toWrite = &trimmed
 	}
 
 	return h.writer.Write(toWrite, shouldOverwrite, h.initBlueprintURLs...)
@@ -559,6 +563,47 @@ func (h *BaseBlueprintHandler) GetConfigScope() map[string]any {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// withoutNestedSources returns sources without those that only a published blueprint names.
+// It keeps a source that the context's blueprint.yaml declares, a source that LoadBlueprint got a
+// URL for, the local template, and a source that the local template names. The last one stays
+// because upgrade moves only declared sources.
+func (h *BaseBlueprintHandler) withoutNestedSources(sources []blueprintv1alpha1.Source) []blueprintv1alpha1.Source {
+	named := map[string]bool{"template": true}
+	for _, name := range h.initLoaderNames {
+		named[name] = true
+	}
+	if h.userBlueprintLoader != nil {
+		if userBp := h.userBlueprintLoader.GetBlueprint(); userBp != nil {
+			for _, source := range userBp.Sources {
+				named[source.Name] = true
+			}
+		}
+	}
+
+	if loader, ok := h.sourceBlueprintLoaders["template"]; ok {
+		if bp := loader.GetBlueprint(); bp != nil {
+			for _, source := range bp.Sources {
+				named[source.Name] = true
+			}
+		}
+	}
+
+	nested := make(map[string]bool)
+	for loaderName, loader := range h.sourceBlueprintLoaders {
+		if bp := loader.GetBlueprint(); bp != nil {
+			for _, source := range bp.Sources {
+				if source.Name != loaderName && !named[source.Name] {
+					nested[source.Name] = true
+				}
+			}
+		}
+	}
+
+	return slices.DeleteFunc(slices.Clone(sources), func(source blueprintv1alpha1.Source) bool {
+		return nested[source.Name]
+	})
+}
 
 // declaredSourceNames returns the names of the sources in blueprint.yaml. An upgrade can change
 // only these. It returns nil when the context has no blueprint.yaml, so every source can change.
