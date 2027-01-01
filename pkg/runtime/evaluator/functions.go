@@ -196,7 +196,13 @@ func (e *DefaultExpressionEvaluator) resolveJSONArgument(name string, value any,
 	if !isStructuredValue(value) || !ContainsExpression(value) {
 		return value, nil
 	}
-	resolved, err := e.evaluateValue(value, facetPath, deferred, scope)
+	cycle := werror.New(fmt.Sprintf("The %s() helper cannot resolve its argument, because the value refers to itself.", name),
+		"Change the config value so that it does not refer to itself, directly or through other values.", nil)
+	child, err := e.enterResolution(fmt.Sprintf("argument %#v %#v", value, scope["input"]), cycle)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := child.evaluateValue(value, facetPath, deferred, scope)
 	if err != nil {
 		return nil, err
 	}
