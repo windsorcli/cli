@@ -34,5 +34,6 @@ Blueprint and config schema:
 ## Do not report
 
 - Style that `task lint` or `gofmt` checks.
+- A guard that is missing from `claude-code-review.yaml`, such as a job condition or a credential scan. The shared workflow that it calls sets the job conditions, permissions, concurrency, and scan.
 - A generated page in `docs/reference/` that is out of date. CI checks it.
 - A retired YAML field that the CLI ignores with no warning. This is a decision.
