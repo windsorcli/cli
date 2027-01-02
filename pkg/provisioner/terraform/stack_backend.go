@@ -39,8 +39,12 @@ func (l KubernetesLocation) String() string {
 
 // KubernetesNamespaceChange returns the namespace in the backend pointer of the component when it
 // differs from the configured kubernetes backend namespace, as kubernetesNamespaceChange describes.
-// It reads files only and runs no terraform command. It does not need the component directory.
+// It runs no terraform command and does not need the component directory. It first puts back the
+// pointer of a move that did not finish, as BackendPointerType does.
 func (s *TerraformStack) KubernetesNamespaceChange(componentID string) (string, bool, error) {
+	if _, err := s.restoredTFDataDir(componentID); err != nil {
+		return "", false, err
+	}
 	terraformArgs, err := s.runtime.TerraformProvider.GenerateTerraformArgs(componentID, false)
 	if err != nil {
 		return "", false, werror.Wrap(err, "error generating terraform args for %s", componentID)
@@ -51,8 +55,12 @@ func (s *TerraformStack) KubernetesNamespaceChange(componentID string) (string, 
 
 // KubernetesLocationChange returns the location in the backend pointer of the component when it
 // differs from the configured kubernetes backend location, as kubernetesLocationChange describes.
-// It reads files only and runs no terraform command.
+// It runs no terraform command. It first puts back the pointer of a move that did not finish, as
+// BackendPointerType does.
 func (s *TerraformStack) KubernetesLocationChange(componentID string) (KubernetesLocation, bool, error) {
+	if _, err := s.restoredTFDataDir(componentID); err != nil {
+		return KubernetesLocation{}, false, err
+	}
 	terraformArgs, err := s.runtime.TerraformProvider.GenerateTerraformArgs(componentID, false)
 	if err != nil {
 		return KubernetesLocation{}, false, werror.Wrap(err, "error generating terraform args for %s", componentID)

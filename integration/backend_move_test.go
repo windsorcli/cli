@@ -68,6 +68,26 @@ func newMoveProject(t *testing.T, from string) *moveProject {
 	return p
 }
 
+// newInterruptedMove returns a project with the state of network on s3 and a move to gcs that stopped
+// after terraform changed the backend pointer. It also returns the ID of the network resource.
+func newInterruptedMove(t *testing.T) (*moveProject, string) {
+	t.Helper()
+	p := newMoveProject(t, "s3")
+	dataDir := filepath.Join(p.dir, ".windsor", "contexts", "local", ".terraform", "network")
+	pointer := filepath.Join(dataDir, "terraform.tfstate")
+	if err := os.MkdirAll(filepath.Join(dataDir, "windsor-held"), 0o755); err != nil {
+		t.Fatalf("hold the pointer: %v", err)
+	}
+	if err := os.Rename(pointer, filepath.Join(dataDir, "windsor-held", "terraform.tfstate")); err != nil {
+		t.Fatalf("hold the pointer: %v", err)
+	}
+	if err := os.WriteFile(pointer, []byte(`{"version":3,"backend":{"type":"gcs","config":{"bucket":"state","prefix":"network"}}}`), 0o600); err != nil {
+		t.Fatalf("write the pointer: %v", err)
+	}
+	p.setBackend(t, "gcs")
+	return p, p.resourceID(t, "s3", "network")
+}
+
 // run runs the CLI in the project.
 func (p *moveProject) run(args ...string) ([]byte, []byte, error) {
 	return helpers.RunCLI(p.dir, args, p.env)
@@ -356,24 +376,34 @@ func TestBackendMove_StopsApplyUntilTheCopyMatches(t *testing.T) {
 }
 
 // TestBackendMove_ResumesAfterAnInterruption verifies that apply moves the state again after the
-// process died between the change of the backend pointer and the check of the copy.
+// process died between the change of the backend pointer and the check of the copy. Before that apply,
+// outputs come from the old backend and a destroy stops.
 func TestBackendMove_ResumesAfterAnInterruption(t *testing.T) {
 	t.Parallel()
 
 	// Given state on s3, and a pointer that already names gcs, which holds nothing
-	p := newMoveProject(t, "s3")
-	id := p.resourceID(t, "s3", "network")
-	dataDir := filepath.Join(p.dir, ".windsor", "contexts", "local", ".terraform", "network")
-	pointer := filepath.Join(dataDir, "terraform.tfstate")
-	if err := os.Rename(pointer, filepath.Join(dataDir, "windsor-held-pointer.tfstate")); err != nil {
-		t.Fatalf("hold the pointer: %v", err)
-	}
-	if err := os.WriteFile(pointer, []byte(`{"version":3,"backend":{"type":"gcs","config":{"bucket":"state","prefix":"network"}}}`), 0o600); err != nil {
-		t.Fatalf("write the pointer: %v", err)
-	}
-	p.setBackend(t, "gcs")
+	p, id := newInterruptedMove(t)
 
-	// When apply runs
+	// When the hook env for app is read
+	app := *p
+	app.dir = filepath.Join(p.dir, "terraform", "app")
+	out, err := app.output("env")
+
+	// Then it has the output from s3, and the pointers stay
+	if err != nil || !strings.Contains(out, id) {
+		t.Errorf("expected the env to hold the network ID %s, got %v\n%s", id, err, out)
+	}
+
+	// And when network is destroyed, it stops and s3 keeps the resource
+	out, err = p.output("destroy", "terraform", "network", "--confirm=network")
+	if err == nil || !strings.Contains(out, "did not finish") {
+		t.Errorf("expected destroy to stop, got %v\n%s", err, out)
+	}
+	if got := p.resourceID(t, "s3", "network"); got != id {
+		t.Errorf("expected s3 to keep resource %s, got %q", id, got)
+	}
+
+	// And when apply runs
 	if out, err := p.applyTerraform(); err != nil {
 		t.Fatalf("apply: %v\n%s", err, out)
 	}

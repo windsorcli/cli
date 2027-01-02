@@ -145,7 +145,7 @@ func (i *Provisioner) applyWithBackendPivot(ctx context.Context, blueprint *blue
 // matches. After an error, every backend pointer is local again, so the next apply starts over.
 func (i *Provisioner) moveFromLocal(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, sources map[string]*terraforminfra.StateSnapshot) error {
 	var moved []string
-	if err := i.withHeldPointers(enabledTerraformIDs(blueprint), func() error {
+	if err := i.withHeldPointers(blueprint, enabledTerraformIDs(blueprint), func() error {
 		skipped, err := i.MigrateState(ctx, blueprint)
 		if err != nil {
 			return err
@@ -169,9 +169,7 @@ func (i *Provisioner) moveFromLocal(ctx context.Context, blueprint *blueprintv1a
 		return err
 	}
 	for _, id := range moved {
-		if err := i.RemoveLocalState(id); err != nil {
-			presenter.Warn(ctx, fmt.Sprintf("failed to remove local state file for %q after migration: %v", id, err))
-		}
+		i.removeMovedState(ctx, id)
 	}
 	return nil
 }

@@ -127,7 +127,7 @@ func (i *Provisioner) pendingMoveSource(componentID, to string) (string, error) 
 // withHeldPointers runs move and keeps the old backend pointer of each component until move returns.
 // move must check the copied state itself. When it fails, each component points at its old backend
 // again. That way the next apply repeats the move, and no apply starts from an unchecked state.
-func (i *Provisioner) withHeldPointers(ids []string, move func() error) (err error) {
+func (i *Provisioner) withHeldPointers(blueprint *blueprintv1alpha1.Blueprint, ids []string, move func() error) (err error) {
 	var finish []func(moved bool) error
 	defer func() {
 		for _, fn := range finish {
@@ -137,7 +137,7 @@ func (i *Provisioner) withHeldPointers(ids []string, move func() error) (err err
 		}
 	}()
 	for _, id := range ids {
-		fn, err := i.TerraformStack.HoldBackendPointer(id)
+		fn, err := i.TerraformStack.HoldBackendPointer(blueprint, id)
 		if err != nil {
 			return err
 		}
@@ -288,7 +288,7 @@ func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, bluepri
 				return err
 			}
 		}
-		return i.withHeldPointers([]string{componentID}, func() error {
+		return i.withHeldPointers(blueprint, []string{componentID}, func() error {
 			if err := i.TerraformStack.MigrateComponentState(blueprint, componentID); err != nil {
 				return err
 			}
@@ -408,7 +408,7 @@ func (i *Provisioner) moveTierComponentState(ctx context.Context, blueprint *blu
 	}
 	message := fmt.Sprintf("Moving terraform state of %s from %s to the configured location", id, previous)
 	return presenter.Track(ctx, "terraform:"+id, message, func(ctx context.Context) error {
-		return i.withHeldPointers([]string{id}, func() error {
+		return i.withHeldPointers(blueprint, []string{id}, func() error {
 			if err := i.MigrateComponentState(blueprint, id); err != nil {
 				return err
 			}
@@ -455,7 +455,7 @@ func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *bluepri
 				return werror.Wrap(err, "error resetting backend pointer")
 			}
 		}
-		if err := i.withHeldPointers([]string{componentID}, func() error {
+		if err := i.withHeldPointers(blueprint, []string{componentID}, func() error {
 			if err := i.MigrateComponentState(blueprint, componentID); err != nil {
 				return err
 			}
@@ -464,9 +464,7 @@ func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *bluepri
 			return err
 		}
 		if from == "local" {
-			if err := i.RemoveLocalState(componentID); err != nil {
-				presenter.Warn(ctx, fmt.Sprintf("failed to remove local state file for %q after the move: %v", componentID, err))
-			}
+			i.removeMovedState(ctx, componentID)
 		}
 		return nil
 	})
@@ -486,9 +484,9 @@ func (i *Provisioner) finishComponentMove(ctx context.Context, blueprint *bluepr
 }
 
 // finishMove handles a local state file that is left for a component whose backend pointer already
-// names the to backend. It removes the file when the to backend holds the same state, and moves the
-// state again when that backend holds none. It only warns when the to backend holds a later version
-// of the state. Any other difference is an error, because an apply can create the resources again.
+// names the to backend. It removes a file that a verified move left or that matches the to backend. It
+// moves the state again when that backend holds none, and only warns when it holds a later version.
+// Any other difference is an error, because an apply can create the resources again.
 func (i *Provisioner) finishMove(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, to string) error {
 	local, err := i.TerraformStack.LocalStateSnapshot(componentID)
 	if err != nil {
@@ -504,6 +502,12 @@ func (i *Provisioner) finishMove(ctx context.Context, blueprint *blueprintv1alph
 	if remote == nil {
 		return i.moveComponentState(ctx, blueprint, componentID, "local", to)
 	}
+	if moved, err := i.TerraformStack.LocalStateMoved(componentID); err != nil || moved {
+		if moved {
+			i.removeMovedState(ctx, componentID)
+		}
+		return err
+	}
 	if remote.Lineage == local.Lineage && remote.Serial > local.Serial {
 		presenter.Warn(ctx, fmt.Sprintf("the %s state of %q is newer than its local state file, which an earlier move left. Windsor keeps the local file. Remove the file when the %s state is correct.", to, componentID, to))
 		return nil
@@ -515,12 +519,25 @@ func (i *Provisioner) finishMove(ctx context.Context, blueprint *blueprintv1alph
 			nil,
 		)
 	}
-	if err := i.RemoveLocalState(componentID); err != nil {
-		presenter.Warn(ctx, fmt.Sprintf("failed to remove local state file for %q after the move: %v", componentID, err))
-		return nil
+	if i.removeMovedState(ctx, componentID) {
+		presenter.Message(ctx, fmt.Sprintf("Removed the local terraform state of %s, which the %s backend already holds", componentID, to))
 	}
-	presenter.Message(ctx, fmt.Sprintf("Removed the local terraform state of %s, which the %s backend already holds", componentID, to))
 	return nil
+}
+
+// removeMovedState removes the local state file of a component after a verified move, and reports
+// whether the file is gone. A failure gives a warning. It also marks the file as moved, so a later
+// finishMove doesn't compare it with a remote state that has changed since.
+func (i *Provisioner) removeMovedState(ctx context.Context, componentID string) bool {
+	err := i.RemoveLocalState(componentID)
+	if err == nil {
+		return true
+	}
+	presenter.Warn(ctx, fmt.Sprintf("failed to remove local state file for %q after the move: %v", componentID, err))
+	if err := i.TerraformStack.MarkLocalStateMoved(componentID); err != nil {
+		presenter.Warn(ctx, fmt.Sprintf("remove the local state file of %q before the next apply: %v", componentID, err))
+	}
+	return false
 }
 
 // verifyStateCopy reads the state of the component in the to backend and returns an error when it
@@ -673,9 +690,9 @@ func describeState(backendType string, snapshot *terraforminfra.StateSnapshot) s
 //   - It has another lineage and no resources.
 //   - It has the content of the source.
 //
-// It also returns true for a short copy of the source, as shortCopy describes. It returns false for any other destination with the source
-// lineage and the same or a higher serial. It returns an error for every other destination, because
-// the operator must choose one of the two states.
+// It also returns true for a short copy of the source, as shortCopy describes. It returns false for
+// any other destination with the source lineage and the same or a higher serial. It returns an error
+// for every other destination, because the operator must choose one of the two states.
 // The error tells the operator to do keep to keep the from state.
 func moveDestinationCheck(componentID, from, to, keep string, source, destination *terraforminfra.StateSnapshot) (bool, error) {
 	if destination == nil {

@@ -33,7 +33,7 @@ contexts:
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
 		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
-			if !strings.HasSuffix(path, "terraform.tfstate") {
+			if !strings.HasSuffix(path, "terraform.tfstate") || strings.Contains(path, "windsor-held") {
 				return nil, os.ErrNotExist
 			}
 			return []byte(pointerJSON), nil
@@ -84,7 +84,7 @@ contexts:
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
 		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
-			if !strings.HasSuffix(path, "terraform.tfstate") {
+			if !strings.HasSuffix(path, "terraform.tfstate") || strings.Contains(path, "windsor-held") {
 				return nil, os.ErrNotExist
 			}
 			return []byte(pointerJSON), nil
@@ -296,6 +296,9 @@ contexts:
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
 		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if strings.Contains(path, "windsor-held") {
+				return nil, os.ErrNotExist
+			}
 			if pointerJSON == "" {
 				return nil, os.ErrNotExist
 			}
@@ -493,6 +496,9 @@ contexts:
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
 		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if strings.Contains(path, "windsor-held") {
+				return nil, os.ErrNotExist
+			}
 			return []byte(pointerJSON), nil
 		}
 		var inits [][]string
@@ -681,6 +687,9 @@ contexts:
 
 		// When the pointer drifts and the component inits again
 		stack.shims.ReadFile = func(path string) ([]byte, error) {
+			if strings.Contains(path, "windsor-held") {
+				return nil, os.ErrNotExist
+			}
 			return []byte(pointer(`"../../contexts/home/.kube/config"`)), nil
 		}
 		if err := stack.runTerraformInit(context.Background(), component, vars, nil, args, defaultInitFlags...); err != nil {
@@ -708,7 +717,10 @@ contexts:
         type: ` + backendType})
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
-		mocks.Shims.ReadFile = func(string) ([]byte, error) {
+		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if strings.Contains(path, "windsor-held") {
+				return nil, os.ErrNotExist
+			}
 			if pointerJSON == "" {
 				return nil, os.ErrNotExist
 			}

@@ -32,6 +32,7 @@ type DefaultTerraformProvider struct {
 	evaluator     evaluator.ExpressionEvaluator
 	Shims         *Shims // Exported for testing
 	cache         map[string]map[string]any
+	unread        map[string]bool // Components whose state backend didn't answer
 	components    []blueprintv1alpha1.TerraformComponent
 	configScope   map[string]any
 	warningWriter io.Writer
@@ -82,6 +83,7 @@ type TerraformProvider interface {
 	FormatArgsForEnv(args []string) string
 	SharedBackendContexts() []string
 	ClearCache()
+	ForgetUnreadOutputs()
 }
 
 // =============================================================================
@@ -116,6 +118,7 @@ func NewTerraformProvider(
 		evaluator:     evaluator,
 		Shims:         NewShims(),
 		cache:         make(map[string]map[string]any),
+		unread:        make(map[string]bool),
 		warningWriter: os.Stderr,
 	}
 

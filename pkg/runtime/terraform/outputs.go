@@ -59,12 +59,12 @@ type localState struct {
 // It runs the command on the capture path, so --verbose never prints sensitive outputs.
 // A component whose state is not in the configured backend takes the path of movingOutputs instead.
 func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[string]any, error) {
-	pointer, source, err := p.stateBackend(componentID)
+	pointer, source, heldDir, err := p.stateBackend(componentID)
 	if err != nil {
 		return nil, err
 	}
 	if source != "" {
-		return p.movingOutputs(componentID, source)
+		return p.movingOutputs(componentID, source, heldDir)
 	}
 	return p.withTerraformContext(componentID, func(ctx *terraformContext) (map[string]any, error) {
 		terraformCommand := ctx.provider.toolsManager.GetTerraformCommand()
@@ -105,8 +105,10 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 
 // CacheOutputs proactively fetches and caches all outputs for a component.
 // This is called after terraform apply to warm the cache, so subsequent terraform_output()
-// calls for this component will hit the cache instead of running terraform output again.
+// calls for this component will hit the cache instead of running terraform output again. It also
+// forgets the failed reads, because the apply can make the backend of another component reachable.
 func (p *DefaultTerraformProvider) CacheOutputs(componentID string) error {
+	p.ForgetUnreadOutputs()
 	outputs, err := p.GetTerraformOutputs(componentID)
 	if err != nil {
 		return err
@@ -131,8 +133,17 @@ func (p *DefaultTerraformProvider) ClearCache() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.cache = make(map[string]map[string]any)
+	p.unread = make(map[string]bool)
 	p.components = nil
 	p.configScope = nil
+}
+
+// ForgetUnreadOutputs lets the next expression try each backend again that did not answer before.
+// Call it after a change that can make a backend readable, such as new credentials or a state move.
+func (p *DefaultTerraformProvider) ForgetUnreadOutputs() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.unread = make(map[string]bool)
 }
 
 // =============================================================================
@@ -140,31 +151,40 @@ func (p *DefaultTerraformProvider) ClearCache() {
 // =============================================================================
 
 // stateBackend returns the backend pointer of a component, and the backend type that holds its state
-// when that isn't the configured one. The source is "" when no move is pending.
-func (p *DefaultTerraformProvider) stateBackend(componentID string) (BackendPointer, string, error) {
+// when that isn't the configured one. The source is "" when no move is pending. When a move holds the
+// pointer, heldDir is the directory with the held one. It changes no file, because the move can still
+// run in another process.
+func (p *DefaultTerraformProvider) stateBackend(componentID string) (pointer BackendPointer, source, heldDir string, err error) {
 	tfDataDir, err := p.GetTFDataDir(componentID)
 	if err != nil {
-		return BackendPointer{}, "", werror.Wrap(err, "error resolving TF_DATA_DIR for %s", componentID)
+		return BackendPointer{}, "", "", werror.Wrap(err, "error resolving TF_DATA_DIR for %s", componentID)
 	}
-	if err := RestoreBackendPointer(&p.Shims.Shims, tfDataDir); err != nil {
-		return BackendPointer{}, "", err
-	}
-	pointer, err := ReadBackendPointer(&p.Shims.Shims, tfDataDir)
+	heldDir, err = HeldPointerDir(&p.Shims.Shims, tfDataDir)
 	if err != nil {
-		return BackendPointer{}, "", err
+		return BackendPointer{}, "", "", err
 	}
-	source, err := PendingMoveSource(pointer.Type, p.configHandler.GetTerraformBackendType(), func() (bool, error) {
+	if heldDir != "" {
+		tfDataDir = heldDir
+	}
+	pointer, err = ReadBackendPointer(&p.Shims.Shims, tfDataDir)
+	if err != nil {
+		return BackendPointer{}, "", "", err
+	}
+	if heldDir != "" && pointer.Type != "" && pointer.Type != "local" {
+		return pointer, pointer.Type, heldDir, nil
+	}
+	source, err = PendingMoveSource(pointer.Type, p.configHandler.GetTerraformBackendType(), func() (bool, error) {
 		state, err := p.readLocalState(componentID)
 		return len(state.Resources) > 0, err
 	})
-	return pointer, source, err
+	return pointer, source, "", err
 }
 
 // movingOutputs returns the outputs of a component whose state still has to move from the source
-// backend. It never runs init, because an init against the configured backend loses the record of
-// where the state is. A failed terraform output gives a warning and no outputs, because a destroy has
-// to go on after the cluster that held the state is gone.
-func (p *DefaultTerraformProvider) movingOutputs(componentID, source string) (map[string]any, error) {
+// backend. It never runs init, which would lose the record of where the state is. A failed read gives
+// a warning and no outputs, because a destroy has to go on after the cluster with the state is gone.
+// With a heldDir, terraform uses the pointer in that directory.
+func (p *DefaultTerraformProvider) movingOutputs(componentID, source, heldDir string) (map[string]any, error) {
 	if source == "local" {
 		state, err := p.readLocalState(componentID)
 		if err != nil {
@@ -180,7 +200,11 @@ func (p *DefaultTerraformProvider) movingOutputs(componentID, source string) (ma
 		if command == "" {
 			command = "terraform"
 		}
-		output, err := p.shell.ExecCaptureWithEnv(command, nil, fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "output", "-json")
+		var env map[string]string
+		if heldDir != "" {
+			env = map[string]string{"TF_DATA_DIR": filepath.ToSlash(heldDir)}
+		}
+		output, err := p.shell.ExecCaptureWithEnv(command, env, fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "output", "-json")
 		if err != nil {
 			p.warnUnreadOutputs(componentID, source, err)
 			return make(map[string]any), nil
@@ -190,15 +214,13 @@ func (p *DefaultTerraformProvider) movingOutputs(componentID, source string) (ma
 }
 
 // warnUnreadOutputs warns that Windsor can't read the outputs of a component from the backend that
-// still holds its state. It also caches the component with no outputs, because each new read of a
-// backend that is gone waits for a timeout.
+// still holds its state. Expressions then get no outputs until ForgetUnreadOutputs runs, because each
+// new read of a backend that is gone waits for a timeout.
 func (p *DefaultTerraformProvider) warnUnreadOutputs(componentID, source string, err error) {
 	fmt.Fprintf(p.warningWriter, "Warning: could not read the terraform outputs of %s from the %s backend, which still holds its state: %v\n", componentID, source, err)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.cache[componentID] == nil {
-		p.cache[componentID] = make(map[string]any)
-	}
+	p.unread[componentID] = true
 }
 
 // locationChanged reports whether the configured backend keeps the state of a component in another
@@ -301,7 +323,11 @@ func (p *DefaultTerraformProvider) getOutput(componentID, key string, expression
 		p.mu.RUnlock()
 		return nil, nil
 	}
+	unread := p.unread[componentID]
 	p.mu.RUnlock()
+	if unread {
+		return nil, nil
+	}
 
 	outputs, err := p.GetTerraformOutputs(componentID)
 	if err != nil {

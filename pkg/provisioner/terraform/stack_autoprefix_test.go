@@ -31,6 +31,9 @@ contexts:
 		stack := NewStack(mocks.Runtime).(*TerraformStack)
 		stack.shims = mocks.Shims
 		mocks.Shims.ReadFile = func(path string) ([]byte, error) {
+			if strings.Contains(path, "windsor-held") {
+				return nil, os.ErrNotExist
+			}
 			if pointerJSON == "" {
 				return nil, os.ErrNotExist
 			}

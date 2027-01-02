@@ -24,8 +24,9 @@ import (
 // pointerFile is the name of the backend pointer in TF_DATA_DIR.
 const pointerFile = "terraform.tfstate"
 
-// heldPointerFile is the name of the pointer copy that exists only during a state move.
-const heldPointerFile = "windsor-held-pointer.tfstate"
+// heldPointerDir is the directory in TF_DATA_DIR that holds the pointer copy during a state move. The
+// copy has the name of a pointer, so terraform can use the directory as its own TF_DATA_DIR.
+const heldPointerDir = "windsor-held"
 
 // locationBackendFields lists, for each backend type, the fields that name where a state lives.
 // A change of one of them needs a state move. Any other field only tells terraform how to reach the
@@ -53,7 +54,8 @@ type BackendPointer struct {
 // =============================================================================
 
 // ReadBackendPointer returns the backend pointer in tfDataDir. It's empty when the file is missing
-// or does not parse. After an interrupted move the pointer is wrong until RestoreBackendPointer runs.
+// or does not parse. During a move and after an interrupted one, the pointer in HeldPointerDir is the
+// one that names the backend with the state.
 func ReadBackendPointer(fs *shims.Shims, tfDataDir string) (BackendPointer, error) {
 	data, err := fs.ReadFile(filepath.Join(filepath.FromSlash(tfDataDir), pointerFile))
 	if err != nil {
@@ -71,9 +73,23 @@ func ReadBackendPointer(fs *shims.Shims, tfDataDir string) (BackendPointer, erro
 	return file.Backend, nil
 }
 
+// HeldPointerDir returns the directory with the held pointer in tfDataDir, or "" when no pointer is
+// held. Read that pointer and leave the files alone when the move can belong to another process.
+func HeldPointerDir(fs *shims.Shims, tfDataDir string) (string, error) {
+	dir := filepath.Join(filepath.FromSlash(tfDataDir), heldPointerDir)
+	if _, err := fs.ReadFile(filepath.Join(dir, pointerFile)); err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", werror.Wrap(err, "error reading held backend pointer")
+	}
+	return dir, nil
+}
+
 // HoldBackendPointer copies the backend pointer in tfDataDir to the held pointer file. Terraform
 // replaces the pointer before anyone checks the copied state, so call this before -migrate-state.
-// The copy gets its final name with a rename, because a partial one would replace a good pointer.
+// The copy gets its final name with a rename, because a partial one would replace a good pointer. The
+// directory also links to the providers, which terraform output needs. A failed link is no error.
 func HoldBackendPointer(fs *shims.Shims, tfDataDir string) error {
 	dir := filepath.FromSlash(tfDataDir)
 	data, err := fs.ReadFile(filepath.Join(dir, pointerFile))
@@ -83,13 +99,17 @@ func HoldBackendPointer(fs *shims.Shims, tfDataDir string) error {
 		}
 		return werror.Wrap(err, "error reading backend pointer")
 	}
-	held := filepath.Join(dir, heldPointerFile)
+	if err := fs.MkdirAll(filepath.Join(dir, heldPointerDir), 0o755); err != nil {
+		return werror.Wrap(err, "error saving backend pointer")
+	}
+	held := filepath.Join(dir, heldPointerDir, pointerFile)
 	if err := fs.WriteFile(held+".tmp", data, 0o600); err != nil {
 		return werror.Wrap(err, "error saving backend pointer")
 	}
 	if err := fs.Rename(held+".tmp", held); err != nil {
 		return werror.Wrap(err, "error saving backend pointer")
 	}
+	_ = fs.Symlink(filepath.Join("..", "providers"), filepath.Join(dir, heldPointerDir, "providers"))
 	return nil
 }
 
@@ -97,7 +117,7 @@ func HoldBackendPointer(fs *shims.Shims, tfDataDir string) error {
 // again. It does nothing when no pointer is held.
 func RestoreBackendPointer(fs *shims.Shims, tfDataDir string) error {
 	dir := filepath.FromSlash(tfDataDir)
-	err := fs.Rename(filepath.Join(dir, heldPointerFile), filepath.Join(dir, pointerFile))
+	err := fs.Rename(filepath.Join(dir, heldPointerDir, pointerFile), filepath.Join(dir, pointerFile))
 	if err != nil && !os.IsNotExist(err) {
 		return werror.Wrap(err, "error restoring backend pointer")
 	}
@@ -107,7 +127,7 @@ func RestoreBackendPointer(fs *shims.Shims, tfDataDir string) error {
 // ReleaseBackendPointer removes the held pointer in tfDataDir. Call it only after the copied state
 // matches its source, because nothing else records that the move still has to finish.
 func ReleaseBackendPointer(fs *shims.Shims, tfDataDir string) error {
-	err := fs.Remove(filepath.Join(filepath.FromSlash(tfDataDir), heldPointerFile))
+	err := fs.Remove(filepath.Join(filepath.FromSlash(tfDataDir), heldPointerDir, pointerFile))
 	if err != nil && !os.IsNotExist(err) {
 		return werror.Wrap(err, "error removing held backend pointer")
 	}

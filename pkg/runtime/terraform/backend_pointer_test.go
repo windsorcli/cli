@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/windsorcli/cli/internal/shims"
@@ -46,6 +47,17 @@ func TestBackendPointer_Hold(t *testing.T) {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 		write(gcsPointer)
+
+		// Then the held directory has the pointer and the providers that terraform output needs
+		held, err := terraform.HeldPointerDir(fs, dir)
+		if err != nil || pointerType(t, fs, held) != "s3" {
+			t.Errorf("Expected a held s3 pointer, got %q, %v", held, err)
+		}
+		if target, err := os.Readlink(filepath.Join(held, "providers")); err == nil && target != filepath.Join("..", "providers") {
+			t.Errorf("Expected a link to the providers, got %q", target)
+		} else if err != nil && runtime.GOOS != "windows" {
+			t.Errorf("Expected a link to the providers, got %v", err)
+		}
 
 		// When the pointer is restored
 		if err := terraform.RestoreBackendPointer(fs, dir); err != nil {

@@ -78,7 +78,7 @@ func setupMoveFixture(t *testing.T, backend string) *moveFixture {
 		f.pointers[id] = f.backend
 	}
 	f.stack.BackendPointerTypeFunc = func(id string) (string, error) { return f.pointers[id], nil }
-	f.stack.HoldBackendPointerFunc = func(id string) (func(bool) error, error) {
+	f.stack.HoldBackendPointerFunc = func(_ *blueprintv1alpha1.Blueprint, id string) (func(bool) error, error) {
 		held := f.pointers[id]
 		return func(moved bool) error {
 			if !moved {
@@ -500,6 +500,47 @@ func TestProvisioner_Up_BackendMoveUnfinished(t *testing.T) {
 					t.Errorf("Expected the state on s3, got %v, remote %+v, local %+v", err, f.remote["cni"], f.local["cni"])
 				}
 			})
+		}
+	})
+
+	t.Run("IgnoresALocalStateThatAVerifiedMoveLeft", func(t *testing.T) {
+		// Given a move to s3 whose local state file can't be removed
+		f := setupMoveFixture(t, "s3")
+		f.pointers["cni"], f.local["cni"] = "local", snapshot("a")
+		marked := map[string]bool{}
+		f.stack.RemoveLocalStateFunc = func(string) error { return fmt.Errorf("file is locked") }
+		f.stack.MarkLocalStateMovedFunc = func(id string) error {
+			marked[id] = true
+			return nil
+		}
+		f.stack.LocalStateMovedFunc = func(id string) (bool, error) { return marked[id], nil }
+		if _, err := f.prov.Up(context.Background(), componentsBlueprint("cni")); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When Up runs again after the s3 state changed under a new lineage
+		f.remote["cni"] = &terraforminfra.StateSnapshot{Lineage: "b", Serial: 2, Resources: 4, Digest: "d-b"}
+		var err error
+		_, warn := captureMessages(t, func(ctx context.Context) { _, err = f.prov.Up(ctx, componentsBlueprint("cni")) })
+
+		// Then it only warns about the file
+		if err != nil || !strings.Contains(warn, "file is locked") {
+			t.Errorf("Expected a warning, got %v, %q", err, warn)
+		}
+	})
+
+	t.Run("MovesAMarkedLocalStateWhenTheBackendIsEmpty", func(t *testing.T) {
+		// Given a local state that an earlier move left, and an s3 backend that lost its copy
+		f := setupMoveFixture(t, "s3")
+		f.pointers["cni"], f.local["cni"] = "s3", snapshot("a")
+		f.stack.LocalStateMovedFunc = func(string) (bool, error) { return true, nil }
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("cni"))
+
+		// Then the state is on s3 again
+		if err != nil || f.remote["cni"] == nil {
+			t.Errorf("Expected the state on s3, got %v, %+v", err, f.remote["cni"])
 		}
 	})
 

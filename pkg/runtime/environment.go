@@ -49,6 +49,7 @@ func (rt *Runtime) HandleSessionReset(quiet ...bool) error {
 // LoadEnvironment collects the env vars and aliases of each configured env printer and sets the env vars in the process.
 // If decrypt is true, it loads the secrets before the printers run.
 // After it sets the env vars, it runs the post-env hook of each printer and returns the first hook error.
+// It also lets Terraform read a backend again that failed before its credentials were set.
 func (rt *Runtime) LoadEnvironment(decrypt bool) error {
 	rt.initializeEnvPrinters()
 	rt.initializeToolsManager()
@@ -95,6 +96,9 @@ func (rt *Runtime) LoadEnvironment(decrypt bool) error {
 		if err := rt.Shims.Setenv(key, value); err != nil {
 			return werror.Wrap(err, "error setting environment variable %s", key)
 		}
+	}
+	if rt.TerraformProvider != nil {
+		rt.TerraformProvider.ForgetUnreadOutputs()
 	}
 
 	var firstError error

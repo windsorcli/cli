@@ -181,6 +181,9 @@ contexts:
 	shims.ReadFile = func(_ string) ([]byte, error) {
 		return nil, os.ErrNotExist
 	}
+	shims.Rename = func(_, _ string) error {
+		return os.ErrNotExist
+	}
 	shims.TimeSleep = func(time.Duration) {}
 	shims.Getenv = func(_ string) string {
 		return ""
