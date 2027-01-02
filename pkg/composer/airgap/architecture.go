@@ -187,6 +187,7 @@ func (p nodePool) architectureOf(n node, platform, fallback string) string {
 
 // readClusterValues reads the parts of the context values that set a CPU type.
 // It leaves out the other values, because one of them can have a type that YAML cannot write.
+// A YAML error quotes the lines around the problem, and one of them can be a password, so the error has no quote.
 func readClusterValues(values map[string]any) (clusterValues, error) {
 	var parsed clusterValues
 	used := make(map[string]any)
@@ -199,8 +200,11 @@ func readClusterValues(values map[string]any) (clusterValues, error) {
 	if err != nil {
 		return parsed, werror.Wrap(err, "failed to read the cluster values of the context")
 	}
-	err = yaml.Unmarshal(data, &parsed)
-	return parsed, werror.Wrap(err, "failed to read the cluster values of the context")
+	if err := yaml.Unmarshal(data, &parsed); err != nil {
+		problem := yaml.FormatError(err, false, false)
+		return parsed, werror.Errorf("failed to read the cluster values of the context: %s", problem)
+	}
+	return parsed, nil
 }
 
 // isArchitecture reports whether name is a CPU type that a bundle can have.

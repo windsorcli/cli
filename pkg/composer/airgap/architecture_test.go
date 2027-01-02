@@ -137,6 +137,19 @@ func TestChooseArchitecture(t *testing.T) {
 	}
 }
 
+func TestChooseArchitecture_KeepsAPasswordOutOfTheError(t *testing.T) {
+	// Given values that are not valid next to a password
+	values := map[string]any{"proxmox": map[string]any{"arch": map[string]any{"a": 1}, "password": "hunter2"}}
+
+	// When the CPU type is chosen
+	_, err := airgap.ChooseArchitecture("", "proxmox", values, "amd64")
+
+	// Then the error does not have the password
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("expected an error with no password, got %v", err)
+	}
+}
+
 func TestChoice_Architectures(t *testing.T) {
 	for architecture, want := range map[string][]string{
 		"amd64": {"amd64"}, "arm64": {"arm64"}, airgap.ArchitectureAll: {"amd64", "arm64"},

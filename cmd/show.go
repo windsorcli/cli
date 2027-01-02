@@ -265,7 +265,7 @@ func listArtifacts(proj *project.Project, opts inventory.Options) (*inventory.Re
 		opts.Trace = collector
 	}
 	if err := proj.ComposeBlueprint(); err != nil {
-		return nil, err
+		return nil, sensitiveRedactor(proj).RedactError(err)
 	}
 	blueprint := proj.Composer.BlueprintHandler.Generate()
 	if blueprint == nil {
