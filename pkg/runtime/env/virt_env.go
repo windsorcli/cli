@@ -4,6 +4,7 @@
 package env
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -45,8 +46,9 @@ func NewVirtEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *V
 // =============================================================================
 
 // GetEnvVars returns the Docker, registry and Incus env vars. With a workstation.runtime on a
-// non-incus platform it also rewrites Windsor's Docker config.json if the content differs, which
-// drops anything docker login saved there. An operator's DOCKER_HOST or DOCKER_CONFIG is left alone.
+// non-incus platform it also updates Windsor's Docker config.json. It sets currentContext and keeps other
+// keys, such as docker login entries. An unparseable config.json is left as it is. An operator's
+// DOCKER_HOST or DOCKER_CONFIG is left alone.
 func (e *VirtEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 
@@ -105,21 +107,39 @@ func (e *VirtEnvPrinter) GetEnvVars() (map[string]string, error) {
 		}
 
 		if shouldSetDockerConfig {
-			dockerConfigContent := fmt.Sprintf(`{
-			"auths": {},
-			"currentContext": "%s",
-			"plugins": {},
-			"features": {}
-		}`, contextName)
-
 			if err := e.shims.MkdirAll(dockerConfigDir, 0755); err != nil {
 				return nil, werror.Wrap(err, "error creating docker config directory")
 			}
 
-			existingContent, err := e.shims.ReadFile(dockerConfigPath)
-			if err != nil || string(existingContent) != dockerConfigContent {
-				if err := e.shims.WriteFile(dockerConfigPath, []byte(dockerConfigContent), 0644); err != nil {
-					return nil, werror.Wrap(err, "error writing docker config file")
+			dockerConfig := map[string]any{}
+			existingContent, readErr := e.shims.ReadFile(dockerConfigPath)
+			writeDockerConfig := true
+			if readErr == nil && len(existingContent) > 0 {
+				var parsed map[string]any
+				if err := json.Unmarshal(existingContent, &parsed); err != nil {
+					// The file may hold docker login entries that cannot be read, so it is not written.
+					writeDockerConfig = false
+				} else if parsed != nil {
+					dockerConfig = parsed
+				}
+			}
+
+			if writeDockerConfig {
+				dockerConfig["currentContext"] = contextName
+				for _, key := range []string{"auths", "plugins", "features"} {
+					if _, ok := dockerConfig[key]; !ok {
+						dockerConfig[key] = map[string]any{}
+					}
+				}
+
+				dockerConfigContent, err := json.MarshalIndent(dockerConfig, "", "  ")
+				if err != nil {
+					return nil, werror.Wrap(err, "error encoding docker config file")
+				}
+				if string(existingContent) != string(dockerConfigContent) {
+					if err := e.shims.WriteFile(dockerConfigPath, dockerConfigContent, 0644); err != nil {
+						return nil, werror.Wrap(err, "error writing docker config file")
+					}
 				}
 			}
 			envVars["DOCKER_CONFIG"] = filepath.ToSlash(dockerConfigDir)

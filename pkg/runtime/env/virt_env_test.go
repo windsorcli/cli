@@ -1,6 +1,7 @@
 package env_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -976,6 +977,73 @@ contexts:
 		// And DOCKER_CONFIG should be marked as managed
 		if !slices.Contains(printer.GetManagedEnv(), "DOCKER_CONFIG") {
 			t.Error("Expected DOCKER_CONFIG to be marked as managed")
+		}
+	})
+
+	t.Run("DockerConfigKeepsExistingAuths", func(t *testing.T) {
+		// Given workstation.runtime=docker and a config.json that holds a docker login entry
+		mocks := setupVirtEnvMocks(t)
+		loginEntry := `"https://index.docker.io/v1/": {"auth": "dXNlcjpwYXNz"}`
+		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
+			return []byte(`{"auths": {` + loginEntry + `}, "currentContext": "default", "plugins": {}, "features": {}}`), nil
+		}
+		var written []byte
+		mocks.Shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
+			written = data
+			return nil
+		}
+		_ = mocks.ConfigHandler.Set("workstation.runtime", "docker")
+
+		printer := env.NewVirtEnvPrinter(mocks.Shell, mocks.ConfigHandler)
+		printer.SetShims(mocks.Shims)
+
+		// When getting environment variables
+		_, err := printer.GetEnvVars()
+
+		// Then no error should be returned
+		if err != nil {
+			t.Fatalf("GetEnvVars returned an error: %v", err)
+		}
+
+		// And the docker login entry should still be in config.json
+		var parsed struct {
+			Auths map[string]map[string]string `json:"auths"`
+		}
+		if err := json.Unmarshal(written, &parsed); err != nil {
+			t.Fatalf("written config.json is not valid JSON: %v", err)
+		}
+		if parsed.Auths["https://index.docker.io/v1/"]["auth"] != "dXNlcjpwYXNz" {
+			t.Errorf("config.json lost the docker login entry, got %s", string(written))
+		}
+	})
+
+	t.Run("DockerConfigLeavesUnparseableFileAlone", func(t *testing.T) {
+		// Given workstation.runtime=docker and a config.json that is not valid JSON
+		mocks := setupVirtEnvMocks(t)
+		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
+			return []byte(`{"auths": {"https://index.docker.io/v1/": {"auth": "dXNlcjpwYXNz"}`), nil
+		}
+		writeCalled := false
+		mocks.Shims.WriteFile = func(name string, data []byte, perm os.FileMode) error {
+			writeCalled = true
+			return nil
+		}
+		_ = mocks.ConfigHandler.Set("workstation.runtime", "docker")
+
+		printer := env.NewVirtEnvPrinter(mocks.Shell, mocks.ConfigHandler)
+		printer.SetShims(mocks.Shims)
+
+		// When getting environment variables
+		_, err := printer.GetEnvVars()
+
+		// Then no error should be returned
+		if err != nil {
+			t.Fatalf("GetEnvVars returned an error: %v", err)
+		}
+
+		// And config.json should not be written
+		if writeCalled {
+			t.Errorf("config.json was overwritten although it is not valid JSON")
 		}
 	})
 
