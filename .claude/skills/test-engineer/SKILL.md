@@ -107,8 +107,7 @@ func TestFoo_Bar(t *testing.T) {
 
 Each `t.Run` case gets exactly one `// Given`, one `// When`, one `// Then` comment, immediately
 above the code they describe — no additional narrative, no restating what the next line does beyond
-those three labels. This mirrors the production-code rule against in-body novels: the comment names
-the phase, the code shows the mechanics.
+those three labels. The comment names the phase, and the code shows the mechanics.
 
 ```go
 // ✅ Three labeled phases, nothing extra

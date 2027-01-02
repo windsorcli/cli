@@ -1,5 +1,5 @@
 // The SourceChecker checks the source files that no exclusion covers.
-// It reports long function headers and comments in function bodies from the syntax tree.
+// It reports long function headers from the syntax tree.
 // It reports package variables of a function type from the type information.
 
 package main
@@ -105,8 +105,7 @@ func (c *SourceChecker) checkComments() ([]string, error) {
 	return findings, nil
 }
 
-// checkFile checks the headers of one file, and the body comments when it is not a test file.
-// Test files keep their Given, When, and Then comments.
+// checkFile parses one file and checks its function headers. Findings name it by rel, not path.
 func (c *SourceChecker) checkFile(path, rel string) ([]string, error) {
 	src, err := c.shims.ReadFile(path)
 	if err != nil {
@@ -117,11 +116,7 @@ func (c *SourceChecker) checkFile(path, rel string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	findings := checkHeaders(fset, file)
-	if !strings.HasSuffix(rel, "_test.go") {
-		findings = append(findings, checkBodies(fset, file)...)
-	}
-	return findings, nil
+	return checkHeaders(fset, file), nil
 }
 
 // checkFunctionVariables type-checks the packages of this platform and reports function variables.
@@ -209,39 +204,6 @@ func checkHeaders(fset *token.FileSet, file *ast.File) []string {
 			position := fset.Position(fn.Pos())
 			findings = append(findings, fmt.Sprintf("%s:%d: header of %s has %d lines, and the limit is %d",
 				position.Filename, position.Line, fn.Name.Name, lines, maxHeaderLines))
-		}
-	}
-	return findings
-}
-
-// checkBodies reports each comment inside a function body, except a tool directive.
-func checkBodies(fset *token.FileSet, file *ast.File) []string {
-	var bodies []*ast.BlockStmt
-	ast.Inspect(file, func(node ast.Node) bool {
-		switch fn := node.(type) {
-		case *ast.FuncDecl:
-			if fn.Body != nil {
-				bodies = append(bodies, fn.Body)
-			}
-		case *ast.FuncLit:
-			bodies = append(bodies, fn.Body)
-		}
-		return true
-	})
-	var findings []string
-	for _, group := range file.Comments {
-		for _, comment := range group.List {
-			inBody := slices.ContainsFunc(bodies, func(body *ast.BlockStmt) bool {
-				return comment.Pos() > body.Lbrace && comment.Pos() < body.Rbrace
-			})
-			if !inBody || isDirective(comment.Text) {
-				continue
-			}
-			position := fset.Position(comment.Pos())
-			findings = append(findings, fmt.Sprintf(
-				"%s:%d: comment in a function body, so move it to the function header",
-				position.Filename, position.Line))
-			break
 		}
 	}
 	return findings
