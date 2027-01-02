@@ -24,6 +24,7 @@ type MockTerraformProvider struct {
 	FormatArgsForEnvFunc             func(args []string) string
 	SharedBackendContextsFunc        func() []string
 	ClearCacheFunc                   func()
+	ForgetUnreadOutputsFunc          func()
 }
 
 // FindRelativeProjectPath implements TerraformProvider.
@@ -164,6 +165,13 @@ func (m *MockTerraformProvider) SharedBackendContexts() []string {
 func (m *MockTerraformProvider) ClearCache() {
 	if m.ClearCacheFunc != nil {
 		m.ClearCacheFunc()
+	}
+}
+
+// ForgetUnreadOutputs implements TerraformProvider.
+func (m *MockTerraformProvider) ForgetUnreadOutputs() {
+	if m.ForgetUnreadOutputsFunc != nil {
+		m.ForgetUnreadOutputsFunc()
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -297,6 +298,219 @@ terraform:
 		}
 	})
 
+}
+
+func TestTerraformProvider_GetTerraformOutputs_PendingMove(t *testing.T) {
+	const blueprintYAML = `apiVersion: blueprints.windsorcli.dev/v1alpha1
+kind: Blueprint
+metadata:
+  name: test
+terraform:
+  - path: cluster
+    name: cluster`
+
+	// setup returns a provider on s3 that reads files by their path suffix. It records each terraform
+	// command, and the last backend override.
+	setup := func(t *testing.T, files map[string]string, outputErr error) (*Mocks, *[]string, *string) {
+		t.Helper()
+		mocks := setupMocks(t, &SetupOptions{BlueprintYAML: blueprintYAML, BackendType: "s3"})
+		readBlueprint := mocks.Provider.Shims.ReadFile
+		mocks.Provider.Shims.ReadFile = func(path string) ([]byte, error) {
+			for suffix, content := range files {
+				if strings.HasSuffix(filepath.ToSlash(path), suffix) {
+					return []byte(content), nil
+				}
+			}
+			return readBlueprint(path)
+		}
+		var commands []string
+		var override string
+		mocks.Provider.Shims.WriteFile = func(path string, data []byte, _ os.FileMode) error {
+			if filepath.Base(path) == "backend_override.tf" {
+				override = string(data)
+			}
+			return nil
+		}
+		mocks.Shell.ExecSilentFunc = func(_ string, args ...string) (string, error) {
+			commands = append(commands, strings.Join(args[1:], " "))
+			return "", nil
+		}
+		mocks.Shell.ExecCaptureWithEnvFunc = func(_ string, _ map[string]string, args ...string) (string, error) {
+			commands = append(commands, strings.Join(args[1:], " "))
+			return `{"id": {"value": "from-backend"}}`, outputErr
+		}
+		return mocks, &commands, &override
+	}
+	const pointerPath = ".terraform/cluster/terraform.tfstate"
+	const statePath = ".tfstate/cluster/terraform.tfstate"
+
+	t.Run("ReadsTheLocalStateFile", func(t *testing.T) {
+		for name, files := range map[string]map[string]string{
+			"WithPointer": {pointerPath: `{"backend":{"type":"local"}}`},
+			"NoPointer":   {},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given local state that has not moved to s3
+				files[statePath] = `{"resources":[{}],"outputs":{"id":{"value":"from-file"}}}`
+				mocks, commands, _ := setup(t, files, nil)
+
+				// When the outputs are read
+				outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+				// Then they come from the file, with no terraform command
+				if err != nil || outputs["id"] != "from-file" {
+					t.Errorf("Expected the local output, got %v, %v", outputs, err)
+				}
+				if len(*commands) != 0 {
+					t.Errorf("Expected no terraform command, got %v", *commands)
+				}
+			})
+		}
+	})
+
+	t.Run("ReadsTheRemoteBackendInThePointer", func(t *testing.T) {
+		// Given a pointer that names gcs
+		mocks, commands, override := setup(t, map[string]string{pointerPath: `{"backend":{"type":"gcs"}}`}, nil)
+
+		// When the outputs are read
+		outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+		// Then terraform reads gcs and runs no init
+		if err != nil || outputs["id"] != "from-backend" {
+			t.Errorf("Expected the gcs output, got %v, %v", outputs, err)
+		}
+		if !slices.Equal(*commands, []string{"output -json"}) || !strings.Contains(*override, `backend "gcs"`) {
+			t.Errorf("Expected one output command on gcs, got %v with %s", *commands, *override)
+		}
+	})
+
+	t.Run("RunsNoInitWhenTheReadFails", func(t *testing.T) {
+		for name, pointer := range map[string]string{
+			"AnotherType":  `{"backend":{"type":"gcs"}}`,
+			"AnotherPlace": `{"backend":{"type":"s3","config":{"key":"elsewhere/terraform.tfstate"}}}`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a pointer to another backend that doesn't answer
+				mocks, commands, _ := setup(t, map[string]string{pointerPath: pointer}, errors.New("no connection"))
+
+				// When the outputs are read
+				outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+				// Then there are no outputs and no init replaces the pointer
+				if err != nil || len(outputs) != 0 {
+					t.Errorf("Expected no outputs, got %v, %v", outputs, err)
+				}
+				if !slices.Equal(*commands, []string{"output -json"}) {
+					t.Errorf("Expected no init, got %v", *commands)
+				}
+			})
+		}
+	})
+
+	t.Run("ReadsABackendThatIsGoneOnce", func(t *testing.T) {
+		// Given a pointer to a backend that doesn't answer
+		mocks, commands, _ := setup(t, map[string]string{pointerPath: `{"backend":{"type":"gcs"}}`}, errors.New("no connection"))
+
+		// When two expressions read an output of the component
+		for range 2 {
+			value, err := mocks.Evaluator.Evaluate(`${terraform_output("cluster", "id") ?? "none"}`, "", nil, true)
+			if err != nil || value != "none" {
+				t.Fatalf("Expected the fallback, got %v, %v", value, err)
+			}
+		}
+
+		// Then terraform runs once
+		if len(*commands) != 1 {
+			t.Errorf("Expected one command, got %v", *commands)
+		}
+	})
+
+	t.Run("ReadsTheBackendAgainAfterForgetUnreadOutputs", func(t *testing.T) {
+		// Given a backend that refused a read before its credentials were set
+		mocks, _, _ := setup(t, map[string]string{pointerPath: `{"backend":{"type":"gcs"}}`}, errors.New("no credentials"))
+		read := func() any {
+			value, err := mocks.Evaluator.Evaluate(`${terraform_output("cluster", "id") ?? "none"}`, "", nil, true)
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			return value
+		}
+		if got := read(); got != "none" {
+			t.Fatalf("Expected the fallback, got %v", got)
+		}
+		mocks.Shell.ExecCaptureWithEnvFunc = func(string, map[string]string, ...string) (string, error) {
+			return `{"id": {"value": "from-backend"}}`, nil
+		}
+
+		// When the failed reads are forgotten
+		mocks.Provider.ForgetUnreadOutputs()
+
+		// Then the next expression gets the value
+		if got := read(); got != "from-backend" {
+			t.Errorf("Expected the backend output, got %v", got)
+		}
+	})
+
+	t.Run("ReadsAHeldPointerAndChangesNoFile", func(t *testing.T) {
+		for name, tc := range map[string]struct{ held, want string }{
+			"Remote": {`{"backend":{"type":"gcs"}}`, "from-backend"},
+			"Local":  {`{"backend":{"type":"local"}}`, "from-file"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a move to s3 that another process still runs
+				mocks, _, _ := setup(t, map[string]string{
+					pointerPath: `{"backend":{"type":"s3"}}`,
+					".terraform/cluster/windsor-held/terraform.tfstate": tc.held,
+					statePath: `{"resources":[{}],"outputs":{"id":{"value":"from-file"}}}`,
+				}, nil)
+				mocks.Provider.Shims.Rename = func(from, to string) error {
+					t.Errorf("Expected no rename, got %s to %s", from, to)
+					return nil
+				}
+				dataDir := ""
+				capture := mocks.Shell.ExecCaptureWithEnvFunc
+				mocks.Shell.ExecCaptureWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
+					dataDir = env["TF_DATA_DIR"]
+					return capture(command, env, args...)
+				}
+
+				// When the outputs are read
+				outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+				// Then they come from the backend in the held pointer
+				if err != nil || outputs["id"] != tc.want {
+					t.Errorf("Expected %s, got %v, %v", tc.want, outputs, err)
+				}
+				if name == "Remote" && !strings.HasSuffix(dataDir, "/windsor-held") {
+					t.Errorf("Expected terraform to use the held pointer, got %q", dataDir)
+				}
+			})
+		}
+	})
+
+	t.Run("RunsInitForAPointerWithNoState", func(t *testing.T) {
+		// Given a local pointer with no local state, which terraform test leaves
+		mocks, commands, _ := setup(t, map[string]string{pointerPath: `{"backend":{"type":"local"}}`}, errors.New("init required"))
+
+		// When the outputs are read
+		_, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+		// Then init points the component at s3
+		if err != nil || len(*commands) < 2 || !strings.HasPrefix((*commands)[1], "init -reconfigure") {
+			t.Errorf("Expected an init after the failed read, got %v, %v", *commands, err)
+		}
+	})
+
+	t.Run("ReturnsAnErrorForABrokenLocalState", func(t *testing.T) {
+		// Given a local state file that isn't JSON
+		mocks, _, _ := setup(t, map[string]string{statePath: "{"}, nil)
+
+		// When the outputs are read
+		// Then the error names the file
+		if _, err := mocks.Provider.GetTerraformOutputs("cluster"); err == nil || !strings.Contains(err.Error(), "local state file") {
+			t.Errorf("Expected a local state error, got %v", err)
+		}
+	})
 }
 
 // =============================================================================

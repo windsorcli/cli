@@ -286,7 +286,13 @@ func (i *Provisioner) Apply(ctx context.Context, blueprint *blueprintv1alpha1.Bl
 	if from != "" {
 		return werror.New(fmt.Sprintf("the terraform state of %s is in the %s backend, not the configured %s backend", componentID, from, to), "Run windsor apply to move the state of every component.", nil)
 	}
-	if slices.Contains(i.backendTierIDs(blueprint), componentID) {
+	inTier := slices.Contains(i.backendTierIDs(blueprint), componentID)
+	if !inTier || to != "kubernetes" {
+		if err := i.finishComponentMove(ctx, blueprint, componentID, to); err != nil {
+			return err
+		}
+	}
+	if inTier {
 		moves, err := i.namespaceMoves(blueprint)
 		if err != nil {
 			return err

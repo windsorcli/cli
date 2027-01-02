@@ -11,6 +11,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/env"
 	"github.com/windsorcli/cli/pkg/runtime/secrets"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
+	"github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -285,6 +286,19 @@ func TestRuntime_LoadEnvironment(t *testing.T) {
 
 		if len(rt.EnvVars()) == 0 {
 			t.Error("Expected environment variables to be loaded")
+		}
+	})
+
+	t.Run("RetriesFailedOutputReadsAfterTheCredentialsAreSet", func(t *testing.T) {
+		// Given a terraform provider that records when it forgets its failed reads
+		rt := setupRuntimeMocks(t).Runtime
+		forgot := false
+		rt.TerraformProvider = &terraform.MockTerraformProvider{ForgetUnreadOutputsFunc: func() { forgot = true }}
+
+		// When LoadEnvironment is called
+		// Then the failed reads are forgotten
+		if err := rt.LoadEnvironment(false); err != nil || !forgot {
+			t.Errorf("Expected the failed reads to be forgotten, got %v, %v", forgot, err)
 		}
 	})
 

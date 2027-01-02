@@ -41,6 +41,7 @@ type Shims struct {
 	JsonMarshal   func(v any) ([]byte, error)
 	JsonUnmarshal func(data []byte, v any) error
 	EvalSymlinks  func(path string) (string, error)
+	Symlink       func(target, link string) error
 }
 
 // =============================================================================
@@ -71,5 +72,6 @@ func NewShims() *Shims {
 		JsonMarshal:   json.Marshal,
 		JsonUnmarshal: json.Unmarshal,
 		EvalSymlinks:  filepath.EvalSymlinks,
+		Symlink:       os.Symlink,
 	}
 }

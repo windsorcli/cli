@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/werror"
 	terraformRuntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
@@ -594,6 +595,7 @@ func TestStack_BackendPointerType(t *testing.T) {
 			GetTFDataDirFunc: func(id string) (string, error) { return "/scratch/.terraform/" + id, nil },
 		}
 		mocks.Shims.ReadFile = readFile
+		mocks.Shims.Rename = func(string, string) error { return os.ErrNotExist }
 		return stack
 	}
 
@@ -642,6 +644,296 @@ func TestStack_BackendPointerType(t *testing.T) {
 			t.Errorf("Expected an empty type, got %q, %v", backendType, err)
 		}
 	})
+}
+
+func TestStack_HoldBackendPointer(t *testing.T) {
+	// setup returns a stack on real files and funcs that write and read the pointer type of cni.
+	setup := func(t *testing.T) (*TerraformStack, func(backendType string), func() string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t)
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		dir := t.TempDir()
+		mocks.Runtime.TerraformProvider = &terraformRuntime.MockTerraformProvider{
+			GetTFDataDirFunc: func(string) (string, error) { return dir, nil },
+		}
+		write := func(backendType string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, "terraform.tfstate"), []byte(`{"backend":{"type":"`+backendType+`"}}`), 0o600); err != nil {
+				t.Fatalf("Expected to write the pointer, got %v", err)
+			}
+		}
+		read := func() string {
+			t.Helper()
+			backendType, err := stack.BackendPointerType("cni")
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			return backendType
+		}
+		return stack, write, read
+	}
+
+	for name, tc := range map[string]struct {
+		finish func(fn func(bool) error) error
+		want   string
+	}{
+		"KeepsTheNewPointerAfterAMove":             {func(fn func(bool) error) error { return fn(true) }, "gcs"},
+		"RestoresTheOldPointerAfterAFailedMove":    {func(fn func(bool) error) error { return fn(false) }, "s3"},
+		"RestoresTheOldPointerAfterAnInterruption": {func(func(bool) error) error { return nil }, "s3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a held s3 pointer that terraform replaced with a gcs pointer
+			stack, write, read := setup(t)
+			write("s3")
+			finish, err := stack.HoldBackendPointer(&blueprintv1alpha1.Blueprint{}, "cni")
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			write("gcs")
+
+			// When the move ends
+			if err := tc.finish(finish); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+
+			// Then the pointer names the backend that holds a checked state
+			if got := read(); got != tc.want {
+				t.Errorf("Expected %s, got %s", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestStack_HoldBackendPointer_ConcurrentRead(t *testing.T) {
+	// Given a held s3 pointer, and another process that puts it back before terraform writes gcs
+	mocks := setupWindsorStackMocks(t)
+	stack := NewStack(mocks.Runtime).(*TerraformStack)
+	dir := t.TempDir()
+	mocks.Runtime.TerraformProvider = &terraformRuntime.MockTerraformProvider{
+		GetTFDataDirFunc: func(string) (string, error) { return dir, nil },
+	}
+	pointer := filepath.Join(dir, "terraform.tfstate")
+	if err := os.WriteFile(pointer, []byte(`{"backend":{"type":"s3"}}`), 0o600); err != nil {
+		t.Fatalf("Expected to write the pointer, got %v", err)
+	}
+	finish, err := stack.HoldBackendPointer(&blueprintv1alpha1.Blueprint{}, "cni")
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if _, err := stack.BackendPointerType("cni"); err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if err := os.WriteFile(pointer, []byte(`{"backend":{"type":"gcs"}}`), 0o600); err != nil {
+		t.Fatalf("Expected to write the pointer, got %v", err)
+	}
+
+	// When the move fails
+	if err := finish(false); err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	// Then the pointer names s3
+	if got, err := stack.BackendPointerType("cni"); err != nil || got != "s3" {
+		t.Errorf("Expected s3, got %q, %v", got, err)
+	}
+}
+
+func TestStack_InterruptedMove(t *testing.T) {
+	const s3Pointer = `{"backend":{"type":"s3"}}`
+	const gcsPointer = `{"backend":{"type":"gcs"}}`
+
+	// setup returns a stack on real files whose remote/path component has pointer and held files. It
+	// also returns the data directory and a func that returns the terraform subcommands that ran.
+	setup := func(t *testing.T, pointer, held string) (*TerraformStack, string, func() []string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t, &SetupOptions{ConfigStr: `
+contexts:
+  mock-context:
+    terraform:
+      backend:
+        type: kubernetes
+        kubernetes:
+          namespace: new`})
+		mocks.Runtime.ContextName = "local"
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		dir, err := mocks.Runtime.TerraformProvider.GetTFDataDir("remote/path")
+		if err != nil {
+			t.Fatalf("Expected the data directory, got %v", err)
+		}
+		for path, content := range map[string]string{"terraform.tfstate": pointer, "windsor-held/terraform.tfstate": held} {
+			if content == "" {
+				continue
+			}
+			path = filepath.Join(filepath.FromSlash(dir), filepath.FromSlash(path))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("Expected to create the directory, got %v", err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatalf("Expected to write the pointer, got %v", err)
+			}
+		}
+		var commands []string
+		mocks.Shell.ExecSilentWithEnvFunc = func(_ string, _ map[string]string, args ...string) (string, error) {
+			commands = append(commands, strings.Join(args[1:], " "))
+			return "", nil
+		}
+		return stack, filepath.FromSlash(dir), func() []string { return commands }
+	}
+	exists := func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}
+
+	t.Run("RepairsAPointerThatAnotherProcessPutBack", func(t *testing.T) {
+		// Given a move whose held s3 pointer another process put back after terraform wrote gcs
+		stack, dir, commands := setup(t, s3Pointer, "")
+		finish, err := stack.HoldBackendPointer(createTestBlueprint(), "remote/path")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "terraform.tfstate"), []byte(gcsPointer), 0o600); err != nil {
+			t.Fatalf("Expected to write the pointer, got %v", err)
+		}
+		if _, err := stack.BackendPointerType("remote/path"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When the move ends with a checked copy
+		if err := finish(true); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then one init points the component at the configured backend again
+		if got := commands(); len(got) != 1 || !strings.HasPrefix(got[0], "init -reconfigure") {
+			t.Errorf("Expected one init -reconfigure, got %v", got)
+		}
+	})
+
+	t.Run("DestroyStopsAndKeepsTheRecord", func(t *testing.T) {
+		for name, destroy := range map[string]func(s *TerraformStack) error{
+			"Destroy": func(s *TerraformStack) error {
+				_, err := s.Destroy(context.Background(), createTestBlueprint(), "remote/path")
+				return err
+			},
+			"DestroyAll": func(s *TerraformStack) error {
+				outcome, err := s.DestroyAll(context.Background(), createTestBlueprint(), true, "local/path")
+				if err != nil || len(outcome.Failed) != 1 {
+					return fmt.Errorf("unexpected outcome %+v, %w", outcome, err)
+				}
+				return outcome.Failed[0].Err
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given an interrupted move from s3 to gcs
+				stack, dir, commands := setup(t, gcsPointer, s3Pointer)
+
+				// When the component is destroyed
+				err := destroy(stack)
+
+				// Then it fails before any terraform command, and the record of s3 stays
+				if err == nil || !strings.Contains(err.Error(), "did not finish, so the s3 backend") {
+					t.Errorf("Expected an error about the move, got %v", err)
+				}
+				if got := commands(); len(got) != 0 {
+					t.Errorf("Expected no terraform command, got %v", got)
+				}
+				if !exists(filepath.Join(dir, "windsor-held", "terraform.tfstate")) || !exists(filepath.Join(dir, "terraform.tfstate")) {
+					t.Error("Expected both pointers to stay")
+				}
+			})
+		}
+	})
+
+	t.Run("LocalTeardownUsesTheLocalStateOfAnInterruptedMove", func(t *testing.T) {
+		// Given an interrupted move from local to kubernetes, and a teardown that set the backend to local
+		stack, dir, commands := setup(t, `{"backend":{"type":"kubernetes"}}`, `{"backend":{"type":"local"}}`)
+		if err := stack.runtime.ConfigHandler.Set("terraform.backend.type", "local"); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// When the component runs init
+		err := stack.InitComponent(createTestBlueprint(), "remote/path")
+
+		// Then it runs, and the pointer names local again
+		if err != nil || len(commands()) != 1 {
+			t.Errorf("Expected one init, got %v, %v", commands(), err)
+		}
+		data, _ := os.ReadFile(filepath.Join(dir, "terraform.tfstate"))
+		if !strings.Contains(string(data), "local") || exists(filepath.Join(dir, "windsor-held", "terraform.tfstate")) {
+			t.Errorf("Expected the held local pointer to be back, got %s", data)
+		}
+	})
+
+	t.Run("KubernetesChangesSeeThePointerFromBeforeTheMove", func(t *testing.T) {
+		for name, changed := range map[string]func(s *TerraformStack) (bool, error){
+			"Namespace": func(s *TerraformStack) (bool, error) {
+				_, changed, err := s.KubernetesNamespaceChange("remote/path")
+				return changed, err
+			},
+			"Location": func(s *TerraformStack) (bool, error) {
+				_, changed, err := s.KubernetesLocationChange("remote/path")
+				return changed, err
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given an interrupted move from the kubernetes namespace old to local
+				stack, _, _ := setup(t, `{"backend":{"type":"local"}}`, `{"backend":{"type":"kubernetes","config":{"namespace":"old","secret_suffix":"remote-path"}}}`)
+
+				// When the change is read
+				got, err := changed(stack)
+
+				// Then the move from old is still to do
+				if err != nil || !got {
+					t.Errorf("Expected a change, got %v, %v", got, err)
+				}
+			})
+		}
+	})
+}
+
+func TestStack_LocalStateMoved(t *testing.T) {
+	// Given a local state file that a verified move could not remove
+	mocks := setupWindsorStackMocks(t)
+	stack := NewStack(mocks.Runtime).(*TerraformStack)
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state")
+	mocks.Runtime.TerraformProvider = &terraformRuntime.MockTerraformProvider{
+		GetTFDataDirFunc: func(string) (string, error) { return dir, nil },
+		GetStatePathFunc: func(string) (string, error) { return statePath, nil },
+	}
+	moved := func(t *testing.T) bool {
+		t.Helper()
+		got, err := stack.LocalStateMoved("cni")
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		return got
+	}
+	if err := stack.MarkLocalStateMoved("cni"); err != nil || moved(t) {
+		t.Fatalf("Expected no mark for a missing file, got %v", err)
+	}
+	if err := os.WriteFile(statePath, []byte(`{"serial":1}`), 0o600); err != nil {
+		t.Fatalf("Expected to write the state, got %v", err)
+	}
+	if moved(t) {
+		t.Error("Expected an unmarked file to count as not moved")
+	}
+
+	// When the file is marked
+	if err := stack.MarkLocalStateMoved("cni"); err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	// Then it counts as moved until its content changes
+	if !moved(t) {
+		t.Error("Expected the marked file to count as moved")
+	}
+	if err := os.WriteFile(statePath, []byte(`{"serial":2}`), 0o600); err != nil {
+		t.Fatalf("Expected to write the state, got %v", err)
+	}
+	if moved(t) {
+		t.Error("Expected a changed file to count as not moved")
+	}
 }
 
 func TestParseStateSnapshot_Digest(t *testing.T) {

@@ -25,6 +25,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
+	terraformruntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 	"github.com/windsorcli/cli/pkg/tui"
 )
 
@@ -69,6 +70,7 @@ type TerraformStack struct {
 	applyStarted           bool
 	initCache              map[initCacheKey]struct{}
 	initCacheMu            sync.Mutex
+	heldPointers           map[string]bool
 	sharedBackendWarning   sync.Once
 	openTofuLockWarning    sync.Once
 	destroyRetryAttempts   int
@@ -124,6 +126,9 @@ type Stack interface {
 	LocalStateSnapshot(componentID string) (*StateSnapshot, error)
 	StateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerType(componentID string) (string, error)
+	HoldBackendPointer(blueprint *blueprintv1alpha1.Blueprint, componentID string) (func(moved bool) error, error)
+	MarkLocalStateMoved(componentID string) error
+	LocalStateMoved(componentID string) (bool, error)
 	KubernetesNamespaceChange(componentID string) (string, bool, error)
 	KubernetesLocationChange(componentID string) (KubernetesLocation, bool, error)
 	ConfiguredStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
@@ -427,10 +432,14 @@ func (s *TerraformStack) backendPointerPath(terraformVars map[string]string) str
 // longer exists. Removing only the pointer (terraform.tfstate inside
 // TF_DATA_DIR) leaves provider plugins, module cache, and lockfiles in place
 // so the next init is fast. Errors are ignored: cleanup is best-effort and a
-// failure here must not undo a successful destroy.
+// failure here must not undo a successful destroy. It keeps the pointer of a component
+// with an interrupted move, because nothing else records where the state is.
 func (s *TerraformStack) clearBackendPointer(terraformVars map[string]string) {
 	pointerPath := s.backendPointerPath(terraformVars)
 	if pointerPath == "" {
+		return
+	}
+	if held, err := terraformruntime.HeldPointerDir(&s.shims.Shims, terraformVars["TF_DATA_DIR"]); err != nil || held != "" {
 		return
 	}
 	_ = s.shims.Remove(pointerPath)
@@ -648,8 +657,12 @@ func (s *TerraformStack) runTerraformInitReadOnly(component *blueprintv1alpha1.T
 // without -migrate-state, it removes a stale backend pointer. When the pointer differs from the
 // backend args only in a field that is not part of the state location, such as config_path, it adds
 // -reconfigure, which moves no state. A stale provider lock error returns
-// an error with the remediation from staleProviderLockHint.
+// an error with the remediation from staleProviderLockHint. It refuses a component with an
+// interrupted move, as checkInterruptedMove describes.
 func (s *TerraformStack) initComponent(ctx context.Context, component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, terraformArgs *envvars.TerraformArgs, readOnly bool, extraFlags ...string) error {
+	if err := s.checkInterruptedMove(component.GetID(), terraformVars); err != nil {
+		return err
+	}
 	backendArgs := terraformArgs.InitArgs
 	namespace := terraformArgs.KubernetesNamespace
 	migrateState := slices.Contains(extraFlags, "-migrate-state")

@@ -29,6 +29,9 @@ type MockStack struct {
 	LocalStateSnapshotFunc          func(componentID string) (*StateSnapshot, error)
 	StateSnapshotFunc               func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerTypeFunc          func(componentID string) (string, error)
+	HoldBackendPointerFunc          func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (func(moved bool) error, error)
+	MarkLocalStateMovedFunc         func(componentID string) error
+	LocalStateMovedFunc             func(componentID string) (bool, error)
 	KubernetesNamespaceChangeFunc   func(componentID string) (string, bool, error)
 	KubernetesLocationChangeFunc    func(componentID string) (KubernetesLocation, bool, error)
 	ConfiguredStateSnapshotFunc     func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
@@ -157,6 +160,30 @@ func (m *MockStack) BackendPointerType(componentID string) (string, error) {
 		return m.BackendPointerTypeFunc(componentID)
 	}
 	return "", nil
+}
+
+// HoldBackendPointer is a mock implementation of the HoldBackendPointer method.
+func (m *MockStack) HoldBackendPointer(blueprint *blueprintv1alpha1.Blueprint, componentID string) (func(moved bool) error, error) {
+	if m.HoldBackendPointerFunc != nil {
+		return m.HoldBackendPointerFunc(blueprint, componentID)
+	}
+	return func(bool) error { return nil }, nil
+}
+
+// MarkLocalStateMoved is a mock implementation of the MarkLocalStateMoved method.
+func (m *MockStack) MarkLocalStateMoved(componentID string) error {
+	if m.MarkLocalStateMovedFunc != nil {
+		return m.MarkLocalStateMovedFunc(componentID)
+	}
+	return nil
+}
+
+// LocalStateMoved is a mock implementation of the LocalStateMoved method.
+func (m *MockStack) LocalStateMoved(componentID string) (bool, error) {
+	if m.LocalStateMovedFunc != nil {
+		return m.LocalStateMovedFunc(componentID)
+	}
+	return false, nil
 }
 
 // KubernetesNamespaceChange is a mock implementation of the KubernetesNamespaceChange method.

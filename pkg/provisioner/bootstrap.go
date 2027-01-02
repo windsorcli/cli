@@ -130,32 +130,48 @@ func (i *Provisioner) applyWithBackendPivot(ctx context.Context, blueprint *blue
 		}
 		sources[c.GetID()] = source
 	}
-	skipped, err := i.MigrateState(ctx, backendComponentsBP)
-	if err != nil {
+	if err := i.moveFromLocal(ctx, backendComponentsBP, sources); err != nil {
 		return false, err
-	}
-	if len(skipped) > 0 {
-		return false, fmt.Errorf("backend migration skipped components after a successful local apply: %v — their directories should have been materialised by the local apply", skipped)
-	}
-
-	to := i.configuredBackendType()
-	for _, c := range backendComponents {
-		source := sources[c.GetID()]
-		if source == nil || source.Resources == 0 {
-			continue
-		}
-		if err := i.verifyStateCopy(ctx, backendComponentsBP, c.GetID(), source, "local", to); err != nil {
-			return false, err
-		}
-		if err := i.RemoveLocalState(c.GetID()); err != nil {
-			presenter.Warn(ctx, fmt.Sprintf("failed to remove local state file for %q after migration: %v", c.GetID(), err))
-		}
 	}
 
 	if len(nonBackendBP.TerraformComponents) == 0 {
 		return false, nil
 	}
 	return i.applyDirect(ctx, nonBackendBP, onApply...)
+}
+
+// moveFromLocal moves the state of every component in blueprint from local to the configured backend.
+// sources holds the local state of each one. It removes a local state file only after the copy
+// matches. After an error, every backend pointer is local again, so the next apply starts over.
+func (i *Provisioner) moveFromLocal(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, sources map[string]*terraforminfra.StateSnapshot) error {
+	var moved []string
+	if err := i.withHeldPointers(blueprint, enabledTerraformIDs(blueprint), func() error {
+		skipped, err := i.MigrateState(ctx, blueprint)
+		if err != nil {
+			return err
+		}
+		if len(skipped) > 0 {
+			return fmt.Errorf("backend migration skipped components after a successful local apply: %v — their directories should have been materialised by the local apply", skipped)
+		}
+		to := i.configuredBackendType()
+		for _, c := range blueprint.TerraformComponents {
+			source := sources[c.GetID()]
+			if source == nil || source.Resources == 0 {
+				continue
+			}
+			if err := i.verifyStateCopy(ctx, blueprint, c.GetID(), source, "local", to); err != nil {
+				return err
+			}
+			moved = append(moved, c.GetID())
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, id := range moved {
+		i.removeMovedState(ctx, id)
+	}
+	return nil
 }
 
 // backendHoldsState reports whether the configured remote backend holds state with resources for
