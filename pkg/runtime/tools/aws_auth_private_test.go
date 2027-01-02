@@ -18,6 +18,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestToolsManager_checkAWSBinary covers a missing, broken, unparseable and outdated aws CLI.
 func TestToolsManager_checkAWSBinary(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -151,6 +152,7 @@ func TestToolsManager_checkAWSBinary(t *testing.T) {
 
 }
 
+// Test_awsContextEnv covers which AWS variables are set in global and project mode.
 func Test_awsContextEnv(t *testing.T) {
 	t.Run("GlobalModeWithoutContextOrProfileReturnsNil", func(t *testing.T) {
 		// Given a tools manager in global mode with no aws.profile override AND no context
@@ -322,6 +324,7 @@ func Test_awsContextEnv(t *testing.T) {
 	})
 }
 
+// Test_awsAuthHint covers the global mode hint and the fallback when the config root fails.
 func Test_awsAuthHint(t *testing.T) {
 	t.Run("GlobalModeOmitsEnvPrefixAndReadsAmbientConfig", func(t *testing.T) {
 		// Given a toolsManager in global mode with an SSO profile in the ambient
@@ -376,6 +379,7 @@ sso_account_id = 123456789012
 	})
 }
 
+// Test_detectAWSProfileState covers how AWS config contents classify a profile.
 func Test_detectAWSProfileState(t *testing.T) {
 	withReadFile := func(t *testing.T, contents string, readErr error) *BaseToolsManager {
 		t.Helper()
@@ -410,9 +414,7 @@ region = us-east-1
 	})
 
 	t.Run("ProfileWithSsoStartUrlAloneReturnsSSO", func(t *testing.T) {
-		// Legacy SSO profile form (pre-IAM-Identity-Center-sessions) uses sso_start_url
-		// directly on the profile. detectAWSProfileState treats that as SSO too so expired
-		// tokens route to the sso-login hint.
+		// Legacy SSO profiles put sso_start_url directly on the profile, with no sso_session.
 		toolsManager := withReadFile(t, `
 [profile prod]
 sso_start_url = https://example.awsapps.com/start
@@ -437,7 +439,6 @@ region = us-west-2
 	})
 
 	t.Run("MissingProfileReturnsNone", func(t *testing.T) {
-		// Config file has sections for other profiles but nothing for `prod`.
 		toolsManager := withReadFile(t, `
 [profile dev]
 aws_access_key_id = AKIADEV
@@ -448,8 +449,7 @@ aws_access_key_id = AKIADEV
 	})
 
 	t.Run("DefaultProfileUsesDefaultHeader", func(t *testing.T) {
-		// [default] uses a different header form than [profile <name>]; detection must
-		// route to the bare header when the profile name is literally "default".
+		// The config file writes the default profile as [default], not [profile default].
 		toolsManager := withReadFile(t, `
 [default]
 aws_access_key_id = AKIADEFAULT

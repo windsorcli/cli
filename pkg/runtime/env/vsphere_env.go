@@ -1,6 +1,5 @@
-// The VsphereEnvPrinter is a specialized component that manages vSphere environment configuration.
-// It provides vSphere-specific environment variable management so that Terraform and other tools
-// can connect to vCenter without requiring inline credential flags.
+// vSphere environment for the context, so Terraform and other tools can reach vCenter. This printer
+// doesn't set VSPHERE_PASSWORD. Supply it through secrets or your environment.
 
 package env
 
@@ -17,7 +16,7 @@ import (
 // Types
 // =============================================================================
 
-// VsphereEnvPrinter is a struct that implements vSphere environment configuration
+// VsphereEnvPrinter prints the vSphere environment variables of the context.
 type VsphereEnvPrinter struct {
 	BaseEnvPrinter
 }
@@ -26,7 +25,7 @@ type VsphereEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewVsphereEnvPrinter creates a new VsphereEnvPrinter instance
+// NewVsphereEnvPrinter returns a VsphereEnvPrinter. It panics if shell or configHandler is nil.
 func NewVsphereEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *VsphereEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -44,11 +43,9 @@ func NewVsphereEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler)
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns the vSphere environment variables of the current context.
-// In project mode, the VSPHERE_*_SESSION* variables keep the provider session cache in .vsphere/ of the context.
-// Global mode omits them, so the provider uses its ambient defaults.
-// It sets VSPHERE_SERVER, VSPHERE_USER, and VSPHERE_ALLOW_UNVERIFIED_SSL from config.
-// VSPHERE_PASSWORD comes from secrets or the environment. It registers each key as managed.
+// GetEnvVars returns the VSPHERE_* vars and marks them managed. In project mode the provider's
+// session cache is kept under the context's .vsphere directory. Server, user and insecure come from
+// the vsphere block if set.
 func (e *VsphereEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 	global := e.shell.IsGlobal()
@@ -94,5 +91,4 @@ func (e *VsphereEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Interface Compliance
 // =============================================================================
 
-// Ensure VsphereEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*VsphereEnvPrinter)(nil)

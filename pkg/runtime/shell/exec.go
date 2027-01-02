@@ -1,7 +1,5 @@
-// The command execution methods are the DefaultShell methods that run external commands.
-// It provides the plain, silent, capture, and progress forms of command execution.
-// Each form runs the command in the inherited environment and scrubs registered secrets.
-// The progress forms relay one terminal interrupt to the child and block the interrupts after it.
+// The command execution methods run external commands for DefaultShell in plain, silent, capture,
+// and progress forms. The forms differ in what they stream and in what their error carries.
 
 package shell
 
@@ -25,10 +23,9 @@ import (
 // Types
 // =============================================================================
 
-// interruptGuard relays one interrupt to a child process. It blocks every interrupt
-// after that for the rest of the run. A second interrupt can force-kill the child
-// before it exits cleanly. forward sends the interrupt to the child's own process
-// group. This stops a second terminal interrupt from reaching the child directly.
+// interruptGuard relays only the first interrupt to a child and swallows the rest while it watches,
+// because a second one can force-kill the child before it exits cleanly. The child needs its own
+// process group, or the terminal would still signal it directly.
 type interruptGuard struct {
 	forward   func() error
 	warn      io.Writer
@@ -39,9 +36,8 @@ type interruptGuard struct {
 // Public Methods
 // =============================================================================
 
-// Exec runs a command with args, capturing stdout and stderr. It prints output and returns stdout as a string.
-// If the command is "sudo", it connects stdin to the terminal for password input.
-// All output is scrubbed to remove registered secrets before being displayed or returned.
+// Exec runs command, streams its scrubbed output to the terminal, and returns the scrubbed stdout.
+// Stdin is connected only when command is "sudo". The error doesn't carry stderr.
 func (s *DefaultShell) Exec(command string, args ...string) (string, error) {
 	cmd := s.shims.Command(command, args...)
 	var stdoutBuf, stderrBuf bytes.Buffer
@@ -68,8 +64,9 @@ func (s *DefaultShell) Exec(command string, args ...string) (string, error) {
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
-// ExecSilent is a method that runs a command quietly, capturing its output.
-// It returns the command's stdout as a string and any error encountered.
+// ExecSilent runs command quietly and returns its scrubbed stdout, with stderr added to the error.
+// In verbose mode it goes through Exec instead, which streams output and leaves stderr out of the
+// error.
 func (s *DefaultShell) ExecSilent(command string, args ...string) (string, error) {
 	if s.verbose {
 		return s.Exec(command, args...)
@@ -94,8 +91,8 @@ func (s *DefaultShell) ExecSilent(command string, args ...string) (string, error
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
-// ExecSilentWithEnv runs a command with merged environment variables, capturing output silently.
-// In verbose mode, output is streamed directly to stdout and stderr.
+// ExecSilentWithEnv is ExecSilent with env merged over the inherited environment. In verbose mode
+// it also streams scrubbed output, and the error still carries stderr.
 func (s *DefaultShell) ExecSilentWithEnv(command string, env map[string]string, args ...string) (string, error) {
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd := s.shims.Command(command, args...)
@@ -120,11 +117,8 @@ func (s *DefaultShell) ExecSilentWithEnv(command string, env map[string]string, 
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
-// ExecCaptureWithEnv runs a command with merged environment variables and captures its output,
-// never streaming to stdout or stderr even in verbose mode. Use it for internal, machine-only output
-// (e.g. `terraform show -json` state inspection) that is parsed rather than shown and may contain
-// sensitive material such as cluster PKI — unlike ExecSilentWithEnv, which echoes captured output
-// under verbose.
+// ExecCaptureWithEnv is ExecSilentWithEnv that never streams, even in verbose mode. Use it for
+// machine-read output that can hold sensitive material, such as `terraform show -json`.
 func (s *DefaultShell) ExecCaptureWithEnv(command string, env map[string]string, args ...string) (string, error) {
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd := s.shims.Command(command, args...)
@@ -140,16 +134,14 @@ func (s *DefaultShell) ExecCaptureWithEnv(command string, env map[string]string,
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
-// ExecProgress is a method of the DefaultShell struct that executes a command for a progress step.
-// It takes a message, a command, and arguments, using the Exec method if verbose mode is enabled.
-// Otherwise, it captures stdout and stderr with pipes; the caller's presenter step shows progress.
-// The method returns the command's stdout as a string and any error encountered.
+// ExecProgress is ExecProgressWithEnv with no env overrides.
 func (s *DefaultShell) ExecProgress(message string, command string, args ...string) (string, error) {
 	return s.ExecProgressWithEnv(message, command, nil, args...)
 }
 
-// ExecProgressWithEnv executes a command with command-scoped env overrides. In verbose mode it prints
-// message and streams output; otherwise it captures output and prints it only on failure.
+// ExecProgressWithEnv runs a long command behind a progress step and returns its scrubbed stdout.
+// It prints output only on failure, except in verbose mode, which prints message and streams. It
+// also relays just the first terminal interrupt to the child, except for sudo.
 func (s *DefaultShell) ExecProgressWithEnv(message string, command string, env map[string]string, args ...string) (string, error) {
 	if s.verbose {
 		return s.execProgressVerbose(message, command, env, args)
@@ -224,8 +216,8 @@ func (s *DefaultShell) ExecProgressWithEnv(message string, command string, env m
 // Private Methods
 // =============================================================================
 
-// execProgressVerbose runs a progress command in verbose mode. It prints message, then streams
-// the scrubbed command output to stdout and stderr while it captures stdout for the return value.
+// execProgressVerbose prints message to stderr, then runs the command with its scrubbed output
+// streamed to the terminal. It returns the scrubbed stdout.
 func (s *DefaultShell) execProgressVerbose(message string, command string, env map[string]string, args []string) (string, error) {
 	fmt.Fprintln(os.Stderr, message)
 	cmd := s.shims.Command(command, args...)
@@ -253,8 +245,8 @@ func (s *DefaultShell) execProgressVerbose(message string, command string, env m
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
-// scanProgressStream reads the lines of one progress command stream into buf and skips empty lines.
-// stream names the stream in the error text. A closed pipe at the end of the command is not an error.
+// scanProgressStream copies the non-empty lines of pipe into buf, and stream names it in errors. A
+// closed pipe isn't an error. It keeps the scanner's default line limit.
 func (s *DefaultShell) scanProgressStream(pipe io.Reader, buf *bytes.Buffer, stream string) error {
 	scanner := s.shims.NewScanner(pipe)
 	if scanner == nil {
@@ -272,11 +264,9 @@ func (s *DefaultShell) scanProgressStream(pipe io.Reader, buf *bytes.Buffer, str
 	return nil
 }
 
-// startInterruptGuard places cmd in its own process group. It relays the first
-// terminal interrupt to cmd, then blocks every interrupt after that. See
-// interruptGuard. It skips sudo. Setpgid would strand sudo's password prompt on
-// SIGTTIN. Call the returned stop func once cmd exits. It no-ops when skipped.
-// While the guard runs, presenter.InterruptsGuarded reports true.
+// startInterruptGuard moves cmd into its own process group and starts an interruptGuard for it. Call
+// stop once cmd exits. For sudo it does nothing, since Setpgid would strand the password prompt on
+// SIGTTIN.
 func (s *DefaultShell) startInterruptGuard(cmd *exec.Cmd, command string, message string) (stop func()) {
 	if command == "sudo" {
 		return func() {}
@@ -303,10 +293,8 @@ func (s *DefaultShell) startInterruptGuard(cmd *exec.Cmd, command string, messag
 	}
 }
 
-// watch forwards the first signal on sigCh to the child via forward. Every signal
-// after that prints a warning instead of forwarding. Each warning hands the terminal off
-// from the default presenter first, so its live region cannot draw over the warning.
-// watch returns once done closes. The caller closes done when the child exits.
+// watch forwards the first signal on sigCh and only warns on later ones, until done closes. It hands
+// the terminal off around each warning so the presenter's live region can't draw over it.
 func (g *interruptGuard) watch(sigCh <-chan os.Signal, done <-chan struct{}) {
 	forwarded := false
 	for {
@@ -331,8 +319,8 @@ func (g *interruptGuard) watch(sigCh <-chan os.Signal, done <-chan struct{}) {
 // Helpers
 // =============================================================================
 
-// execError wraps the error of a failed command. It adds the scrubbed stderr of the command
-// after the cause, so that the error text and the verbose trace both show it.
+// execError wraps a failed command's error, joining stderr to the cause when there is any. It
+// doesn't scrub, so pass stderr already scrubbed.
 func execError(err error, stderr string) error {
 	if stderr == "" {
 		return werror.Wrap(err, "command execution failed")
@@ -340,12 +328,12 @@ func execError(err error, stderr string) error {
 	return werror.Wrap(errors.Join(err, errors.New(stderr)), "command execution failed")
 }
 
-// UnsetEnvValue is the override value that removes a key from the merged environment.
-// An empty string does not remove a key, because Terraform treats an empty TF_VAR_ variable as set.
+// UnsetEnvValue is the override value that removes a key from the merged environment. An empty
+// string doesn't, because Terraform treats an empty TF_VAR_ variable as set.
 const UnsetEnvValue = "\x00windsor-unset"
 
-// mergeEnvVars merges env overrides onto a base env slice in KEY=VALUE form.
-// An override with the value UnsetEnvValue removes the key from the result.
+// mergeEnvVars returns base with overrides applied, sorted, dropping keys set to UnsetEnvValue. With
+// no overrides it returns base itself, unsorted.
 func mergeEnvVars(base []string, overrides map[string]string) []string {
 	if len(overrides) == 0 {
 		return base
@@ -374,7 +362,7 @@ func mergeEnvVars(base []string, overrides map[string]string) []string {
 	return result
 }
 
-// isClosedPipe returns true if the error is an io.ErrClosedPipe or equivalent
+// isClosedPipe reports whether err is io.ErrClosedPipe or reads like a use of a closed file.
 func isClosedPipe(err error) bool {
 	return err != nil && (err == io.ErrClosedPipe || strings.Contains(err.Error(), "file already closed") || strings.Contains(err.Error(), "use of closed file"))
 }

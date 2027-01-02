@@ -1,7 +1,5 @@
-// The Shell is the interface for command execution and shell output in the Windsor CLI.
-// It provides command execution, project root lookup, trust checks, session tokens, and env rendering.
-// It removes registered secrets from all command output before it shows or returns the output.
-// Platform files supply the shell syntax for Unix shells and for PowerShell.
+// The Shell is the Windsor CLI's interface to command execution, project root lookup, trust checks,
+// session tokens, and env rendering. Platform files supply the Unix and PowerShell syntax.
 
 package shell
 
@@ -19,9 +17,8 @@ import (
 // Constants
 // =============================================================================
 
-// MaxFolderSearchDepth is the maximum depth to search for the project root,
-// shared by GetProjectRoot and the EnsureGitRepository / EnsureProjectAnchor
-// helpers so all walk-up traversals stop at the same boundary.
+// MaxFolderSearchDepth is how many parents GetProjectRoot, EnsureGitRepository, and
+// EnsureProjectAnchor walk up.
 const MaxFolderSearchDepth = 10
 
 // envNamePattern matches the env var names that every supported shell can assign.
@@ -34,7 +31,7 @@ var aliasNamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 // Types
 // =============================================================================
 
-// DefaultShell is the default implementation of the Shell interface
+// DefaultShell is the default Shell.
 type DefaultShell struct {
 	Shell
 	projectRoot  string
@@ -50,7 +47,7 @@ type DefaultShell struct {
 // Interfaces
 // =============================================================================
 
-// Shell is the interface that defines shell operations.
+// Shell defines the shell operations.
 type Shell interface {
 	SetVerbosity(verbose bool)
 	IsVerbose() bool
@@ -86,7 +83,7 @@ type Shell interface {
 // Constructor
 // =============================================================================
 
-// NewDefaultShell creates a new instance of DefaultShell
+// NewDefaultShell returns a DefaultShell with real shims, not verbose.
 func NewDefaultShell() *DefaultShell {
 	return &DefaultShell{
 		shims:   NewShims(),
@@ -98,29 +95,25 @@ func NewDefaultShell() *DefaultShell {
 // Public Methods
 // =============================================================================
 
-// SetVerbosity sets the verbosity flag
+// SetVerbosity sets verbose mode, which makes several Exec methods stream their output.
 func (s *DefaultShell) SetVerbosity(verbose bool) {
 	s.verbose = verbose
 }
 
-// IsVerbose returns the current verbosity flag value.
+// IsVerbose reports whether verbose mode is on.
 func (s *DefaultShell) IsVerbose() bool {
 	return s.verbose
 }
 
-// IsGlobal reports whether the shell is operating in global mode. Global mode is set
-// when GetProjectRoot could not locate a windsor.yaml/windsor.yml in the current
-// directory or any of its parents, and the shell has fallen back to the user's
-// $HOME/.config/windsor directory as the effective project root.
+// IsGlobal reports whether the project root fell back to $HOME/.config/windsor. It's only meaningful
+// after GetProjectRoot has run.
 func (s *DefaultShell) IsGlobal() bool {
 	return s.global
 }
 
-// GetProjectRoot finds the project root. It checks for a cached root first.
-// If not found, it looks for "windsor.yaml" or "windsor.yml" in the current directory
-// and its parents up to a maximum depth, returning the first match. When no project
-// file is found, it falls back to $HOME/.config/windsor, creating that directory if
-// needed, and marks the shell as operating in global mode.
+// GetProjectRoot returns the nearest directory with a windsor.yaml or windsor.yml, up to
+// MaxFolderSearchDepth parents, and caches it. With none, it falls back to $HOME/.config/windsor,
+// creating it, and switches to global mode.
 func (s *DefaultShell) GetProjectRoot() (string, error) {
 	if s.projectRoot != "" {
 		return s.projectRoot, nil
@@ -154,8 +147,8 @@ func (s *DefaultShell) GetProjectRoot() (string, error) {
 	}
 }
 
-// RenderEnvVars returns the rendered environment variables as a string instead of printing them
-// The export parameter controls whether to use OS-specific export commands or plain KEY=value format
+// RenderEnvVars returns envVars as this platform's shell commands, or as KEY=value lines when export
+// is false. Only the command form skips names that isEnvName rejects.
 func (s *DefaultShell) RenderEnvVars(envVars map[string]string, export bool) string {
 	if export {
 		return s.renderEnvVarsWithExport(envVars)
@@ -164,7 +157,7 @@ func (s *DefaultShell) RenderEnvVars(envVars map[string]string, export bool) str
 	}
 }
 
-// SkippedEnvNames returns the sorted names in envVars that the env var commands of each shell skip.
+// SkippedEnvNames returns, sorted, the names in envVars that the env var commands skip.
 func SkippedEnvNames(envVars map[string]string) []string {
 	var names []string
 	for name := range envVars {
@@ -176,8 +169,7 @@ func SkippedEnvNames(envVars map[string]string) []string {
 	return names
 }
 
-// PrintEnvVars is a platform-specific method that will be implemented by Unix/Windows-specific files
-// The export parameter controls whether to use OS-specific export commands or plain KEY=value format
+// PrintEnvVars prints what RenderEnvVars returns.
 func (s *DefaultShell) PrintEnvVars(envVars map[string]string, export bool) {
 	if export {
 		fmt.Print(s.renderEnvVarsWithExport(envVars))
@@ -190,10 +182,8 @@ func (s *DefaultShell) PrintEnvVars(envVars map[string]string, export bool) {
 // Private Methods
 // =============================================================================
 
-// fallbackToGlobal returns the global project root at $HOME/.config/windsor and sets global mode.
-// It creates the directory when it does not exist.
-// When it cannot find the home directory or create the directory, it returns originalDir.
-// It then caches originalDir as the project root and does not set global mode.
+// fallbackToGlobal makes $HOME/.config/windsor the project root, creating it, and sets global mode.
+// If the home lookup or mkdir fails, it silently caches originalDir instead, not in global mode.
 func (s *DefaultShell) fallbackToGlobal(originalDir string) (string, error) {
 	homeDir, err := s.shims.UserHomeDir()
 	if err != nil {
@@ -210,10 +200,8 @@ func (s *DefaultShell) fallbackToGlobal(originalDir string) (string, error) {
 	return s.projectRoot, nil
 }
 
-// renderEnvVarsPlain returns environment variables in plain KEY=value format as a string, sorted by key.
-// If a value is empty, it returns KEY= with no value. Used for non-export output scenarios.
-// Values containing special characters are wrapped in single quotes. Backslashes stay as written,
-// because consumers of this format, such as the Windsor GitHub action, strip the outer quotes and do not run a shell.
+// renderEnvVarsPlain returns sorted KEY=value lines, quoted by quoteValuePlain. An empty value gives
+// "KEY=". Names aren't validated.
 func (s *DefaultShell) renderEnvVarsPlain(envVars map[string]string) string {
 	keys := make([]string, 0, len(envVars))
 	for k := range envVars {
@@ -233,9 +221,9 @@ func (s *DefaultShell) renderEnvVarsPlain(envVars map[string]string) string {
 	return result.String()
 }
 
-// quoteValuePlain quotes a value for the plain KEY=value format.
-// A value with special characters is wrapped in single quotes, and each single quote inside it is written as '"'"'.
-// Backslashes are not changed, so a Windows path such as D:\a\b stays intact after a consumer strips the outer quotes.
+// quoteValuePlain single-quotes a value that has special characters, writing each quote as '"'"'.
+// Backslashes stay as written: consumers such as the Windsor GitHub action strip the outer quotes
+// without running a shell, so a path like D:\a\b must survive that.
 func (s *DefaultShell) quoteValuePlain(value string) string {
 	if !strings.ContainsAny(value, "[]{}()\"'$`\\ \t\n&|;<>*?~#") {
 		return value
@@ -243,11 +231,9 @@ func (s *DefaultShell) quoteValuePlain(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
-// quoteValueForShell quotes a value appropriately for shell evaluation.
-// For Unix shells, uses single quotes with proper escaping. For Windows PowerShell, uses single quotes with PowerShell-style escaping.
-// If useDoubleQuotes is true and the value doesn't need quoting, uses double quotes; otherwise uses single quotes when needed.
-// Each backslash is written outside the single quotes as \\, which bash, zsh, and fish all read as one backslash.
-// Inside single quotes, fish reads \\ as one backslash, so a backslash left inside would lose a character.
+// quoteValueForShell quotes value for bash, zsh, and fish. Special characters force single quotes,
+// with each backslash moved outside them since fish reads \\ inside as one. Otherwise the value is
+// double-quoted if useDoubleQuotes is set, or left bare.
 func (s *DefaultShell) quoteValueForShell(value string, useDoubleQuotes bool) string {
 	if !strings.ContainsAny(value, "[]{}()\"'$`\\ \t\n&|;<>*?~#") {
 		if useDoubleQuotes {
@@ -264,14 +250,14 @@ func (s *DefaultShell) quoteValueForShell(value string, useDoubleQuotes bool) st
 // Helpers
 // =============================================================================
 
-// isEnvName reports whether each supported shell can assign an env var with this name.
-// The env var commands write the name without quotes. zsh stops at the first name that it cannot assign.
+// isEnvName reports whether every supported shell can assign name. The commands write it unquoted,
+// and zsh stops at the first name it can't assign.
 func isEnvName(name string) bool {
 	return envNamePattern.MatchString(name)
 }
 
-// isAliasName reports whether name has only ASCII letters, digits, underscores, dots, and hyphens.
-// The alias commands write the name without quotes. The name cannot start with a dot or a hyphen.
+// isAliasName reports whether name is safe to write unquoted in an alias command: ASCII letters,
+// digits, "_", ".", and "-", not starting with "." or "-".
 func isAliasName(name string) bool {
 	return aliasNamePattern.MatchString(name)
 }

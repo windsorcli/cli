@@ -17,7 +17,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// TestDefaultShell_ExecSudo tests the ExecSudo method on Windows: admin check and command execution.
+// TestDefaultShell_ExecSudo covers the admin check and command execution on Windows.
 func TestDefaultShell_ExecSudo(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -146,7 +146,7 @@ func TestDefaultShell_ExecSudo(t *testing.T) {
 	})
 }
 
-// TestDefaultShell_GetProjectRoot tests the GetProjectRoot method on Windows systems
+// TestDefaultShell_GetProjectRoot covers GetProjectRoot.
 func TestDefaultShell_GetProjectRoot(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -171,12 +171,10 @@ func TestDefaultShell_GetProjectRoot(t *testing.T) {
 			rootDir := "C:\\test\\project"
 			subDir := filepath.Join(rootDir, "subdir")
 
-			// Mock Getwd to return the subdirectory
 			mocks.Shims.Getwd = func() (string, error) {
 				return subDir, nil
 			}
 
-			// Mock Stat to return nil for the windsor file
 			mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 				if name == filepath.Join(rootDir, tc.fileName) {
 					return nil, nil
@@ -198,9 +196,7 @@ func TestDefaultShell_GetProjectRoot(t *testing.T) {
 	}
 }
 
-// TestDefaultShell_PrintAlias tests the PrintAlias method on Windows systems
-
-// TestDefaultShell_UnsetEnvs tests the UnsetEnvs method on Windows systems
+// TestDefaultShell_UnsetEnvs covers UnsetEnvs.
 func TestDefaultShell_UnsetEnvs(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -259,7 +255,7 @@ func TestDefaultShell_UnsetEnvs(t *testing.T) {
 	})
 }
 
-// TestDefaultShell_UnsetAlias tests the UnsetAlias method on Windows systems
+// TestDefaultShell_UnsetAlias covers UnsetAlias.
 func TestDefaultShell_UnsetAlias(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -318,7 +314,7 @@ func TestDefaultShell_UnsetAlias(t *testing.T) {
 	})
 }
 
-// TestDefaultShell_RenderAliases tests the RenderAliases method on Windows systems
+// TestDefaultShell_RenderAliases covers RenderAliases.
 func TestDefaultShell_RenderAliases(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -358,7 +354,7 @@ func TestDefaultShell_RenderAliases(t *testing.T) {
 	})
 }
 
-// TestDefaultShell_RenderEnvVars tests the RenderEnvVars method on Windows systems
+// TestDefaultShell_RenderEnvVars covers RenderEnvVars.
 func TestDefaultShell_RenderEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -409,7 +405,7 @@ func TestDefaultShell_RenderEnvVars(t *testing.T) {
 	})
 }
 
-// TestDefaultShell_PrintEnvVars tests the PrintEnvVars method on Windows systems
+// TestDefaultShell_PrintEnvVars covers PrintEnvVars.
 func TestDefaultShell_PrintEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()

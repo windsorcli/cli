@@ -10,6 +10,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
+// TestNewShims checks that the constructor wires up the shims.
 func TestNewShims(t *testing.T) {
 	t.Run("CreatesShimsWithAllFunctions", func(t *testing.T) {
 		// Given a new Shims instance
@@ -141,10 +142,12 @@ func TestNewShims(t *testing.T) {
 
 type mockWriter struct{}
 
+// Write implements io.Writer for the template test.
 func (m *mockWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
+// TestShims_ExecOperations runs the real exec shims.
 func TestShims_ExecOperations(t *testing.T) {
 	t.Run("CmdOperations", func(t *testing.T) {
 		// Given
@@ -153,7 +156,6 @@ func TestShims_ExecOperations(t *testing.T) {
 		// Use Go's built-in test binary as a reliable cross-platform command
 		cmd := shims.Command(os.Args[0], "-test.run=TestShims_ExecOperations/ThisTestDoesNotExist")
 
-		// Test CmdRun
 		if err := shims.CmdRun(cmd); err != nil {
 			// We expect an error since the test doesn't exist, but it should run
 			if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 1 {
@@ -161,7 +163,6 @@ func TestShims_ExecOperations(t *testing.T) {
 			}
 		}
 
-		// Test CmdStart and CmdWait
 		cmd = shims.Command(os.Args[0], "-test.run=TestShims_ExecOperations/ThisTestDoesNotExist")
 		if err := shims.CmdStart(cmd); err != nil {
 			t.Errorf("Expected CmdStart to succeed, got error: %v", err)
@@ -179,14 +180,12 @@ func TestShims_ExecOperations(t *testing.T) {
 		shims := shell.NewShims()
 		cmd := shims.Command(os.Args[0], "-test.run=TestShims_ExecOperations/ThisTestDoesNotExist")
 
-		// Test StdoutPipe
 		stdout, err := shims.StdoutPipe(cmd)
 		if err != nil {
 			t.Errorf("Expected StdoutPipe to succeed, got error: %v", err)
 		}
 		defer stdout.Close()
 
-		// Test StderrPipe
 		stderr, err := shims.StderrPipe(cmd)
 		if err != nil {
 			t.Errorf("Expected StderrPipe to succeed, got error: %v", err)
@@ -195,19 +194,18 @@ func TestShims_ExecOperations(t *testing.T) {
 	})
 }
 
+// TestShims_TemplateOperations runs the real template shims.
 func TestShims_TemplateOperations(t *testing.T) {
 	t.Run("TemplateOperations", func(t *testing.T) {
 		// Given
 		shims := shell.NewShims()
 		tmpl := shims.NewTemplate("test")
 
-		// Test TemplateParse
 		parsed, err := shims.TemplateParse(tmpl, "Hello {{.}}")
 		if err != nil {
 			t.Errorf("Expected TemplateParse to succeed, got error: %v", err)
 		}
 
-		// Test TemplateExecute
 		var buf mockWriter
 		if err := shims.TemplateExecute(parsed, &buf, "World"); err != nil {
 			t.Errorf("Expected TemplateExecute to succeed, got error: %v", err)
@@ -243,23 +241,21 @@ func TestShims_TemplateOperations(t *testing.T) {
 	})
 }
 
+// TestShims_ScannerOperations runs the real scanner shims.
 func TestShims_ScannerOperations(t *testing.T) {
 	t.Run("ScannerOperations", func(t *testing.T) {
 		// Given
 		shims := shell.NewShims()
 		scanner := bufio.NewScanner(strings.NewReader("test\n"))
 
-		// Test ScannerScan
 		if !shims.ScannerScan(scanner) {
 			t.Error("Expected ScannerScan to return true")
 		}
 
-		// Test ScannerText
 		if text := shims.ScannerText(scanner); text != "test" {
 			t.Errorf("Expected ScannerText to return 'test', got %q", text)
 		}
 
-		// Test ScannerErr
 		if err := shims.ScannerErr(scanner); err != nil {
 			t.Errorf("Expected ScannerErr to return nil, got %v", err)
 		}

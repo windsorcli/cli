@@ -1,7 +1,6 @@
-// The ToolsManager is the preflight check for the external tools that Windsor commands run.
-// It provides the tool checks that a command requests, the cloud credential checks, and the terraform driver.
-// Each check runs only when the context config uses the tool, so a broad request is safe.
-// A failed check returns an error that names the tool, its minimum version, and its install page.
+// ToolsManager is the preflight for the external tools and cloud credentials that Windsor commands
+// need. CheckRequirements skips tools the config doesn't use, and CheckAuth skips unused clouds.
+// CheckTerraform is the exception: it always checks.
 
 package tools
 
@@ -20,12 +19,9 @@ import (
 // Types
 // =============================================================================
 
-// Requirements is the set of tool families a single command's codepath will actually exercise.
-// Each field is opt-in: a command requests only what it will run, and the corresponding check
-// still respects the configHandler gates (e.g. Docker=true only triggers a docker check when
-// docker.enabled is set or workstation.runtime is a docker-family driver). Over-requesting is
-// safe — checks no-op when the underlying config gate is off; under-requesting is the bug to
-// avoid because it lets a stale tool slip through to the actual command.
+// Requirements lists the tool families a command will run. A true field still goes through the config
+// gate (Docker only checks when the context uses docker), so asking for too much is harmless. Asking
+// for too little lets a missing or outdated tool through to the run.
 type Requirements struct {
 	Docker    bool
 	Colima    bool
@@ -34,7 +30,7 @@ type Requirements struct {
 	Kubelogin bool
 }
 
-// BaseToolsManager is the base implementation of the ToolsManager interface.
+// BaseToolsManager is the ToolsManager implementation.
 type BaseToolsManager struct {
 	configHandler config.ConfigHandler
 	shell         shell.Shell
@@ -45,7 +41,7 @@ type BaseToolsManager struct {
 // Interfaces
 // =============================================================================
 
-// ToolsManager checks that the tools and the cloud credentials of a Windsor command are ready.
+// ToolsManager checks that the tools and cloud credentials a command needs are ready.
 type ToolsManager interface {
 	Install() error
 	Check() error
@@ -59,7 +55,7 @@ type ToolsManager interface {
 // Constructor
 // =============================================================================
 
-// NewToolsManager creates a new ToolsManager instance with the given config handler and shell.
+// NewToolsManager returns a BaseToolsManager. It panics if either argument is nil.
 func NewToolsManager(configHandler config.ConfigHandler, shell shell.Shell) *BaseToolsManager {
 	if configHandler == nil {
 		panic("config handler is required")
@@ -74,9 +70,8 @@ func NewToolsManager(configHandler config.ConfigHandler, shell shell.Shell) *Bas
 	}
 }
 
-// AllRequirements returns a Requirements with every field true. Used by `windsor check` (the
-// explicit "verify my whole setup" command) and as the default for code paths that must
-// preserve historical Check() behavior.
+// AllRequirements returns Requirements with every field set, for `windsor check` and commands whose
+// codepath depends on the blueprint.
 func AllRequirements() Requirements {
 	return Requirements{
 		Docker:    true,
@@ -91,24 +86,19 @@ func AllRequirements() Requirements {
 // Public Methods
 // =============================================================================
 
-// Install is a placeholder for the tool installation. It does nothing and returns nil.
+// Install does nothing and returns nil.
 func (t *BaseToolsManager) Install() error {
 	return nil
 }
 
-// Check verifies every tool that may be required for any windsor codepath. Equivalent to
-// CheckRequirements(AllRequirements()) and exists for backward compatibility with the
-// explicit "check everything" command (`windsor check`) and any caller that has not been
-// migrated to declare per-command requirements.
+// Check is CheckRequirements(AllRequirements()). Cloud CLIs and credentials aren't included, see
+// CheckAuth.
 func (t *BaseToolsManager) Check() error {
 	return t.CheckRequirements(AllRequirements())
 }
 
-// CheckRequirements runs each check that reqs requests and that the config also enables.
-// A request that is too broad is harmless, because the config gate skips the binary check.
-// A request that is too narrow is the risk, because an outdated tool can then reach the run.
-// CheckAuth, not this method, checks the AWS CLI and the credentials.
-// Commands such as windsor init and windsor env do not need the AWS CLI.
+// CheckRequirements runs the requested checks that the config also enables, and stops at the first
+// failure. It leaves cloud CLIs and credentials to CheckAuth, so init and env work without them.
 func (t *BaseToolsManager) CheckRequirements(reqs Requirements) error {
 	rt := t.configHandler.GetString("workstation.runtime")
 	dockerEnabled := t.configHandler.GetBool("docker.enabled", false)
@@ -157,9 +147,8 @@ func (t *BaseToolsManager) CheckRequirements(reqs Requirements) error {
 	return nil
 }
 
-// CheckAuth verifies the operator has the cloud CLIs for in-use platforms and that their
-// credentials resolve. Called from terraform-touching command paths (bootstrap/up/apply/
-// plan/destroy) and `windsor check` — never from `init` or `env`.
+// CheckAuth checks the CLI and credentials of each cloud the context uses (AWS, Azure, GCP), stopping
+// at the first failure. Terraform commands and `windsor check` call it; init and env don't.
 func (t *BaseToolsManager) CheckAuth() error {
 	if t.awsEnabled() {
 		if err := t.checkAWSAuth(); err != nil {
@@ -179,10 +168,8 @@ func (t *BaseToolsManager) CheckAuth() error {
 	return nil
 }
 
-// CheckTerraform checks that the configured Terraform or OpenTofu command is on PATH.
-// It also checks that the version meets the minimum.
-// It is exported for callers that need Terraform when terraform.enabled is false,
-// such as the module resolver of the composer, which runs terraform init.
+// CheckTerraform checks that terraform or tofu is on PATH and new enough. It ignores
+// terraform.enabled, which the composer's module resolver relies on to run terraform anyway.
 func (t *BaseToolsManager) CheckTerraform() error {
 	command := t.GetTerraformCommand()
 	if _, err := t.shims.LookPath(command); err != nil {
@@ -203,9 +190,8 @@ func (t *BaseToolsManager) CheckTerraform() error {
 	return nil
 }
 
-// GetTerraformCommand returns the terraform command to use (terraform or tofu) based on configuration.
-// Defaults to "terraform" if terraform.driver is not set in the context config.
-// Accepts case-insensitive driver values and "tofu" as an alias for "opentofu".
+// GetTerraformCommand returns "tofu" for an opentofu or tofu driver, in any case, and "terraform" for
+// anything else. With no terraform.driver set, the driver is detected from PATH.
 func (t *BaseToolsManager) GetTerraformCommand() string {
 	if t.configHandler == nil {
 		return "terraform"
@@ -222,8 +208,8 @@ func (t *BaseToolsManager) GetTerraformCommand() string {
 // Private Methods
 // =============================================================================
 
-// clusterDriver returns the effective cluster.driver, which includes the value that the platform derives.
-// It returns the stored cluster.driver when the effective values are not available.
+// clusterDriver returns cluster.driver from the effective context values, which include platform
+// defaults. Falls back to the stored value, ignoring any error from resolving them.
 func (t *BaseToolsManager) clusterDriver() string {
 	if values, err := t.configHandler.GetContextValues(); err == nil {
 		if cluster, ok := values["cluster"].(map[string]any); ok {
@@ -235,8 +221,7 @@ func (t *BaseToolsManager) clusterDriver() string {
 	return t.configHandler.GetString("cluster.driver", "")
 }
 
-// getTerraformDriver returns terraform.driver from the merged context config, or detects which CLI
-// is available. Detection checks for "terraform" first, then "tofu", and defaults to "terraform".
+// getTerraformDriver returns terraform.driver, or detects one from PATH when it's unset.
 func (t *BaseToolsManager) getTerraformDriver() string {
 	if driver := t.configHandler.GetString("terraform.driver"); driver != "" {
 		return driver
@@ -244,8 +229,8 @@ func (t *BaseToolsManager) getTerraformDriver() string {
 	return t.detectTerraformDriver()
 }
 
-// detectTerraformDriver detects which terraform CLI is available in the system PATH.
-// Checks for "terraform" first, then "tofu", defaulting to "terraform" if neither is found.
+// detectTerraformDriver returns "terraform" if it's on PATH, else "opentofu" if tofu is. Returns
+// "terraform" when neither is found.
 func (t *BaseToolsManager) detectTerraformDriver() string {
 	if _, err := t.shims.LookPath("terraform"); err == nil {
 		return "terraform"

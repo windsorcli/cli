@@ -15,6 +15,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestRuntime_GenerateBuildID covers new, incremented and failing build ID generation.
 func TestRuntime_GenerateBuildID(t *testing.T) {
 	t.Run("ErrorWhenOpenRootFails", func(t *testing.T) {
 		// Given a runtime whose project root cannot be opened

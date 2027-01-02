@@ -1,7 +1,5 @@
-// The TalosEnvPrinter is the env printer for Talos and Omni clusters.
-// It provides TALOSCONFIG and OMNICONFIG, which point into the context config root.
-// It sets TALOSCONFIG only when cluster.driver is "talos".
-// It sets OMNICONFIG only when the platform is "omni".
+// TALOSCONFIG and OMNICONFIG for the context, both under its config root. TALOSCONFIG needs
+// cluster.driver "talos", and OMNICONFIG needs platform "omni".
 
 package env
 
@@ -17,8 +15,7 @@ import (
 // Types
 // =============================================================================
 
-// TalosEnvPrinter manages Talos environment configuration, providing Talos-specific
-// environment variable management and configuration for CLI integration and environment setup.
+// TalosEnvPrinter prints the Talos and Omni environment variables of the context.
 type TalosEnvPrinter struct {
 	BaseEnvPrinter
 }
@@ -27,7 +24,7 @@ type TalosEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewTalosEnvPrinter creates and returns a new TalosEnvPrinter instance.
+// NewTalosEnvPrinter returns a TalosEnvPrinter. It panics if shell or configHandler is nil.
 func NewTalosEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *TalosEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -45,9 +42,8 @@ func NewTalosEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns a map of environment variables for the Talos and Omni environments.
-// It sets TALOSCONFIG only when cluster.driver is "talos" and sets OMNICONFIG only when
-// platform is "omni". Returns an error if the configuration root cannot be determined.
+// GetEnvVars returns TALOSCONFIG and OMNICONFIG as they apply, and marks them managed. The context
+// values override cluster.driver and platform. It doesn't check that the files exist.
 func (e *TalosEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 	configRoot, err := e.configHandler.GetConfigRoot()
@@ -83,5 +79,4 @@ func (e *TalosEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Interface Compliance
 // =============================================================================
 
-// TalosEnvPrinter implements the EnvPrinter interface.
 var _ EnvPrinter = (*TalosEnvPrinter)(nil)

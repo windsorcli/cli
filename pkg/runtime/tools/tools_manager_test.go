@@ -39,18 +39,17 @@ contexts:
       enabled: true
 `
 
-// Global test setup helper that creates a temporary directory and mocks
-// This is used by most test functions to establish a clean test environment
+// setupMocks chdirs into a temp project and returns a mock shell answering version commands with the
+// minimums, a config handler on context "test" and a fake LookPath. kubelogin, aws, az and gcloud
+// aren't found by default.
 func setupMocks(t *testing.T, opts ...*SetupOptions) *Mocks {
 	t.Helper()
 
-	// Store original working directory
 	origDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Failed to get working directory: %v", err)
 	}
 
-	// Create temp dir using testing.TempDir()
 	tmpDir := t.TempDir()
 	if err := os.Chdir(tmpDir); err != nil {
 		t.Fatalf("Failed to change to temp directory: %v", err)
@@ -175,7 +174,7 @@ func setupMocks(t *testing.T, opts ...*SetupOptions) *Mocks {
 // Test Constructor
 // =============================================================================
 
-// Tests for core ToolsManager functionality
+// TestToolsManager_NewToolsManager covers the constructor.
 func TestToolsManager_NewToolsManager(t *testing.T) {
 	setup := func(t *testing.T) *Mocks {
 		t.Helper()
@@ -199,7 +198,7 @@ func TestToolsManager_NewToolsManager(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
-// Tests for initialization process
+// TestToolsManager_Initialize covers constructing a manager.
 func TestToolsManager_Initialize(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
@@ -219,7 +218,7 @@ func TestToolsManager_Initialize(t *testing.T) {
 	})
 }
 
-// Tests for installation process
+// TestToolsManager_Install covers Install, which does nothing.
 func TestToolsManager_Install(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
@@ -241,7 +240,7 @@ func TestToolsManager_Install(t *testing.T) {
 	})
 }
 
-// Tests for the main Check functionality that validates tool versions
+// TestToolsManager_Check covers Check across enabled tools and versions.
 func TestToolsManager_Check(t *testing.T) {
 	setup := func(t *testing.T, configStr string) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
@@ -460,11 +459,8 @@ contexts:
 	})
 
 	t.Run("AWSPlatformDoesNotTriggerAWSCheckInCheck", func(t *testing.T) {
-		// AWS CLI presence and credentials are explicitly OUT of Check(): `windsor init`
-		// and `windsor env` go through PrepareTools → Check and have no obligation to have
-		// the aws CLI installed or be authenticated. Both checks live on CheckAuth, which
-		// fires from bootstrap/up/apply preflights and from `windsor check`. This test
-		// ensures Check() stays silent even when platform is aws and the aws CLI is absent.
+		// Check() must not need the aws CLI, even on platform aws. CLI and credential checks belong to
+		// CheckAuth, so commands like init and env work without them.
 		configStr := `
 contexts:
   test:
@@ -509,7 +505,7 @@ contexts:
 	})
 }
 
-// Tests for Terraform version validation
+// TestToolsManager_CheckTerraform covers the terraform presence and version check.
 func TestToolsManager_CheckTerraform(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
@@ -582,7 +578,7 @@ func TestToolsManager_CheckTerraform(t *testing.T) {
 	})
 }
 
-// Tests for GetTerraformCommand functionality
+// TestToolsManager_GetTerraformCommand covers the command chosen for each driver setting.
 func TestToolsManager_GetTerraformCommand(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
@@ -728,8 +724,8 @@ func TestToolsManager_GetTerraformCommand(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// errorText returns the message and the remediation of the WindsorError in err, or err.Error()
-// when err has no WindsorError.
+// errorText returns the WindsorError message and remediation from err, or err.Error() if there's no
+// WindsorError in the chain.
 func errorText(err error) string {
 	if err == nil {
 		return ""

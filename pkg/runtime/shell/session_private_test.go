@@ -9,6 +9,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestShell_GenerateRandomString covers generateRandomString.
 func TestShell_GenerateRandomString(t *testing.T) {
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -22,7 +23,7 @@ func TestShell_GenerateRandomString(t *testing.T) {
 		shell, mocks := setup(t)
 		mocks.Shims.RandRead = func(b []byte) (n int, err error) {
 			for i := range b {
-				b[i] = byte(i % 62) // This will map to characters in the charset
+				b[i] = byte(i % 62)
 			}
 			return len(b), nil
 		}

@@ -1,7 +1,6 @@
-// The AWS auth check is the BaseToolsManager check for the AWS CLI and the AWS credentials.
-// It provides the aws binary check, the sts get-caller-identity call, and the login hint.
-// It runs the aws CLI with the context AWS config when the env does not already point at it.
-// With ambient SDK credentials and no aws CLI, it leaves the credential check to terraform.
+// AWS preflight for BaseToolsManager: aws CLI version, an STS credential probe and the login hint.
+// In project mode the probe is pinned to the context's .aws/ files. With ambient SDK credentials and
+// no aws CLI installed, the check passes without probing anything.
 
 package tools
 
@@ -20,8 +19,8 @@ import (
 // Constants
 // =============================================================================
 
-// awsProfile* values classify what the context-scoped .aws/config has for a profile.
-// awsProfileNone covers missing file, unreadable file, or profile not present.
+// awsProfile* are the kinds of profile found in an AWS config file. awsProfileNone also covers an
+// unreadable file, a missing profile and a profile with no SSO or access key settings in that file.
 const (
 	awsProfileNone awsProfileState = iota
 	awsProfileSSO
@@ -32,15 +31,14 @@ const (
 // Types
 // =============================================================================
 
-// awsProfileState classifies an .aws/config profile entry so CheckAuth can tailor its hint.
+// awsProfileState classifies a profile so awsAuthError can pick its hint.
 type awsProfileState int
 
 // =============================================================================
 // Private Methods
 // =============================================================================
 
-// awsEnabled reports whether the current context exercises AWS — platform is "aws"
-// or an aws config block is present.
+// awsEnabled reports whether the context uses AWS: platform is "aws" or there's an aws config block.
 func (t *BaseToolsManager) awsEnabled() bool {
 	platform := t.configHandler.GetString("platform")
 	if platform == "aws" {
@@ -50,10 +48,9 @@ func (t *BaseToolsManager) awsEnabled() bool {
 	return cfg != nil && cfg.AWS != nil
 }
 
-// checkAWSAuth checks the AWS CLI version and runs aws sts get-caller-identity to check the credentials.
-// When ambient SDK credentials exist and the CLI is absent, it defers to the SDK of Terraform.
-// It replaces the STS error with awsAuthError, because the raw output hides the next command to run.
-// As a result, a network failure or an IAM denial also shows the aws sso login hint.
+// checkAWSAuth checks the aws CLI version and runs sts get-caller-identity. With ambient credentials
+// and no CLI it returns nil. Any STS failure, a network error or IAM denial included, is replaced by
+// the login hint from awsAuthError and the CLI output is dropped.
 func (t *BaseToolsManager) checkAWSAuth() error {
 	if t.hasAmbientAWSCredentials() {
 		if _, err := t.shims.LookPath("aws"); err != nil {
@@ -73,11 +70,9 @@ func (t *BaseToolsManager) checkAWSAuth() error {
 	return nil
 }
 
-// awsContextEnv returns the environment variables that point the AWS CLI and SDK at the context profile.
-// In project mode, AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE always point at the .aws/ of the context.
-// It sets AWS_PROFILE only when the AWS config that the SDK reads defines the profile.
-// That config is the .aws/ of the context in project mode, or the ambient config in global mode.
-// Without the profile, the SDK credential chain runs and does not fail with "profile not found".
+// awsContextEnv returns the env for the aws CLI: the context's .aws/ file paths in project mode, and
+// AWS_PROFILE (aws.profile, else the context name) only if that profile exists, so a missing one
+// doesn't break the SDK credential chain. Returns a nil map when there's nothing to set.
 func (t *BaseToolsManager) awsContextEnv() (map[string]string, error) {
 	env := map[string]string{}
 	global := t.shell.IsGlobal()
@@ -117,7 +112,7 @@ func (t *BaseToolsManager) awsContextEnv() (map[string]string, error) {
 	return env, nil
 }
 
-// checkAWSBinary verifies the AWS CLI is available in PATH and meets the minimum version.
+// checkAWSBinary checks that the aws CLI is on PATH and meets the minimum version.
 func (t *BaseToolsManager) checkAWSBinary() error {
 	if _, err := t.shims.LookPath("aws"); err != nil {
 		return missingToolError("aws")
@@ -138,10 +133,9 @@ func (t *BaseToolsManager) checkAWSBinary() error {
 	return nil
 }
 
-// awsAuthError returns the error for an AWS credential failure, with the next command as the hint.
-// The hint matches the profile state: an expired SSO session, rejected keys, or no profile yet.
-// In project mode, the command gets an env prefix that points the aws CLI at the context .aws/.
-// In global mode, Windsor uses the ambient ~/.aws/ config, so the command has no prefix.
+// awsAuthError builds the credential failure error, hinting by what the AWS config file says about
+// the profile: SSO, access keys or neither. It doesn't read the credentials file. In project mode the
+// command gets an env prefix for the context's .aws/ unless the env already points there.
 func (t *BaseToolsManager) awsAuthError() error {
 	ctx := t.configHandler.GetContext()
 	profile := ctx
@@ -181,8 +175,8 @@ func (t *BaseToolsManager) awsAuthError() error {
 	}
 }
 
-// detectAWSProfileState classifies the named profile in the AWS config INI at path. Missing
-// file, parse errors, or an empty matching section resolve to awsProfileNone.
+// detectAWSProfileState classifies the profile in the AWS config file at path. The first SSO or
+// access key setting in its section decides. An unreadable file or no match is awsProfileNone.
 func (t *BaseToolsManager) detectAWSProfileState(path, profileName string) awsProfileState {
 	data, err := t.shims.ReadFile(path)
 	if err != nil {
@@ -218,12 +212,8 @@ func (t *BaseToolsManager) detectAWSProfileState(path, profileName string) awsPr
 	return awsProfileNone
 }
 
-// hasAmbientAWSCredentials reports whether the parent env carries AWS credentials via
-// IRSA (token file plus role ARN), ECS container creds, or a complete static keypair.
-// checkAWSAuth uses it to decide whether a missing aws CLI should be treated as a no-op
-// rather than a hard error — terraform's SDK will exercise the native chain at apply
-// time. The IRSA check requires both AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN because
-// the SDK's web identity provider needs both halves to assume the role.
+// hasAmbientAWSCredentials reports whether the env has IRSA (token file and role ARN, both needed),
+// container credentials or a static key pair. Profiles and instance metadata aren't detected.
 func (t *BaseToolsManager) hasAmbientAWSCredentials() bool {
 	if t.shims.Getenv("AWS_WEB_IDENTITY_TOKEN_FILE") != "" && t.shims.Getenv("AWS_ROLE_ARN") != "" {
 		return true
@@ -240,12 +230,8 @@ func (t *BaseToolsManager) hasAmbientAWSCredentials() bool {
 	return false
 }
 
-// ambientAWSConfigPath returns the path the AWS CLI would read for profile config when
-// no windsor-scoped overrides are in play: AWS_CONFIG_FILE if set, otherwise
-// $HOME/.aws/config. Used by the global-mode auth hint to inspect the user's existing
-// profile state. Returns "" if the home directory cannot be resolved and AWS_CONFIG_FILE
-// is unset, in which case profile-state detection falls through to the first-time-setup
-// branch — the right outcome when we genuinely can't tell what's there.
+// ambientAWSConfigPath returns AWS_CONFIG_FILE, else ~/.aws/config. Returns "" if the home directory
+// can't be resolved, which the hint then treats as no profile.
 func (t *BaseToolsManager) ambientAWSConfigPath() string {
 	if cf := t.shims.Getenv("AWS_CONFIG_FILE"); cf != "" {
 		return cf
@@ -257,9 +243,8 @@ func (t *BaseToolsManager) ambientAWSConfigPath() string {
 	return filepath.Join(home, ".aws", "config")
 }
 
-// awsEnvPointsAtContext reports whether AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE both
-// resolve to the given context paths. A partial or mismatched set returns false so callers
-// don't suggest bare `aws ...` commands that would write credentials to the wrong place.
+// awsEnvPointsAtContext reports whether both AWS file variables point at the context's files. A
+// partial match is false, so a suggested aws command can't write credentials somewhere else.
 func (t *BaseToolsManager) awsEnvPointsAtContext(configPath, credentialsPath string) bool {
 	cf := t.shims.Getenv("AWS_CONFIG_FILE")
 	sf := t.shims.Getenv("AWS_SHARED_CREDENTIALS_FILE")
@@ -274,29 +259,29 @@ func (t *BaseToolsManager) awsEnvPointsAtContext(configPath, credentialsPath str
 // Helpers
 // =============================================================================
 
-// awsSSOExpiredError reports an AWS SSO session that has likely expired. prefix is the env
-// assignment that points the aws CLI at the context config, or empty.
+// awsSSOExpiredError suggests aws sso login for an SSO profile whose session has probably expired.
+// prefix is the env assignment for the context's files, or empty.
 func awsSSOExpiredError(profile, prefix string) error {
 	return werror.New(fmt.Sprintf("The AWS SSO session for profile %q has likely expired.", profile),
 		fmt.Sprintf("Run '%saws sso login --profile %s'.", prefix, profile), nil)
 }
 
-// awsKeysRejectedError reports AWS access keys that STS rejected. prefix is the env assignment
-// that points the aws CLI at the context config, or empty.
+// awsKeysRejectedError suggests rotating the access keys of a profile that failed the STS probe.
+// prefix is the env assignment for the context's files, or empty.
 func awsKeysRejectedError(profile, prefix string) error {
 	return werror.New(fmt.Sprintf("STS rejected the AWS access keys for profile %q.", profile),
 		fmt.Sprintf("Verify or rotate the keys with '%saws configure --profile %s'.", prefix, profile), nil)
 }
 
-// awsNoCredentialsError reports a profile or context with no AWS credentials. subject names the
-// profile or the context. The hint gives the SSO setup and the access key setup.
+// awsNoCredentialsError offers both SSO and access key setup, since we can't tell which the user
+// wants. subject names the profile or context in the message.
 func awsNoCredentialsError(subject, profile, prefix string) error {
 	return werror.New(fmt.Sprintf("No AWS credentials are configured for %s.", subject),
 		fmt.Sprintf("Run '%saws configure sso --profile %s' for SSO, or '%saws configure --profile %s' for access keys.", prefix, profile, prefix, profile), nil)
 }
 
-// awsEnvPrefix returns the `KEY="VALUE" KEY="VALUE" ` prefix that points an aws CLI
-// invocation at the context-scoped .aws/ directory. Paths are quoted to survive spaces.
+// awsEnvPrefix returns the POSIX shell assignments, with a trailing space, that point an aws command
+// at the context's .aws/ directory. Paths are quoted to survive spaces.
 func awsEnvPrefix(configRoot string) string {
 	awsConfigDir := filepath.Join(configRoot, ".aws")
 	return fmt.Sprintf("AWS_CONFIG_FILE=%q AWS_SHARED_CREDENTIALS_FILE=%q ",

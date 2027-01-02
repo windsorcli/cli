@@ -16,11 +16,12 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestToolsManager_CheckAuthAzure covers CheckAuth for Azure contexts.
 func TestToolsManager_CheckAuthAzure(t *testing.T) {
 	setup := func(t *testing.T, configStr string) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
-		// Clear every env var the ambient-credentials guards consult so CheckAuth behaves
-		// identically across dev laptops, AKS Workload Identity pods, and CI runners.
+		// Clear the ambient credential and config dir variables so laptops, AKS pods and CI behave the
+		// same.
 		t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
 		t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
 		t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "")

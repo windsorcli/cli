@@ -15,6 +15,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestToolsManager_checkGCPBinary covers the gcloud presence and version check.
 func TestToolsManager_checkGCPBinary(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -101,6 +102,7 @@ func TestToolsManager_checkGCPBinary(t *testing.T) {
 	})
 }
 
+// Test_gcpAuthHint covers the CLOUDSDK_CONFIG prefix of the gcloud login hint.
 func Test_gcpAuthHint(t *testing.T) {
 	t.Run("ProjectModeWithoutSourcedShellPrefixesContextScopedConfigDir", func(t *testing.T) {
 		// Given a toolsManager in project mode and the parent shell does NOT have
@@ -168,6 +170,7 @@ contexts:
 	})
 }
 
+// Test_gcpContextEnv covers when gcloud is pointed at the context directory.
 func Test_gcpContextEnv(t *testing.T) {
 	t.Run("ProjectModeReturnsContextScopedConfigDir", func(t *testing.T) {
 		// Given a tools manager in project mode with no ambient GCP credentials

@@ -1,7 +1,5 @@
-// The tool checks are the BaseToolsManager methods that verify one external tool each.
-// It provides the docker, colima, 1Password, sops, and kubelogin checks, and the CPU check for Talos.
-// Each check looks up the binary on PATH and compares its version with the minimum version.
-// The version helpers parse and compare the dotted version strings that the tools print.
+// Per-tool checks for BaseToolsManager (docker, colima, 1Password, sops, kubelogin), the x86-64-v2
+// CPU check for Talos, and the version helpers. Versions come from scraping each tool's output.
 
 package tools
 
@@ -22,18 +20,9 @@ import (
 // Constants
 // =============================================================================
 
-// checkCPUMicroarchitecture reports an error when the host CPU lacks the x86-64-v2 instruction
-// baseline that Talos requires. Talos's own container image already refuses to start with "This
-// program can only be run on AMD64 processors with v2 microarchitecture support," but that
-// failure surfaces deep inside the docker driver's startup path; catching it here (via
-// golang.org/x/sys/cpu — no shelling out) fails fast during `windsor check` instead. A no-op on
-// non-amd64 hosts: Apple Silicon's Docker Desktop runs an ARM Linux VM, where this constraint
-// doesn't apply. See cli#1268.
-//
-// Declared as a variable, not a func, so CheckRequirements' wiring to it — that it fires when
-// docker.enabled/workstation.runtime needs Docker AND cluster.driver is "talos" — is verifiable
-// in tests without depending on the test runner's actual CPU features; golang.org/x/sys/cpu.X86
-// has no injection point of its own.
+// checkCPUMicroarchitecture fails if an amd64 host lacks the x86-64-v2 features Talos needs, so it
+// shows up at preflight instead of inside docker. A no-op on other architectures. It's a var so tests
+// can stub it.
 var checkCPUMicroarchitecture = func() error {
 	if runtime.GOARCH != "amd64" {
 		return nil
@@ -52,10 +41,7 @@ var checkCPUMicroarchitecture = func() error {
 // Types
 // =============================================================================
 
-// x86V2Features is the subset of golang.org/x/sys/cpu.X86Info that defines the x86-64-v2
-// microarchitecture baseline (CMPXCHG16B, POPCNT, SSE3, SSSE3, SSE4.1, SSE4.2), taken as a
-// parameter so checkX86V2Baseline is testable without needing to run on hardware that actually
-// lacks these features.
+// x86V2Features holds the x86-64-v2 flags we check, as a value so tests don't depend on the host CPU.
 type x86V2Features struct {
 	HasCX16, HasPOPCNT, HasSSE3, HasSSSE3, HasSSE41, HasSSE42 bool
 }
@@ -64,8 +50,8 @@ type x86V2Features struct {
 // Private Methods
 // =============================================================================
 
-// checkDocker ensures Docker is available in the system's PATH. When not in Colima mode it also
-// verifies the docker CLI version meets the minimum. Docker Compose is not required.
+// checkDocker checks that docker is on PATH and, outside colima, meets the minimum version. Output
+// with no parseable version passes. Docker Compose isn't checked.
 func (t *BaseToolsManager) checkDocker() error {
 	if _, err := t.shims.LookPath("docker"); err != nil {
 		return missingToolError("docker")
@@ -88,9 +74,8 @@ func (t *BaseToolsManager) checkDocker() error {
 	return nil
 }
 
-// checkColima ensures Colima and Limactl are available in the system's PATH using LookPath.
-// It checks for 'colima' and 'limactl' in the system's PATH and verifies their versions.
-// Returns nil if both are found and meet the minimum version requirements, else an error indicating either is not available or outdated.
+// checkColima checks that colima and limactl are on PATH and new enough. The incus platform needs a
+// newer Lima.
 func (t *BaseToolsManager) checkColima() error {
 	if _, err := t.shims.LookPath("colima"); err != nil {
 		return missingToolError("colima")
@@ -129,9 +114,7 @@ func (t *BaseToolsManager) checkColima() error {
 	return nil
 }
 
-// checkOnePassword ensures 1Password CLI is available in the system's PATH using LookPath.
-// It checks for 'op' in the system's PATH and verifies its version.
-// Returns nil if found and meets the minimum version requirement, else an error indicating it is not available or outdated.
+// checkOnePassword checks that the 1Password CLI (op) is on PATH and meets the minimum version.
 func (t *BaseToolsManager) checkOnePassword() error {
 	if _, err := t.shims.LookPath("op"); err != nil {
 		return missingToolError("op")
@@ -154,9 +137,7 @@ func (t *BaseToolsManager) checkOnePassword() error {
 	return nil
 }
 
-// checkSops ensures SOPS CLI is available in the system's PATH using LookPath.
-// It checks for 'sops' in the system's PATH and verifies its version.
-// Returns nil if found and meets the minimum version requirement, else an error indicating it is not available or outdated.
+// checkSops checks that sops is on PATH and meets the minimum version.
 func (t *BaseToolsManager) checkSops() error {
 	if _, err := t.shims.LookPath("sops"); err != nil {
 		return missingToolError("sops")
@@ -179,10 +160,8 @@ func (t *BaseToolsManager) checkSops() error {
 	return nil
 }
 
-// checkKubelogin ensures kubelogin is available in the system's PATH using LookPath.
-// It checks for 'kubelogin' in the system's PATH, verifies its version, and validates
-// required environment variables for SPN authentication if AZURE_CLIENT_SECRET is set.
-// Returns nil if found and meets the minimum version requirement, else an error indicating it is not available or outdated.
+// checkKubelogin checks kubelogin's presence and version. If a federated token file or client secret
+// is in the env, it also requires AZURE_CLIENT_ID and AZURE_TENANT_ID.
 func (t *BaseToolsManager) checkKubelogin() error {
 	if _, err := t.shims.LookPath("kubelogin"); err != nil {
 		return missingToolError("kubelogin")
@@ -233,8 +212,7 @@ func (t *BaseToolsManager) checkKubelogin() error {
 // Helpers
 // =============================================================================
 
-// checkX86V2Baseline returns an error naming every x86-64-v2 feature f is missing, or nil if f
-// satisfies the full baseline.
+// checkX86V2Baseline returns an error naming every x86-64-v2 feature missing from f.
 func checkX86V2Baseline(f x86V2Features) error {
 	var missing []string
 	if !f.HasCX16 {
@@ -262,9 +240,8 @@ func checkX86V2Baseline(f x86V2Features) error {
 	return nil
 }
 
-// compareVersion returns -1, 0, or 1 when version1 is lower than, equal to, or higher than version2.
-// It compares the dotted main parts as numbers, then the count of parts, then the pre-release text.
-// A version without a pre-release part is higher than the same version with one.
+// compareVersion returns -1, 0 or 1. Non-numeric parts count as 0, and 1.0 sorts below 1.0.0. A
+// pre-release sorts below its release, and two pre-releases compare as strings.
 func compareVersion(version1, version2 string) int {
 	splitVersion := func(version string) (main, preRelease string) {
 		parts := strings.SplitN(version, "-", 2)
@@ -320,7 +297,7 @@ func compareVersion(version1, version2 string) int {
 	return strings.Compare(pre1, pre2)
 }
 
-// extractVersion uses a regex to extract the first version component from a string.
+// extractVersion returns the first X.Y.Z in output, or "". Any pre-release suffix is dropped.
 func extractVersion(output string) string {
 	re := regexp.MustCompile(`\d+\.\d+\.\d+`)
 	match := re.FindString(output)

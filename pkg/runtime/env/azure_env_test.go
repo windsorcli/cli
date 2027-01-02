@@ -16,14 +16,14 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupAzureEnvMocks is setupEnvMocks plus an azure block for test-context. Passing a ConfigHandler
+// in overrides skips the block.
 func setupAzureEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
 
-	// Only load default config if ConfigHandler wasn't overridden
-	// If ConfigHandler was injected via overrides, assume test wants to control it
+	// An injected ConfigHandler keeps whatever config the test gave it.
 	if len(overrides) == 0 || overrides[0] == nil || overrides[0].ConfigHandler == nil {
-		// Set the context environment variable first, before loading config
 		os.Setenv("WINDSOR_CONTEXT", "test-context")
 
 		configStr := `
@@ -57,6 +57,7 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
+// TestAzureEnv_GetEnvVars covers the Azure env vars in project and global mode.
 func TestAzureEnv_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T, overrides ...*EnvTestMocks) (*env.AzureEnvPrinter, *EnvTestMocks) {
 		t.Helper()

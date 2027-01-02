@@ -1,7 +1,5 @@
-// The trust methods are the DefaultShell methods that manage the trusted project directories.
-// It provides the addition of the project root to the trusted file and the trust check.
-// The trusted file is $HOME/.config/windsor/.trusted, with one directory on each line.
-// In global mode, trust is implicit and both methods do nothing.
+// The trust methods manage the trusted project directories, one per line in
+// $HOME/.config/windsor/.trusted. In global mode trust is implicit and both methods do nothing.
 
 package shell
 
@@ -19,10 +17,8 @@ import (
 // Public Methods
 // =============================================================================
 
-// AddCurrentDirToTrustedFile adds the current directory to a trusted list stored in a file.
-// Creates necessary directories if they don't exist.
-// Checks if the directory is already trusted before adding.
-// In global mode, trust is implicit for $HOME/.config/windsor and this is a no-op.
+// AddCurrentDirToTrustedFile appends the project root, not the working directory, to the trusted
+// file, creating it if needed. It's a no-op in global mode or when that exact line already exists.
 func (s *DefaultShell) AddCurrentDirToTrustedFile() error {
 	projectRoot, err := s.GetProjectRoot()
 	if err != nil {
@@ -66,9 +62,9 @@ func (s *DefaultShell) AddCurrentDirToTrustedFile() error {
 	return nil
 }
 
-// CheckTrustedDirectory verifies that the project root equals a trusted directory or is inside one.
-// It compares path components, so "/a/proj-evil" does not inherit trust from "/a/proj".
-// In global mode, trust is implicit for $HOME/.config/windsor and this check is skipped.
+// CheckTrustedDirectory errors unless the project root is a trusted directory or inside one, which
+// also fails if the trusted file is missing. It compares path components, so /a/proj-evil doesn't
+// inherit trust from /a/proj. Global mode always passes.
 func (s *DefaultShell) CheckTrustedDirectory() error {
 	projectRoot, err := s.GetProjectRoot()
 	if err != nil {

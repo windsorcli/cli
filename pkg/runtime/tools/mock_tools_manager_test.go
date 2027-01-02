@@ -10,7 +10,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// Tests for mock tools manager installation
+// TestMockToolsManager_Install covers the mock Install with and without InstallFunc.
 func TestMockToolsManager_Install(t *testing.T) {
 	t.Run("Install", func(t *testing.T) {
 		// Given a mock tools manager with InstallFunc set
@@ -38,7 +38,7 @@ func TestMockToolsManager_Install(t *testing.T) {
 	})
 }
 
-// Tests for mock tools manager version checking
+// TestMockToolsManager_Check covers the mock Check with and without CheckFunc.
 func TestMockToolsManager_Check(t *testing.T) {
 	t.Run("Check", func(t *testing.T) {
 		// Given a mock tools manager with CheckFunc set

@@ -1,7 +1,5 @@
-// The WindsorEnvPrinter is a specialized component that manages Windsor environment configuration.
-// It provides Windsor-specific environment variable management and configuration,
-// The WindsorEnvPrinter handles context, project root, and secrets management,
-// ensuring proper Windsor CLI integration and environment setup for application operations.
+// Windsor's own variables and the context's environment map. This printer must run after the others,
+// because it collects their managed names and unsets the ones that nobody manages any more.
 
 package env
 
@@ -22,7 +20,8 @@ import (
 // Constants
 // =============================================================================
 
-// WindsorPrefixedVars are the environment variables that are managed by Windsor.
+// WindsorPrefixedVars are Windsor's own variables. They're listed in WINDSOR_MANAGED_ENV, BUILD_ID
+// only when there is one.
 var WindsorPrefixedVars = []string{
 	"WINDSOR_CONTEXT",
 	"WINDSOR_CONTEXT_ID",
@@ -37,7 +36,7 @@ var WindsorPrefixedVars = []string{
 // Types
 // =============================================================================
 
-// WindsorEnvPrinter is a struct that implements Windsor environment configuration
+// WindsorEnvPrinter prints the WINDSOR_* variables and the context's environment map.
 type WindsorEnvPrinter struct {
 	BaseEnvPrinter
 	evaluator      evaluator.ExpressionEvaluator
@@ -48,7 +47,8 @@ type WindsorEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewWindsorEnvPrinter creates a new WindsorEnvPrinter instance
+// NewWindsorEnvPrinter returns a WindsorEnvPrinter. It panics if shell or configHandler is nil.
+// allEnvPrinters are the printers whose managed names it collects.
 func NewWindsorEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler, eval evaluator.ExpressionEvaluator, allEnvPrinters []EnvPrinter) *WindsorEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -64,13 +64,9 @@ func NewWindsorEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler,
 	}
 }
 
-// GetEnvVars sets WINDSOR_CONTEXT, WINDSOR_CONTEXT_ID, WINDSOR_PROJECT_ROOT,
-// WINDSOR_SESSION_TOKEN, and BUILD_ID. It evaluates secret expressions in the context's
-// custom environment variables and caches the resolved values. It reports every key in
-// the context's environment map as managed on every run. It merges GetManagedEnv
-// and GetManagedAlias from every printer into WINDSOR_MANAGED_ENV and WINDSOR_MANAGED_ALIAS.
-// This printer runs last among all env printers. It then unsets any key the previous
-// WINDSOR_MANAGED_ENV listed that no printer manages this round.
+// GetEnvVars returns the WINDSOR_* vars, BUILD_ID and the environment map, leaving out cached
+// expressions. Keys in the old WINDSOR_MANAGED_ENV that no printer manages now get an empty value
+// to unset them. A build ID read error is ignored.
 func (e *WindsorEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 
@@ -170,8 +166,8 @@ func (e *WindsorEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Private Methods
 // =============================================================================
 
-// evaluateEnvValue evaluates an environment value through the expression evaluator.
-// Deferred evaluation is enabled (evaluateDeferred=true) so secrets resolve immediately.
+// evaluateEnvValue evaluates value with secrets resolved, or returns it as is when there's no
+// evaluator.
 func (e *WindsorEnvPrinter) evaluateEnvValue(value string) string {
 	if e.evaluator == nil {
 		return value
@@ -179,10 +175,8 @@ func (e *WindsorEnvPrinter) evaluateEnvValue(value string) string {
 	return evaluateExpressionValue(e.evaluator, value)
 }
 
-// getBuildID retrieves the current build ID from the .windsor/.build-id file.
-// This is a read-only operation - it never creates a build ID.
-// Returns the build ID string if it exists, or empty string if it doesn't exist.
-// Returns an error only if file read fails (not if file doesn't exist).
+// getBuildID reads .windsor/.build-id without ever creating it. A missing file returns "" and no
+// error.
 func (e *WindsorEnvPrinter) getBuildID() (string, error) {
 	projectRoot, err := e.shell.GetProjectRoot()
 	if err != nil {
@@ -207,5 +201,4 @@ func (e *WindsorEnvPrinter) getBuildID() (string, error) {
 // Interface Compliance
 // =============================================================================
 
-// Ensure WindsorEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*WindsorEnvPrinter)(nil)

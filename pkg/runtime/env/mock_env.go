@@ -1,7 +1,5 @@
-// The MockEnvPrinter is a mock implementation of the EnvPrinter interface.
-// It provides a testable implementation of environment variable management,
-// The MockEnvPrinter enables testing of environment-dependent functionality,
-// allowing for controlled simulation of environment operations in tests.
+// A mock EnvPrinter for tests. Each method calls its Func field when set, and otherwise returns an
+// empty result.
 
 package env
 
@@ -9,7 +7,7 @@ package env
 // Types
 // =============================================================================
 
-// MockEnvPrinter is a struct that implements mock environment configuration
+// MockEnvPrinter is an EnvPrinter whose methods can be overridden per test.
 type MockEnvPrinter struct {
 	BaseEnvPrinter
 	PrintFunc           func() error
@@ -26,7 +24,8 @@ type MockEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewMockEnvPrinter creates a new MockEnvPrinter instance
+// NewMockEnvPrinter returns a MockEnvPrinter with no overrides. The embedded BaseEnvPrinter is zero,
+// so base methods that need a shell or shims will panic.
 func NewMockEnvPrinter() *MockEnvPrinter {
 	return &MockEnvPrinter{}
 }
@@ -35,8 +34,7 @@ func NewMockEnvPrinter() *MockEnvPrinter {
 // Public Methods
 // =============================================================================
 
-// Print simulates printing the provided environment variables.
-// If a custom PrintFunc is provided, it will use that function instead.
+// Print calls PrintFunc, or returns nil if it isn't set.
 func (m *MockEnvPrinter) Print() error {
 	if m.PrintFunc != nil {
 		return m.PrintFunc()
@@ -44,8 +42,7 @@ func (m *MockEnvPrinter) Print() error {
 	return nil
 }
 
-// PrintAlias simulates printing the shell aliases.
-// If a custom PrintAliasFunc is provided, it will use that function instead.
+// PrintAlias calls PrintAliasFunc, or returns nil if it isn't set.
 func (m *MockEnvPrinter) PrintAlias() error {
 	if m.PrintAliasFunc != nil {
 		return m.PrintAliasFunc()
@@ -53,8 +50,7 @@ func (m *MockEnvPrinter) PrintAlias() error {
 	return nil
 }
 
-// GetEnvVars simulates retrieving environment variables.
-// If a custom GetEnvVarsFunc is provided, it will use that function instead.
+// GetEnvVars calls GetEnvVarsFunc, or returns an empty map if it isn't set.
 func (m *MockEnvPrinter) GetEnvVars() (map[string]string, error) {
 	if m.GetEnvVarsFunc != nil {
 		return m.GetEnvVarsFunc()
@@ -62,8 +58,7 @@ func (m *MockEnvPrinter) GetEnvVars() (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
-// GetAlias simulates retrieving the shell alias.
-// If a custom GetAliasFunc is provided, it will use that function instead.
+// GetAlias calls GetAliasFunc, or returns an empty map if it isn't set.
 func (m *MockEnvPrinter) GetAlias() (map[string]string, error) {
 	if m.GetAliasFunc != nil {
 		return m.GetAliasFunc()
@@ -71,8 +66,7 @@ func (m *MockEnvPrinter) GetAlias() (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
-// PostEnvHook simulates running any necessary commands after the environment variables have been set.
-// If a custom PostEnvHookFunc is provided, it will use that function instead.
+// PostEnvHook calls PostEnvHookFunc, or returns nil if it isn't set.
 func (m *MockEnvPrinter) PostEnvHook(directory ...string) error {
 	if m.PostEnvHookFunc != nil {
 		return m.PostEnvHookFunc(directory...)
@@ -80,8 +74,7 @@ func (m *MockEnvPrinter) PostEnvHook(directory ...string) error {
 	return nil
 }
 
-// Reset simulates resetting environment variables.
-// If a custom ResetFunc is provided, it will use that function instead.
+// Reset calls ResetFunc. Without it nothing happens, not even the base Reset.
 func (m *MockEnvPrinter) Reset() {
 	if m.ResetFunc != nil {
 		m.ResetFunc()
@@ -89,8 +82,7 @@ func (m *MockEnvPrinter) Reset() {
 	}
 }
 
-// GetManagedEnv returns the managed environment variables.
-// If a custom GetManagedEnvFunc is provided, it will use that function instead.
+// GetManagedEnv calls GetManagedEnvFunc, or falls back to the base list.
 func (m *MockEnvPrinter) GetManagedEnv() []string {
 	if m.GetManagedEnvFunc != nil {
 		return m.GetManagedEnvFunc()
@@ -98,8 +90,7 @@ func (m *MockEnvPrinter) GetManagedEnv() []string {
 	return m.BaseEnvPrinter.GetManagedEnv()
 }
 
-// GetManagedAlias returns the managed aliases.
-// If a custom GetManagedAliasFunc is provided, it will use that function instead.
+// GetManagedAlias calls GetManagedAliasFunc, or falls back to the base list.
 func (m *MockEnvPrinter) GetManagedAlias() []string {
 	if m.GetManagedAliasFunc != nil {
 		return m.GetManagedAliasFunc()
@@ -111,5 +102,4 @@ func (m *MockEnvPrinter) GetManagedAlias() []string {
 // Interface Compliance
 // =============================================================================
 
-// Ensure MockEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*MockEnvPrinter)(nil)

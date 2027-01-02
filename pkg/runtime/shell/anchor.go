@@ -1,7 +1,5 @@
-// The project anchor checks are the filesystem checks that windsor init runs before the runtime exists.
-// It provides EnsureGitRepository, which requires a git repository at or above the current directory.
-// It provides EnsureProjectAnchor, which writes a windsor.yaml when no project file is found.
-// Without the anchor, init falls back to the global config in $HOME and changes it.
+// The project anchor checks are the filesystem checks that windsor init runs before the runtime
+// exists. Without a windsor.yaml anchor, init falls back to the global root under $HOME.
 
 package shell
 
@@ -16,12 +14,8 @@ import (
 // Public Functions
 // =============================================================================
 
-// EnsureGitRepository returns an actionable error when no .git entry exists at
-// or above the current working directory. Windsor relies on git for project-
-// state ownership (trusted directories, blueprint refs, terraform state
-// placement); running init in a bare directory produces opaque errors
-// downstream, so the missing-repo case is surfaced here with a one-line
-// operator hint. The walk caps at MaxFolderSearchDepth to match GetProjectRoot.
+// EnsureGitRepository returns an actionable error when no .git entry exists in the working directory
+// or up to MaxFolderSearchDepth parents. Any Stat failure counts as no .git there.
 func EnsureGitRepository() error {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -41,10 +35,9 @@ func EnsureGitRepository() error {
 	return werror.New("windsor init must run inside a git repository.", "Run 'git init' in the project directory, then run 'windsor init' again.", nil)
 }
 
-// EnsureProjectAnchor writes a minimal windsor.yaml in the working directory when no project file
-// exists in the walk-up path. This keeps windsor init out of global mode at $HOME/.config/windsor.
-// It does nothing when a project file exists at or above the working directory.
-// It returns the directory that holds the project file.
+// EnsureProjectAnchor returns the directory of the nearest windsor.yaml or windsor.yml, which keeps
+// windsor init out of global mode. If none is found within MaxFolderSearchDepth parents, it writes a
+// minimal windsor.yaml in the working directory.
 func EnsureProjectAnchor() (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {

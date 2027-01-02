@@ -1,7 +1,6 @@
-// The PowerShell quoting turns values into PowerShell string expressions.
-// It provides the quotes for the env var and alias commands in windows_shell.go.
-// PowerShell decodes command output with the console code page, so the expressions are ASCII only.
-// It has no build constraint, so its tests run on every platform.
+// The PowerShell quoting turns values into ASCII-only PowerShell string expressions, because
+// PowerShell decodes command output with the console code page. It has no build constraint, so its
+// tests run on every platform.
 
 package shell
 
@@ -16,10 +15,9 @@ import (
 // Helpers
 // =============================================================================
 
-// quotePowerShell returns value as a single-quoted PowerShell string literal.
-// It doubles each ASCII single quote. It writes each other character that is not ASCII as a [char] code
-// between literals, because PowerShell also reads U+2018, U+2019, U+201A, and U+201B as single quotes.
-// Such a value gets parentheses, so that it is one expression in an assignment and in an argument.
+// quotePowerShell returns value as a single-quoted PowerShell expression. Non-ASCII runes become
+// [char] codes, since PowerShell also treats curly single quotes as quotes, and the result then gets
+// parentheses so it stays one expression.
 func quotePowerShell(value string) string {
 	var result strings.Builder
 	joined := false

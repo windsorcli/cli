@@ -23,11 +23,10 @@ type ShellTestMocks struct {
 	TmpDir string
 }
 
-// setupDefaultShims creates a new Shims instance with default implementations
+// setupDefaultShims returns shims that fake commands, pipes, files, and a TTY, rooted at tmpDir.
 func setupDefaultShims(tmpDir string) *Shims {
 	shims := NewShims()
 
-	// Mock command execution with proper cleanup
 	shims.Command = func(name string, args ...string) *exec.Cmd {
 		cmd := exec.Command("echo", "test")
 		cmd.Stdout = new(bytes.Buffer)
@@ -35,7 +34,6 @@ func setupDefaultShims(tmpDir string) *Shims {
 		return cmd
 	}
 
-	// Mock command execution methods with proper cleanup
 	shims.CmdStart = func(cmd *exec.Cmd) error {
 		if cmd.Stdout != nil {
 			if _, err := cmd.Stdout.Write([]byte("test\n")); err != nil {
@@ -58,12 +56,10 @@ func setupDefaultShims(tmpDir string) *Shims {
 		return nil
 	}
 
-	// Mock pipes with proper cleanup
 	shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 		r, w := io.Pipe()
 		go func() {
 			if _, err := w.Write([]byte("test output\n")); err != nil {
-				// Ignore error in goroutine
 			}
 			w.Close()
 		}()
@@ -74,14 +70,12 @@ func setupDefaultShims(tmpDir string) *Shims {
 		r, w := io.Pipe()
 		go func() {
 			if _, err := w.Write([]byte("error\n")); err != nil {
-				// Ignore error in goroutine
 			}
 			w.Close()
 		}()
 		return r, nil
 	}
 
-	// Mock file operations
 	shims.Getwd = func() (string, error) {
 		return tmpDir, nil
 	}
@@ -93,7 +87,6 @@ func setupDefaultShims(tmpDir string) *Shims {
 		return nil, nil
 	}
 
-	// Mock file operations with proper cleanup
 	shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 		return os.NewFile(0, "test"), nil
 	}
@@ -130,7 +123,6 @@ func setupDefaultShims(tmpDir string) *Shims {
 		return tmpDir, nil
 	}
 
-	// Mock random operations with proper cleanup
 	shims.RandRead = func(b []byte) (n int, err error) {
 		for i := range b {
 			b[i] = byte(i % 62)
@@ -138,7 +130,6 @@ func setupDefaultShims(tmpDir string) *Shims {
 		return len(b), nil
 	}
 
-	// Mock template operations with proper cleanup
 	shims.NewTemplate = func(name string) *template.Template {
 		return template.New(name)
 	}
@@ -151,12 +142,10 @@ func setupDefaultShims(tmpDir string) *Shims {
 		return nil
 	}
 
-	// Mock bufio operations with proper cleanup
 	shims.ScannerErr = func(scanner *bufio.Scanner) error {
 		return nil
 	}
 
-	// Mock filepath operations
 	shims.Glob = func(pattern string) ([]string, error) {
 		return []string{filepath.Join(tmpDir, "test")}, nil
 	}
@@ -172,14 +161,12 @@ func setupDefaultShims(tmpDir string) *Shims {
 	return shims
 }
 
-// setupShellMocks creates a new set of mocks for testing
+// setupShellMocks returns the default shims with a fresh temp dir.
 func setupShellMocks(t *testing.T) *ShellTestMocks {
 	t.Helper()
 
-	// Create temp dir
 	tmpDir := t.TempDir()
 
-	// Create initial mocks with defaults
 	mocks := &ShellTestMocks{
 		Shims:  setupDefaultShims(tmpDir),
 		TmpDir: tmpDir,
@@ -192,7 +179,7 @@ func setupShellMocks(t *testing.T) *ShellTestMocks {
 // Test Private Methods
 // =============================================================================
 
-// TestDefaultShell_renderEnvVarsPlain tests the renderEnvVarsPlain method
+// TestDefaultShell_renderEnvVarsPlain covers renderEnvVarsPlain.
 func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -288,7 +275,7 @@ func TestDefaultShell_renderEnvVarsPlain(t *testing.T) {
 	})
 }
 
-// TestDefaultShell_quoteValueForShell tests the quoteValueForShell method
+// TestDefaultShell_quoteValueForShell covers quoteValueForShell.
 func TestDefaultShell_quoteValueForShell(t *testing.T) {
 	setup := func(t *testing.T) *DefaultShell {
 		t.Helper()
@@ -347,7 +334,7 @@ func TestDefaultShell_quoteValueForShell(t *testing.T) {
 	})
 }
 
-// TestIsEnvName tests the names that isEnvName accepts and rejects
+// TestIsEnvName covers the names that isEnvName accepts and rejects.
 func TestIsEnvName(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -382,7 +369,7 @@ func TestIsEnvName(t *testing.T) {
 	}
 }
 
-// TestIsAliasName tests the names that isAliasName accepts and rejects
+// TestIsAliasName covers the names that isAliasName accepts and rejects.
 func TestIsAliasName(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -416,10 +403,8 @@ func TestIsAliasName(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// syncWriter wraps a bytes.Buffer with a channel signaled after every Write. A test
-// can wait on the channel instead of racing on a sleep. onWrite, when set, runs
-// before the write is recorded. Use it to place a write among other events, such
-// as a spinner pause and resume.
+// syncWriter is a buffer that signals a channel after every Write, so a test can wait instead of
+// sleeping. onWrite, when set, runs before the write is recorded.
 type syncWriter struct {
 	mu      sync.Mutex
 	buf     bytes.Buffer
@@ -427,10 +412,12 @@ type syncWriter struct {
 	onWrite func()
 }
 
+// newSyncWriter returns a syncWriter whose written channel buffers 16 signals.
 func newSyncWriter() *syncWriter {
 	return &syncWriter{written: make(chan struct{}, 16)}
 }
 
+// Write runs onWrite, records p, then signals written, blocking if that channel is full.
 func (w *syncWriter) Write(p []byte) (int, error) {
 	if w.onWrite != nil {
 		w.onWrite()
@@ -442,6 +429,7 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// String returns what has been written, safe against concurrent Writes.
 func (w *syncWriter) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()

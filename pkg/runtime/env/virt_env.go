@@ -1,8 +1,6 @@
-// The VirtEnvPrinter is a specialized component that manages virtual machine and container runtime
-// environment configuration. It provides environment variable management for Docker and Incus runtimes,
-// handling Docker host, context, registry configuration, and Incus socket paths. The VirtEnvPrinter
-// ensures proper CLI integration and environment setup for container operations across different
-// virtualization backends.
+// Container runtime environment: Docker host and config, the registry URL, and the Incus socket.
+// Windsor keeps its own Docker config directory, and leaves DOCKER_HOST and DOCKER_CONFIG alone when
+// the operator set them.
 package env
 
 import (
@@ -19,7 +17,7 @@ import (
 // Types
 // =============================================================================
 
-// VirtEnvPrinter is a struct that implements virtual machine and container runtime environment configuration
+// VirtEnvPrinter prints the container runtime environment variables.
 type VirtEnvPrinter struct {
 	BaseEnvPrinter
 }
@@ -28,7 +26,7 @@ type VirtEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewVirtEnvPrinter creates a new VirtEnvPrinter instance
+// NewVirtEnvPrinter returns a VirtEnvPrinter. It panics if shell or configHandler is nil.
 func NewVirtEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *VirtEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -46,14 +44,9 @@ func NewVirtEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *V
 // Public Methods
 // =============================================================================
 
-// GetEnvVars sets environment variables for virtual machine and container runtimes. When
-// workstation.runtime is configured, it writes a Docker config file and sets DOCKER_CONFIG.
-// It skips both when the caller set DOCKER_CONFIG and Windsor does not manage it, so the
-// caller's registry logins stay in effect.
-// DOCKER_HOST is set from the runtime when it does not yet exist or was previously managed
-// by Windsor (present in WINDSOR_MANAGED_ENV); if DOCKER_HOST was set by the user it is left
-// untouched. Handles "colima", "docker-desktop", and "docker" workstation runtimes. Also sets
-// REGISTRY_URL from docker registry config, and INCUS_SOCKET for colima-incus setups.
+// GetEnvVars returns the Docker, registry and Incus env vars. With a workstation.runtime on a
+// non-incus platform it also rewrites Windsor's Docker config.json if the content differs, which
+// drops anything docker login saved there. An operator's DOCKER_HOST or DOCKER_CONFIG is left alone.
 func (e *VirtEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 
@@ -153,9 +146,7 @@ func (e *VirtEnvPrinter) GetEnvVars() (map[string]string, error) {
 	return envVars, nil
 }
 
-// GetAlias creates an alias for a command and returns it in a map. In
-// this case, it looks for docker-cli-plugin-docker-compose and creates an
-// alias for docker-compose.
+// GetAlias aliases docker-compose to docker-cli-plugin-docker-compose when that binary is on PATH.
 func (e *VirtEnvPrinter) GetAlias() (map[string]string, error) {
 	aliasMap := make(map[string]string)
 	if _, err := e.shims.LookPath("docker-cli-plugin-docker-compose"); err == nil {
@@ -168,12 +159,9 @@ func (e *VirtEnvPrinter) GetAlias() (map[string]string, error) {
 // Private Methods
 // =============================================================================
 
-// getRegistryURL returns the configured Docker registry URL with port.
-// Priority:
-//  1. docker.registry_url setting (with port from registry config if needed)
-//  2. First local registry in registries, an entry with no remote, no endpoint, and a key other than *
-//
-// Returns empty string if no registry is configured.
+// getRegistryURL returns docker.registry_url, adding the registry's hostport if it has no port. Else
+// it picks a local registry (no remote or endpoint, not "*"), port 5000 by default. With several,
+// map order decides. Returns "" if none, and the error is always nil.
 func (e *VirtEnvPrinter) getRegistryURL() (string, error) {
 	registryURL := e.configHandler.GetString("docker.registry_url")
 	if registryURL != "" {
@@ -207,5 +195,4 @@ func (e *VirtEnvPrinter) getRegistryURL() (string, error) {
 // Interface Compliance
 // =============================================================================
 
-// Ensure VirtEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*VirtEnvPrinter)(nil)

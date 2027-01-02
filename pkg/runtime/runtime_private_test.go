@@ -14,14 +14,15 @@ import (
 // Test Setup
 // =============================================================================
 
-// RuntimeTestMocks contains all the mock dependencies for testing the Runtime
+// RuntimeTestMocks holds a Runtime and the mocks behind it
 type RuntimeTestMocks struct {
 	ConfigHandler config.ConfigHandler
 	Shell         shell.Shell
 	Runtime       *Runtime
 }
 
-// setupRuntimeMocks creates mock components for testing the Runtime with optional overrides
+// setupRuntimeMocks builds a Runtime on a mock shell and config handler, with project root
+// /test/project and context test-context. docker.enabled and terraform.enabled are true.
 func setupRuntimeMocks(t *testing.T) *RuntimeTestMocks {
 	t.Helper()
 
@@ -102,6 +103,7 @@ func setupRuntimeMocks(t *testing.T) *RuntimeTestMocks {
 // Test Private Methods
 // =============================================================================
 
+// TestRuntime_initializeSecretsProviders covers which providers the config creates.
 func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	t.Run("InitializesSopsProviderWhenEnabled", func(t *testing.T) {
 		// Given a runtime with SOPS enabled in config
@@ -340,6 +342,7 @@ func TestRuntime_initializeSecretsProviders(t *testing.T) {
 	})
 }
 
+// TestRuntime_loadSecrets covers loading through the Resolver.
 func TestRuntime_loadSecrets(t *testing.T) {
 	t.Run("LoadsSecretsSuccessfully", func(t *testing.T) {
 		// Given a runtime with secrets providers
