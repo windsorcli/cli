@@ -694,6 +694,22 @@ func TestProvisioner_Up_BackendMoveDestinationState(t *testing.T) {
 		}
 	})
 
+	t.Run("KeepsALargerRemoteStateWithTheSameLineageAndSerial", func(t *testing.T) {
+		// Given a remote state with the serial of the local state and more resources
+		f := setupMoveFixture(t, "s3")
+		f.pointers["network"], f.local["network"] = "local", snapshot("a")
+		f.remote["network"] = snapshot("a")
+		f.remote["network"].Resources = 9
+
+		// When Up is called
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("network"))
+
+		// Then the remote state keeps its resources
+		if err != nil || f.remote["network"].Resources != 9 {
+			t.Errorf("Expected the remote state kept, got %+v, %v", f.remote["network"], err)
+		}
+	})
+
 	t.Run("CopiesOverAnOlderRemoteStateWithTheSameLineage", func(t *testing.T) {
 		// Given a local pointer and a remote state with the same lineage and a lower serial
 		f := setupMoveFixture(t, "s3")
@@ -1504,6 +1520,24 @@ func TestProvisioner_Apply_BackendTierBeforeCluster(t *testing.T) {
 		}
 		if f.backend != "kubernetes" {
 			t.Errorf("Expected the backend restored to kubernetes, got %q", f.backend)
+		}
+	})
+
+	t.Run("DoesNotReadTheClusterForAStrandedLocalState", func(t *testing.T) {
+		// Given no kubeconfig, a kubernetes pointer, and the state in the local file
+		f := setupMoveFixture(t, "kubernetes")
+		if err := os.Remove(filepath.Join(f.mocks.Runtime.ConfigRoot, ".kube", "config")); err != nil {
+			t.Fatalf("Failed to remove the kubeconfig: %v", err)
+		}
+		f.pointers["backend"], f.local["backend"] = "kubernetes", snapshot("a")
+		f.stack.StateSnapshotFunc = func(*blueprintv1alpha1.Blueprint, string) (*terraforminfra.StateSnapshot, error) {
+			return nil, fmt.Errorf("no cluster")
+		}
+
+		// When Apply is called for the backend component
+		// Then it applies with the local state
+		if seen := applyWithBackend(t, f, "backend"); seen != "local" {
+			t.Errorf("Expected the apply on the local backend, got %q", seen)
 		}
 	})
 

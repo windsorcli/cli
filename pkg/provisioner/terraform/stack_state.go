@@ -148,7 +148,8 @@ func (s *TerraformStack) BackendPointerType(componentID string) (string, error) 
 
 // HoldBackendPointer keeps a copy of the backend pointer on disk while a state move runs. Call the
 // returned func with true after the copied state matches, or with false to put the old pointer back.
-// When the process dies before that call, the next BackendPointerType puts the pointer back.
+// When the process dies before that call, the next BackendPointerType puts the pointer back. The func
+// also has the pointer in memory, because another windsor process can use up the copy on disk.
 func (s *TerraformStack) HoldBackendPointer(componentID string) (func(moved bool) error, error) {
 	tfDataDir, err := s.runtime.TerraformProvider.GetTFDataDir(componentID)
 	if err != nil {
@@ -157,11 +158,12 @@ func (s *TerraformStack) HoldBackendPointer(componentID string) (func(moved bool
 	if err := terraformruntime.HoldBackendPointer(&s.shims.Shims, tfDataDir); err != nil {
 		return nil, werror.Wrap(err, "error preparing the state move of %s", componentID)
 	}
+	restore := s.keepBackendPointer(componentID, map[string]string{"TF_DATA_DIR": tfDataDir})
 	return func(moved bool) error {
 		if moved {
 			return terraformruntime.ReleaseBackendPointer(&s.shims.Shims, tfDataDir)
 		}
-		defer s.forgetInits(componentID)
+		restore()
 		return terraformruntime.RestoreBackendPointer(&s.shims.Shims, tfDataDir)
 	}, nil
 }

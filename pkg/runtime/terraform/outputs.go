@@ -190,9 +190,15 @@ func (p *DefaultTerraformProvider) movingOutputs(componentID, source string) (ma
 }
 
 // warnUnreadOutputs warns that Windsor can't read the outputs of a component from the backend that
-// still holds its state.
+// still holds its state. It also caches the component with no outputs, because each new read of a
+// backend that is gone waits for a timeout.
 func (p *DefaultTerraformProvider) warnUnreadOutputs(componentID, source string, err error) {
 	fmt.Fprintf(p.warningWriter, "Warning: could not read the terraform outputs of %s from the %s backend, which still holds its state: %v\n", componentID, source, err)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cache[componentID] == nil {
+		p.cache[componentID] = make(map[string]any)
+	}
 }
 
 // locationChanged reports whether the configured backend keeps the state of a component in another

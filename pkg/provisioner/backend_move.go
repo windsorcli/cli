@@ -376,7 +376,7 @@ func (i *Provisioner) tierCopyIncomplete(blueprint *blueprintv1alpha1.Blueprint,
 	if err != nil || source == nil || source.Lineage != configured.Lineage {
 		return false
 	}
-	return source.Serial > configured.Serial || (source.Serial == configured.Serial && !stateCopyMatches(source, configured))
+	return source.Serial > configured.Serial || shortCopy(source, configured)
 }
 
 // skipUnreadableTierLocation reports whether reconfigureBackendTier skips a backend tier component
@@ -470,6 +470,19 @@ func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *bluepri
 		}
 		return nil
 	})
+}
+
+// finishComponentMove runs finishMove for one component when its backend pointer names to. Don't call
+// it for a kubernetes tier component, whose cluster may not exist yet.
+func (i *Provisioner) finishComponentMove(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, to string) error {
+	if to == "local" || to == "none" {
+		return nil
+	}
+	pointer, err := i.TerraformStack.BackendPointerType(componentID)
+	if err != nil || pointer != to {
+		return err
+	}
+	return i.finishMove(ctx, blueprint, componentID, to)
 }
 
 // finishMove handles a local state file that is left for a component whose backend pointer already
@@ -625,6 +638,12 @@ func stateCopyMatches(source, copied *terraforminfra.StateSnapshot) bool {
 	return source.Digest != "" && copied.Digest == source.Digest
 }
 
+// shortCopy reports whether copied is the same version of the state as source with fewer resources. A
+// copy with more resources is not one, because a move over it would drop the extra resources.
+func shortCopy(source, copied *terraforminfra.StateSnapshot) bool {
+	return copied.Lineage == source.Lineage && copied.Serial == source.Serial && copied.Resources < source.Resources
+}
+
 // stateCopyError returns an error when copied does not match source, as stateCopyMatches describes.
 // The error gives both states, and says that the from location keeps the state.
 func stateCopyError(componentID string, source, copied *terraforminfra.StateSnapshot, from, to string) error {
@@ -654,8 +673,7 @@ func describeState(backendType string, snapshot *terraforminfra.StateSnapshot) s
 //   - It has another lineage and no resources.
 //   - It has the content of the source.
 //
-// It also returns true when the source lineage and serial match but the resource count doesn't,
-// because an earlier copy fell short. It returns false for any other destination with the source
+// It also returns true for a short copy of the source, as shortCopy describes. It returns false for any other destination with the source
 // lineage and the same or a higher serial. It returns an error for every other destination, because
 // the operator must choose one of the two states.
 // The error tells the operator to do keep to keep the from state.
@@ -664,7 +682,7 @@ func moveDestinationCheck(componentID, from, to, keep string, source, destinatio
 		return true, nil
 	}
 	if destination.Lineage == source.Lineage {
-		return destination.Serial < source.Serial || (destination.Serial == source.Serial && !stateCopyMatches(source, destination)), nil
+		return destination.Serial < source.Serial || shortCopy(source, destination), nil
 	}
 	if destination.Resources == 0 || (source.Digest != "" && destination.Digest == source.Digest) {
 		return true, nil

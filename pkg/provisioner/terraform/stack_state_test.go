@@ -703,6 +703,40 @@ func TestStack_HoldBackendPointer(t *testing.T) {
 	}
 }
 
+func TestStack_HoldBackendPointer_ConcurrentRead(t *testing.T) {
+	// Given a held s3 pointer, and another process that puts it back before terraform writes gcs
+	mocks := setupWindsorStackMocks(t)
+	stack := NewStack(mocks.Runtime).(*TerraformStack)
+	dir := t.TempDir()
+	mocks.Runtime.TerraformProvider = &terraformRuntime.MockTerraformProvider{
+		GetTFDataDirFunc: func(string) (string, error) { return dir, nil },
+	}
+	pointer := filepath.Join(dir, "terraform.tfstate")
+	if err := os.WriteFile(pointer, []byte(`{"backend":{"type":"s3"}}`), 0o600); err != nil {
+		t.Fatalf("Expected to write the pointer, got %v", err)
+	}
+	finish, err := stack.HoldBackendPointer("cni")
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if _, err := stack.BackendPointerType("cni"); err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if err := os.WriteFile(pointer, []byte(`{"backend":{"type":"gcs"}}`), 0o600); err != nil {
+		t.Fatalf("Expected to write the pointer, got %v", err)
+	}
+
+	// When the move fails
+	if err := finish(false); err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	// Then the pointer names s3
+	if got, err := stack.BackendPointerType("cni"); err != nil || got != "s3" {
+		t.Errorf("Expected s3, got %q, %v", got, err)
+	}
+}
+
 func TestParseStateSnapshot_Digest(t *testing.T) {
 	digest := func(t *testing.T, data string) string {
 		t.Helper()

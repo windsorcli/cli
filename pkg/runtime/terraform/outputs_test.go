@@ -407,6 +407,24 @@ terraform:
 		}
 	})
 
+	t.Run("ReadsABackendThatIsGoneOnce", func(t *testing.T) {
+		// Given a pointer to a backend that doesn't answer
+		mocks, commands, _ := setup(t, map[string]string{pointerPath: `{"backend":{"type":"gcs"}}`}, errors.New("no connection"))
+
+		// When two expressions read an output of the component
+		for range 2 {
+			value, err := mocks.Evaluator.Evaluate(`${terraform_output("cluster", "id") ?? "none"}`, "", nil, true)
+			if err != nil || value != "none" {
+				t.Fatalf("Expected the fallback, got %v, %v", value, err)
+			}
+		}
+
+		// Then terraform runs once
+		if len(*commands) != 1 {
+			t.Errorf("Expected one command, got %v", *commands)
+		}
+	})
+
 	t.Run("RunsInitForAPointerWithNoState", func(t *testing.T) {
 		// Given a local pointer with no local state, which terraform test leaves
 		mocks, commands, _ := setup(t, map[string]string{pointerPath: `{"backend":{"type":"local"}}`}, errors.New("init required"))
