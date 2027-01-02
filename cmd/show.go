@@ -80,7 +80,7 @@ windsor show artifacts --all -o cyclonedx`,
 		if err != nil {
 			return err
 		}
-		result, err := listArtifacts(proj, inventory.Options{ChartsTo: showArtifactsChartsTo, All: showArtifactsAll})
+		result, err := proj.ListArtifacts(inventory.Options{ChartsTo: showArtifactsChartsTo, All: showArtifactsAll})
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ windsor show blueprint --json`,
 			return fmt.Errorf("failed to generate blueprint")
 		}
 
-		resource := sensitiveRedactor(proj).Redact(blueprintcomposer.RenderForDisplay(blueprint, showBlueprintRaw, deferredPaths))
+		resource := proj.Redactor().Redact(blueprintcomposer.RenderForDisplay(blueprint, showBlueprintRaw, deferredPaths))
 		if !showBlueprintJSON && !showBlueprintFull {
 			resource = blueprintcomposer.CollapseLongStrings(resource)
 		}
@@ -211,7 +211,7 @@ windsor show kustomization dns --json`,
 		namespace := proj.Runtime.ConfigHandler.GetString("gitops.namespace", constants.DefaultGitopsNamespace)
 		mode := constants.ParseGitopsMode(proj.Runtime.ConfigHandler.GetString("gitops.mode", ""))
 		fluxKustomization := buildFluxKustomization(blueprint, &kustomization, proj.Runtime.BaseRel(), namespace, mode)
-		resource := sensitiveRedactor(proj).Redact(blueprintcomposer.RenderForDisplay(fluxKustomization, true, deferredPaths))
+		resource := proj.Redactor().Redact(blueprintcomposer.RenderForDisplay(fluxKustomization, true, deferredPaths))
 
 		if err := outputResource(resource, showKustomizationJSON, "kustomization"); err != nil {
 			return err
@@ -257,25 +257,6 @@ windsor show values --json`,
 	},
 }
 
-// listArtifacts composes the blueprint of proj and returns its artifact inventory. It adds the facet trace to
-// opts, except for whole sources, because the trace must collect during composition.
-func listArtifacts(proj *project.Project, opts inventory.Options) (*inventory.Result, error) {
-	if bh, ok := proj.Composer.BlueprintHandler.(*blueprintcomposer.BaseBlueprintHandler); ok && !opts.All {
-		collector := blueprintcomposer.NewTraceCollector()
-		bh.SetTraceCollector(collector)
-		opts.Trace = collector
-	}
-	if err := proj.ComposeBlueprint(); err != nil {
-		return nil, sensitiveRedactor(proj).RedactError(err)
-	}
-	blueprint := proj.Composer.BlueprintHandler.Generate()
-	if blueprint == nil {
-		return nil, fmt.Errorf("failed to generate blueprint")
-	}
-	display, _ := blueprintcomposer.RenderForDisplay(blueprint, false, proj.Composer.BlueprintHandler.GetDeferredPaths()).(*blueprintv1alpha1.Blueprint)
-	return inventory.NewLister(proj.Runtime, proj.Composer.ArtifactBuilder).List(display, opts)
-}
-
 // init registers the show command, its subcommands and its flags with the root command.
 func init() {
 	showBlueprintCmd.Flags().BoolVar(&showBlueprintJSON, "json", false, "Output as JSON instead of YAML.")
@@ -311,7 +292,7 @@ func getBlueprint(cmd *cobra.Command) (*project.Project, *blueprintv1alpha1.Blue
 
 	var validationErr error
 	if err := proj.ComposeBlueprint(); err != nil {
-		validationErr = sensitiveRedactor(proj).RedactError(err)
+		validationErr = proj.Redactor().RedactError(err)
 	}
 
 	blueprint := proj.Composer.BlueprintHandler.Generate()
@@ -323,12 +304,6 @@ func getBlueprint(cmd *cobra.Command) (*project.Project, *blueprintv1alpha1.Blue
 	}
 	deferredPaths := proj.Composer.BlueprintHandler.GetDeferredPaths()
 	return proj, blueprint, deferredPaths, validationErr
-}
-
-// sensitiveRedactor returns a redactor for the sensitive values of the context and of the composed
-// config scope. Call it after composition, because a facet can set a sensitive value.
-func sensitiveRedactor(proj *project.Project) *config.SensitiveRedactor {
-	return config.NewContextRedactor(proj.Runtime.ConfigHandler, proj.Runtime.Evaluator, proj.Composer.BlueprintHandler.GetConfigScope())
 }
 
 // outputResource serializes the provided resource to YAML or JSON and writes it to stdout.

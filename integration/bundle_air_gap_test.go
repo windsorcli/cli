@@ -212,7 +212,7 @@ func TestBundleAirGap_PassesWhenNoArtifactIsMissing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v\nstderr: %s", name, err, stderr)
 		}
-		if !strings.Contains(string(stderr), "warning: The trace cannot resolve") {
+		if !strings.Contains(string(stderr), "level=WARN msg=\"The trace cannot resolve") {
 			t.Errorf("expected a warning about the tag, got: %s", stderr)
 		}
 	}

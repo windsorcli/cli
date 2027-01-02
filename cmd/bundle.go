@@ -110,9 +110,8 @@ windsor bundle --air-gap --arch all -o ./prod-v1.4.0`,
 	},
 }
 
-// runBundleAirGap writes an air gap bundle of the current context to the directory in -o.
-// It selects the original registries before it composes, because composition pulls the blueprints.
-// It checks the directory and prints the CPU type before the first download.
+// runBundleAirGap checks the flags of --air-gap, and writes a bundle of the current context to the directory in -o.
+// It handles an interrupt only for the save. Before that there is no file to remove, so the default action is right.
 func runBundleAirGap(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("tag") {
 		return werror.New("--tag has no effect with --air-gap.", "Remove --tag.", nil)
@@ -125,32 +124,13 @@ func runBundleAirGap(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	for _, notice := range proj.Composer.UseOriginalRegistries() {
-		fmt.Fprintln(os.Stderr, notice)
-	}
-	if err := airgap.CheckBundleDirectory(directory); err != nil {
-		return err
-	}
-	choice, err := proj.Composer.ChooseArchitecture(bundleArch)
+	build, err := proj.PrepareAirGapBundle(cmd.Context(), directory, bundleArch)
 	if err != nil {
 		return err
-	}
-	fmt.Fprintf(os.Stderr, "Building the bundle for %s, %s.\n", strings.Join(choice.Architectures(), " and "), choice.Reason)
-
-	result, err := listArtifacts(proj, inventory.Options{NoDestinations: true})
-	if err != nil {
-		return err
-	}
-	for _, warning := range result.Warnings {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
 	}
 	ctx, release := cancelOnInterrupt(cmd.Context())
 	defer release()
-	var bundle *airgap.Bundle
-	err = presenter.Track(ctx, "bundle:save", "Saving the artifacts", func(ctx context.Context) error {
-		bundle, err = proj.Composer.BundleAirGap(ctx, result, directory, choice)
-		return err
-	})
+	bundle, err := build.Save(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return werror.New("An interrupt stopped the command before the bundle was complete.", "Run the command again.", err)

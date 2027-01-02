@@ -194,8 +194,8 @@ func TestBundleCmdWithRuntime(t *testing.T) {
 }
 
 func TestBundleCmd_AirGap(t *testing.T) {
-	// run executes the command with args in a project whose blueprint has sources, and returns both outputs.
-	run := func(t *testing.T, sources []blueprintv1alpha1.Source, args ...string) (string, string, error) {
+	// run executes the command with args in a project whose blueprint has sources, and returns its output.
+	run := func(t *testing.T, sources []blueprintv1alpha1.Source, args ...string) (string, error) {
 		t.Helper()
 		mocks := setupShowTest(t)
 		mocks.BlueprintHandler.GenerateFunc = func() *blueprintv1alpha1.Blueprint {
@@ -214,9 +214,9 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		t.Cleanup(func() { *cliCmd.BundleAirGap, *cliCmd.BundleArch = false, "" })
 		cmd.SetContext(context.WithValue(context.Background(), cliCmd.ProjectOverridesKey, proj))
 		cmd.SetArgs(args)
-		readOut, readErr := captureFile(t, &os.Stdout), captureFile(t, &os.Stderr)
+		readOut := captureFile(t, &os.Stdout)
 		err := cmd.Execute()
-		return readOut(), readErr(), err
+		return readOut(), err
 	}
 
 	t.Run("WritesABundleAndNamesThePartsThatAreMissing", func(t *testing.T) {
@@ -224,14 +224,11 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		directory := filepath.Join(t.TempDir(), "prod")
 
 		// When the bundle is written for one CPU type
-		stdout, stderr, err := run(t, nil, "--air-gap", "--arch", "arm64", "-o", directory)
+		stdout, err := run(t, nil, "--air-gap", "--arch", "arm64", "-o", directory)
 
-		// Then the output tells the CPU type, its reason, and the parts that the bundle does not have
+		// Then the output tells the parts that the bundle does not have
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
-		}
-		if want := "Building the bundle for arm64, because --arch selects it."; !strings.Contains(stderr, want) {
-			t.Errorf("expected %q, got %q", want, stderr)
 		}
 		for _, want := range []string{"Terraform providers", "No command can install from it yet."} {
 			if !strings.Contains(stdout, want) {
@@ -251,7 +248,7 @@ func TestBundleCmd_AirGap(t *testing.T) {
 		}
 
 		// When the bundle is written
-		_, _, err := run(t, sources, "--air-gap", "-o", directory)
+		_, err := run(t, sources, "--air-gap", "-o", directory)
 
 		// Then the error names each source, and the directory is not there
 		if err == nil || !strings.Contains(err.Error(), `"first"`) || !strings.Contains(err.Error(), `"second"`) {
@@ -286,7 +283,7 @@ func TestBundleCmd_AirGap(t *testing.T) {
 			}
 
 			// When the command runs
-			_, _, err := run(t, nil, tc.args...)
+			_, err := run(t, nil, tc.args...)
 
 			// Then the error tells the problem
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
