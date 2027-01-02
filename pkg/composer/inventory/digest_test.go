@@ -3,6 +3,7 @@ package inventory_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/windsorcli/cli/pkg/composer/artifact"
 	"github.com/windsorcli/cli/pkg/composer/inventory"
+	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
 // =============================================================================
@@ -204,6 +206,29 @@ func TestRegistryDigests_Digest(t *testing.T) {
 		}
 		if n := indexRequests.Load(); n != 1 {
 			t.Errorf("expected one index request, got %d", n)
+		}
+	})
+
+	t.Run("TrustsAPrivateCAThatTheRegistryClientGetsLater", func(t *testing.T) {
+		// Given a Helm repository with a certificate from a private CA
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, "entries:\n  app:\n  - version: 1.0.0\n    digest: %s\n", strings.Repeat("a", 64))
+		}))
+		t.Cleanup(server.Close)
+		ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+
+		// When the client gets the CA after the RegistryDigests is created, as windsor bundle does
+		client := artifact.NewRegistryClient(nil)
+		digests := inventory.NewRegistryDigests(client)
+		client.UseSettings(config.RegistrySettings{TrustedCAs: []string{string(ca)}})
+		got, err := digests.Digest(inventory.Entry{Kind: inventory.KindChart, Transport: inventory.TransportHTTP, Reference: server.URL, Name: "app", Version: "1.0.0"})
+
+		// Then the index is read
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if want := "sha256:" + strings.Repeat("a", 64); got != want {
+			t.Errorf("expected %s, got %s", want, got)
 		}
 	})
 
