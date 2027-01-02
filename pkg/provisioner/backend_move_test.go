@@ -78,6 +78,15 @@ func setupMoveFixture(t *testing.T, backend string) *moveFixture {
 		f.pointers[id] = f.backend
 	}
 	f.stack.BackendPointerTypeFunc = func(id string) (string, error) { return f.pointers[id], nil }
+	f.stack.HoldBackendPointerFunc = func(id string) (func(bool) error, error) {
+		held := f.pointers[id]
+		return func(moved bool) error {
+			if !moved {
+				f.pointers[id] = held
+			}
+			return nil
+		}, nil
+	}
 	f.stack.HasLocalStateWithResourcesFunc = func(id string) (bool, error) {
 		return f.local[id] != nil && f.local[id].Resources > 0, nil
 	}
@@ -297,10 +306,11 @@ func TestProvisioner_Up_BackendMove(t *testing.T) {
 	})
 
 	t.Run("ResumesAnInterruptedMove", func(t *testing.T) {
-		// Given one moved component that kept its local file, one stale local file, and one component not moved
+		// Given one moved component that kept its local file, one with a newer remote state, and one not moved
 		f := setupMoveFixture(t, "kubernetes")
 		f.pointers["cluster"], f.remote["cluster"], f.local["cluster"] = "kubernetes", snapshot("a"), snapshot("a")
-		f.pointers["cni"], f.remote["cni"], f.local["cni"] = "kubernetes", snapshot("b"), snapshot("other")
+		f.pointers["cni"], f.remote["cni"], f.local["cni"] = "kubernetes", snapshot("b"), snapshot("b")
+		f.remote["cni"].Serial, f.remote["cni"].Resources = 9, 7
 		f.pointers["flux"], f.local["flux"] = "local", snapshot("c")
 
 		// When Up is called
@@ -309,14 +319,14 @@ func TestProvisioner_Up_BackendMove(t *testing.T) {
 			_, err = f.prov.Up(ctx, componentsBlueprint("cluster", "cni", "flux"))
 		})
 
-		// Then the matching file goes, the stale file stays with a warning, and the rest moves
+		// Then the matching file goes, the older file stays with a warning, and the rest moves
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 		if f.local["cluster"] != nil {
 			t.Errorf("Expected the local file of cluster to go, got %+v", f.local["cluster"])
 		}
-		if f.local["cni"] == nil || !strings.Contains(warn, `"cni" does not match`) {
+		if f.local["cni"] == nil || !strings.Contains(warn, `"cni" is newer than its local state file`) {
 			t.Errorf("Expected the local file of cni to stay with a warning, got %+v, %q", f.local["cni"], warn)
 		}
 		if f.remote["flux"] == nil || f.local["flux"] != nil {
@@ -389,6 +399,135 @@ func TestProvisioner_Up_BackendMove(t *testing.T) {
 			if strings.HasPrefix(op, "up:") || strings.HasPrefix(op, "remove:") {
 				t.Errorf("Expected no apply and no removal, got %v", f.ops)
 			}
+		}
+	})
+}
+
+func TestProvisioner_Up_BackendMoveUnfinished(t *testing.T) {
+	// short returns a copy of s with one resource less.
+	short := func(s *terraforminfra.StateSnapshot) *terraforminfra.StateSnapshot {
+		c := *s
+		c.Resources--
+		return &c
+	}
+	applied := func(f *moveFixture) bool {
+		return slices.ContainsFunc(f.ops, func(op string) bool { return strings.HasPrefix(op, "up:") })
+	}
+
+	t.Run("MovesTheStateAgainAfterAFailedMove", func(t *testing.T) {
+		lost := func(*terraforminfra.StateSnapshot) *terraforminfra.StateSnapshot { return nil }
+		for _, tc := range []struct {
+			name, from, to string
+			badCopy        func(*terraforminfra.StateSnapshot) *terraforminfra.StateSnapshot
+		}{
+			{"LocalShort", "local", "s3", short},
+			{"LocalLost", "local", "s3", lost},
+			{"RemoteShort", "kubernetes", "local", short},
+			{"RemoteLost", "kubernetes", "local", lost},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a move whose copy does not match
+				f := setupMoveFixture(t, tc.to)
+				source := f.remote
+				if tc.from == "local" {
+					source = f.local
+				}
+				f.pointers["cni"], source["cni"] = tc.from, snapshot("a")
+				goodCopy := f.copyFn
+				f.copyFn = tc.badCopy
+
+				// When Up runs twice
+				for range 2 {
+					// Then each run stops before the apply and the pointer still names the source
+					if _, err := f.prov.Up(context.Background(), componentsBlueprint("cni")); err == nil {
+						t.Fatal("Expected an error")
+					}
+					if applied(f) || f.pointers["cni"] != tc.from {
+						t.Fatalf("Expected no apply and the pointer on %s, got %v, %s", tc.from, f.ops, f.pointers["cni"])
+					}
+				}
+
+				// And when the copy works again, Up moves the state and applies
+				f.copyFn = goodCopy
+				if _, err := f.prov.Up(context.Background(), componentsBlueprint("cni")); err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+				if !applied(f) || f.pointers["cni"] != tc.to {
+					t.Errorf("Expected an apply on %s, got %v, %s", tc.to, f.ops, f.pointers["cni"])
+				}
+			})
+		}
+	})
+
+	t.Run("RestoresThePointerWhenTheMigrationFails", func(t *testing.T) {
+		// Given a migration that changes the pointer and then fails
+		f := setupMoveFixture(t, "s3")
+		f.pointers["cni"], f.local["cni"] = "local", snapshot("a")
+		f.stack.MigrateComponentStateFunc = func(_ *blueprintv1alpha1.Blueprint, id string) error {
+			f.pointers[id] = "s3"
+			return fmt.Errorf("connection reset")
+		}
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), componentsBlueprint("cni"))
+
+		// Then it fails and the pointer names local again
+		if err == nil || !strings.Contains(err.Error(), "connection reset") || f.pointers["cni"] != "local" {
+			t.Errorf("Expected the migration error and a local pointer, got %v, %s", err, f.pointers["cni"])
+		}
+	})
+
+	t.Run("MovesALocalStateThatThePointerNoLongerNames", func(t *testing.T) {
+		for name, run := range map[string]func(f *moveFixture) error{
+			"Up": func(f *moveFixture) error {
+				_, err := f.prov.Up(context.Background(), componentsBlueprint("cni"))
+				return err
+			},
+			"Apply": func(f *moveFixture) error {
+				return f.prov.Apply(context.Background(), componentsBlueprint("cni"), "cni")
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a pointer on s3, no s3 state, and the state still in the local file
+				f := setupMoveFixture(t, "s3")
+				f.pointers["cni"], f.local["cni"] = "s3", snapshot("a")
+
+				// When the component applies
+				err := run(f)
+
+				// Then the state moves first
+				if err != nil || f.remote["cni"] == nil || f.local["cni"] != nil {
+					t.Errorf("Expected the state on s3, got %v, remote %+v, local %+v", err, f.remote["cni"], f.local["cni"])
+				}
+			})
+		}
+	})
+
+	t.Run("StopsWhenTheLocalStateDiffers", func(t *testing.T) {
+		for name, remote := range map[string]*terraforminfra.StateSnapshot{
+			"AnotherLineage": snapshot("b"),
+			"ShortCopy":      short(snapshot("a")),
+			"NoResources":    {Lineage: "b", Serial: 1},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Given a pointer on s3 and a local state that differs from the s3 state
+				f := setupMoveFixture(t, "s3")
+				f.pointers["cni"], f.local["cni"], f.remote["cni"] = "s3", snapshot("a"), remote
+
+				// When Up and Apply run
+				_, upErr := f.prov.Up(context.Background(), componentsBlueprint("cni"))
+				applyErr := f.prov.Apply(context.Background(), componentsBlueprint("cni"), "cni")
+
+				// Then both stop and say how to choose a state
+				for _, err := range []error{upErr, applyErr} {
+					if we := werror.Find(err); we == nil || !strings.Contains(err.Error(), "does not match") || !strings.Contains(we.Remediation, "To keep the local state") {
+						t.Errorf("Expected a mismatch error with a remediation, got %v", err)
+					}
+				}
+				if applied(f) || f.local["cni"] == nil {
+					t.Errorf("Expected no apply and the local file kept, got %v", f.ops)
+				}
+			})
 		}
 	})
 }
@@ -1092,7 +1231,7 @@ func TestProvisioner_Up_BackendTierLocationChange(t *testing.T) {
 			_, err = f.prov.Up(ctx, bp)
 		})
 
-		// Then Up reconfigures before any apply, copies nothing, and reads no old location
+		// Then Up reconfigures before any apply and copies nothing
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
@@ -1100,8 +1239,8 @@ func TestProvisioner_Up_BackendTierLocationChange(t *testing.T) {
 		if i < 0 || i > firstApply(f.ops) {
 			t.Errorf("Expected a reconfigure before any apply, got %v", f.ops)
 		}
-		if slices.Contains(f.ops, "migrate-location:backend") || slices.Contains(f.ops, "read-pointer:backend@system-terraform/backend") {
-			t.Errorf("Expected no copy and no read of the old location, got %v", f.ops)
+		if slices.Contains(f.ops, "migrate-location:backend") {
+			t.Errorf("Expected no copy, got %v", f.ops)
 		}
 		if !strings.Contains(info, "namespace system-terraform") {
 			t.Errorf("Expected a message that names the old location, got %q", info)
@@ -1170,6 +1309,24 @@ func TestProvisioner_Up_BackendTierLocationChange(t *testing.T) {
 		}
 		if firstApply(f.ops) != len(f.ops) {
 			t.Errorf("Expected no apply, got %v", f.ops)
+		}
+	})
+
+	t.Run("MovesAgainWhenTheConfiguredLocationHoldsAShortCopy", func(t *testing.T) {
+		// Given a configured location where an earlier copy lost a resource
+		f, bp := setupTierFixture(t)
+		f.old, f.configured = snapshot("backend"), snapshot("backend")
+		f.configured.Resources--
+
+		// When Up runs
+		_, err := f.prov.Up(context.Background(), bp)
+
+		// Then it copies the full state again before the apply
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if opIndex(f.ops, "migrate-location:backend") > firstApply(f.ops) || f.configured.Resources != f.old.Resources {
+			t.Errorf("Expected a second move before the apply, got %v", f.ops)
 		}
 	})
 
@@ -1455,7 +1612,7 @@ func TestProvisioner_Apply_BackendTierLocationChange(t *testing.T) {
 		}
 
 		// Then Apply reconfigures and then applies through the backend pivot
-		want := []string{"read-configured:backend", "reconfigure:backend", "migrate:backend@local", "up:backend@local", "migrate:backend@kubernetes", "remove:backend"}
+		want := []string{"read-configured:backend", "read-pointer:backend@system-terraform/backend", "reconfigure:backend", "migrate:backend@local", "up:backend@local", "migrate:backend@kubernetes", "remove:backend"}
 		if !slices.Equal(f.ops, want) {
 			t.Errorf("Expected %v, got %v", want, f.ops)
 		}

@@ -594,6 +594,7 @@ func TestStack_BackendPointerType(t *testing.T) {
 			GetTFDataDirFunc: func(id string) (string, error) { return "/scratch/.terraform/" + id, nil },
 		}
 		mocks.Shims.ReadFile = readFile
+		mocks.Shims.Rename = func(string, string) error { return os.ErrNotExist }
 		return stack
 	}
 
@@ -642,6 +643,64 @@ func TestStack_BackendPointerType(t *testing.T) {
 			t.Errorf("Expected an empty type, got %q, %v", backendType, err)
 		}
 	})
+}
+
+func TestStack_HoldBackendPointer(t *testing.T) {
+	// setup returns a stack on real files and funcs that write and read the pointer type of cni.
+	setup := func(t *testing.T) (*TerraformStack, func(backendType string), func() string) {
+		t.Helper()
+		mocks := setupWindsorStackMocks(t)
+		stack := NewStack(mocks.Runtime).(*TerraformStack)
+		dir := t.TempDir()
+		mocks.Runtime.TerraformProvider = &terraformRuntime.MockTerraformProvider{
+			GetTFDataDirFunc: func(string) (string, error) { return dir, nil },
+		}
+		write := func(backendType string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, "terraform.tfstate"), []byte(`{"backend":{"type":"`+backendType+`"}}`), 0o600); err != nil {
+				t.Fatalf("Expected to write the pointer, got %v", err)
+			}
+		}
+		read := func() string {
+			t.Helper()
+			backendType, err := stack.BackendPointerType("cni")
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			return backendType
+		}
+		return stack, write, read
+	}
+
+	for name, tc := range map[string]struct {
+		finish func(fn func(bool) error) error
+		want   string
+	}{
+		"KeepsTheNewPointerAfterAMove":             {func(fn func(bool) error) error { return fn(true) }, "gcs"},
+		"RestoresTheOldPointerAfterAFailedMove":    {func(fn func(bool) error) error { return fn(false) }, "s3"},
+		"RestoresTheOldPointerAfterAnInterruption": {func(func(bool) error) error { return nil }, "s3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a held s3 pointer that terraform replaced with a gcs pointer
+			stack, write, read := setup(t)
+			write("s3")
+			finish, err := stack.HoldBackendPointer("cni")
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			write("gcs")
+
+			// When the move ends
+			if err := tc.finish(finish); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+
+			// Then the pointer names the backend that holds a checked state
+			if got := read(); got != tc.want {
+				t.Errorf("Expected %s, got %s", tc.want, got)
+			}
+		})
+	}
 }
 
 func TestParseStateSnapshot_Digest(t *testing.T) {

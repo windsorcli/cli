@@ -354,3 +354,32 @@ func TestBackendMove_StopsApplyUntilTheCopyMatches(t *testing.T) {
 		})
 	}
 }
+
+// TestBackendMove_ResumesAfterAnInterruption verifies that apply moves the state again after the
+// process died between the change of the backend pointer and the check of the copy.
+func TestBackendMove_ResumesAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+
+	// Given state on s3, and a pointer that already names gcs, which holds nothing
+	p := newMoveProject(t, "s3")
+	id := p.resourceID(t, "s3", "network")
+	dataDir := filepath.Join(p.dir, ".windsor", "contexts", "local", ".terraform", "network")
+	pointer := filepath.Join(dataDir, "terraform.tfstate")
+	if err := os.Rename(pointer, filepath.Join(dataDir, "windsor-held-pointer.tfstate")); err != nil {
+		t.Fatalf("hold the pointer: %v", err)
+	}
+	if err := os.WriteFile(pointer, []byte(`{"version":3,"backend":{"type":"gcs","config":{"bucket":"state","prefix":"network"}}}`), 0o600); err != nil {
+		t.Fatalf("write the pointer: %v", err)
+	}
+	p.setBackend(t, "gcs")
+
+	// When apply runs
+	if out, err := p.applyTerraform(); err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+
+	// Then gcs holds the same resource
+	if got := p.resourceID(t, "gcs", "network"); got != id {
+		t.Errorf("expected apply to keep resource %s, got %q", id, got)
+	}
+}
