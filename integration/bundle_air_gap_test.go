@@ -4,8 +4,11 @@
 package integration
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,6 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/windsorcli/cli/integration/helpers"
 )
 
@@ -96,6 +100,40 @@ func useAppInBlueprint(t *testing.T, dir string) {
 	}
 	writeProjectFile(t, dir, "contexts/_template/blueprint.yaml", string(blueprint)+"kustomize:\n  - name: app\n    path: app\n")
 	writeProjectFile(t, dir, "kustomize/app/kustomization.yaml", "resources:\n  - app.yaml\n")
+}
+
+// pushAirGapChart pushes example/charts/web:2.0.0 to the registry at host, as helm push does. Its values pin digest.
+func pushAirGapChart(t *testing.T, host, digest string) {
+	t.Helper()
+	var archive bytes.Buffer
+	compressed := gzip.NewWriter(&archive)
+	writer := tar.NewWriter(compressed)
+	for _, file := range [][2]string{
+		{"web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 2.0.0\n"}, {"web/values.yaml", "digest: " + digest + "\n"},
+	} {
+		header := &tar.Header{Name: file[0], Mode: 0o644, Size: int64(len(file[1])), Typeflag: tar.TypeReg}
+		if err := writer.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write([]byte(file[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(writer.Close(), compressed.Close()); err != nil {
+		t.Fatal(err)
+	}
+	chart, err := mutate.AppendLayers(empty.Image,
+		static.NewLayer(archive.Bytes(), "application/vnd.cncf.helm.chart.content.v1.tar+gzip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := name.ParseReference(host + "/example/charts/web:2.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, chart); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // readAirGapContents returns the text and the parsed form of bundle.cdx.json in directory.
@@ -215,6 +253,32 @@ func TestBundleAirGap_PassesWhenNoArtifactIsMissing(t *testing.T) {
 		if !strings.Contains(string(stderr), "level=WARN msg=\"The trace cannot resolve") {
 			t.Errorf("expected a warning about the tag, got: %s", stderr)
 		}
+	}
+}
+
+func TestBundleAirGap_SavesAChartAndTellsWhichImageItPins(t *testing.T) {
+	t.Parallel()
+	// Given a chart that pins an image by the digest of its index
+	original := startClientRegistry(t, openAccess, false)
+	index, _ := pushAirGapIndex(t, original.host)
+	pushAirGapChart(t, original.host, index)
+	dir, env := prepareRegistryProject(t, original.host, "")
+	useAppInBlueprint(t, dir)
+	writeProjectFile(t, dir, "kustomize/app/release.yaml",
+		"# artifact: type=chart name=web repo=oci://"+original.host+"/example/charts\nversion: 2.0.0\n")
+
+	// When a bundle is built for one CPU type
+	stdout, stderr, err := helpers.RunCLI(dir, []string{"bundle", "--air-gap", "--arch", "amd64", "-o", "out"}, env)
+
+	// Then the chart is in the bundle, and the output names the image that keeps each CPU type
+	if err != nil {
+		t.Fatalf("bundle: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(string(stdout), "chart: 1") || strings.Contains(string(stdout), "does not have these artifacts") {
+		t.Errorf("expected one chart and nothing missing, got: %s", stdout)
+	}
+	if !strings.Contains(string(stderr), "/example/app:1.0.0 keeps each CPU type") || !strings.Contains(string(stderr), "web:2.0.0") {
+		t.Errorf("expected a note about the image that the chart pins, got: %s", stderr)
 	}
 }
 

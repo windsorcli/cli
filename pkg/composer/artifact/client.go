@@ -140,6 +140,30 @@ func (c *RegistryClient) Write(ref name.Reference, img v1.Image) error {
 	return c.shims.RemoteWrite(ref, img, opts...)
 }
 
+// Transport returns the transport that trusts the private CAs of the settings, and the default one without them.
+// Use it for a download from a chart repository, which is not an OCI registry.
+func (c *RegistryClient) Transport() (http.RoundTripper, error) {
+	settings, err := c.settings()
+	if err != nil {
+		return nil, err
+	}
+	if len(settings.TrustedCAs) == 0 {
+		return remote.DefaultTransport, nil
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	trustedCAs := strings.Join(settings.TrustedCAs, "\n")
+	if c.transport == nil || c.trustedCAs != trustedCAs {
+		transport, err := newTrustTransport(settings.TrustedCAs)
+		if err != nil {
+			return nil, err
+		}
+		c.transport, c.trustedCAs = transport, trustedCAs
+	}
+	return c.transport, nil
+}
+
 // =============================================================================
 // Private Methods
 // =============================================================================
@@ -161,25 +185,14 @@ func (c *RegistryClient) mirror(ref string) (string, []name.Option, error) {
 // requestOptions returns opts and, when the settings have private CAs, the option that trusts them.
 // It keeps the transport until the CAs change, so the requests share their connections.
 func (c *RegistryClient) requestOptions(opts ...remote.Option) ([]remote.Option, error) {
-	settings, err := c.settings()
+	transport, err := c.Transport()
 	if err != nil {
 		return nil, err
 	}
-	if len(settings.TrustedCAs) == 0 {
+	if transport == remote.DefaultTransport {
 		return opts, nil
 	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	trustedCAs := strings.Join(settings.TrustedCAs, "\n")
-	if c.transport == nil || c.trustedCAs != trustedCAs {
-		transport, err := newTrustTransport(settings.TrustedCAs)
-		if err != nil {
-			return nil, err
-		}
-		c.transport, c.trustedCAs = transport, trustedCAs
-	}
-	return append(opts, remote.WithTransport(c.transport)), nil
+	return append(opts, remote.WithTransport(transport)), nil
 }
 
 // =============================================================================

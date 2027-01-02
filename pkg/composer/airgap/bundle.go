@@ -221,9 +221,13 @@ func checksum(path string) (string, error) {
 }
 
 // missingArtifacts returns each entry that no saved artifact has. It compares no digests, because the
-// build changes some of them and adds one to each blueprint.
+// build changes some of them and adds one to each blueprint. It matches a chart by name and version, because the
+// layout has a chart from two places only one time.
 func missingArtifacts(entries []inventory.Entry, saved []Artifact) []inventory.Entry {
 	identity := func(entry inventory.Entry) [4]string {
+		if entry.Kind == inventory.KindChart {
+			return [4]string{string(entry.Kind), "", entry.Name, chartTag(entry.Version)}
+		}
 		return [4]string{string(entry.Kind), entry.Reference, entry.Name, entry.Version}
 	}
 	found := make(map[[4]string]bool)

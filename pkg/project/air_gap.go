@@ -61,6 +61,7 @@ func (p *Project) PrepareAirGapBundle(ctx context.Context, directory, architectu
 }
 
 // Save downloads the artifacts and writes the bundle. When ctx ends or a step fails, it removes what it wrote.
+// It reports each image that keeps every CPU type because a chart pins it, because that image makes the bundle larger.
 func (b *AirGapBuild) Save(ctx context.Context) (*airgap.Bundle, error) {
 	var bundle *airgap.Bundle
 	err := presenter.Track(ctx, "bundle:save", "Saving the artifacts", func(ctx context.Context) error {
@@ -68,5 +69,13 @@ func (b *AirGapBuild) Save(ctx context.Context) (*airgap.Bundle, error) {
 		bundle, err = b.composer.BundleAirGap(ctx, b.artifacts, b.directory, b.choice)
 		return err
 	})
-	return bundle, err
+	if err != nil {
+		return nil, err
+	}
+	for _, artifact := range bundle.Artifacts {
+		if note := artifact.Note(); note != "" {
+			presenter.Message(ctx, note)
+		}
+	}
+	return bundle, nil
 }

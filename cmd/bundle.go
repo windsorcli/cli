@@ -38,7 +38,7 @@ Before it bundles, the command warns about kustomization paths and components th
 
 The archive holds artifact-manifest.cdx.json, a CycloneDX BOM of the charts and images of the blueprint and its oci:// sources. The command pulls each uncached source. It reads the digest of each tag with no digest from its registry or Helm repository. It reads from the original registries, and not from the mirrors in registries. It does not use a cached source that another command pulled from a mirror.
 
-With --air-gap, the command writes a directory in place of the archive. The directory holds the images and the blueprints of the current context in an OCI image layout, for a site with no internet. The file bundle.cdx.json lists each artifact and each file with its digest. The command stops when the directory is not empty, and when the blueprint names an image digest that no artifact tag lists. No command can install from this directory yet.`,
+With --air-gap, the command writes a directory in place of the archive. The directory holds the images, the charts, and the blueprints of the current context in an OCI image layout, for a site with no internet. The file bundle.cdx.json lists each artifact and each file with its digest. The command stops when the directory is not empty, and when the blueprint names an image digest that no artifact tag lists. No command can install from this directory yet.`,
 	Example: `# Bundle using metadata.yaml for name/version, into the current directory
 windsor bundle
 
@@ -181,6 +181,6 @@ func init() {
 	rootCmd.AddCommand(bundleCmd)
 	bundleCmd.Flags().StringP("output", "o", ".", "Output path for the archive. May be a file or a directory. With --air-gap, a new directory, which is required.")
 	bundleCmd.Flags().StringP("tag", "t", "", "Tag in 'name:version' form. Required when metadata.yaml lacks name or version.")
-	bundleCmd.Flags().BoolVar(&bundleAirGap, "air-gap", false, "Write a directory with the images and the blueprints of the context, for a site with no internet.")
+	bundleCmd.Flags().BoolVar(&bundleAirGap, "air-gap", false, "Write a directory with the images, the charts, and the blueprints of the context, for a site with no internet.")
 	bundleCmd.Flags().StringVar(&bundleArch, "arch", "", "CPU type of the cluster with --air-gap: amd64, arm64 or all. The platform sets the default.")
 }

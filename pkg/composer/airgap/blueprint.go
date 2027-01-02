@@ -35,8 +35,8 @@ var gzipMagic = []byte{0x1f, 0x8b}
 // Types
 // =============================================================================
 
-// blueprintImage is a blueprint image with new layers and the original config.
-type blueprintImage struct {
+// rawImage is an image with a manifest and a config that the writer made or kept.
+type rawImage struct {
 	mediaType types.MediaType
 	manifest  []byte
 	config    []byte
@@ -63,25 +63,25 @@ type blueprintLayer struct {
 // =============================================================================
 
 // MediaType returns the media type of the manifest.
-func (b *blueprintImage) MediaType() (types.MediaType, error) {
+func (b *rawImage) MediaType() (types.MediaType, error) {
 	return b.mediaType, nil
 }
 
 // RawManifest returns the manifest, which names the new layers.
-func (b *blueprintImage) RawManifest() ([]byte, error) {
+func (b *rawImage) RawManifest() ([]byte, error) {
 	return b.manifest, nil
 }
 
 // RawConfigFile returns the config of the original image.
-func (b *blueprintImage) RawConfigFile() ([]byte, error) {
+func (b *rawImage) RawConfigFile() ([]byte, error) {
 	return b.config, nil
 }
 
 // LayerByDigest returns the layer with digest.
-func (b *blueprintImage) LayerByDigest(digest v1.Hash) (partial.CompressedLayer, error) {
+func (b *rawImage) LayerByDigest(digest v1.Hash) (partial.CompressedLayer, error) {
 	layer, ok := b.layers[digest]
 	if !ok {
-		return nil, werror.Errorf("the blueprint has no layer %s", digest)
+		return nil, werror.Errorf("the image has no layer %s", digest)
 	}
 	return layer, nil
 }
@@ -243,7 +243,7 @@ func (s *save) rewrite(
 		return v1.Descriptor{}, nil, err
 	}
 	manifest := original.DeepCopy()
-	rewritten := &blueprintImage{layers: make(map[v1.Hash]v1.Layer)}
+	rewritten := &rawImage{layers: make(map[v1.Hash]v1.Layer)}
 	changed := false
 	for i, layer := range source.layers {
 		archive, found, err := s.rewriteLayer(layer)

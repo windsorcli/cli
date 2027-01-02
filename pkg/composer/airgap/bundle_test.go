@@ -212,15 +212,66 @@ func TestWriteBundle(t *testing.T) {
 			Kind: inventory.KindChart, Transport: inventory.TransportHTTP,
 			Reference: "https://charts.example.com", Name: "web", Version: "2.0",
 		}
-		request := requestFor(t, []inventory.Entry{chart, r.image("app", "1.0", "")})
+		image := r.image("app", "1.0", "")
+		request := requestFor(t, []inventory.Entry{chart, image})
 
 		// When the bundle is written
-		bundle, err := writeBundle(bundleRequest(t, request), request)
+		bundle, err := airgap.WriteBundle(context.Background(), bundleRequest(t, request),
+			func(_ context.Context, directory string) ([]airgap.Artifact, error) {
+				return []airgap.Artifact{{Entry: image}}, os.MkdirAll(directory, 0o755)
+			})
 
 		// Then only the chart is missing
 		must(t, err)
 		if len(bundle.Missing) != 1 || bundle.Missing[0] != chart {
 			t.Errorf("expected the chart, got %+v", bundle.Missing)
+		}
+	})
+
+	t.Run("ListsAChartFromTwoPlacesOneTime", func(t *testing.T) {
+		// Given one chart in a Helm repository and in a registry, with a plus sign in its version
+		r := setupRegistry(t)
+		archive := chartArchive(t, "web", "2.0.0+build", nil)
+		oci, digest := r.pushChart("web", "2.0.0+build", archive)
+		repository := chartRepository(t, map[string][]byte{"web": archive}, "2.0.0+build")
+		request := requestFor(t, []inventory.Entry{httpChart(repository, "web", "2.0.0+build"), oci})
+		target := bundleRequest(t, request)
+
+		// When the bundle is written
+		bundle, err := writeBundle(target, request)
+
+		// Then no chart is missing, and the list has the chart with the digest that the layout has
+		must(t, err)
+		if len(bundle.Missing) != 0 || len(bundle.Artifacts) != 1 {
+			t.Errorf("expected one chart and nothing missing, got %+v and %+v", bundle.Artifacts, bundle.Missing)
+		}
+		chart := (*readContents(t, target.Directory).Components)[0]
+		if chart.Name != "web" || chart.Version != "2.0.0+build" || "sha256:"+(*chart.Hashes)[0].Value != digest {
+			t.Errorf("expected the chart web with the digest %s, got %+v", digest, chart)
+		}
+		saved := savedIndex(t, filepath.Join(target.Directory, "oci")).Manifests
+		if len(saved) != 1 || saved[0].Digest.String() != digest {
+			t.Errorf("expected only the digest %s in the layout, got %+v", digest, saved)
+		}
+	})
+
+	t.Run("AddsNoImageForAChartPinThatAllCPUTypesHold", func(t *testing.T) {
+		// Given a chart that pins the arm64 image of an index
+		r := setupRegistry(t)
+		index, images := r.pushIndex("app", "1.0", "amd64", "arm64")
+		app := r.image("app", "1.0", "")
+		chart, _ := r.pushChart("web", "2.0.0", chartArchive(t, "web", "2.0.0",
+			map[string]string{"values.yaml": "image: " + app.Reference + ":1.0@" + images["arm64"]}))
+		request := requestFor(t, []inventory.Entry{app, chart})
+		request.Architecture = airgap.ArchitectureAll
+
+		// When the bundle is written for all CPU types
+		bundle, err := writeBundle(bundleRequest(t, request), request)
+
+		// Then it has the index and the chart, and no note, because each image keeps its index
+		must(t, err)
+		if len(bundle.Artifacts) != 2 || bundle.Artifacts[0].Digest != index || bundle.Artifacts[0].Note() != "" {
+			t.Errorf("expected the index %s and the chart, got %+v", index, bundle.Artifacts)
 		}
 	})
 
