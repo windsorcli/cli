@@ -279,6 +279,30 @@ jobs:
           GOTOOLCHAIN: 'auto'
           GOFLAGS: '-buildvcs=false'
 
+  older-blueprints:
+    if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Older blueprints
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7 renovate: depName=actions/setup-go
+        with:
+          go-version-file: go.mod
+
+      - name: Install kustomize
+        run: |
+          go install sigs.k8s.io/kustomize/kustomize/v5@v5.8.3
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Compose and build the two newest core minors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/older-blueprints/check.sh
+
   format-check:
     if: (github.event_name != 'schedule') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
