@@ -41,7 +41,7 @@ func (c *configHandler) GetSchema() map[string]any {
 }
 
 // GetSensitivePaths returns the dotted paths the schema marks `sensitive: true`. Callers scrub
-// these from plaintext output. With no schema it returns nil, so nothing counts as sensitive.
+// these from plaintext output. With no schema it returns nil.
 func (c *configHandler) GetSensitivePaths() []string {
 	if c.schemaValidator == nil {
 		return nil
@@ -50,7 +50,7 @@ func (c *configHandler) GetSensitivePaths() []string {
 }
 
 // IsSensitivePath reports whether path is marked sensitive. A "*" in a schema path matches any one
-// segment. Only exact depth matches, so a child of a sensitive path doesn't.
+// segment, and both paths must have the same depth.
 func (c *configHandler) IsSensitivePath(path string) bool {
 	for _, sensitive := range c.GetSensitivePaths() {
 		if sensitivePathMatches(sensitive, path) {

@@ -55,8 +55,7 @@ func NewSopsProvider(configPath string) *SopsProvider {
 // =============================================================================
 
 // LoadSecrets decrypts secrets.yaml, .yml, .enc.yaml and .enc.yml, later files winning. Content decides
-// whether a file is encrypted, not its name, so any that fails to decrypt is an error. It only loads once,
-// and does nothing if there are no files.
+// whether a file is encrypted, not its name, so any that fails to decrypt is an error. It only loads once.
 func (s *SopsProvider) LoadSecrets() error {
 	if s.unlocked {
 		return nil
