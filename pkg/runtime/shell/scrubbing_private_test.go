@@ -2,7 +2,6 @@ package shell
 
 import (
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -401,46 +400,83 @@ func TestShell_scrubString(t *testing.T) {
 	})
 }
 
-// TestShell_scrubStringWithMaxLen covers scrubStringWithMaxLen.
-func TestShell_scrubStringWithMaxLen(t *testing.T) {
-	setup := func(t *testing.T) *DefaultShell {
-		t.Helper()
-		setupShellMocks(t)
-		return NewDefaultShell()
+// TestShell_scrubString_OverlappingValues covers registered values that overlap in the input.
+func TestShell_scrubString_OverlappingValues(t *testing.T) {
+	cases := []struct {
+		name    string
+		secrets []string
+		input   string
+		want    string
+	}{
+		{"ShorterPrefixRegisteredFirst", []string{"abcdefgh", "abcdefghTAILPART"}, "value=abcdefghTAILPART", "value=********"},
+		{"LongerValueRegisteredFirst", []string{"abcdefghTAILPART", "abcdefgh"}, "value=abcdefghTAILPART", "value=********"},
+		{"ShorterValueInTheMiddle", []string{"abcdefgh", "HEADabcdefghTAIL"}, "value=HEADabcdefghTAIL.", "value=********."},
+		{"PartialOverlap", []string{"abcdefgh", "efghijkl"}, "value=abcdefghijkl.", "value=********."},
+		{"PartialOverlapWithLongerValue", []string{"abcdefgh", "efghijklmnop"}, "value=abcdefghijklmnop.", "value=********."},
+		{"ValueOverlapsItself", []string{"abcdabcd"}, "value=abcdabcdabcd.", "value=********."},
+		{"AdjacentValuesKeepSeparateMasks", []string{"abcdefgh", "ijklmnop"}, "abcdefghijklmnop", "****************"},
+		{"ShorterValueOnItsOwn", []string{"abcdefgh", "abcdefghTAILPART"}, "abcdefgh abcdefghTAIL", "******** ********TAIL"},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a shell with the registered values
+			shell := NewDefaultShell()
+			for _, secret := range tc.secrets {
+				shell.RegisterSecret(secret)
+			}
 
-	t.Run("ReturnsScrubbedTextAndLongestSecretLengthFromOneSnapshot", func(t *testing.T) {
-		// Given a shell with secrets of different lengths registered
-		shell := setup(t)
-		shell.RegisterSecret("shortsecret")
-		shell.RegisterSecret("averylongregisteredsecretvalue")
+			// When the text is scrubbed
+			got := shell.scrubString(tc.input)
 
-		// When scrubbing with the combined call
-		result, maxLen := shell.scrubStringWithMaxLen("value is shortsecret here")
+			// Then each overlapping run becomes one mask
+			if got != tc.want {
+				t.Errorf("Expected %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
 
-		// Then the text is scrubbed exactly as scrubString would, and maxLen reflects the
-		// longest secret from the same locked snapshot used for the scrub
-		if strings.Contains(result, "shortsecret") {
-			t.Errorf("Expected secret scrubbed, got %q", result)
-		}
-		if want := len("averylongregisteredsecretvalue"); maxLen != want {
-			t.Errorf("Expected maxLen %d, got %d", want, maxLen)
+// TestShell_scrubSettled covers scrubSettled.
+func TestShell_scrubSettled(t *testing.T) {
+	t.Run("SettlesAllTextWhenNoSecretsRegistered", func(t *testing.T) {
+		// Given a shell with no registered values
+		shell := NewDefaultShell()
+
+		// When text is scrubbed
+		out, settled := shell.scrubSettled("plain text")
+
+		// Then the full text is settled and unchanged
+		if out != "plain text" || settled != len("plain text") {
+			t.Errorf("Expected all text settled, got %q and %d", out, settled)
 		}
 	})
 
-	t.Run("ReturnsZeroMaxLenWhenNoSecretsRegistered", func(t *testing.T) {
-		// Given a shell with no registered secrets
-		shell := setup(t)
+	t.Run("LeavesATailOfTheLongestValue", func(t *testing.T) {
+		// Given values of 8 and 12 bytes
+		shell := NewDefaultShell()
+		shell.RegisterSecret("abcdefgh")
+		shell.RegisterSecret("mnopqrstuvwx")
 
-		// When scrubbing with the combined call
-		result, maxLen := shell.scrubStringWithMaxLen("plain text")
+		// When 20 bytes without a match are scrubbed
+		out, settled := shell.scrubSettled("01234567890123456789")
 
-		// Then the text is unchanged and maxLen is zero
-		if result != "plain text" {
-			t.Errorf("Expected unchanged text, got %q", result)
+		// Then the last 12 bytes are not settled
+		if out != "01234567" || settled != 8 {
+			t.Errorf("Expected 8 settled bytes, got %q and %d", out, settled)
 		}
-		if maxLen != 0 {
-			t.Errorf("Expected maxLen 0, got %d", maxLen)
+	})
+
+	t.Run("StopsBeforeAMatchThatCrossesTheTail", func(t *testing.T) {
+		// Given a value of 8 bytes
+		shell := NewDefaultShell()
+		shell.RegisterSecret("abcdefgh")
+
+		// When the match starts before the tail and ends in it
+		out, settled := shell.scrubSettled("value=abcdefgh.....")
+
+		// Then the match stays whole and is not settled
+		if out != "value=" || settled != 6 {
+			t.Errorf("Expected to stop before the match, got %q and %d", out, settled)
 		}
 	})
 }

@@ -12,36 +12,31 @@ import (
 // =============================================================================
 
 // scrubbingWriter masks registered secrets on the way to writer. It doesn't buffer by line, since a
-// multi-line secret such as a PEM key would never match whole. Each Write scrubs the entire pending
-// buffer, then holds back as many trailing bytes as the longest secret, so a secret still arriving
-// isn't released in part. It isn't safe for concurrent Writes.
+// multi-line secret such as a PEM key would never match whole. pending holds the unscrubbed tail, at
+// least as long as the longest secret, so a secret still arriving isn't released in part. It isn't
+// safe for concurrent Writes.
 type scrubbingWriter struct {
-	writer          io.Writer
-	scrubWithMaxLen func(string) (string, int)
-	pending         []byte
+	writer       io.Writer
+	scrub        func(string) string
+	scrubSettled func(string) (string, int)
+	pending      []byte
 }
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// Write scrubs the pending buffer plus p and emits all but the held-back tail. It reports len(p)
-// consumed so it composes under io.MultiWriter, or 0 if the underlying write fails.
+// Write adds p to the pending buffer and emits the scrubbed part that later writes can't change. It
+// reports len(p) consumed so it composes under io.MultiWriter, or 0 if the underlying write fails.
 func (sw *scrubbingWriter) Write(p []byte) (n int, err error) {
 	sw.pending = append(sw.pending, p...)
 
-	scrubbed, hold := sw.scrubWithMaxLen(string(sw.pending))
-	if hold < 0 {
-		hold = 0
-	}
-
-	if emitLen := len(scrubbed) - hold; emitLen > 0 {
-		if _, err := sw.writer.Write([]byte(scrubbed[:emitLen])); err != nil {
+	out, settled := sw.scrubSettled(string(sw.pending))
+	if settled > 0 {
+		if _, err := sw.writer.Write([]byte(out)); err != nil {
 			return 0, err
 		}
-		sw.pending = []byte(scrubbed[emitLen:])
-	} else {
-		sw.pending = []byte(scrubbed)
+		sw.pending = sw.pending[settled:]
 	}
 
 	return len(p), nil
@@ -52,7 +47,7 @@ func (sw *scrubbingWriter) Flush() error {
 	if len(sw.pending) == 0 {
 		return nil
 	}
-	out, _ := sw.scrubWithMaxLen(string(sw.pending))
+	out := sw.scrub(string(sw.pending))
 	sw.pending = nil
 	_, err := sw.writer.Write([]byte(out))
 	return err
