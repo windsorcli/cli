@@ -53,14 +53,12 @@ type clusterValues struct {
 		Pools         map[string]cloudPool `yaml:"pools"`
 	} `yaml:"cluster"`
 	Proxmox     machine `yaml:"proxmox"`
-	VM          machine `yaml:"vm"`
 	Workstation machine `yaml:"workstation"`
 }
 
-// machine holds the CPU type of a hypervisor, a workstation, or its VM. Only a workstation has a Runtime.
+// machine holds the CPU type of a hypervisor or a workstation.
 type machine struct {
-	Arch    string `yaml:"arch"`
-	Runtime string `yaml:"runtime"`
+	Arch string `yaml:"arch"`
 }
 
 // cloudPool holds the values of one pool in cluster.pools, which a managed cluster has in place of workers.
@@ -146,10 +144,6 @@ func (v clusterValues) platformDefault(platform, host string) Choice {
 			return Choice{Architecture: v.Proxmox.Arch, Reason: "because proxmox.arch selects it"}
 		}
 	case "docker", "incus":
-		// Only Colima builds its VM from vm.arch. workstation.arch is then the host, unless the user set it.
-		if v.Workstation.Runtime == "colima" && v.VM.Arch != "" {
-			return Choice{Architecture: goArchitecture(v.VM.Arch), Reason: "because vm.arch selects it"}
-		}
 		if v.Workstation.Arch != "" {
 			return Choice{Architecture: v.Workstation.Arch, Reason: "because workstation.arch selects it"}
 		}
@@ -240,7 +234,7 @@ func (p nodePool) architectureOf(n node, platform, fallback string) string {
 func readClusterValues(values map[string]any) (clusterValues, error) {
 	var parsed clusterValues
 	used := make(map[string]any)
-	for _, key := range []string{"cluster", "proxmox", "vm", "workstation"} {
+	for _, key := range []string{"cluster", "proxmox", "workstation"} {
 		if value, ok := values[key]; ok {
 			used[key] = value
 		}
@@ -254,17 +248,6 @@ func readClusterValues(values map[string]any) (clusterValues, error) {
 		return parsed, werror.Errorf("failed to read the cluster values of the context: %s", problem)
 	}
 	return parsed, nil
-}
-
-// goArchitecture returns the name that an image index has for a CPU type of Colima, such as amd64 for x86_64.
-func goArchitecture(name string) string {
-	switch name {
-	case "x86_64":
-		return amd64
-	case "aarch64":
-		return arm64
-	}
-	return name
 }
 
 // isArchitecture reports whether name is a CPU type that a bundle can have.

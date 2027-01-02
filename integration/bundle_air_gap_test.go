@@ -218,25 +218,6 @@ func TestBundleAirGap_PassesWhenNoArtifactIsMissing(t *testing.T) {
 	}
 }
 
-func TestBundleAirGap_UsesTheCPUTypeOfTheVM(t *testing.T) {
-	t.Parallel()
-	for vmArch, want := range map[string]string{"x86_64": "amd64", "aarch64": "arm64"} {
-		original := startClientRegistry(t, openAccess, false)
-		pushAirGapIndex(t, original.host)
-		dir, env := prepareRegistryProject(t, original.host, "")
-		useAppInBlueprint(t, dir)
-		args := []string{"init", "local", "--vm-driver", "colima", "--platform", "docker", "--set", "vm.arch=" + vmArch}
-		if _, stderr, err := helpers.RunCLI(dir, args, env); err != nil {
-			t.Fatalf("init: %v\nstderr: %s", err, stderr)
-		}
-
-		_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "--air-gap", "-o", "out"}, env)
-		if err != nil || !strings.Contains(string(stderr), "for "+want+", because vm.arch selects it") {
-			t.Errorf("expected %s for %s, got %v\nstderr: %s", want, vmArch, err, stderr)
-		}
-	}
-}
-
 func TestBundleAirGap_RemovesItsFilesAfterAnInterrupt(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

@@ -29,12 +29,6 @@ func TestChooseArchitecture(t *testing.T) {
 		return map[string]any{"cluster": map[string]any{"pools": map[string]any{"extra": pool}}}
 	}
 	fixed := map[string]any{"enabled": false}
-	// colima returns the values of a workstation with workstation.arch from the host, and a VM type.
-	colima := func(runtime, vm string) map[string]any {
-		return map[string]any{
-			"workstation": map[string]any{"runtime": runtime, "arch": "arm64"}, "vm": map[string]any{"arch": vm},
-		}
-	}
 	arm := map[string]any{"arch": "arm64"}
 	board := map[string]any{"board": "rpi_5"}
 	plain := map[string]any{"node": "192.0.2.10"}
@@ -104,15 +98,6 @@ func TestChooseArchitecture(t *testing.T) {
 		"IncusWithAWorkstation": {
 			platform: "incus", values: map[string]any{"workstation": arm}, host: "amd64",
 			want: "arm64", reason: "workstation.arch",
-		},
-		"ColimaWithAnAMDVM": {
-			platform: "docker", values: colima("colima", "x86_64"), host: "arm64", want: "amd64", reason: "vm.arch",
-		},
-		"ColimaWithAnArmVM": {
-			platform: "incus", values: colima("colima", "aarch64"), host: "arm64", want: "arm64", reason: "vm.arch",
-		},
-		"AnotherRuntimeIgnoresTheVMType": {
-			platform: "docker", values: colima("docker-desktop", "x86_64"), want: "arm64", reason: "workstation.arch",
 		},
 		"APoolWithTheArmClass": {
 			platform: "aws", values: pools(map[string]any{"class": "arm64", "count": 3}), want: "all",
