@@ -20,6 +20,7 @@ import (
 	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
+	terraformruntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -127,30 +128,42 @@ func (s *TerraformStack) StateSnapshot(blueprint *blueprintv1alpha1.Blueprint, c
 	return s.pullStateSnapshot(component, terraformVars, scopedKeys)
 }
 
-// BackendPointerType returns the backend type that the backend pointer of the component records.
-// The pointer is the file that terraform init writes to TF_DATA_DIR. It returns "" when the pointer
-// does not exist or does not parse.
+// BackendPointerType returns the backend type that the backend pointer of the component records, or
+// "" when there is no pointer. When an earlier move did not finish, it first puts back the pointer
+// from before that move, so the component shows as pending again.
 func (s *TerraformStack) BackendPointerType(componentID string) (string, error) {
 	tfDataDir, err := s.runtime.TerraformProvider.GetTFDataDir(componentID)
 	if err != nil {
 		return "", werror.Wrap(err, "error resolving TF_DATA_DIR for %s", componentID)
 	}
-	data, err := s.shims.ReadFile(filepath.Join(filepath.FromSlash(tfDataDir), "terraform.tfstate"))
+	if err := terraformruntime.RestoreBackendPointer(&s.shims.Shims, tfDataDir); err != nil {
+		return "", werror.Wrap(err, "error resuming the state move of %s", componentID)
+	}
+	pointer, err := terraformruntime.ReadBackendPointer(&s.shims.Shims, tfDataDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil
-		}
 		return "", werror.Wrap(err, "error reading backend pointer for %s", componentID)
 	}
-	var pointer struct {
-		Backend struct {
-			Type string `json:"type"`
-		} `json:"backend"`
+	return pointer.Type, nil
+}
+
+// HoldBackendPointer keeps a copy of the backend pointer on disk while a state move runs. Call the
+// returned func with true after the copied state matches, or with false to put the old pointer back.
+// When the process dies before that call, the next BackendPointerType puts the pointer back.
+func (s *TerraformStack) HoldBackendPointer(componentID string) (func(moved bool) error, error) {
+	tfDataDir, err := s.runtime.TerraformProvider.GetTFDataDir(componentID)
+	if err != nil {
+		return nil, werror.Wrap(err, "error resolving TF_DATA_DIR for %s", componentID)
 	}
-	if err := json.Unmarshal(data, &pointer); err != nil {
-		return "", nil
+	if err := terraformruntime.HoldBackendPointer(&s.shims.Shims, tfDataDir); err != nil {
+		return nil, werror.Wrap(err, "error preparing the state move of %s", componentID)
 	}
-	return pointer.Backend.Type, nil
+	return func(moved bool) error {
+		if moved {
+			return terraformruntime.ReleaseBackendPointer(&s.shims.Shims, tfDataDir)
+		}
+		defer s.forgetInits(componentID)
+		return terraformruntime.RestoreBackendPointer(&s.shims.Shims, tfDataDir)
+	}, nil
 }
 
 // RemoveLocalState removes the per-component local state file (and its

@@ -6,6 +6,7 @@ package provisioner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/windsorcli/cli/internal/presenter"
 	"github.com/windsorcli/cli/internal/werror"
 	terraforminfra "github.com/windsorcli/cli/pkg/provisioner/terraform"
+	terraformruntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 )
 
 // =============================================================================
@@ -113,23 +115,35 @@ func (i *Provisioner) pendingMoveSource(componentID, to string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	if pointer == to || pointer == "none" {
-		return "", nil
-	}
-	if pointer != "" && pointer != "local" {
-		return pointer, nil
-	}
-	if to == "local" {
-		return "", nil
-	}
-	hasLocal, err := i.TerraformStack.HasLocalStateWithResources(componentID)
+	source, err := terraformruntime.PendingMoveSource(pointer, to, func() (bool, error) {
+		return i.TerraformStack.HasLocalStateWithResources(componentID)
+	})
 	if err != nil {
 		return "", werror.Wrap(err, "error inspecting local state for %s", componentID)
 	}
-	if !hasLocal {
-		return "", nil
+	return source, nil
+}
+
+// withHeldPointers runs move and keeps the old backend pointer of each component until move returns.
+// move must check the copied state itself. When it fails, each component points at its old backend
+// again. That way the next apply repeats the move, and no apply starts from an unchecked state.
+func (i *Provisioner) withHeldPointers(ids []string, move func() error) (err error) {
+	var finish []func(moved bool) error
+	defer func() {
+		for _, fn := range finish {
+			if finishErr := fn(err == nil); finishErr != nil {
+				err = errors.Join(err, finishErr)
+			}
+		}
+	}()
+	for _, id := range ids {
+		fn, err := i.TerraformStack.HoldBackendPointer(id)
+		if err != nil {
+			return err
+		}
+		finish = append(finish, fn)
 	}
-	return "local", nil
+	return move()
 }
 
 // checkBackendMoveReachable returns an error when the move of any component reads or writes the
@@ -274,13 +288,15 @@ func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, bluepri
 				return err
 			}
 		}
-		if err := i.TerraformStack.MigrateComponentState(blueprint, componentID); err != nil {
-			return err
-		}
-		if source == nil {
-			return nil
-		}
-		return i.verifyStateCopy(ctx, blueprint, componentID, source, "kubernetes", "local")
+		return i.withHeldPointers([]string{componentID}, func() error {
+			if err := i.TerraformStack.MigrateComponentState(blueprint, componentID); err != nil {
+				return err
+			}
+			if source == nil {
+				return nil
+			}
+			return i.verifyStateCopy(ctx, blueprint, componentID, source, "kubernetes", "local")
+		})
 	})
 }
 
@@ -290,7 +306,8 @@ func (i *Provisioner) moveNamespaceComponentToLocal(ctx context.Context, bluepri
 //   - It skips the component when it cannot read the configured location and the cluster is not
 //     reachable or the namespace changed. The backend pivot creates the new namespace and moves the
 //     state. It returns an error for any other failed read.
-//   - It reconfigures with no copy when the configured location holds resources.
+//   - It reconfigures with no copy when the configured location holds resources, unless
+//     tierCopyIncomplete finds that an earlier move did not finish there.
 //   - It returns an error when it cannot read the location in the pointer.
 //   - It moves the state when only the location in the pointer holds resources, as
 //     moveTierComponentState describes.
@@ -324,7 +341,7 @@ func (i *Provisioner) reconfigureBackendTier(ctx context.Context, blueprint *blu
 			}
 			return backendReadError("kubernetes", id, err)
 		}
-		if configured != nil && configured.Resources > 0 {
+		if configured != nil && configured.Resources > 0 && !i.tierCopyIncomplete(blueprint, id, previous, configured) {
 			if err := i.TerraformStack.ReconfigureBackend(blueprint, id); err != nil {
 				return err
 			}
@@ -350,6 +367,16 @@ func (i *Provisioner) reconfigureBackendTier(ctx context.Context, blueprint *blu
 		}
 	}
 	return nil
+}
+
+// tierCopyIncomplete reports whether configured is an older or a short copy of the state at previous.
+// It's false when nobody can read previous, which is normal after that location is gone.
+func (i *Provisioner) tierCopyIncomplete(blueprint *blueprintv1alpha1.Blueprint, id string, previous terraforminfra.KubernetesLocation, configured *terraforminfra.StateSnapshot) bool {
+	source, err := i.TerraformStack.KubernetesStateSnapshot(blueprint, id, previous)
+	if err != nil || source == nil || source.Lineage != configured.Lineage {
+		return false
+	}
+	return source.Serial > configured.Serial || (source.Serial == configured.Serial && !stateCopyMatches(source, configured))
 }
 
 // skipUnreadableTierLocation reports whether reconfigureBackendTier skips a backend tier component
@@ -381,14 +408,16 @@ func (i *Provisioner) moveTierComponentState(ctx context.Context, blueprint *blu
 	}
 	message := fmt.Sprintf("Moving terraform state of %s from %s to the configured location", id, previous)
 	return presenter.Track(ctx, "terraform:"+id, message, func(ctx context.Context) error {
-		if err := i.MigrateComponentState(blueprint, id); err != nil {
-			return err
-		}
-		copied, err := i.TerraformStack.ConfiguredStateSnapshot(blueprint, id)
-		if err != nil {
-			return werror.Wrap(err, "error reading the terraform state of %s after the move", id)
-		}
-		return stateCopyError(id, source, copied, previous, "the configured location")
+		return i.withHeldPointers([]string{id}, func() error {
+			if err := i.MigrateComponentState(blueprint, id); err != nil {
+				return err
+			}
+			copied, err := i.TerraformStack.ConfiguredStateSnapshot(blueprint, id)
+			if err != nil {
+				return werror.Wrap(err, "error reading the terraform state of %s after the move", id)
+			}
+			return stateCopyError(id, source, copied, previous, "the configured location")
+		})
 	})
 }
 
@@ -426,10 +455,12 @@ func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *bluepri
 				return werror.Wrap(err, "error resetting backend pointer")
 			}
 		}
-		if err := i.MigrateComponentState(blueprint, componentID); err != nil {
-			return err
-		}
-		if err := i.verifyStateCopy(ctx, blueprint, componentID, source, from, to); err != nil {
+		if err := i.withHeldPointers([]string{componentID}, func() error {
+			if err := i.MigrateComponentState(blueprint, componentID); err != nil {
+				return err
+			}
+			return i.verifyStateCopy(ctx, blueprint, componentID, source, from, to)
+		}); err != nil {
 			return err
 		}
 		if from == "local" {
@@ -441,9 +472,10 @@ func (i *Provisioner) moveComponentState(ctx context.Context, blueprint *bluepri
 	})
 }
 
-// finishMove removes the local state file of a component whose backend pointer already names the
-// to backend. An interrupted move leaves this file. It removes the file only when the state in the to
-// backend matches it, as stateCopyMatches describes. Otherwise it keeps the file and warns.
+// finishMove handles a local state file that is left for a component whose backend pointer already
+// names the to backend. It removes the file when the to backend holds the same state, and moves the
+// state again when that backend holds none. It only warns when the to backend holds a later version
+// of the state. Any other difference is an error, because an apply can create the resources again.
 func (i *Provisioner) finishMove(ctx context.Context, blueprint *blueprintv1alpha1.Blueprint, componentID, to string) error {
 	local, err := i.TerraformStack.LocalStateSnapshot(componentID)
 	if err != nil {
@@ -456,9 +488,19 @@ func (i *Provisioner) finishMove(ctx context.Context, blueprint *blueprintv1alph
 	if err != nil {
 		return werror.Wrap(err, "error reading the %s state of %s", to, componentID)
 	}
-	if !stateCopyMatches(local, remote) {
-		presenter.Warn(ctx, fmt.Sprintf("the local terraform state of %q does not match its state in the %s backend; Windsor keeps the local file. Remove the file when the %s state is correct.", componentID, to, to))
+	if remote == nil {
+		return i.moveComponentState(ctx, blueprint, componentID, "local", to)
+	}
+	if remote.Lineage == local.Lineage && remote.Serial > local.Serial {
+		presenter.Warn(ctx, fmt.Sprintf("the %s state of %q is newer than its local state file, which an earlier move left. Windsor keeps the local file. Remove the file when the %s state is correct.", to, componentID, to))
 		return nil
+	}
+	if !stateCopyMatches(local, remote) {
+		return werror.New(
+			fmt.Sprintf("the local terraform state of %s does not match its state in the %s backend (%s; %s)", componentID, to, describeState("local", local), describeState(to, remote)),
+			fmt.Sprintf("Windsor applied nothing. To keep the %s state, remove the local state file of %s from .tfstate in the context directory under .windsor. To keep the local state, remove the %s state. Then run windsor apply again.", to, componentID, to),
+			nil,
+		)
 	}
 	if err := i.RemoveLocalState(componentID); err != nil {
 		presenter.Warn(ctx, fmt.Sprintf("failed to remove local state file for %q after the move: %v", componentID, err))
@@ -612,15 +654,17 @@ func describeState(backendType string, snapshot *terraforminfra.StateSnapshot) s
 //   - It has another lineage and no resources.
 //   - It has the content of the source.
 //
-// It returns false when the destination has the source lineage and the same or a higher serial. It
-// returns an error for any other destination, because the operator must choose one of the two states.
+// It also returns true when the source lineage and serial match but the resource count doesn't,
+// because an earlier copy fell short. It returns false for any other destination with the source
+// lineage and the same or a higher serial. It returns an error for every other destination, because
+// the operator must choose one of the two states.
 // The error tells the operator to do keep to keep the from state.
 func moveDestinationCheck(componentID, from, to, keep string, source, destination *terraforminfra.StateSnapshot) (bool, error) {
 	if destination == nil {
 		return true, nil
 	}
 	if destination.Lineage == source.Lineage {
-		return destination.Serial < source.Serial, nil
+		return destination.Serial < source.Serial || (destination.Serial == source.Serial && !stateCopyMatches(source, destination)), nil
 	}
 	if destination.Resources == 0 || (source.Digest != "" && destination.Digest == source.Digest) {
 		return true, nil

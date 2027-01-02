@@ -25,6 +25,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
+	terraformruntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 	"github.com/windsorcli/cli/pkg/tui"
 )
 
@@ -124,6 +125,7 @@ type Stack interface {
 	LocalStateSnapshot(componentID string) (*StateSnapshot, error)
 	StateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerType(componentID string) (string, error)
+	HoldBackendPointer(componentID string) (func(moved bool) error, error)
 	KubernetesNamespaceChange(componentID string) (string, bool, error)
 	KubernetesLocationChange(componentID string) (KubernetesLocation, bool, error)
 	ConfiguredStateSnapshot(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
@@ -434,6 +436,7 @@ func (s *TerraformStack) clearBackendPointer(terraformVars map[string]string) {
 		return
 	}
 	_ = s.shims.Remove(pointerPath)
+	_ = terraformruntime.ReleaseBackendPointer(&s.shims.Shims, terraformVars["TF_DATA_DIR"])
 }
 
 // keepBackendPointer reads the backend pointer of the component and returns a func that puts it back.

@@ -6,9 +6,11 @@
 package terraform
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -39,6 +41,12 @@ type terraformContext struct {
 	provider            *DefaultTerraformProvider
 }
 
+// localState is the part of a local terraform state file that the output functions read.
+type localState struct {
+	Resources []json.RawMessage `json:"resources"`
+	Outputs   json.RawMessage   `json:"outputs"`
+}
+
 // =============================================================================
 // Public Methods
 // =============================================================================
@@ -49,7 +57,15 @@ type terraformContext struct {
 // It returns an empty map and no error when the component has no outputs, so the ?? operator can fall back.
 // It returns an error when the JSON does not parse, or when a blueprint module has no lock file.
 // It runs the command on the capture path, so --verbose never prints sensitive outputs.
+// A component whose state is not in the configured backend takes the path of movingOutputs instead.
 func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[string]any, error) {
+	pointer, source, err := p.stateBackend(componentID)
+	if err != nil {
+		return nil, err
+	}
+	if source != "" {
+		return p.movingOutputs(componentID, source)
+	}
 	return p.withTerraformContext(componentID, func(ctx *terraformContext) (map[string]any, error) {
 		terraformCommand := ctx.provider.toolsManager.GetTerraformCommand()
 		if terraformCommand == "" {
@@ -59,6 +75,10 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 		outputArgs := []string{fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "output", "-json"}
 		output, err := ctx.provider.shell.ExecCaptureWithEnv(terraformCommand, nil, outputArgs...)
 		if err != nil {
+			if p.locationChanged(pointer, ctx) {
+				p.warnUnreadOutputs(componentID, pointer.Type, err)
+				return make(map[string]any), nil
+			}
 			if UsesModuleLock(ctx.Component, terraformCommand) {
 				if _, syncErr := SyncModuleLock(&ctx.provider.Shims.Shims, ctx.Component, ctx.AbsModulePath, ctx.TerraformArgs.TFDataDir); syncErr != nil {
 					if errors.Is(syncErr, ErrMissingBlueprintLock) {
@@ -79,25 +99,7 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 			}
 		}
 
-		if strings.TrimSpace(output) == "" || strings.TrimSpace(output) == "{}" {
-			return make(map[string]any), nil
-		}
-
-		var outputs map[string]any
-		if err := ctx.provider.Shims.JsonUnmarshal([]byte(output), &outputs); err != nil {
-			return make(map[string]any), werror.Wrap(err, "failed to parse terraform output JSON for component '%s'", componentID)
-		}
-
-		result := make(map[string]any)
-		for key, value := range outputs {
-			if valueMap, ok := value.(map[string]any); ok {
-				if outputValue, exists := valueMap["value"]; exists {
-					result[key] = outputValue
-				}
-			}
-		}
-
-		return result, nil
+		return p.parseOutputs(componentID, output)
 	})
 }
 
@@ -136,6 +138,114 @@ func (p *DefaultTerraformProvider) ClearCache() {
 // =============================================================================
 // Private Methods
 // =============================================================================
+
+// stateBackend returns the backend pointer of a component, and the backend type that holds its state
+// when that isn't the configured one. The source is "" when no move is pending.
+func (p *DefaultTerraformProvider) stateBackend(componentID string) (BackendPointer, string, error) {
+	tfDataDir, err := p.GetTFDataDir(componentID)
+	if err != nil {
+		return BackendPointer{}, "", werror.Wrap(err, "error resolving TF_DATA_DIR for %s", componentID)
+	}
+	if err := RestoreBackendPointer(&p.Shims.Shims, tfDataDir); err != nil {
+		return BackendPointer{}, "", err
+	}
+	pointer, err := ReadBackendPointer(&p.Shims.Shims, tfDataDir)
+	if err != nil {
+		return BackendPointer{}, "", err
+	}
+	source, err := PendingMoveSource(pointer.Type, p.configHandler.GetTerraformBackendType(), func() (bool, error) {
+		state, err := p.readLocalState(componentID)
+		return len(state.Resources) > 0, err
+	})
+	return pointer, source, err
+}
+
+// movingOutputs returns the outputs of a component whose state still has to move from the source
+// backend. It never runs init, because an init against the configured backend loses the record of
+// where the state is. A failed terraform output gives a warning and no outputs, because a destroy has
+// to go on after the cluster that held the state is gone.
+func (p *DefaultTerraformProvider) movingOutputs(componentID, source string) (map[string]any, error) {
+	if source == "local" {
+		state, err := p.readLocalState(componentID)
+		if err != nil {
+			return nil, err
+		}
+		return p.parseOutputs(componentID, string(state.Outputs))
+	}
+	return p.withTerraformContext(componentID, func(ctx *terraformContext) (map[string]any, error) {
+		if err := p.writeBackendOverride(ctx.AbsModulePath, source); err != nil {
+			return nil, err
+		}
+		command := p.toolsManager.GetTerraformCommand()
+		if command == "" {
+			command = "terraform"
+		}
+		output, err := p.shell.ExecCaptureWithEnv(command, nil, fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "output", "-json")
+		if err != nil {
+			p.warnUnreadOutputs(componentID, source, err)
+			return make(map[string]any), nil
+		}
+		return p.parseOutputs(componentID, output)
+	})
+}
+
+// warnUnreadOutputs warns that Windsor can't read the outputs of a component from the backend that
+// still holds its state.
+func (p *DefaultTerraformProvider) warnUnreadOutputs(componentID, source string, err error) {
+	fmt.Fprintf(p.warningWriter, "Warning: could not read the terraform outputs of %s from the %s backend, which still holds its state: %v\n", componentID, source, err)
+}
+
+// locationChanged reports whether the configured backend keeps the state of a component in another
+// place than its pointer records, such as another bucket. The backend type is the same for both.
+func (p *DefaultTerraformProvider) locationChanged(pointer BackendPointer, ctx *terraformContext) bool {
+	if pointer.Type != p.configHandler.GetTerraformBackendType() {
+		return false
+	}
+	location, _ := pointer.Drift(ctx.TerraformArgs.InitArgs, ctx.AbsModulePath)
+	return location
+}
+
+// readLocalState reads the local state file of a component. It returns an empty state when the file
+// doesn't exist.
+func (p *DefaultTerraformProvider) readLocalState(componentID string) (localState, error) {
+	var state localState
+	statePath, err := p.GetStatePath(componentID)
+	if err != nil {
+		return state, werror.Wrap(err, "error resolving local state path for %s", componentID)
+	}
+	data, err := p.Shims.ReadFile(statePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return state, nil
+		}
+		return state, werror.Wrap(err, "error reading local state file %s", statePath)
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		return state, werror.Wrap(err, "error parsing local state file %s", statePath)
+	}
+	return state, nil
+}
+
+// parseOutputs returns the values in the JSON that terraform output prints. A state file holds its
+// outputs in the same format.
+func (p *DefaultTerraformProvider) parseOutputs(componentID, output string) (map[string]any, error) {
+	result := make(map[string]any)
+	if strings.TrimSpace(output) == "" || strings.TrimSpace(output) == "{}" {
+		return result, nil
+	}
+	var outputs map[string]any
+	if err := p.Shims.JsonUnmarshal([]byte(output), &outputs); err != nil {
+		return result, werror.Wrap(err, "failed to parse terraform output JSON for component '%s'", componentID)
+	}
+	for key, value := range outputs {
+		if valueMap, ok := value.(map[string]any); ok {
+			if outputValue, exists := valueMap["value"]; exists {
+				result[key] = outputValue
+			}
+		}
+	}
+	return result, nil
+}
 
 // registerTerraformOutputHelper adds the terraform_output(component, key) helper to the evaluator.
 // Blueprint expressions use the helper to read the outputs of other components through getOutput.

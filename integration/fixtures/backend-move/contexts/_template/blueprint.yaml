@@ -1,0 +1,10 @@
+kind: Blueprint
+apiVersion: blueprints.windsorcli.dev/v1alpha1
+metadata:
+  name: backend-move
+  description: Two components for the tests that move terraform state between backends
+terraform:
+  - path: network
+  - path: app
+    inputs:
+      network_id: ${terraform_output("network", "id") ?? "none"}

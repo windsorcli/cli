@@ -29,6 +29,7 @@ type MockStack struct {
 	LocalStateSnapshotFunc          func(componentID string) (*StateSnapshot, error)
 	StateSnapshotFunc               func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
 	BackendPointerTypeFunc          func(componentID string) (string, error)
+	HoldBackendPointerFunc          func(componentID string) (func(moved bool) error, error)
 	KubernetesNamespaceChangeFunc   func(componentID string) (string, bool, error)
 	KubernetesLocationChangeFunc    func(componentID string) (KubernetesLocation, bool, error)
 	ConfiguredStateSnapshotFunc     func(blueprint *blueprintv1alpha1.Blueprint, componentID string) (*StateSnapshot, error)
@@ -157,6 +158,14 @@ func (m *MockStack) BackendPointerType(componentID string) (string, error) {
 		return m.BackendPointerTypeFunc(componentID)
 	}
 	return "", nil
+}
+
+// HoldBackendPointer is a mock implementation of the HoldBackendPointer method.
+func (m *MockStack) HoldBackendPointer(componentID string) (func(moved bool) error, error) {
+	if m.HoldBackendPointerFunc != nil {
+		return m.HoldBackendPointerFunc(componentID)
+	}
+	return func(bool) error { return nil }, nil
 }
 
 // KubernetesNamespaceChange is a mock implementation of the KubernetesNamespaceChange method.

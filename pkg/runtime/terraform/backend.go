@@ -49,8 +49,16 @@ var backendPathKeys = map[string]map[string]bool{
 // Under <project>/terraform/, it also adds the file to terraform/.gitignore. A failure there is only a warning.
 // An unsupported backend type returns an error with the valid types as the hint.
 func (p *DefaultTerraformProvider) GenerateBackendOverride(directory string) error {
-	backend := p.configHandler.GetTerraformBackendType()
+	return p.writeBackendOverride(directory, p.configHandler.GetTerraformBackendType())
+}
 
+// =============================================================================
+// Private Methods
+// =============================================================================
+
+// writeBackendOverride writes or removes the backend_override.tf file in directory for the backend
+// type, as GenerateBackendOverride describes for the configured one.
+func (p *DefaultTerraformProvider) writeBackendOverride(directory, backend string) error {
 	var backendConfig string
 	switch backend {
 	case "none":
@@ -96,10 +104,6 @@ func (p *DefaultTerraformProvider) GenerateBackendOverride(directory string) err
 	}
 	return nil
 }
-
-// =============================================================================
-// Private Methods
-// =============================================================================
 
 // ensureBackendOverrideIgnored adds backend_override.tf to <project>/terraform/.gitignore, creating
 // the file when missing and appending the entry when absent. It does nothing when directory is outside
