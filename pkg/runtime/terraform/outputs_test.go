@@ -107,6 +107,60 @@ terraform:
 		})
 	}
 
+	for _, tc := range []struct {
+		name    string
+		key     string
+		wantErr bool
+	}{
+		{"ReturnsErrorWhenTheLocationChangedAndInitFails", "old/terraform.tfstate", true},
+		{"ReturnsNoOutputsWhenTheLocationMatchesAndInitFails", "cluster/terraform.tfstate", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given an s3 pointer, and output and init commands that fail
+			mocks := setupMocks(t, &SetupOptions{BlueprintYAML: `apiVersion: blueprints.windsorcli.dev/v1alpha1
+kind: Blueprint
+metadata:
+  name: test
+terraform:
+  - path: cluster
+    name: cluster`, BackendType: "s3"})
+			mocks.ConfigHandler.GetTerraformBackendTypeFunc = func() string { return "s3" }
+			readBlueprint := mocks.Provider.Shims.ReadFile
+			mocks.Provider.Shims.ReadFile = func(path string) ([]byte, error) {
+				if filepath.Base(path) == "terraform.tfstate" {
+					return []byte(`{"backend":{"type":"s3","config":{"key":"` + tc.key + `"}}}`), nil
+				}
+				return readBlueprint(path)
+			}
+			mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+				return "", errors.New("command failed")
+			}
+
+			// When the outputs are read
+			outputs, err := mocks.Provider.GetTerraformOutputs("cluster")
+
+			// Then only a changed location is an error, and it names the component
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Expected error %v, got %v", tc.wantErr, err)
+			}
+			if tc.wantErr && !strings.Contains(err.Error(), "cluster") {
+				t.Errorf("Expected the error to name the component, got %v", err)
+			}
+			if len(outputs) != 0 {
+				t.Errorf("Expected no outputs, got %v", outputs)
+			}
+
+			// And the ?? fallback applies only when the location is the same
+			value, err := mocks.Evaluator.Evaluate(`${terraform_output("cluster", "vpc_id") ?? "fallback"}`, "", nil, true)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Expected expression error %v, got %v with value %v", tc.wantErr, err, value)
+			}
+			if !tc.wantErr && value != "fallback" {
+				t.Errorf("Expected the fallback, got %v", value)
+			}
+		})
+	}
+
 	t.Run("ReturnsErrorWhenComponentNotFound", func(t *testing.T) {
 		// Given a provider with nonexistent component
 		mocks := setupMocks(t)

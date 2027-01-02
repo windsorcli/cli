@@ -62,7 +62,7 @@ func BackendLocationChanged(readFile func(string) ([]byte, error), dataDir, back
 	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type != backendType {
 		return false
 	}
-	configured, ok := backendConfigValues(readFile, initArgs)
+	configured, ok := backendLocationValues(readFile, fields, initArgs)
 	if !ok {
 		return true
 	}
@@ -79,10 +79,10 @@ func BackendLocationChanged(readFile func(string) ([]byte, error), dataDir, back
 // Helpers
 // =============================================================================
 
-// backendConfigValues returns the backend config that initArgs set, with the attributes of any
-// backend-config file. The last arg wins, as it does in terraform. The bool is false when a file
-// can't be read or evaluated.
-func backendConfigValues(readFile func(string) ([]byte, error), initArgs []string) (map[string]any, bool) {
+// backendLocationValues returns the values that initArgs set for the location fields, with the ones
+// from any backend-config file. The last arg wins, as it does in terraform. The bool is false when a
+// file or a value can't be read. Blocks in a file are ignored, because no location field is a block.
+func backendLocationValues(readFile func(string) ([]byte, error), fields map[string]bool, initArgs []string) (map[string]any, bool) {
 	values := map[string]any{}
 	for _, arg := range initArgs {
 		setting, isBackendConfig := strings.CutPrefix(arg, "-backend-config=")
@@ -90,7 +90,22 @@ func backendConfigValues(readFile func(string) ([]byte, error), initArgs []strin
 			continue
 		}
 		if field, value, hasValue := strings.Cut(setting, "="); hasValue {
+			if !fields[field] {
+				continue
+			}
 			values[field] = value
+			if field != "endpoints" || value == "" {
+				continue
+			}
+			expr, diags := hclsyntax.ParseExpression([]byte(value), field, hcl.InitialPos)
+			if diags.HasErrors() {
+				return nil, false
+			}
+			decoded, ok := literalValue(expr)
+			if !ok {
+				return nil, false
+			}
+			values[field] = decoded
 			continue
 		}
 		content, err := readFile(setting)
@@ -101,27 +116,40 @@ func backendConfigValues(readFile func(string) ([]byte, error), initArgs []strin
 		if diags.HasErrors() {
 			return nil, false
 		}
-		attributes, diags := parsed.Body.JustAttributes()
-		if diags.HasErrors() {
+		body, ok := parsed.Body.(*hclsyntax.Body)
+		if !ok {
 			return nil, false
 		}
-		for field, attribute := range attributes {
-			value, valueDiags := attribute.Expr.Value(nil)
-			if valueDiags.HasErrors() {
-				return nil, false
+		for field, attribute := range body.Attributes {
+			if !fields[field] {
+				continue
 			}
-			encoded, err := ctyjson.Marshal(value, value.Type())
-			if err != nil {
-				return nil, false
-			}
-			var decoded any
-			if err := json.Unmarshal(encoded, &decoded); err != nil {
+			decoded, ok := literalValue(attribute.Expr)
+			if !ok {
 				return nil, false
 			}
 			values[field] = decoded
 		}
 	}
 	return values, true
+}
+
+// literalValue returns an HCL expression as the value its JSON form decodes to, so it compares with
+// a backend pointer. The bool is false for an expression that needs variables or functions.
+func literalValue(expr hcl.Expression) (any, bool) {
+	value, diags := expr.Value(nil)
+	if diags.HasErrors() {
+		return nil, false
+	}
+	encoded, err := ctyjson.Marshal(value, value.Type())
+	if err != nil {
+		return nil, false
+	}
+	var decoded any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		return nil, false
+	}
+	return decoded, true
 }
 
 // locationValue returns value in the form BackendLocationChanged compares. Terraform records an unset

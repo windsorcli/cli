@@ -44,9 +44,9 @@ type terraformContext struct {
 // =============================================================================
 
 // GetTerraformOutputs returns the output values of a component, and an empty map when it has none or
-// they can't be read, so the ?? operator can fall back. A failed read runs init and tries again. That
-// init has no -reconfigure when the state location changed, because it would leave the state behind.
-// It captures the command, so --verbose never prints sensitive outputs.
+// they can't be read, so the ?? operator can fall back. A failed read runs init and tries again. When
+// the state location changed, that init has no -reconfigure and its failure is an error, so a
+// fallback never stands in for real outputs. Sensitive outputs never reach --verbose.
 func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[string]any, error) {
 	return p.withTerraformContext(componentID, func(ctx *terraformContext) (map[string]any, error) {
 		terraformCommand := ctx.provider.toolsManager.GetTerraformCommand()
@@ -66,12 +66,19 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 				}
 			}
 			chdirInitArgs := []string{fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "init"}
-			if !BackendLocationChanged(ctx.provider.Shims.ReadFile, ctx.TerraformArgs.TFDataDir, ctx.provider.configHandler.GetTerraformBackendType(), ctx.TerraformArgs.InitArgs) {
+			locationChanged := BackendLocationChanged(ctx.provider.Shims.ReadFile, ctx.TerraformArgs.TFDataDir, ctx.provider.configHandler.GetTerraformBackendType(), ctx.TerraformArgs.InitArgs)
+			if !locationChanged {
 				chdirInitArgs = append(chdirInitArgs, "-reconfigure")
 			}
 			chdirInitArgs = append(chdirInitArgs, ctx.TerraformArgs.InitArgs...)
 			_, initErr := ctx.provider.shell.ExecSilent(terraformCommand, chdirInitArgs...)
 			if initErr != nil {
+				if locationChanged {
+					return make(map[string]any), werror.New(
+						fmt.Sprintf("the backend config of component %s names another state location than its last init used", componentID),
+						fmt.Sprintf("When the new location already holds the state, remove %s. When it does not, set the backend config back to the old location. Then run the command again.", filepath.Join(ctx.TerraformArgs.TFDataDir, "terraform.tfstate")),
+						initErr)
+				}
 				return make(map[string]any), nil
 			}
 			output, err = ctx.provider.shell.ExecCaptureWithEnv(terraformCommand, nil, outputArgs...)
