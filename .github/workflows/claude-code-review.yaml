@@ -16,10 +16,11 @@ permissions: {}
 
 jobs:
   review:
-    uses: windsorcli/.github/.github/workflows/claude-review.yaml@90d6949208bed5499d1853004c9c1ea7f426bb0b # v2.6.1
+    uses: windsorcli/.github/.github/workflows/claude-review.yaml@3c47bc0a592b8dd6bcaefdb91477278f1a1fea32 # v3.0.0
     permissions:
       contents: write
       pull-requests: write
+      security-events: write
     with:
       pr-number: ${{ inputs.pr_number }}
     secrets:
@@ -28,7 +29,7 @@ jobs:
   issues:
     needs: review
     if: needs.review.outputs.artifact != ''
-    uses: windsorcli/.github/.github/workflows/claude-review-issues.yaml@90d6949208bed5499d1853004c9c1ea7f426bb0b # v2.6.1
+    uses: windsorcli/.github/.github/workflows/claude-review-issues.yaml@3c47bc0a592b8dd6bcaefdb91477278f1a1fea32 # v3.0.0
     permissions:
       contents: read
       issues: write
