@@ -24,3 +24,18 @@ jobs:
       pr-number: ${{ inputs.pr_number }}
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  issues:
+    needs: review
+    if: needs.review.outputs.artifact != ''
+    uses: windsorcli/.github/.github/workflows/claude-review-issues.yaml@90d6949208bed5499d1853004c9c1ea7f426bb0b # v2.6.1
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    with:
+      artifact: ${{ needs.review.outputs.artifact }}
+      pr-number: ${{ needs.review.outputs.pr-number }}
+      head-sha: ${{ needs.review.outputs.head-sha }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
