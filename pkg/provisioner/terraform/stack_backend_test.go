@@ -2,6 +2,7 @@ package terraform
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,7 +11,9 @@ import (
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/presenter"
+	"github.com/windsorcli/cli/internal/werror"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
+	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
 // =============================================================================
@@ -654,7 +657,30 @@ contexts:
 		{"AzurermKeepsTheStateWhenTheContainerDiffers", "azurerm", `{"backend":{"type":"azurerm","config":{"container_name":"old"}}}`, []string{"-backend-config=container_name=new"}, false},
 		{"GcsReconfiguresWhenTheCredentialsDiffer", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","credentials":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=credentials=new"}, true},
 		{"GcsKeepsTheStateWhenThePrefixDiffers", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","prefix":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=prefix=new"}, false},
-		{"LocalNeverReconfigures", "local", `{"backend":{"type":"local","config":{"path":"/old"}}}`, []string{"-backend-config=path=/new"}, false},
+		{"LocalKeepsTheStateWhenThePathDiffers", "local", `{"backend":{"type":"local","config":{"path":"/old"}}}`, []string{"-backend-config=path=/new"}, false},
+		{"KubernetesKeepsTheStateWhenTheSuffixAndTheConfigPathDiffer", "kubernetes", `{"backend":{"type":"kubernetes","config":{"namespace":"n","secret_suffix":"old","config_path":"old"}}}`, []string{"-backend-config=namespace=n", "-backend-config=secret_suffix=new", "-backend-config=config_path=new"}, false},
+		{"KubernetesReconfiguresWhenThePointerLeavesTheDefaultNamespaceNull", "kubernetes", `{"backend":{"type":"kubernetes","config":{"namespace":null,"secret_suffix":"s","config_path":"old"}}}`, []string{"-backend-config=namespace=default", "-backend-config=secret_suffix=s", "-backend-config=config_path=new"}, true},
+		{"S3KeepsTheStateWhenTheProfileAnd_bucket_Differ", "s3", `{"backend":{"type":"s3","config":{"bucket":"old","profile":"old"}}}`, []string{"-backend-config=bucket=new", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheProfileAnd_key_Differ", "s3", `{"backend":{"type":"s3","config":{"key":"old","profile":"old"}}}`, []string{"-backend-config=key=new", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheProfileAnd_region_Differ", "s3", `{"backend":{"type":"s3","config":{"region":"old","profile":"old"}}}`, []string{"-backend-config=region=new", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheProfileAnd_endpoint_Differ", "s3", `{"backend":{"type":"s3","config":{"endpoint":"old","profile":"old"}}}`, []string{"-backend-config=endpoint=new", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheProfileAnd_workspace_key_prefix_Differ", "s3", `{"backend":{"type":"s3","config":{"workspace_key_prefix":"old","profile":"old"}}}`, []string{"-backend-config=workspace_key_prefix=new", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheKeyDiffersOnlyInSlashes", "s3", `{"backend":{"type":"s3","config":{"key":"a//k","profile":"old"}}}`, []string{"-backend-config=key=a/k", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheLastOfTwoKeysDiffers", "s3", `{"backend":{"type":"s3","config":{"key":"old","profile":"old"}}}`, []string{"-backend-config=key=old", "-backend-config=key=new", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenTheEndpointIsRemoved", "s3", `{"backend":{"type":"s3","config":{"bucket":"b","endpoint":"https://old","profile":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=profile=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_storage_account_name_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"storage_account_name":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=storage_account_name=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_container_name_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"container_name":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=container_name=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_key_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"key":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=key=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_resource_group_name_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"resource_group_name":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=resource_group_name=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_subscription_id_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"subscription_id":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=subscription_id=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_environment_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"environment":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=environment=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"AzurermKeepsTheStateWhenTheTokenFileAnd_endpoint_Differ", "azurerm", `{"backend":{"type":"azurerm","config":{"endpoint":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=endpoint=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"GcsKeepsTheStateWhenTheCredentialsAnd_bucket_Differ", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"old","credentials":"old"}}}`, []string{"-backend-config=bucket=new", "-backend-config=credentials=new"}, false},
+		{"GcsKeepsTheStateWhenTheCredentialsAnd_prefix_Differ", "gcs", `{"backend":{"type":"gcs","config":{"prefix":"old","credentials":"old"}}}`, []string{"-backend-config=prefix=new", "-backend-config=credentials=new"}, false},
+		{"GcsKeepsTheStateWhenTheCredentialsAnd_storage_custom_endpoint_Differ", "gcs", `{"backend":{"type":"gcs","config":{"storage_custom_endpoint":"old","credentials":"old"}}}`, []string{"-backend-config=storage_custom_endpoint=new", "-backend-config=credentials=new"}, false},
+		{"LocalKeepsTheStateWhenAnotherSettingAnd_path_Differ", "local", `{"backend":{"type":"local","config":{"path":"/old","other":"old"}}}`, []string{"-backend-config=path=/new", "-backend-config=other=new"}, false},
+		{"LocalKeepsTheStateWhenAnotherSettingAnd_workspace_dir_Differ", "local", `{"backend":{"type":"local","config":{"workspace_dir":"/old","other":"old"}}}`, []string{"-backend-config=workspace_dir=/new", "-backend-config=other=new"}, false},
+		{"LocalReconfiguresWhenOnlyAnotherSettingDiffers", "local", `{"backend":{"type":"local","config":{"path":"/project/state","other":"old"}}}`, []string{"-backend-config=path=../../state", "-backend-config=other=new"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a pointer for the configured backend type that differs from the args
@@ -668,6 +694,93 @@ contexts:
 			// Then -reconfigure appears only for a field outside the state location
 			if got := slices.Contains(inits()[0], "-reconfigure"); got != tc.reconfigure {
 				t.Errorf("Expected -reconfigure %v, got %v in %v", tc.reconfigure, got, inits()[0])
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name        string
+		pointer     string
+		tfvars      string
+		reconfigure bool
+	}{
+		{"BucketInTheTfvarsFileDiffers", `{"bucket":"old","profile":"old"}`, `bucket = "new"`, false},
+		{"EndpointInTheTfvarsFileDiffers", `{"bucket":"b","endpoints":{"s3":"https://old","iam":null},"profile":"old"}`, "bucket = \"b\"\nendpoints = { s3 = \"https://new\" }", false},
+		{"TfvarsFileDoesNotParse", `{"bucket":"b","profile":"old"}`, `bucket = `, false},
+		{"LocationInTheTfvarsFileMatches", `{"bucket":"b","endpoints":{"s3":"https://e","iam":null},"profile":"old"}`, "bucket = \"b\"\nendpoints = { s3 = \"https://e\" }", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a changed profile and a backend.tfvars file that sets the location
+			stack, inits := setupBackend(t, "s3", "")
+			stack.shims.ReadFile = func(path string) ([]byte, error) {
+				switch {
+				case strings.HasSuffix(path, "backend.tfvars"):
+					return []byte(tc.tfvars), nil
+				case strings.HasSuffix(path, "terraform.tfstate") && !strings.Contains(path, "windsor-held"):
+					return []byte(`{"backend":{"type":"s3","config":` + tc.pointer + `}}`), nil
+				}
+				return nil, os.ErrNotExist
+			}
+			fileArgs := &envvars.TerraformArgs{InitArgs: []string{"-backend-config=/c/backend.tfvars", "-backend-config=profile=new"}}
+
+			// When an apply path inits the component
+			if err := stack.runTerraformInit(context.Background(), component, vars, nil, fileArgs, defaultInitFlags...); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+
+			// Then -reconfigure appears only when the location matches
+			if got := slices.Contains(inits()[0], "-reconfigure"); got != tc.reconfigure {
+				t.Errorf("Expected -reconfigure %v, got %v in %v", tc.reconfigure, got, inits()[0])
+			}
+		})
+	}
+
+	t.Run("PlanDoesNotReconfigureWhenTheNamespaceAndTheSuffixDiffer", func(t *testing.T) {
+		// Given a pointer with another namespace and another secret suffix
+		stack, inits := setup(t, `{"backend":{"type":"kubernetes","config":{"namespace":"old","secret_suffix":"old","config_path":"../../contexts/home/.kube/admin"}}}`)
+
+		// When a plan path inits the component
+		if err := stack.runTerraformInitReadOnly(component, vars, nil, args, defaultInitFlags...); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then the pointer stays on the old location
+		if slices.Contains(inits()[0], "-reconfigure") {
+			t.Errorf("Expected no -reconfigure, got %v", inits()[0])
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		pointer  string
+		readOnly bool
+		want     string
+		avoid    string
+	}{
+		{"HintsAtAManualMoveWhenTheSuffixDiffers", `{"namespace":"system-terraform","secret_suffix":"old"}`, false, "init -migrate-state -force-copy' in /project/terraform/cni", "Run windsor apply"},
+		{"HintsAtApplyWhenAPlanFindsAnotherNamespace", `{"namespace":"old","secret_suffix":"old"}`, true, "Run windsor apply", "-migrate-state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a changed state location and a terraform that refuses the init
+			stack, _ := setup(t, `{"backend":{"type":"kubernetes","config":`+tc.pointer+`}}`)
+			refused := errors.New("Backend configuration changed")
+			stack.runtime.Shell.(*shell.MockShell).ExecSilentWithEnvFunc = func(string, map[string]string, ...string) (string, error) {
+				return "", refused
+			}
+
+			// When the component inits
+			err := stack.initComponent(context.Background(), component, vars, nil, args, tc.readOnly, defaultInitFlags...)
+
+			// Then the error keeps the terraform text and has a hint that says how to move the state
+			if !errors.Is(err, refused) || !strings.Contains(err.Error(), refused.Error()) {
+				t.Errorf("Expected the terraform error, got %v", err)
+			}
+			hinted := werror.Find(err)
+			if hinted == nil {
+				t.Fatalf("Expected a hint, got %v", err)
+			}
+			if !strings.Contains(hinted.Remediation, tc.want) || strings.Contains(hinted.Remediation, tc.avoid) {
+				t.Errorf("Expected a hint with %q and without %q, got %q", tc.want, tc.avoid, hinted.Remediation)
 			}
 		})
 	}

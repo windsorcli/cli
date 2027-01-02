@@ -6,6 +6,7 @@
 package terraform
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -13,6 +14,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 
 	blueprintv1alpha1 "github.com/windsorcli/cli/api/v1alpha1"
 	"github.com/windsorcli/cli/internal/presenter"
@@ -204,25 +209,18 @@ func (s *TerraformStack) kubernetesPointerLocation(terraformVars map[string]stri
 	return namespace, suffix, true
 }
 
-// backendConfigDrift reports whether the backend pointer of a component differs from the generated
-// backend-config args in a field that is not part of the state location. The bool is false when the
-// pointer is missing, does not parse, names another backend type than the configured one, or the
-// configured type has no entry in locationBackendFields.
-// It compares each top-level field that the args set once with a scalar value. It ignores the
-// location fields of the backend type, the legacy key field, and any field the args do not set. A null or missing pointer
-// field differs from a set arg. A relative path in the args equals the absolute form of the path in
-// the pointer, because terraform resolves a relative path from the component directory.
-func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, terraformArgs *envvars.TerraformArgs, componentDir string) bool {
-	if terraformArgs == nil {
-		return false
-	}
+// backendConfigDrift compares the backend pointer of a component with backendArgs. location means that
+// the state is somewhere else, so -reconfigure would leave it behind. settings means that the access
+// to it changed. A removed location field counts, but a removed setting doesn't. Both are false when
+// the pointer is missing or names another backend type.
+func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, backendArgs []string, componentDir string) (location, settings bool) {
 	pointerPath := s.backendPointerPath(terraformVars)
 	if pointerPath == "" {
-		return false
+		return false, false
 	}
 	data, err := s.shims.ReadFile(pointerPath)
 	if err != nil {
-		return false
+		return false, false
 	}
 	var pointer struct {
 		Backend struct {
@@ -231,15 +229,16 @@ func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, ter
 		} `json:"backend"`
 	}
 	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Backend.Type == "" || pointer.Backend.Type != s.runtime.ConfigHandler.GetTerraformBackendType() {
-		return false
+		return false, false
 	}
 	locationFields, known := locationBackendFields[pointer.Backend.Type]
 	if !known {
-		return false
+		return false, false
 	}
+	location = s.stateLocationDiffers(pointer.Backend.Type, pointer.Backend.Config, backendArgs, componentDir)
 	counts := map[string]int{}
 	values := map[string]string{}
-	for _, arg := range terraformArgs.InitArgs {
+	for _, arg := range backendArgs {
 		setting, isBackendConfig := strings.CutPrefix(arg, "-backend-config=")
 		field, value, hasValue := strings.Cut(setting, "=")
 		if !isBackendConfig || !hasValue || strings.Contains(field, ".") {
@@ -249,27 +248,89 @@ func (s *TerraformStack) backendConfigDrift(terraformVars map[string]string, ter
 		values[field] = value
 	}
 	for field, value := range values {
-		if counts[field] != 1 || locationFields[field] || field == terraformArgs.LegacyKeyField {
+		if counts[field] != 1 || locationFields[field] {
 			continue
 		}
 		switch current := pointer.Backend.Config[field].(type) {
 		case nil:
-			return true
+			settings = true
 		case string:
-			if !sameBackendValue(current, value, componentDir) {
-				return true
-			}
+			settings = settings || !sameBackendValue(current, value, componentDir)
 		case bool:
-			if strconv.FormatBool(current) != value {
-				return true
-			}
+			settings = settings || strconv.FormatBool(current) != value
 		case float64:
-			if strconv.FormatFloat(current, 'f', -1, 64) != value {
-				return true
+			settings = settings || strconv.FormatFloat(current, 'f', -1, 64) != value
+		}
+	}
+	return location, settings
+}
+
+// stateLocationDiffers reports whether a location field of the backend type differs between the
+// pointer config and backendArgs. An unset field equals an empty one, and an unset kubernetes
+// namespace is "default". Only the local backend compares paths, because an object key with "//" or
+// ".." names another object.
+func (s *TerraformStack) stateLocationDiffers(backendType string, config map[string]any, backendArgs []string, componentDir string) bool {
+	values := s.backendArgValues(backendArgs)
+	for field := range locationBackendFields[backendType] {
+		var node any = config
+		for _, name := range strings.Split(field, ".") {
+			parent, _ := node.(map[string]any)
+			node = parent[name]
+		}
+		current, _ := node.(string)
+		configured := values[field]
+		if backendType == "kubernetes" && field == "namespace" {
+			current, configured = cmp.Or(current, "default"), cmp.Or(configured, "default")
+		}
+		if current == configured || (backendType == "local" && current != "" && configured != "" && sameBackendValue(current, configured, componentDir)) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// backendArgValues returns the string values that the -backend-config arguments set, also those in a
+// backend.tfvars file. The last value of a field wins, as in terraform. The field of a nested value
+// has a dot, such as endpoints.s3. Terraform reports the errors of the file, so they're ignored here.
+func (s *TerraformStack) backendArgValues(backendArgs []string) map[string]string {
+	values := map[string]string{}
+	var add func(field string, value cty.Value)
+	add = func(field string, value cty.Value) {
+		switch {
+		case value.IsNull() || !value.IsKnown():
+		case value.Type() == cty.String:
+			values[field] = value.AsString()
+		case value.Type().IsObjectType():
+			for name, nested := range value.AsValueMap() {
+				add(field+"."+name, nested)
 			}
 		}
 	}
-	return false
+	for _, arg := range backendArgs {
+		setting, ok := strings.CutPrefix(arg, "-backend-config=")
+		if !ok {
+			continue
+		}
+		if field, value, ok := strings.Cut(setting, "="); ok {
+			values[field] = value
+			continue
+		}
+		data, err := s.shims.ReadFile(setting)
+		if err != nil {
+			continue
+		}
+		file, _ := hclsyntax.ParseConfig(data, setting, hcl.InitialPos)
+		if file == nil {
+			continue
+		}
+		attributes, _ := file.Body.JustAttributes()
+		for name, attribute := range attributes {
+			value, _ := attribute.Expr.Value(nil)
+			add(name, value)
+		}
+	}
+	return values
 }
 
 // reconfiguredStateSnapshot reads the state of the component with terraform init -reconfigure and
@@ -303,16 +364,34 @@ func (s *TerraformStack) runReconfigureInit(component *blueprintv1alpha1.Terrafo
 // =============================================================================
 
 // locationBackendFields lists, for each backend type, the fields that name where a state lives. A
-// change of one of them needs a state move, so backendConfigDrift leaves it to the namespace and
-// key handling or to terraform, which refuses it. Any other field only tells terraform how to reach
+// change of one of them needs a state move, so initComponent leaves it to the namespace and key
+// handling or to terraform, which refuses it. Any other field only tells terraform how to reach
 // the same state, so a change of it needs -reconfigure and no state copy. A backend type that is not
 // in the list gets no drift check.
 var locationBackendFields = map[string]map[string]bool{
 	"kubernetes": {"namespace": true, "secret_suffix": true},
-	"s3":         {"bucket": true, "key": true, "region": true, "endpoint": true, "workspace_key_prefix": true},
+	"s3":         {"bucket": true, "key": true, "region": true, "endpoint": true, "endpoints.s3": true, "workspace_key_prefix": true},
 	"azurerm":    {"storage_account_name": true, "container_name": true, "key": true, "resource_group_name": true, "subscription_id": true, "environment": true, "endpoint": true},
 	"gcs":        {"bucket": true, "prefix": true, "storage_custom_endpoint": true},
 	"local":      {"path": true, "workspace_dir": true},
+}
+
+// stateLocationError adds a hint to the error of an init that terraform refused because the state
+// location changed. Terraform offers -reconfigure there, which leaves the state behind. applyMoves
+// means that windsor apply moves the state. The manual command needs -force-copy, because windsor
+// exec gives terraform no stdin for the prompt.
+func stateLocationError(component *blueprintv1alpha1.TerraformComponent, command string, applyMoves bool, err error) error {
+	if werror.Find(err) != nil {
+		return err
+	}
+	hint := "The state location in the backend config changed. Run windsor apply to move the state."
+	if !applyMoves {
+		hint = fmt.Sprintf("The state location in the backend config changed. To keep the state where it is, restore the old value. "+
+			"To move the state, run 'windsor exec -- %s init -migrate-state -force-copy' in %s. "+
+			"That command replaces a state that the new location already holds. "+
+			"Do not use -reconfigure, because it does not copy the state.", command, component.FullPath)
+	}
+	return werror.New(err.Error(), hint, err)
 }
 
 // sameBackendValue reports whether a backend-config value from the pointer equals one from the args.

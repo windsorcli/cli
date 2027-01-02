@@ -647,7 +647,8 @@ func (s *TerraformStack) runTerraformInitReadOnly(component *blueprintv1alpha1.T
 // It does not cache a failed init. The cache expects callers to run one at a time. Before an init
 // without -migrate-state, it removes a stale backend pointer. When the pointer differs from the
 // backend args only in a field that is not part of the state location, such as config_path, it adds
-// -reconfigure, which moves no state. A stale provider lock error returns
+// -reconfigure, which moves no state. When the location differs too, it never adds -reconfigure, so
+// terraform refuses the init. A stale provider lock error returns
 // an error with the remediation from staleProviderLockHint.
 func (s *TerraformStack) initComponent(ctx context.Context, component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, terraformArgs *envvars.TerraformArgs, readOnly bool, extraFlags ...string) error {
 	backendArgs := terraformArgs.InitArgs
@@ -679,10 +680,16 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 		movingState = true
 	}
 
-	reconfigure := false
-	if !migrateState && !slices.Contains(extraFlags, "-reconfigure") && s.backendConfigDrift(terraformVars, terraformArgs, component.FullPath) {
-		extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
-		reconfigure = true
+	reconfigure, locationChanged := false, false
+	if !migrateState {
+		var settingsChanged bool
+		locationChanged, settingsChanged = s.backendConfigDrift(terraformVars, backendArgs, component.FullPath)
+		if locationChanged {
+			extraFlags = slices.DeleteFunc(slices.Clone(extraFlags), func(flag string) bool { return flag == "-reconfigure" })
+		} else if settingsChanged && !slices.Contains(extraFlags, "-reconfigure") {
+			extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
+			reconfigure = true
+		}
 	}
 
 	key := initCacheKey{
@@ -704,6 +711,9 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 		s.clearStaleBackendPointer(terraformVars)
 	}
 	if err := s.execTerraformInit(ctx, component, terraformVars, scopedKeys, extraFlags, backendArgs); err != nil {
+		if locationChanged {
+			return stateLocationError(component, s.runtime.ToolsManager.GetTerraformCommand(), keyChanged || namespaceChanged, err)
+		}
 		return err
 	}
 	if movingState {
