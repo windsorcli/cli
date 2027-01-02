@@ -13,8 +13,8 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupColimaNetwork returns a fixture with the guest address 192.168.5.2 and a ColimaNetworkManager.
-// The ls /sys/class/net command in the VM returns bridges.
+// setupColimaNetwork returns a ColimaNetworkManager with guest address 192.168.5.2. Listing the VM's interfaces
+// returns bridges and never errors.
 func setupColimaNetwork(t *testing.T, bridges string) (*fixture, *network.ColimaNetworkManager) {
 	t.Helper()
 	f := newFixture(t)
@@ -34,6 +34,7 @@ func setupColimaNetwork(t *testing.T, bridges string) (*fixture, *network.Colima
 // Test Constructor
 // =============================================================================
 
+// TestNewColimaNetworkManager checks that the constructor panics on a nil runtime or interface provider.
 func TestNewColimaNetworkManager(t *testing.T) {
 	t.Run("PanicsWhenRuntimeIsNil", func(t *testing.T) {
 		// Given no runtime
@@ -68,6 +69,8 @@ func TestNewColimaNetworkManager(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestColimaNetworkManager_ConfigureGuest checks the commands sent to the VM for Docker and Incus
+// forwarding, and the errors when there's no bridge or host IP.
 func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	t.Run("DoesNothingWithoutGuestAddress", func(t *testing.T) {
 		// Given no guest address
@@ -176,6 +179,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 }
 
+// TestColimaNetworkManager_GuestNetworkReady checks that only a successful probe with no bridge reports not
+// ready.
 func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
 	t.Run("IsFalseWhenTheVMHasNoDockerBridge", func(t *testing.T) {
 		// Given a VM with no br- interface, as on a first run
@@ -220,6 +225,8 @@ func TestColimaNetworkManager_GuestNetworkReady(t *testing.T) {
 	})
 }
 
+// TestColimaNetworkManager_RevertGuest checks that the forwarding rule is deleted, that a gone VM is fine,
+// and that a failed delete is returned.
 func TestColimaNetworkManager_RevertGuest(t *testing.T) {
 	t.Run("ReturnsNilWhenTheVMIsGone", func(t *testing.T) {
 		// Given a VM that does not answer

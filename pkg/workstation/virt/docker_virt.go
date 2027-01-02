@@ -1,7 +1,6 @@
-// The DockerVirt is the ContainerRuntime for platform docker.
-// It provides the cleanup of the containers, volumes, and network of the context.
-// It works with or without a VM, because it talks only to the Docker daemon.
-// Terraform or compose start the containers, so Up and WriteConfig do nothing.
+// The container runtime for platform docker. Terraform or compose create the containers, so this only
+// checks the daemon before an apply and cleans up the context's resources on the way down. It talks to
+// whatever Docker daemon is configured, with or without a VM.
 
 package virt
 
@@ -21,23 +20,23 @@ import (
 // Constants
 // =============================================================================
 
-// WindsorNetworkPrefix is the prefix of the Docker network of a context, for example windsor-local.
+// WindsorNetworkPrefix plus the context name is the context's Docker network, e.g. windsor-local.
 const WindsorNetworkPrefix = "windsor-"
 
-// DockerComposeProjectPrefix is the prefix of the com.docker.compose.project label of a context.
+// DockerComposeProjectPrefix plus the context name is the context's compose project label value.
 const DockerComposeProjectPrefix = "workstation-windsor-"
 
-// dockerProjectLabel is the label that names the compose project that owns a Docker resource.
+// dockerProjectLabel is the label compose puts on resources to name the owning project.
 const dockerProjectLabel = "com.docker.compose.project"
 
-// talosVolumePattern matches the name of a Talos node volume, for example controlplane_1_var.
+// talosVolumePattern matches Talos node volumes like controlplane_1_var, which carry no context name.
 var talosVolumePattern = regexp.MustCompile(`^(controlplane|worker)_[0-9]+_`)
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// DockerVirt is the ContainerRuntime for platform docker.
+// DockerVirt is the ContainerRuntime backed by a Docker daemon.
 type DockerVirt struct {
 	*BaseVirt
 }
@@ -46,7 +45,7 @@ type DockerVirt struct {
 // Constructor
 // =============================================================================
 
-// NewDockerVirt returns a DockerVirt for rt. It panics when rt is nil.
+// NewDockerVirt returns a DockerVirt for rt. It panics if rt is nil or incomplete.
 func NewDockerVirt(rt *runtime.Runtime) *DockerVirt {
 	if rt == nil {
 		panic("runtime is required")
@@ -60,9 +59,8 @@ func NewDockerVirt(rt *runtime.Runtime) *DockerVirt {
 // Public Methods
 // =============================================================================
 
-// Up checks that the Docker daemon answers, because Terraform or compose start the containers.
-// It returns one error that names the endpoint when the daemon does not answer.
-// It then checks that no other project owns the Talos volumes or the network of this context.
+// Up starts nothing. It fails if the Docker daemon doesn't answer, or if Talos volumes or a network
+// that this context would reuse belong to another project.
 func (v *DockerVirt) Up(ctx context.Context) error {
 	if _, err := v.shell.ExecSilent("docker", "version", "--format", "{{.Server.Version}}"); err != nil {
 		return fmt.Errorf("Docker isn't running%s. Start Docker and run windsor up again", v.daemonEndpointHint())
@@ -70,15 +68,14 @@ func (v *DockerVirt) Up(ctx context.Context) error {
 	return v.checkForeignResources()
 }
 
-// WriteConfig does nothing.
+// WriteConfig does nothing, since there's no config to generate for Docker.
 func (v *DockerVirt) WriteConfig() error {
 	return nil
 }
 
-// AnnotateApplyError adds the fix for a leftover network to err when the apply of workstation/docker failed.
-// It adds the text only when err names that component and the network windsor-<context> exists.
-// Terraform may own that network, so the text says what to do if a failed run left it, and removes nothing.
-// It returns err unchanged in all other cases.
+// AnnotateApplyError adds a recovery hint to a failed workstation/docker apply when the context's
+// network exists. It only suggests the fix, since Terraform may own the network. Other errors come
+// back unchanged.
 func (v *DockerVirt) AnnotateApplyError(err error) error {
 	if err == nil || !strings.Contains(err.Error(), "terraform apply for workstation/docker") {
 		return err
@@ -96,10 +93,9 @@ func (v *DockerVirt) AnnotateApplyError(err error) error {
 	return err
 }
 
-// Down removes the containers, the named volumes, and the network of the context, and nothing else.
-// It finds the containers and volumes by the label com.docker.compose.project=workstation-windsor-<context>.
-// It does nothing when DOCKER_HOST names a unix socket that does not exist, because the VM is gone.
-// It shows each failure as a warning and always returns nil.
+// Down removes the context's containers and volumes by compose project label, and its network by
+// name. It always returns nil, and only failures to list are warned about. It does nothing if
+// DOCKER_HOST points at a missing unix socket.
 func (v *DockerVirt) Down(ctx context.Context) error {
 	if v.daemonSocketMissing() {
 		return nil
@@ -120,11 +116,9 @@ func (v *DockerVirt) Down(ctx context.Context) error {
 // Private Methods
 // =============================================================================
 
-// checkForeignResources fails when a Talos volume or the network of this context belongs to another project.
-// A resource is foreign when its com.docker.compose.project label is missing or is not workstation-windsor-<context>.
-// Docker reuses a resource that has the name, so a foreign resource gives this project the state of another project.
-// It matches the volumes by the Talos node name pattern and the network by the name windsor-<context>.
-// It returns nil when it cannot list the resources, because the apply then reports the real failure.
+// checkForeignResources fails if a Talos volume or the context's network has another project label,
+// or none. Docker would silently reuse it by name, along with its state. If listing fails the check
+// passes, and the apply surfaces the real problem.
 func (v *DockerVirt) checkForeignResources() error {
 	contextName := v.configHandler.GetContext()
 	projectLabelValue := DockerComposeProjectPrefix + contextName
@@ -159,9 +153,8 @@ func (v *DockerVirt) checkForeignResources() error {
 		strings.Join(found, "\n  "), strings.Join(removals, "\n  "))
 }
 
-// listWithProjects lists the Docker resources of kind (volume or network).
-// It returns one row per resource: the name and the value of the com.docker.compose.project label.
-// The label value is empty when the resource has no label.
+// listWithProjects returns {name, compose project} pairs for "volume" or "network". The project is
+// empty for unlabeled resources.
 func (v *DockerVirt) listWithProjects(kind string) ([][2]string, error) {
 	out, err := v.shell.ExecSilent("docker", kind, "ls", "--format", `{{.Name}}|{{.Label "`+dockerProjectLabel+`"}}`)
 	if err != nil {
@@ -178,8 +171,7 @@ func (v *DockerVirt) listWithProjects(kind string) ([][2]string, error) {
 	return rows, nil
 }
 
-// describeForeign returns one line for the error that names a foreign resource and its owner.
-// It says that the resource has no project label when project is empty.
+// describeForeign formats one foreign resource and its owner for the error message.
 func describeForeign(kind, name, project string) string {
 	if project == "" {
 		return fmt.Sprintf("%s %s (no project label)", kind, name)
@@ -187,8 +179,8 @@ func describeForeign(kind, name, project string) string {
 	return fmt.Sprintf("%s %s (project %s)", kind, name, project)
 }
 
-// daemonSocketMissing reports whether DOCKER_HOST names a unix socket that does not exist.
-// Any other endpoint (unset, npipe, tcp, ssh) or any other Stat error returns false, so cleanup proceeds.
+// daemonSocketMissing reports whether DOCKER_HOST is a unix socket that's gone. Anything less certain
+// is false so cleanup still runs, and the docker context isn't consulted.
 func (v *DockerVirt) daemonSocketMissing() bool {
 	path, ok := strings.CutPrefix(v.shims.Getenv("DOCKER_HOST"), "unix://")
 	if !ok || path == "" {
@@ -198,9 +190,8 @@ func (v *DockerVirt) daemonSocketMissing() bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// daemonEndpointHint returns the Docker endpoint in parentheses with a leading space.
-// It reads DOCKER_HOST first, then the endpoint of the current docker context.
-// It returns an empty string when neither names an endpoint.
+// daemonEndpointHint returns " (<endpoint>)" for error messages, from DOCKER_HOST or else the current
+// docker context. It's empty if neither gives one.
 func (v *DockerVirt) daemonEndpointHint() string {
 	host := strings.TrimSpace(v.shims.Getenv("DOCKER_HOST"))
 	if host == "" {
@@ -215,8 +206,8 @@ func (v *DockerVirt) daemonEndpointHint() string {
 	return " (" + host + ")"
 }
 
-// cleanProjectContainers stops and removes each container with the compose project label, also a container that never started.
-// It warns and returns when it cannot list the containers.
+// cleanProjectContainers stops and force-removes the project's containers, including never started
+// ones, along with their anonymous volumes. Per-container errors are ignored.
 func (v *DockerVirt) cleanProjectContainers(ctx context.Context, projectLabelValue string) {
 	out, err := v.shell.ExecSilent("docker", "ps", "-a", "-q", "--filter", "label=com.docker.compose.project="+projectLabelValue)
 	if err != nil {
@@ -233,8 +224,8 @@ func (v *DockerVirt) cleanProjectContainers(ctx context.Context, projectLabelVal
 	}
 }
 
-// removeVolumes removes each Docker volume with the compose project label.
-// It warns and returns when it cannot list the volumes.
+// removeVolumes removes the project's labeled volumes. A volume that can't be removed is skipped
+// silently.
 func (v *DockerVirt) removeVolumes(ctx context.Context, projectLabelValue string) {
 	out, err := v.shell.ExecSilent("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+projectLabelValue)
 	if err != nil {
@@ -249,8 +240,8 @@ func (v *DockerVirt) removeVolumes(ctx context.Context, projectLabelValue string
 	}
 }
 
-// removeNetworkIfExists removes the Docker network netName when it exists.
-// It warns and returns when it cannot list the networks.
+// removeNetworkIfExists removes the network called netName, whatever its labels. A failed removal is
+// ignored.
 func (v *DockerVirt) removeNetworkIfExists(ctx context.Context, netName string) {
 	out, err := v.shell.ExecSilent("docker", "network", "ls", "--format", "{{.Name}}")
 	if err != nil {
@@ -269,5 +260,5 @@ func (v *DockerVirt) removeNetworkIfExists(ctx context.Context, netName string) 
 // Interface Compliance
 // =============================================================================
 
-// DockerVirt implements ContainerRuntime.
+// Compile-time interface check.
 var _ ContainerRuntime = (*DockerVirt)(nil)

@@ -1,7 +1,5 @@
-// The Group is a set of named child operations that run side by side under one parent.
-// It provides per-name start, completion, failure, and progress for waits over many resources.
-// A child appears only once Start begins it, so resources still blocked on others stay hidden.
-// Close ends every child still open, so no step is left running when the parent returns.
+// Tracks a set of named child steps under one parent, for waits over many resources at once. A child
+// stays hidden until it starts, so resources that are still blocked don't show up.
 
 package presenter
 
@@ -30,8 +28,8 @@ type Group struct {
 // Constructor
 // =============================================================================
 
-// NewGroup returns an empty group whose children start under the operation in ctx. Each child's
-// subject is prefix followed by its name, and its message is the name.
+// NewGroup returns an empty group under the operation in ctx. A child's subject is prefix plus its
+// name, and its message is just the name.
 func NewGroup(ctx context.Context, prefix string) *Group {
 	return &Group{
 		ctx:     ctx,
@@ -47,8 +45,8 @@ func NewGroup(ctx context.Context, prefix string) *Group {
 // Public Methods
 // =============================================================================
 
-// Start begins the named child and shows any progress held for it. It does nothing for a name
-// that has already started or ended.
+// Start begins the named child and shows any progress held for it. A child that already started or
+// ended isn't started again.
 func (g *Group) Start(name string) {
 	g.mu.Lock()
 	if _, open := g.ends[name]; open || g.ended[name] {
@@ -66,20 +64,21 @@ func (g *Group) Start(name string) {
 	}
 }
 
-// Done ends the named child as applied, starting it first when it has not started.
+// Done ends the named child successfully, starting it first if needed.
 func (g *Group) Done(name string) {
 	g.Start(name)
 	g.end(name, nil)
 }
 
-// Fail ends the named child as failed with err, starting it first when it has not started.
+// Fail ends the named child with err, starting it first if needed. A child that already ended stays as
+// it was.
 func (g *Group) Fail(name string, err error) {
 	g.Start(name)
 	g.end(name, err)
 }
 
-// Progress replaces the status text of the named child. For a child that has not started, it
-// holds the text until Start. It does nothing for a child that has ended.
+// Progress sets the child's status text. Before Start it only holds the latest text, and after the
+// child ends it's ignored.
 func (g *Group) Progress(name, text string) {
 	g.mu.Lock()
 	ctx, open := g.ctxs[name]
@@ -92,8 +91,8 @@ func (g *Group) Progress(name, text string) {
 	}
 }
 
-// Close ends every started child still open with err, in start order, so a nil err ends them as
-// applied. Children that never started stay hidden.
+// Close ends every open child with err, in start order, so a nil err marks them applied. It doesn't
+// stop later Start calls.
 func (g *Group) Close(err error) {
 	g.mu.Lock()
 	names := append([]string(nil), g.order...)
@@ -107,7 +106,7 @@ func (g *Group) Close(err error) {
 // Private Methods
 // =============================================================================
 
-// end ends the named child with err and marks it ended.
+// end ends the named child if it's open. The end function runs outside the lock.
 func (g *Group) end(name string, err error) {
 	g.mu.Lock()
 	end, open := g.ends[name]

@@ -6,6 +6,7 @@ import (
 	"github.com/windsorcli/cli/pkg/workstation/network"
 )
 
+// TestUtils exercises the real interface provider, so it needs a host with at least one network interface.
 func TestUtils(t *testing.T) {
 	t.Run("TestInterfaces", func(t *testing.T) {
 		// Given a real network interface provider
@@ -49,6 +50,7 @@ func TestUtils(t *testing.T) {
 	})
 }
 
+// TestNewShims checks that a sample of the shared and network shims are set.
 func TestNewShims(t *testing.T) {
 	t.Run("InitializesNetworkShims", func(t *testing.T) {
 		// Given a new shims instance

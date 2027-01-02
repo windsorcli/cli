@@ -1,7 +1,7 @@
-// The Workstation manages the VM, the container runtime, and the host network of a context.
-// It starts and stops the VM and the container runtime, and it configures the guest, the host route, and the DNS.
-// Terraform in the stack runs the services of the workstation, for example DNS, registries, and Talos.
-// When the blueprint has a workstation component, the host network setup runs after that component applies.
+// Brings a context's workstation up and down: VM, container runtime and host networking. Services like
+// DNS and registries come from Terraform, so when the blueprint has a workstation component, host
+// networking waits until it's applied. Nothing here should surprise an operator with a sudo prompt
+// during an apply.
 
 package workstation
 
@@ -28,7 +28,7 @@ import (
 // Types
 // =============================================================================
 
-// Workstation manages workstation virtualization, networking, and SSH operations.
+// Workstation runs the VM, container runtime and host networking of a context.
 type Workstation struct {
 	configHandler config.ConfigHandler
 	shell         shell.Shell
@@ -40,25 +40,20 @@ type Workstation struct {
 	VirtualMachine   virt.VirtualMachine
 	ContainerRuntime virt.ContainerRuntime
 
-	// DeferHostGuestSetup makes Up skip the guest, host route, and DNS setup. PrepareForUp sets it.
+	// DeferHostGuestSetup postpones host networking until the workstation component is applied.
 	DeferHostGuestSetup bool
 
 	deferredWork []DeferredWorkItem
 }
 
-// DeferredWorkItem is a step that Windsor skipped because it needs elevation that Windsor does not request.
-// The end-of-run summary of cmd/up shows each item to the operator.
-// A required item stopped the apply, so the operator runs the command and then 'windsor up' again.
-// An optional item is work that the operator can do later without a new 'windsor up'.
+// DeferredWorkItem is a skipped elevated step, where Required means the apply stopped on it.
 type DeferredWorkItem struct {
 	Required bool
 	Outcome  string
 	Command  string
 }
 
-// NetworkChange is one host change from PendingNetworkChanges or PendingNetworkReverts.
-// Kind is host-route, vm-forward, or dns-resolver. Detail is the value, for example "192.168.5.0/24 via 192.168.5.10".
-// Callers show the changes as aligned columns.
+// NetworkChange is one host change, with Kind "host-route", "vm-forward" or "dns-resolver".
 type NetworkChange struct {
 	Kind   string
 	Detail string
@@ -68,9 +63,8 @@ type NetworkChange struct {
 // Constructor
 // =============================================================================
 
-// NewWorkstation returns a Workstation for rt. It uses the network manager, the VM, and the
-// container runtime from opts when they are set. Prepare creates the ones that are not set.
-// It panics when rt, its config handler, its shell, or its evaluator is nil.
+// NewWorkstation returns a Workstation for rt, taking any components set in opts[0]. Prepare creates
+// the rest. It panics if rt or its config handler, shell or evaluator is nil.
 func NewWorkstation(rt *runtime.Runtime, opts ...*Workstation) *Workstation {
 	if rt == nil {
 		panic("runtime is required")
@@ -113,8 +107,8 @@ func NewWorkstation(rt *runtime.Runtime, opts ...*Workstation) *Workstation {
 // Public Methods
 // =============================================================================
 
-// Prepare creates the network manager, the VM, and the container runtime that the context needs and that are not set.
-// Call it after the configuration is loaded.
+// Prepare creates the components the context needs that aren't set yet. Load config first. Note that
+// on platform incus, a new IncusVirt also replaces VirtualMachine.
 func (w *Workstation) Prepare() error {
 	workstationRuntime := w.configHandler.GetString("workstation.runtime")
 
@@ -146,8 +140,8 @@ func (w *Workstation) Prepare() error {
 	return nil
 }
 
-// AnnotateApplyError adds a recovery hint to err when the container runtime knows one.
-// It returns err unchanged when the container runtime has no hint.
+// AnnotateApplyError lets the container runtime add a recovery hint to err. Otherwise err comes back
+// unchanged.
 func (w *Workstation) AnnotateApplyError(err error) error {
 	if a, ok := w.ContainerRuntime.(interface{ AnnotateApplyError(error) error }); ok {
 		return a.AnnotateApplyError(err)
@@ -155,10 +149,8 @@ func (w *Workstation) AnnotateApplyError(err error) error {
 	return err
 }
 
-// Up sets NO_CACHE, starts the VM and the container runtime, and configures the network.
-// It configures the guest, the host route, and the DNS only when DeferHostGuestSetup is false.
-// Otherwise MakeApplyHook and 'windsor configure network' do that work.
-// Call Prepare before Up.
+// Up starts the VM and container runtime, then configures host networking unless DeferHostGuestSetup
+// is set. Colima with incus still gets its guest configured when deferred. Call Prepare first.
 func (w *Workstation) Up(ctx context.Context) error {
 	w.deferredWork = nil
 	if err := w.shims.Setenv("NO_CACHE", "true"); err != nil {
@@ -217,9 +209,8 @@ func (w *Workstation) Up(ctx context.Context) error {
 	return nil
 }
 
-// PrepareForUp sets DeferHostGuestSetup to defer host/guest and DNS setup until after the
-// "workstation" Terraform component is applied (via provisioner hook) when present and
-// terraform.enabled is true. Call before Up() when Up will run Terraform with this blueprint.
+// PrepareForUp sets DeferHostGuestSetup when Terraform is enabled and the blueprint has a
+// "workstation" component. Call it before Up.
 func (w *Workstation) PrepareForUp(blueprint *blueprintv1alpha1.Blueprint) {
 	w.DeferHostGuestSetup = false
 	if blueprint == nil || !w.configHandler.GetBool("terraform.enabled", false) {
@@ -233,12 +224,8 @@ func (w *Workstation) PrepareForUp(blueprint *blueprintv1alpha1.Blueprint) {
 	}
 }
 
-// ConfigureNetwork configures the guest and the host route on colima, and then the DNS.
-// It reads the addresses from the config, which windsor up saves to workstation.yaml.
-// A dnsAddressOverride that is not empty replaces workstation.dns.address.
-// It configures the DNS only when dns.domain and the DNS address are both set.
-// When showStatus is true, it sends one status message for each step to the presenter.
-// It does nothing when NetworkManager is nil.
+// ConfigureNetwork sets up the guest and host route (colima only) and then DNS, if a domain and
+// address are set. A dnsAddressOverride is set in config first. It doesn't flush the DNS cache.
 func (w *Workstation) ConfigureNetwork(ctx context.Context, dnsAddressOverride string, showStatus bool) error {
 	if w.NetworkManager == nil {
 		return nil
@@ -274,11 +261,8 @@ func (w *Workstation) ConfigureNetwork(ctx context.Context, dnsAddressOverride s
 	return nil
 }
 
-// RevertNetwork removes the host configuration that ConfigureNetwork installed.
-// On colima it removes the guest forwarding and the host route. It always removes the DNS resolver entry.
-// Each NetworkManager revert does nothing when its state is absent, so a partial configuration is safe to revert.
-// When showStatus is true, it sends one status message for each step to the presenter.
-// It does nothing when NetworkManager is nil.
+// RevertNetwork removes the guest forwarding and host route (colima only) and the DNS resolver entry.
+// It's meant to be safe on a partial setup, but may still run sudo.
 func (w *Workstation) RevertNetwork(ctx context.Context, showStatus bool) error {
 	if w.NetworkManager == nil {
 		return nil
@@ -306,11 +290,9 @@ func (w *Workstation) RevertNetwork(ctx context.Context, showStatus bool) error 
 	return nil
 }
 
-// MakeApplyHook returns the onApply callback of the provisioner, or nil when DeferHostGuestSetup is false.
-// After the workstation component, the callback saves its DNS address output and the workstation state.
-// When the cluster needs a host route, it adds a required DeferredWorkItem and returns true to stop the stack.
-// When the DNS resolver needs a change, it adds an optional DeferredWorkItem and the stack continues.
-// The callback never prompts for sudo.
+// MakeApplyHook returns the apply callback, or nil unless setup is deferred. After the workstation
+// component it saves the DNS address and state, and records missing host setup as deferred work. It
+// halts only if the cluster route is missing.
 func (w *Workstation) MakeApplyHook() func(ctx context.Context, componentID string) (bool, error) {
 	if !w.DeferHostGuestSetup {
 		return nil
@@ -365,13 +347,9 @@ func (w *Workstation) MakeApplyHook() func(ctx context.Context, componentID stri
 	}
 }
 
-// RestoreClusterRoute makes sure that the host can reach a cluster that holds the Terraform state.
-// It does nothing when DeferHostGuestSetup is false, when the backend is not kubernetes, or when the route is present.
-// It also does nothing when the guest has no network to forward to yet. That is a first run, where no cluster
-// holds state, and the apply hook sets up the route after Terraform creates the Docker bridge.
-// When Windsor can elevate without a prompt, it configures the guest and the host route and returns true.
-// Otherwise it adds a required DeferredWorkItem and returns false, so the caller stops before Terraform runs.
-// It never prompts for sudo.
+// RestoreClusterRoute re-adds a missing cluster route when Terraform state lives in Kubernetes and
+// setup is deferred. It returns false, and records deferred work, if that would need a prompt. A guest
+// with no network yet counts as fine.
 func (w *Workstation) RestoreClusterRoute(ctx context.Context) (bool, error) {
 	if !w.DeferHostGuestSetup || w.NetworkManager == nil {
 		return true, nil
@@ -398,8 +376,7 @@ func (w *Workstation) RestoreClusterRoute(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// FlushDNS flushes the DNS cache when DNS is fully configured.
-// It is a no-op when the network manager is absent or DNS domain/address are not set.
+// FlushDNS flushes the DNS cache. It's a no-op without a network manager, DNS domain and DNS address.
 func (w *Workstation) FlushDNS(ctx context.Context) error {
 	if w.NetworkManager == nil {
 		return nil
@@ -412,8 +389,8 @@ func (w *Workstation) FlushDNS(ctx context.Context) error {
 	return nil
 }
 
-// MakePostApplyHook returns the postApply callback of the provisioner, or nil when DeferHostGuestSetup is false.
-// After the workstation component, the callback flushes the DNS cache when the DNS changed.
+// MakePostApplyHook returns the post-apply callback, or nil unless setup is deferred. It flushes DNS
+// after the workstation component, but only if DNS was changed during this run.
 func (w *Workstation) MakePostApplyHook() func(ctx context.Context, componentID string) error {
 	if !w.DeferHostGuestSetup {
 		return nil
@@ -429,10 +406,8 @@ func (w *Workstation) MakePostApplyHook() func(ctx context.Context, componentID 
 	}
 }
 
-// Down removes the installed host network configuration, and then stops the container runtime and the VM.
-// The revert runs first, so RevertGuest can reach the running VM. A revert failure is a warning.
-// When Windsor cannot elevate without a prompt, it skips the revert and adds a DeferredWorkItem.
-// Down keeps the workstation state, so 'windsor up' can start again.
+// Down reverts host networking, then stops the container runtime and VM. The revert goes first because
+// it needs the VM. It only warns if the revert fails, and defers it if it'd need a prompt.
 func (w *Workstation) Down(ctx context.Context) error {
 	w.deferredWork = nil
 	if w.NetworkManager != nil && (w.NetworkManager.IsHostRouteInstalled() || w.NetworkManager.IsResolverInstalled()) {
@@ -465,16 +440,14 @@ func (w *Workstation) Down(ctx context.Context) error {
 	return nil
 }
 
-// WriteState saves the workstation keys of the config to .windsor/contexts/<context>/workstation.yaml.
+// WriteState saves the config's workstation keys to the context's workstation.yaml. With no such keys,
+// the file is removed.
 func (w *Workstation) WriteState() error {
 	return w.configHandler.SaveWorkstationState()
 }
 
-// IsProvisioned reports whether 'windsor up' applied the workstation Terraform component of the context.
-// It checks for <projectRoot>/.windsor/contexts/<context>/workstation.yaml. WriteState writes this file
-// only after MakeApplyHook saves the Terraform outputs of the component.
-// 'windsor configure network' uses it as a precondition. It returns false and no error when the file
-// does not exist. It returns an error when it cannot get the project root or check the file.
+// IsProvisioned reports whether the context has a workstation.yaml. That only means state was written,
+// not that Terraform applied. A missing file isn't an error.
 func (w *Workstation) IsProvisioned() (bool, error) {
 	projectRoot, err := w.shell.GetProjectRoot()
 	if err != nil {
@@ -490,14 +463,13 @@ func (w *Workstation) IsProvisioned() (bool, error) {
 	return true, nil
 }
 
-// DeferredWork returns the deferred work of the last Up, Down, or apply hook, or nil when there is none.
-// Up and Down clear it when they start.
+// DeferredWork returns the steps skipped since the last Up or Down, which both reset the list.
 func (w *Workstation) DeferredWork() []DeferredWorkItem {
 	return w.deferredWork
 }
 
-// PendingNetworkChanges returns the host changes that 'windsor configure network' would make for the context.
-// It returns nil when nothing is pending or when NetworkManager is nil.
+// PendingNetworkChanges lists what 'windsor configure network' would change, or nil if nothing is
+// pending or there's no network manager.
 func (w *Workstation) PendingNetworkChanges() []NetworkChange {
 	if w.NetworkManager == nil {
 		return nil
@@ -512,10 +484,8 @@ func (w *Workstation) PendingNetworkChanges() []NetworkChange {
 	return changes
 }
 
-// PendingNetworkReverts returns the installed host changes that 'windsor configure network --revert' would remove.
-// It lists the host route and the in-VM forwarding when the host route is present, because they are installed together.
-// It lists the resolver entry when it is present.
-// It returns nil when nothing is installed or when NetworkManager is nil.
+// PendingNetworkReverts lists what 'windsor configure network --revert' would remove. The VM
+// forwarding isn't probed, it's listed whenever the host route is there.
 func (w *Workstation) PendingNetworkReverts() []NetworkChange {
 	if w.NetworkManager == nil {
 		return nil
@@ -534,12 +504,13 @@ func (w *Workstation) PendingNetworkReverts() []NetworkChange {
 // Private Methods
 // =============================================================================
 
-// appendDeferredWork adds item to the deferred work.
+// appendDeferredWork adds item to the list. It doesn't dedupe.
 func (w *Workstation) appendDeferredWork(item DeferredWorkItem) {
 	w.deferredWork = append(w.deferredWork, item)
 }
 
-// clusterNetworkChanges returns the host-route and vm-forward changes for the network CIDR and the guest address.
+// clusterNetworkChanges describes the host route and VM forwarding, using the default CIDR if none is
+// set. The forwarding text is fixed and always names the docker bridge.
 func (w *Workstation) clusterNetworkChanges() []NetworkChange {
 	cidr := w.configHandler.GetString("network.cidr_block")
 	if cidr == "" {
@@ -552,7 +523,7 @@ func (w *Workstation) clusterNetworkChanges() []NetworkChange {
 	}
 }
 
-// resolverNetworkChange returns the dns-resolver change for dns.domain and the DNS address.
+// resolverNetworkChange describes the resolver entry for the configured domain and DNS address.
 func (w *Workstation) resolverNetworkChange() NetworkChange {
 	domain := w.configHandler.GetString("dns.domain")
 	address := w.configHandler.GetString("workstation.dns.address")

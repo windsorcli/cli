@@ -1,7 +1,5 @@
-// The process file holds the presenter state that belongs to the whole process: the terminal.
-// It provides the default presenter, terminal handoff, and interrupt guard tracking.
-// Code that hands the terminal to another program, such as a sudo password prompt, uses HandOff.
-// Code that has no context yet reaches the default presenter through Background.
+// Process-wide presenter state: who owns the terminal, and whether someone is handling interrupts.
+// Anything that gives the terminal to another program, like a sudo prompt, should call HandOff first.
 
 package presenter
 
@@ -39,7 +37,7 @@ var interruptGuards atomic.Int32
 // Public Methods
 // =============================================================================
 
-// SetDefault makes p the presenter that owns the terminal for this process. Nil clears it.
+// SetDefault makes p the presenter that owns the terminal. Nil clears it.
 func SetDefault(p Presenter) {
 	if p == nil {
 		defaultPresenter.Store(nil)
@@ -48,7 +46,7 @@ func SetDefault(p Presenter) {
 	defaultPresenter.Store(&defaultHolder{p: p})
 }
 
-// Default returns the presenter that owns the terminal, or Discard when none is set.
+// Default returns the presenter that owns the terminal, or Discard if none is set.
 func Default() Presenter {
 	if h := defaultPresenter.Load(); h != nil {
 		return h.p
@@ -56,15 +54,14 @@ func Default() Presenter {
 	return Discard
 }
 
-// Background returns a background context that carries the default presenter. It is for code
-// that has no context of its own yet; code with a context uses that context instead.
+// Background returns a fresh context carrying the default presenter, for code that has no context of
+// its own. It has no current operation and is never canceled.
 func Background() context.Context {
 	return NewContext(context.Background(), Default())
 }
 
-// HandOff pauses the default presenter so another program can use the terminal, and returns a
-// function that resumes it. It does nothing for a presenter that cannot pause. Call the returned
-// function once the other program is done.
+// HandOff pauses the default presenter and returns the function that resumes it, which you must call.
+// A presenter that can't pause makes both no-ops.
 func HandOff() func() {
 	p, ok := Default().(pauser)
 	if !ok {
@@ -74,8 +71,8 @@ func HandOff() func() {
 	return p.Resume
 }
 
-// GuardInterrupts marks that a caller handles interrupt signals itself until the returned release
-// function runs. Release runs once.
+// GuardInterrupts records that the caller handles interrupts itself until it calls the returned
+// release. Extra release calls are ignored.
 func GuardInterrupts() func() {
 	interruptGuards.Add(1)
 	var released atomic.Bool
@@ -86,7 +83,7 @@ func GuardInterrupts() func() {
 	}
 }
 
-// InterruptsGuarded reports whether an interrupt guard is open.
+// InterruptsGuarded reports whether any interrupt guard is still open.
 func InterruptsGuarded() bool {
 	return interruptGuards.Load() > 0
 }

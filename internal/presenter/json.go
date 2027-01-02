@@ -1,7 +1,5 @@
-// The JSON is the Presenter for machine-readable output.
-// It provides one JSON object per event, written as one line to the writer.
-// A WindsorError adds its remediation; an untyped error adds only its message.
-// Log records add their level and attributes, with groups as nested objects.
+// Machine-readable output, one JSON object per line. Only a WindsorError carries a remediation, and
+// log attributes keep their group nesting.
 
 package presenter
 
@@ -59,8 +57,8 @@ func NewJSON(w io.Writer) *JSON {
 // Public Methods
 // =============================================================================
 
-// Emit writes event as one JSON line. Messages add their level. A log record supplies the time,
-// level, message, and attrs.
+// Emit writes event as one line of JSON. A log record overrides the time, level and message. Write
+// errors are ignored.
 func (j *JSON) Emit(_ context.Context, event Event) {
 	out := jsonEvent{
 		Time:       time.Now(),
@@ -94,7 +92,8 @@ func (j *JSON) Emit(_ context.Context, event Event) {
 // Helpers
 // =============================================================================
 
-// toJSONError returns the wire format of err, or nil when err is nil.
+// toJSONError converts err, or returns nil for nil. For a WindsorError anywhere in the unwrap chain,
+// only its own message and remediation are kept.
 func toJSONError(err error) *jsonError {
 	if err == nil {
 		return nil
@@ -105,9 +104,8 @@ func toJSONError(err error) *jsonError {
 	return &jsonError{Message: err.Error()}
 }
 
-// addAttr stores a in m after it resolves the value. Groups become nested maps that merge with
-// an existing map under the same key, and an empty-keyed group merges into m. Values without a
-// JSON scalar kind use their string form.
+// addAttr resolves a and stores it in m. Groups become nested maps, merged by key, and a group with no
+// key merges into m. Anything that isn't a string, number or bool is stringified.
 func addAttr(m map[string]any, a slog.Attr) {
 	v := a.Value.Resolve()
 	switch v.Kind() {

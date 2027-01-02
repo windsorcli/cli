@@ -1,7 +1,5 @@
-// The Virt is the virtualization abstraction of the workstation.
-// It provides the Virt interface and the BaseVirt that the VM and container runtimes embed.
-// ColimaVirt runs the VM, and DockerVirt and IncusVirt run the containers.
-// Each implementation runs its tool through the shell of the runtime.
+// The Virt interface for the workstation's VM and container runtimes, plus the BaseVirt they embed.
+// VirtualMachine and ContainerRuntime have the same method set, so the compiler can't tell them apart.
 
 package virt
 
@@ -18,7 +16,7 @@ import (
 // Constants
 // =============================================================================
 
-// RETRY_WAIT is the number of seconds between VM retries. It is 0 when CI is "true".
+// RETRY_WAIT is the backoff step in seconds while waiting for a VM address, zero when CI is "true".
 var RETRY_WAIT = func() int {
 	return map[bool]int{true: 0, false: 2}[os.Getenv("CI") == "true"]
 }()
@@ -27,7 +25,7 @@ var RETRY_WAIT = func() int {
 // Types
 // =============================================================================
 
-// VMInfo holds the address and the resources of a VM.
+// VMInfo describes a running VM, with Disk and Memory in GB.
 type VMInfo struct {
 	Address string
 	Arch    string
@@ -37,7 +35,7 @@ type VMInfo struct {
 	Name    string
 }
 
-// BaseVirt holds the dependencies that every Virt implementation shares.
+// BaseVirt holds the dependencies shared by the Virt implementations.
 type BaseVirt struct {
 	runtime       *runtime.Runtime
 	shell         shell.Shell
@@ -50,19 +48,19 @@ type BaseVirt struct {
 // Interfaces
 // =============================================================================
 
-// Virt starts, stops, and writes the configuration of a VM or a container runtime.
+// Virt is something that can be brought up, torn down, and configured: a VM or a container runtime.
 type Virt interface {
 	Up(ctx context.Context) error
 	Down(ctx context.Context) error
 	WriteConfig() error
 }
 
-// VirtualMachine is a Virt that runs a VM.
+// VirtualMachine is a Virt used in the VM role.
 type VirtualMachine interface {
 	Virt
 }
 
-// ContainerRuntime is a Virt that runs containers.
+// ContainerRuntime is a Virt used in the container runtime role.
 type ContainerRuntime interface {
 	Virt
 }
@@ -71,7 +69,8 @@ type ContainerRuntime interface {
 // Constructor
 // =============================================================================
 
-// NewBaseVirt returns a BaseVirt for rt. It panics when rt, its shell, or its config handler is nil.
+// NewBaseVirt returns a BaseVirt wired to rt's shell, config handler, and project root. It panics if
+// rt, the shell, or the config handler is nil.
 func NewBaseVirt(rt *runtime.Runtime) *BaseVirt {
 	if rt == nil {
 		panic("runtime is required")

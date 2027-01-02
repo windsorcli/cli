@@ -1,7 +1,4 @@
-// The colima_virt_test package is a test suite for the ColimaVirt implementation
-// It provides test coverage for Colima VM management functionality
-// It serves as a verification framework for Colima virtualization operations
-// It enables testing of Colima-specific features and error handling
+// Internal tests for ColimaVirt, covering its private methods and error paths.
 
 package virt
 
@@ -29,13 +26,13 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupColimaMocks adds colima shell stubs and a sized VM config to setupVirtMocks. ExecSilentWithTimeout is
+// left unset, so it falls through to ExecSilentFunc.
 func setupColimaMocks(t *testing.T, opts ...func(*VirtTestMocks)) *VirtTestMocks {
 	t.Helper()
 
-	// Set up mocks and shell
 	mocks := setupVirtMocks(t, opts...)
 
-	// Set up shell mock for GetVMInfo
 	mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
 		if command == "colima" {
 			switch args[0] {
@@ -63,7 +60,6 @@ func setupColimaMocks(t *testing.T, opts ...func(*VirtTestMocks)) *VirtTestMocks
 		return "", fmt.Errorf("unexpected command: %s %v", command, args)
 	}
 
-	// Set up shell mock for ExecProgress
 	mocks.Shell.ExecProgressFunc = func(message string, command string, args ...string) (string, error) {
 		if command == "colima" {
 			if len(args) == 0 {
@@ -81,7 +77,6 @@ func setupColimaMocks(t *testing.T, opts ...func(*VirtTestMocks)) *VirtTestMocks
 		return "", fmt.Errorf("unexpected command: %s %v", command, args)
 	}
 
-	// Load Colima-specific config using v1alpha1 schema
 	configStr := `
 version: v1alpha1
 contexts:
@@ -132,6 +127,8 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
+// TestColimaVirt_Initialize checks that NewColimaVirt returns a value. No case triggers a resolution error,
+// and Success asserts nothing.
 func TestColimaVirt_Initialize(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -170,6 +167,8 @@ func TestColimaVirt_Initialize(t *testing.T) {
 	})
 }
 
+// TestColimaVirt_WriteConfig injects a failure into each file and encoder step, and captures the config to
+// check VM type, network, and mounts.
 func TestColimaVirt_WriteConfig(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -257,7 +256,6 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 		// Given a ColimaVirt with mock WriteFile that returns an error
 		colimaVirt, _ := setup(t)
 
-		// Create custom shims with error on WriteFile
 		writeFileFuncCalled := false
 		colimaVirt.shims.WriteFile = func(filename string, data []byte, perm os.FileMode) error {
 			writeFileFuncCalled = true
@@ -276,7 +274,6 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 			t.Errorf("Expected error to contain 'mock write file error', got: %v", err)
 		}
 
-		// Verify that the WriteFile function was called
 		if !writeFileFuncCalled {
 			t.Errorf("WriteFile function called: %v", writeFileFuncCalled)
 		}
@@ -286,7 +283,6 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 		// Given a ColimaVirt with mock Rename that returns an error
 		colimaVirt, _ := setup(t)
 
-		// Create custom shims with error on Rename
 		renameFuncCalled := false
 		colimaVirt.shims.Rename = func(oldpath, newpath string) error {
 			renameFuncCalled = true
@@ -305,7 +301,6 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 			t.Errorf("Expected error to contain 'mock rename error', got: %v", err)
 		}
 
-		// Verify that the Rename function was called
 		if !renameFuncCalled {
 			t.Errorf("Rename function called: %v", renameFuncCalled)
 		}
@@ -429,8 +424,6 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 		}
 
 		// And the config should use vz and virtiofs
-		// Note: We can't easily verify the config values since we're mocking the file operations
-		// Instead, we'll call WriteConfig again with a special encoder that lets us inspect the config
 		var capturedConfig *colimaConfig.Config
 		mocks.Shims.NewYAMLEncoder = func(w io.Writer, opts ...yaml.EncodeOption) YAMLEncoder {
 			return &mockYAMLEncoder{
@@ -547,6 +540,7 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 	})
 }
 
+// TestColimaVirt_Up covers a running VM, a failed start, and a failure to store the VM address.
 func TestColimaVirt_Up(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -597,15 +591,12 @@ func TestColimaVirt_Up(t *testing.T) {
 			return "", fmt.Errorf("unexpected command: %s %v", command, args)
 		}
 
-		// Save original function to restore it in our mock
 		originalExecProgress := mocks.Shell.ExecProgressFunc
 
-		// Override just the relevant method to return an error
 		mocks.Shell.ExecProgressFunc = func(message string, command string, args ...string) (string, error) {
 			if command == "colima" && args[0] == "start" {
 				return "", fmt.Errorf("mock start colima error")
 			}
-			// For any other command, use the original implementation
 			return originalExecProgress(message, command, args...)
 		}
 
@@ -628,7 +619,6 @@ func TestColimaVirt_Up(t *testing.T) {
 		// Create a mock config handler that returns error on set
 		mockConfigHandler := config.NewMockConfigHandler()
 
-		// Copy required config values from the original handler
 		mockConfigHandler.GetContextFunc = func() string {
 			return mocks.ConfigHandler.GetContext()
 		}
@@ -642,7 +632,6 @@ func TestColimaVirt_Up(t *testing.T) {
 			return mocks.ConfigHandler.GetBool(key, defaultValues...)
 		}
 
-		// Override just the Set to return an error
 		mockConfigHandler.SetFunc = func(key string, _ any) error {
 			if key == "workstation.address" {
 				return fmt.Errorf("mock set context value error")
@@ -650,7 +639,6 @@ func TestColimaVirt_Up(t *testing.T) {
 			return nil
 		}
 
-		// Create a new runtime with the mock config handler
 		rt := &runtime.Runtime{
 			ProjectRoot:   mocks.Runtime.ProjectRoot,
 			ConfigRoot:    mocks.Runtime.ConfigRoot,
@@ -660,10 +648,8 @@ func TestColimaVirt_Up(t *testing.T) {
 			Shell:         mocks.Shell,
 		}
 
-		// Create a new ColimaVirt with the mock config handler
 		colimaVirt := NewColimaVirt(rt)
 
-		// Set up the shell to return success for colima start
 		mocks.Shell.ExecProgressFunc = func(message string, command string, args ...string) (string, error) {
 			return "", nil
 		}
@@ -687,6 +673,8 @@ func TestColimaVirt_Up(t *testing.T) {
 	})
 }
 
+// TestColimaVirt_Down covers the progress step and a failed delete. Note that Down never runs "colima ls", so
+// the VM state stubs here don't change what it does.
 func TestColimaVirt_Down(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -832,15 +820,12 @@ func TestColimaVirt_Down(t *testing.T) {
 			return originalExecSilent(command, args...)
 		}
 
-		// Save original function to restore it in our mock
 		originalExecProgress := mocks.Shell.ExecProgressFunc
 
-		// Override the ExecProgress function to return an error for stop
 		mocks.Shell.ExecProgressFunc = func(message string, command string, args ...string) (string, error) {
 			if command == "colima" && args[0] == "stop" {
 				return "", fmt.Errorf("mock stop colima error")
 			}
-			// For any other command, use the original implementation
 			return originalExecProgress(message, command, args...)
 		}
 
@@ -857,7 +842,6 @@ func TestColimaVirt_Down(t *testing.T) {
 		// Given a ColimaVirt with mock components
 		colimaVirt, mocks := setup(t)
 
-		// Track stop via ExecSilent (Down now uses ExecSilent for stop)
 		stopCalled := false
 		originalExecSilent := mocks.Shell.ExecSilentFunc
 		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
@@ -871,7 +855,6 @@ func TestColimaVirt_Down(t *testing.T) {
 			return "", nil
 		}
 
-		// Return error when deleting via ExecProgress
 		originalExecProgress := mocks.Shell.ExecProgressFunc
 		mocks.Shell.ExecProgressFunc = func(message string, command string, args ...string) (string, error) {
 			if command == "colima" && len(args) > 0 && args[0] == "delete" {
@@ -891,7 +874,6 @@ func TestColimaVirt_Down(t *testing.T) {
 			t.Errorf("Expected error containing 'mock delete colima error', got %v", err)
 		}
 
-		// Verify stop was called
 		if !stopCalled {
 			t.Error("Stop function was not called")
 		}
@@ -907,7 +889,6 @@ func TestColimaVirt_Down(t *testing.T) {
 			if command == "colima" && len(args) >= 1 && args[0] == "delete" {
 				return "", fmt.Errorf("mock delete colima error")
 			}
-			// For stop command, use the original implementation
 			if command == "colima" && len(args) >= 1 && args[0] == "stop" {
 				return originalExecProgress(message, command, args...)
 			}
@@ -927,7 +908,7 @@ func TestColimaVirt_Down(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_getArch tests the getArch method of the ColimaVirt component.
+// TestColimaVirt_getArch checks the GOARCH to Colima arch mapping. Unknown values pass through.
 func TestColimaVirt_getArch(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -980,7 +961,8 @@ func TestColimaVirt_getArch(t *testing.T) {
 	}
 }
 
-// TestColimaVirt_getDefaultValues tests the getDefaultValues method of the ColimaVirt component.
+// TestColimaVirt_getDefaultValues covers host based sizing, its memory fallbacks, and cluster based sizing.
+// MemoryOverflow flips a package global.
 func TestColimaVirt_getDefaultValues(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1084,7 +1066,8 @@ func TestColimaVirt_getDefaultValues(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_calculateVMResources tests the calculateVMResources method.
+// TestColimaVirt_calculateVMResources checks node totals plus overhead, the minimums, and the default node
+// sizes, which differ with and without workers.
 func TestColimaVirt_calculateVMResources(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1251,7 +1234,8 @@ func TestColimaVirt_calculateVMResources(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_startColima tests the startColima method of the ColimaVirt component.
+// TestColimaVirt_startColima covers a failed start, retries while reading VM info, and a VM that never gets
+// an address. The timeout case lowers testRetryAttempts.
 func TestColimaVirt_startColima(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1310,7 +1294,6 @@ func TestColimaVirt_startColima(t *testing.T) {
 		// Given a colima virt instance with valid mocks
 		colimaVirt, mocks := setup(t)
 
-		// Set test retry attempts to 2 for faster test execution
 		oldRetryAttempts := testRetryAttempts
 		testRetryAttempts = 2
 		defer func() { testRetryAttempts = oldRetryAttempts }()
@@ -1398,7 +1381,7 @@ func TestColimaVirt_startColima(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_getProfileName tests the getProfileName method of the ColimaVirt component.
+// TestColimaVirt_getProfileName checks that the profile is windsor-<context>.
 func TestColimaVirt_getProfileName(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1423,7 +1406,7 @@ func TestColimaVirt_getProfileName(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_execInVM tests the execInVM method of the ColimaVirt component.
+// TestColimaVirt_execInVM checks that the command goes through "colima ssh" and that errors come back.
 func TestColimaVirt_execInVM(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1486,7 +1469,7 @@ func TestColimaVirt_execInVM(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_execInVMQuiet tests the execInVMQuiet method of the ColimaVirt component.
+// TestColimaVirt_execInVMQuiet checks that it uses ExecSilentWithTimeout and leaves shell verbosity alone.
 func TestColimaVirt_execInVMQuiet(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1558,7 +1541,7 @@ func TestColimaVirt_execInVMQuiet(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_execInVMProgress tests the execInVMProgress method of the ColimaVirt component.
+// TestColimaVirt_execInVMProgress checks that the message reaches ExecProgress and that errors come back.
 func TestColimaVirt_execInVMProgress(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1624,7 +1607,8 @@ func TestColimaVirt_execInVMProgress(t *testing.T) {
 	})
 }
 
-// TestColimaVirt_WriteConfig_NestedVirtualization tests the nested virtualization configuration in WriteConfig.
+// TestColimaVirt_WriteConfig_NestedVirtualization checks that only platform incus gets the incus runtime and
+// nested virtualization.
 func TestColimaVirt_WriteConfig_NestedVirtualization(t *testing.T) {
 	setup := func(t *testing.T, runtime string) (*ColimaVirt, *VirtTestMocks) {
 		t.Helper()
@@ -1771,6 +1755,7 @@ func TestColimaVirt_WriteConfig_NestedVirtualization(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
+// TestPtrBool checks that ptrBool points at the value it was given.
 func TestPtrBool(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a bool value

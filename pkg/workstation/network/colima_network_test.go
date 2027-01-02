@@ -14,6 +14,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestColimaNetworkManager_ConfigureGuest covers the Docker forwarding path with a scripted VM shell,
+// including its bridge, host IP and iptables failures.
 func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -26,7 +28,6 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a properly configured network manager
 		manager, mocks := setup(t)
-		// Ensure guest address is configured (ConfigureGuest reads workstation.address)
 		mocks.ConfigHandler.Set("workstation.address", "192.168.1.10")
 
 		// And configuring the guest
@@ -57,7 +58,6 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 			return "", nil
 		}
 
-		// Ensure guest address is configured
 		mocks.ConfigHandler.Set("workstation.address", "192.168.1.10")
 
 		// When configuring the guest
@@ -239,7 +239,6 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 			return "", nil
 		}
 
-		// Ensure guest address is configured
 		mocks.ConfigHandler.Set("workstation.address", "192.168.1.10")
 
 		// When configuring the guest
@@ -284,7 +283,6 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 		if !checkErrorReturned {
 			t.Fatalf("expected iptables check error to be returned, but it was not")
 		}
-		// The error is handled gracefully by trying to add the rule, so no error should be returned
 		if err != nil {
 			t.Fatalf("expected no error (check error is handled gracefully), got %v", err)
 		}
@@ -334,6 +332,8 @@ func TestColimaNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 }
 
+// TestIsExitCode checks matching against real ExitErrors, wrapped or not. It spawns a shell, cmd on
+// Windows.
 func TestIsExitCode(t *testing.T) {
 	exitCmd := func(code int) *exec.Cmd {
 		if runtime.GOOS == "windows" {
@@ -396,6 +396,8 @@ func TestIsExitCode(t *testing.T) {
 	})
 }
 
+// TestColimaNetworkManager_getHostIP checks subnet matching for both address types and each way the lookup
+// can fail.
 func TestColimaNetworkManager_getHostIP(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -597,6 +599,8 @@ func TestColimaNetworkManager_getHostIP(t *testing.T) {
 	})
 }
 
+// TestColimaNetworkManager_RevertGuest checks the no-op cases and the iptables -D command. The tolerated exit
+// code 1 isn't exercised here, only the code matching in TestIsExitCode.
 func TestColimaNetworkManager_RevertGuest(t *testing.T) {
 	setup := func(t *testing.T) (*ColimaNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -684,10 +688,4 @@ func TestColimaNetworkManager_RevertGuest(t *testing.T) {
 			t.Errorf("expected iptables -D FORWARD -i col0, got: %q", deleteCommand)
 		}
 	})
-
-	// Note: tolerance of iptables -D's "rule does not exist" exit code 1 is covered by
-	// isExitCode's own unit tests in TestIsExitCode. The RevertGuest path here only calls
-	// isExitCode and returns nil on a match — there is no isolated way to construct a real
-	// *exec.ExitError with a specific exit code from outside exec.Cmd, so we don't duplicate
-	// that coverage here.
 }

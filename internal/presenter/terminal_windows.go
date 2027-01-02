@@ -1,7 +1,5 @@
-// The terminal_windows file holds the console mode and signal code for Windows.
-// It provides echo control on a console input handle and virtual terminal processing on output.
-// Windows cannot re-raise a console interrupt, so raise exits with the interrupt status.
-// The caller restores the terminal before raise runs.
+// Windows console mode handling: echo control on input, ANSI processing on output. There's no
+// re-raising a console interrupt here, so raise just exits.
 
 package presenter
 
@@ -15,8 +13,8 @@ import (
 // Helpers
 // =============================================================================
 
-// disableEcho turns off input echo on the console behind f and returns a function that restores
-// the previous mode. The restore first discards keys typed while echo was off.
+// disableEcho turns echo off on the console behind f and returns a function that restores the old
+// mode, after flushing anything typed meanwhile.
 func disableEcho(f *os.File) (func(), error) {
 	h := windows.Handle(f.Fd())
 	var mode uint32
@@ -32,7 +30,8 @@ func disableEcho(f *os.File) (func(), error) {
 	}, nil
 }
 
-// enableVirtualTerminal turns on ANSI escape processing for the console behind f.
+// enableVirtualTerminal turns on ANSI escape processing for the console behind f. It fails if f isn't
+// a console.
 func enableVirtualTerminal(f *os.File) error {
 	h := windows.Handle(f.Fd())
 	var mode uint32
@@ -42,7 +41,7 @@ func enableVirtualTerminal(f *os.File) error {
 	return windows.SetConsoleMode(h, mode|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING)
 }
 
-// raise exits with status 130, the conventional status for an interrupted process.
+// raise exits with status 130, whichever signal it's given. Deferred calls don't run.
 func raise(os.Signal) {
 	os.Exit(130)
 }

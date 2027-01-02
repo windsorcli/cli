@@ -11,6 +11,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestMockNetworkManager_ConfigureHostRoute checks the mock with and without ConfigureHostRouteFunc set.
 func TestMockNetworkManager_ConfigureHostRoute(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock network manager with successful host route configuration
@@ -42,6 +43,7 @@ func TestMockNetworkManager_ConfigureHostRoute(t *testing.T) {
 	})
 }
 
+// TestMockNetworkManager_ConfigureGuest checks the mock with and without ConfigureGuestFunc set.
 func TestMockNetworkManager_ConfigureGuest(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock network manager with successful guest configuration
@@ -73,6 +75,7 @@ func TestMockNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 }
 
+// TestMockNetworkManager_ConfigureDNS checks the mock with and without ConfigureDNSFunc set.
 func TestMockNetworkManager_ConfigureDNS(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock network manager with successful DNS configuration

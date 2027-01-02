@@ -11,6 +11,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestIncusVirt_instanceExists covers a listed instance, a missing one, and a failed list.
 func TestIncusVirt_instanceExists(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -86,6 +87,7 @@ func TestIncusVirt_instanceExists(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_instanceIsRunning covers a missing instance, status code 103 alone, and a failed list.
 func TestIncusVirt_instanceIsRunning(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -174,6 +176,8 @@ func TestIncusVirt_instanceIsRunning(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_instanceIsBusy covers a running operation, no operations, and a failed list. It doesn't cover
+// the window for recently finished operations.
 func TestIncusVirt_instanceIsBusy(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -256,6 +260,7 @@ func TestIncusVirt_instanceIsBusy(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_getInstances covers a failed command and invalid JSON.
 func TestIncusVirt_getInstances(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -322,6 +327,7 @@ func TestIncusVirt_getInstances(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_getOperations covers a failed command and invalid JSON.
 func TestIncusVirt_getOperations(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -388,6 +394,7 @@ func TestIncusVirt_getOperations(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_launchInstance covers launching a new instance and a failed existence check.
 func TestIncusVirt_launchInstance(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -472,6 +479,8 @@ func TestIncusVirt_launchInstance(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_buildLaunchArgs checks the flags for type, network, config, resources, and profiles. Config
+// comes from a map, so its order varies.
 func TestIncusVirt_buildLaunchArgs(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -639,6 +648,8 @@ func TestIncusVirt_buildLaunchArgs(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_handleInstanceLaunchError covers the recovery paths after a failed launch. The default stub
+// lists test-service, so cases that only override ExecSilentFunc take the "already exists" path.
 func TestIncusVirt_handleInstanceLaunchError(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -896,6 +907,7 @@ func TestIncusVirt_handleInstanceLaunchError(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_ensureInstanceNotBusy checks that a failed operation list comes back as an error.
 func TestIncusVirt_ensureInstanceNotBusy(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -936,6 +948,8 @@ func TestIncusVirt_ensureInstanceNotBusy(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_stopInstanceIfRunning checks that the instance state after the stop decides the result, not
+// the error from "incus stop".
 func TestIncusVirt_stopInstanceIfRunning(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -1146,6 +1160,7 @@ func TestIncusVirt_stopInstanceIfRunning(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_startInstance checks that a failed start carries the error prefix.
 func TestIncusVirt_startInstance(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -1179,6 +1194,8 @@ func TestIncusVirt_startInstance(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_ensureInstanceRunning covers starting a stopped instance and a start error on one that runs
+// anyway. The default instance is stopped, so InstanceAlreadyRunning starts it too.
 func TestIncusVirt_ensureInstanceRunning(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -1291,6 +1308,7 @@ func TestIncusVirt_ensureInstanceRunning(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_deleteInstance covers a missing instance and a delete that fails after the instance is gone.
 func TestIncusVirt_deleteInstance(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()

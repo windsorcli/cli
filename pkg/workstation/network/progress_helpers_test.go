@@ -11,19 +11,21 @@ import (
 // Test Helpers
 // =============================================================================
 
-// progressRecorder records presenter events for assertions on operator-facing progress.
+// progressRecorder is a presenter that keeps events so tests can assert on progress steps.
 type progressRecorder struct {
 	mu     sync.Mutex
 	events []presenter.Event
 }
 
+// Emit records e. It's locked, so it's safe to call concurrently.
 func (r *progressRecorder) Emit(_ context.Context, e presenter.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)
 }
 
-// steps returns each operation as "kind:message", in order, ignoring warnings and progress.
+// steps returns the applying, applied and failed events as "kind:message". Warnings and other events are
+// dropped.
 func (r *progressRecorder) steps() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -19,6 +19,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestLinuxNetworkManager_ConfigureHostRoute covers adding the live route and persisting it with networkd
+// or NetworkManager, or warning when neither is active.
 func TestLinuxNetworkManager_ConfigureHostRoute(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -299,6 +301,8 @@ func TestLinuxNetworkManager_ConfigureHostRoute(t *testing.T) {
 	})
 }
 
+// TestLinuxNetworkManager_ConfigureDNS covers the resolved preflight checks, the drop-in write and its
+// failures, and temp dir cleanup.
 func TestLinuxNetworkManager_ConfigureDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -787,6 +791,8 @@ func TestLinuxNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 }
 
+// TestLinuxNetworkManager_NetworkManagerShadowsResolverWarning checks which NM configs trigger the warning,
+// including conf.d overrides and dns= outside [main].
 func TestLinuxNetworkManager_NetworkManagerShadowsResolverWarning(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -912,6 +918,8 @@ func TestLinuxNetworkManager_NetworkManagerShadowsResolverWarning(t *testing.T) 
 	})
 }
 
+// TestLinuxNetworkManager_RevertHostRoute checks that only a "No such process" failure from ip route del is
+// ignored.
 func TestLinuxNetworkManager_RevertHostRoute(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -1009,6 +1017,8 @@ func TestLinuxNetworkManager_RevertHostRoute(t *testing.T) {
 	})
 }
 
+// TestLinuxNetworkManager_RevertDNS checks removal of the drop-in, the resolved restart and domain
+// validation.
 func TestLinuxNetworkManager_RevertDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -1115,6 +1125,7 @@ func TestLinuxNetworkManager_RevertDNS(t *testing.T) {
 	})
 }
 
+// TestLinuxNetworkManager_FlushDNS checks that the no-op returns no error.
 func TestLinuxNetworkManager_FlushDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()

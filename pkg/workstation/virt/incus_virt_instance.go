@@ -1,6 +1,5 @@
-// The instance methods of the IncusVirt manage the lifecycle of Incus instances.
-// They launch, start, stop, and delete instances, and read the instance and operation state.
-// They wait while an instance is busy and handle a failed launch.
+// Lifecycle of Incus instances: launch, start, stop, delete, and state queries. Incus rejects changes
+// to an instance with an operation in flight, so most of these wait for it to go idle first.
 
 package virt
 
@@ -17,9 +16,7 @@ import (
 // Private Methods
 // =============================================================================
 
-// instanceExists checks if an Incus instance exists by querying the Incus instance list.
-// It retrieves all instances and searches for one matching the provided name.
-// Returns true if the instance exists, false if it does not, or an error if the query fails.
+// instanceExists reports whether Incus has an instance called name.
 func (v *IncusVirt) instanceExists(name string) (bool, error) {
 	instances, err := v.getInstances()
 	if err != nil {
@@ -33,9 +30,7 @@ func (v *IncusVirt) instanceExists(name string) (bool, error) {
 	return false, nil
 }
 
-// instanceIsRunning checks if an Incus instance is currently running.
-// It queries the instance status and returns true if the status is "Running" or status code is 103.
-// Returns false if the instance is not running or does not exist, or an error if the query fails.
+// instanceIsRunning reports whether name is running. A missing instance is false, not an error.
 func (v *IncusVirt) instanceIsRunning(name string) (bool, error) {
 	instances, err := v.getInstances()
 	if err != nil {
@@ -49,10 +44,8 @@ func (v *IncusVirt) instanceIsRunning(name string) (bool, error) {
 	return false, nil
 }
 
-// instanceIsBusy checks if an Incus instance has an operation in progress.
-// It queries all Incus operations and checks if any are currently running or were recently
-// completed (within 3 seconds) for the specified instance. This helps detect transient busy
-// states that may not be immediately visible in the instance status.
+// instanceIsBusy reports whether an operation on name is "running" or finished in the last few
+// seconds. The recent ones count because Incus can still reject changes right after.
 func (v *IncusVirt) instanceIsBusy(name string) (bool, error) {
 	operations, err := v.getOperations()
 	if err != nil {
@@ -86,8 +79,7 @@ func (v *IncusVirt) instanceIsBusy(name string) (bool, error) {
 	return false, nil
 }
 
-// isRunning checks if an instance is running by looking it up in a provided instances list.
-// It searches the list for the instance and returns true if the status is "Running" or status code is 103.
+// isRunning is instanceIsRunning against an already fetched list.
 func (v *IncusVirt) isRunning(instances []IncusInstance, name string) bool {
 	for _, instance := range instances {
 		if instance.Name == name {
@@ -97,10 +89,7 @@ func (v *IncusVirt) isRunning(instances []IncusInstance, name string) bool {
 	return false
 }
 
-// getInstances retrieves all Incus instances as JSON from the Incus CLI.
-// Uses timeout to prevent hanging if SSH connection is broken. Parses the JSON output
-// into a slice of IncusInstance structs. Returns an error if the command fails or
-// the JSON cannot be parsed.
+// getInstances lists all instances in the VM.
 func (v *IncusVirt) getInstances() ([]IncusInstance, error) {
 	output, err := v.execInVMQuiet("incus", []string{"list", "--format", "json"}, sshCommandTimeout)
 	if err != nil {
@@ -113,10 +102,7 @@ func (v *IncusVirt) getInstances() ([]IncusInstance, error) {
 	return instances, nil
 }
 
-// getOperations retrieves all Incus operations as JSON from the Incus CLI.
-// Uses timeout to prevent hanging if SSH connection is broken. Parses the JSON output
-// into a slice of IncusOperation structs. Returns an error if the command fails or
-// the JSON cannot be parsed.
+// getOperations lists Incus operations, including recently finished ones.
 func (v *IncusVirt) getOperations() ([]IncusOperation, error) {
 	output, err := v.execInVMQuiet("incus", []string{"operation", "list", "--format", "json"}, sshCommandTimeout)
 	if err != nil {
@@ -129,10 +115,8 @@ func (v *IncusVirt) getOperations() ([]IncusOperation, error) {
 	return operations, nil
 }
 
-// launchInstance launches a new Incus instance or ensures an existing one is ready.
-// If the instance already exists, it waits for any in-progress operations to complete.
-// If the instance does not exist, it launches a new instance with the provided configuration
-// and waits for the launch operation to complete. Handles launch errors gracefully with retry logic.
+// launchInstance launches the instance and waits for it to go idle. If one with that name already
+// exists it only waits, without comparing its config.
 func (v *IncusVirt) launchInstance(config *IncusInstanceConfig) error {
 	exists, err := v.instanceExists(config.Name)
 	if err != nil {
@@ -162,10 +146,8 @@ func (v *IncusVirt) launchInstance(config *IncusInstanceConfig) error {
 	return nil
 }
 
-// buildLaunchArgs builds the command-line arguments for launching an Incus instance.
-// It constructs the incus launch command with all necessary flags including instance type,
-// network configuration, custom config values, resource limits, and profiles. Handles
-// proper quoting of config values that contain spaces. Adds --quiet flag when not verbose.
+// buildLaunchArgs returns the "incus launch" args. With a static IPv4 it leaves out --network, since
+// eth0 is configured separately. Only Config values with spaces get quoted.
 func (v *IncusVirt) buildLaunchArgs(config *IncusInstanceConfig) []string {
 	args := []string{"launch", config.Image, config.Name}
 	if !v.shell.IsVerbose() {
@@ -203,10 +185,8 @@ func (v *IncusVirt) buildLaunchArgs(config *IncusInstanceConfig) []string {
 	return args
 }
 
-// handleInstanceLaunchError handles errors that occur during instance launch.
-// It checks if the instance already exists or is busy, and retries the launch operation
-// after waiting if the instance becomes available. Provides detailed error messages
-// based on the specific failure scenario encountered.
+// handleInstanceLaunchError recovers from a failed launch. It returns nil if the instance turns out to
+// exist and is idle, and retries once if it was only busy.
 func (v *IncusVirt) handleInstanceLaunchError(instanceName, message string, args []string, launchErr error) error {
 	exists, checkErr := v.instanceExists(instanceName)
 	if checkErr == nil && exists {
@@ -233,10 +213,7 @@ func (v *IncusVirt) handleInstanceLaunchError(instanceName, message string, args
 	return werror.Wrap(launchErr, "failed to launch Incus instance")
 }
 
-// ensureInstanceNotBusy ensures an instance is not busy, waiting if necessary.
-// It polls the instance until it is no longer busy, using the configured maximum wait timeout.
-// Returns an error with the provided error prefix if the instance does not become available
-// within the timeout period.
+// ensureInstanceNotBusy waits for the default timeout, wrapping any failure with errorPrefix.
 func (v *IncusVirt) ensureInstanceNotBusy(instanceName, errorPrefix string) error {
 	maxWait := v.getMaxWaitTimeout(0)
 	deadline := time.Now().Add(maxWait)
@@ -246,11 +223,8 @@ func (v *IncusVirt) ensureInstanceNotBusy(instanceName, errorPrefix string) erro
 	return nil
 }
 
-// stopInstanceIfRunning stops an instance if it is running and waits for it to be ready.
-// It checks if the instance is running, and if so, stops it and waits for the stop operation
-// to complete. Verifies that the instance is actually stopped after the operation.
-// Returns true if the instance was stopped, false if it was not running, or an error
-// if the stop operation fails or the instance remains running.
+// stopInstanceIfRunning stops a running instance and verifies it stopped. The bool reports whether it
+// was running, so the caller knows to start it again.
 func (v *IncusVirt) stopInstanceIfRunning(instanceName, errorPrefix string) (bool, error) {
 	instances, err := v.getInstances()
 	if err != nil {
@@ -288,10 +262,7 @@ func (v *IncusVirt) stopInstanceIfRunning(instanceName, errorPrefix string) (boo
 	return true, nil
 }
 
-// startInstance starts an Incus instance using the incus start command.
-// It executes the start command and returns an error with the provided error prefix
-// if the start operation fails. This method is used to restart instances after
-// configuration changes that require the instance to be stopped.
+// startInstance runs "incus start", wrapping any failure with errorPrefix. It doesn't wait or verify.
 func (v *IncusVirt) startInstance(instanceName, errorPrefix string) error {
 	_, err := v.execInVM("incus", v.addQuietFlag([]string{"start", instanceName})...)
 	if err != nil {
@@ -300,10 +271,8 @@ func (v *IncusVirt) startInstance(instanceName, errorPrefix string) error {
 	return nil
 }
 
-// ensureInstanceRunning ensures an instance is running, starting it if necessary.
-// It checks the instance status, and if not running, attempts to start it.
-// Uses idempotent behavior - if the instance is already running, the operation succeeds.
-// Verifies the instance is actually running after start attempts.
+// ensureInstanceRunning starts the instance if it isn't running. A failed start is fine if it's
+// running anyway, but a successful one isn't verified.
 func (v *IncusVirt) ensureInstanceRunning(instanceName string) error {
 	instances, err := v.getInstances()
 	if err != nil {
@@ -322,11 +291,8 @@ func (v *IncusVirt) ensureInstanceRunning(instanceName string) error {
 	return nil
 }
 
-// deleteInstance deletes the Incus instance with the given name.
-// Attempts deletion of the specified Incus instance, handling SSH connection failures
-// gracefully to allow cleanup to proceed. Returns nil if the VM is unreachable or
-// already deleted. Waits for the instance to become ready before deletion. If deletion
-// cannot be confirmed and no handled error applies, returns an error indicating deletion failure.
+// deleteInstance force-deletes an instance, treating a missing one as done. An unreachable VM also
+// returns nil, so teardown can proceed, though the busy wait can still fail.
 func (v *IncusVirt) deleteInstance(name string) error {
 	exists, err := v.instanceExists(name)
 	if err != nil {

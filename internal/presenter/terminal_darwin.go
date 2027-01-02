@@ -1,4 +1,4 @@
-// The terminal_darwin file holds the termios request codes for macOS.
+// macOS termios request codes and input flushing.
 
 package presenter
 
@@ -8,6 +8,7 @@ import "golang.org/x/sys/unix"
 // Constants
 // =============================================================================
 
+// ioctl requests to read and write termios state.
 const (
 	ioctlGetTermios = unix.TIOCGETA
 	ioctlSetTermios = unix.TIOCSETA
@@ -20,7 +21,7 @@ const flushRead = 1
 // Helpers
 // =============================================================================
 
-// flushInput discards input that the terminal behind fd has queued but no program has read.
+// flushInput discards typed input that nothing has read yet. The error is ignored.
 func flushInput(fd int) {
 	_ = unix.IoctlSetPointerInt(fd, unix.TIOCFLUSH, flushRead)
 }

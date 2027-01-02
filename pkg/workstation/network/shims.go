@@ -1,7 +1,4 @@
-// The Shims are the system call abstractions of the network package.
-// It provides the shared shims of internal/shims, the ReadLink and MkdirTemp shims, and the
-// NetworkInterfaceProvider that reads the network interfaces of the host.
-// Tests replace the shims and the provider to simulate the host.
+// System call seams for the network package, so tests can fake files, temp dirs and network interfaces.
 
 package network
 
@@ -16,7 +13,7 @@ import (
 // Interfaces
 // =============================================================================
 
-// NetworkInterfaceProvider abstracts the system's network interface operations
+// NetworkInterfaceProvider lists network interfaces and their addresses.
 type NetworkInterfaceProvider interface {
 	Interfaces() ([]net.Interface, error)
 	InterfaceAddrs(iface net.Interface) ([]net.Addr, error)
@@ -26,21 +23,21 @@ type NetworkInterfaceProvider interface {
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the network package shims.
+// Shims is the shared shims plus the ones only this package needs.
 type Shims struct {
 	shims.Shims
 	ReadLink  func(string) (string, error)
 	MkdirTemp func(dir, pattern string) (string, error)
 }
 
-// RealNetworkInterfaceProvider is the real implementation of NetworkInterfaceProvider
+// RealNetworkInterfaceProvider reads interfaces from the host.
 type RealNetworkInterfaceProvider struct{}
 
 // =============================================================================
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its real implementation.
+// NewShims returns Shims wired to the real system calls.
 func NewShims() *Shims {
 	return &Shims{
 		Shims:     *shims.NewShims(),
@@ -49,7 +46,7 @@ func NewShims() *Shims {
 	}
 }
 
-// NewNetworkInterfaceProvider creates a new real implementation of NetworkInterfaceProvider
+// NewNetworkInterfaceProvider returns a provider that reads the host's real network interfaces.
 func NewNetworkInterfaceProvider() NetworkInterfaceProvider {
 	return &RealNetworkInterfaceProvider{}
 }
@@ -58,12 +55,12 @@ func NewNetworkInterfaceProvider() NetworkInterfaceProvider {
 // Public Methods
 // =============================================================================
 
-// Interfaces returns the system's network interfaces
+// Interfaces returns the host's network interfaces, including ones that are down.
 func (p *RealNetworkInterfaceProvider) Interfaces() ([]net.Interface, error) {
 	return net.Interfaces()
 }
 
-// InterfaceAddrs returns the addresses of a network interface
+// InterfaceAddrs returns the addresses assigned to iface.
 func (p *RealNetworkInterfaceProvider) InterfaceAddrs(iface net.Interface) ([]net.Addr, error) {
 	return iface.Addrs()
 }
@@ -72,5 +69,5 @@ func (p *RealNetworkInterfaceProvider) InterfaceAddrs(iface net.Interface) ([]ne
 // Interface Compliance
 // =============================================================================
 
-// Ensure RealNetworkInterfaceProvider implements the NetworkInterfaceProvider interface
+// Compile-time check that RealNetworkInterfaceProvider implements NetworkInterfaceProvider.
 var _ NetworkInterfaceProvider = (*RealNetworkInterfaceProvider)(nil)

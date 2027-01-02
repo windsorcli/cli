@@ -16,8 +16,8 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupDarwinDNS returns a fixture for the domain local.test and the DNS address 10.5.0.53, and a
-// BaseNetworkManager whose resolver file holds resolver. An empty resolver means the file is absent.
+// setupDarwinDNS returns a manager for local.test with DNS at 10.5.0.53. Its resolver file holds resolver,
+// and an empty string means the file doesn't exist.
 func setupDarwinDNS(t *testing.T, resolver string) (*fixture, *network.BaseNetworkManager) {
 	t.Helper()
 	f := newFixture(t)
@@ -40,6 +40,8 @@ func setupDarwinDNS(t *testing.T, resolver string) (*fixture, *network.BaseNetwo
 // Test Public Methods
 // =============================================================================
 
+// TestBaseNetworkManager_ConfigureDNS_Darwin checks that the resolver file is installed only when stale,
+// and that a failed move is returned.
 func TestBaseNetworkManager_ConfigureDNS_Darwin(t *testing.T) {
 	t.Run("InstallsTheResolverFile", func(t *testing.T) {
 		// Given no resolver file for the domain
@@ -108,6 +110,8 @@ func TestBaseNetworkManager_ConfigureDNS_Darwin(t *testing.T) {
 	})
 }
 
+// TestBaseNetworkManager_ResolverProbes_Darwin checks that the installed and needs-privilege probes agree
+// on matching and stale resolver files.
 func TestBaseNetworkManager_ResolverProbes_Darwin(t *testing.T) {
 	t.Run("ReportsAMatchingResolverAsInstalled", func(t *testing.T) {
 		// Given a resolver file with the DNS address
@@ -136,6 +140,8 @@ func TestBaseNetworkManager_ResolverProbes_Darwin(t *testing.T) {
 	})
 }
 
+// TestBaseNetworkManager_RevertDNS_Darwin checks that the resolver file is removed, and nothing runs
+// without a domain.
 func TestBaseNetworkManager_RevertDNS_Darwin(t *testing.T) {
 	t.Run("RemovesTheResolverFile", func(t *testing.T) {
 		// Given a DNS domain

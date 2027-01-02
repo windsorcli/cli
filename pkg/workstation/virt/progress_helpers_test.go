@@ -11,19 +11,21 @@ import (
 // Test Helpers
 // =============================================================================
 
-// progressRecorder records presenter events for assertions on operator-facing progress.
+// progressRecorder is a presenter that keeps every event for the internal tests.
 type progressRecorder struct {
 	mu     sync.Mutex
 	events []presenter.Event
 }
 
+// Emit records e. It's safe to call from more than one goroutine.
 func (r *progressRecorder) Emit(_ context.Context, e presenter.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)
 }
 
-// steps returns each operation as "kind:message", in order, ignoring warnings and progress.
+// steps returns the applying, applied, and failed events as "kind:message", in order. Other events are
+// dropped, so an empty result doesn't mean nothing was emitted.
 func (r *progressRecorder) steps() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

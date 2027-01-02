@@ -1,9 +1,7 @@
 //go:build darwin || linux
 
-// The terminal_unix file holds the termios and signal code for macOS and Linux.
-// It provides echo control on a terminal file and the re-raise of an interrupt signal.
-// It changes only the ECHO flag, so line input and signal keys keep working.
-// Re-raising runs the default action of the signal after the caller stops its own handler.
+// Echo control and signal re-raising for macOS and Linux. Only the ECHO flag changes, so line editing
+// and signal keys keep working.
 
 package presenter
 
@@ -18,8 +16,8 @@ import (
 // Helpers
 // =============================================================================
 
-// disableEcho turns off input echo on f and returns a function that restores the previous mode.
-// The restore first discards keys typed while echo was off, so they never reach the next program.
+// disableEcho turns echo off on f and returns a function that restores the old mode. The restore also
+// throws away anything typed meanwhile, so the next program doesn't read it.
 func disableEcho(f *os.File) (func(), error) {
 	fd := int(f.Fd())
 	state, err := unix.IoctlGetTermios(fd, ioctlGetTermios)
@@ -37,12 +35,13 @@ func disableEcho(f *os.File) (func(), error) {
 	}, nil
 }
 
-// enableVirtualTerminal does nothing, because macOS and Linux terminals accept ANSI codes.
+// enableVirtualTerminal is a no-op, since these terminals already take ANSI codes.
 func enableVirtualTerminal(*os.File) error {
 	return nil
 }
 
-// raise sends sig to the current process, so its default action runs.
+// raise sends sig to our own process. Stop any signal.Notify for it first, or the default action won't
+// run.
 func raise(sig os.Signal) {
 	if s, ok := sig.(syscall.Signal); ok {
 		_ = syscall.Kill(os.Getpid(), s)

@@ -1,8 +1,6 @@
-// The Console is the Presenter for human-readable terminal output.
-// In plain mode it writes one logfmt line per event, which suits verbose runs and CI logs.
-// In interactive mode it draws a tree of operations: finished steps stay on screen under their
-// parent. It animates the active leaf operations in a live region below the tree,
-// and its Terminal hides the cursor and input echo while that region is on screen.
+// Human-readable output. Plain mode writes a logfmt line per event, for CI and verbose runs.
+// Interactive mode keeps finished steps on screen and redraws a live region of spinners below them,
+// moving the cursor up to erase it, so other writers have to Pause the console first.
 
 package presenter
 
@@ -37,6 +35,7 @@ const progressHeartbeat = 30 * time.Second
 // maxLiveLines is the most lines the live region draws on a terminal of any height.
 const maxLiveLines = 10
 
+// ANSI codes for colors and live region redraws.
 const (
 	ansiGreen     = "\033[32m"
 	ansiRed       = "\033[31m"
@@ -103,7 +102,7 @@ type consoleOp struct {
 // Constructor
 // =============================================================================
 
-// NewConsole returns a Console that writes to w.
+// NewConsole returns a Console that writes to w. The zero Level in opts is info.
 func NewConsole(w io.Writer, opts ConsoleOptions) *Console {
 	return &Console{
 		w:     w,
@@ -118,8 +117,8 @@ func NewConsole(w io.Writer, opts ConsoleOptions) *Console {
 // Public Methods
 // =============================================================================
 
-// FormatDuration returns d in whole seconds below one minute ("14s"), in minutes and seconds
-// below one hour ("2m05s"), and in hours and minutes from one hour ("1h02m").
+// FormatDuration formats d as "14s", "2m05s" or "1h02m". It truncates to whole seconds, and drops the
+// seconds from an hour up.
 func FormatDuration(d time.Duration) string {
 	d = d.Truncate(time.Second)
 	switch {
@@ -132,9 +131,8 @@ func FormatDuration(d time.Duration) string {
 	}
 }
 
-// Emit renders event. In plain mode it writes one logfmt line, as emitPlain describes. In
-// interactive mode an operation header prints when its first child appears, and end lines show
-// the elapsed time. Events that refer to an unknown operation render at the top level.
+// Emit renders event. In interactive mode a parent's header only prints once its first child step starts,
+// and events for unknown operation IDs are dropped or shown at the top level.
 func (c *Console) Emit(ctx context.Context, event Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -159,7 +157,8 @@ func (c *Console) Emit(ctx context.Context, event Event) {
 	c.syncTicker()
 }
 
-// Pause erases the live region and stops the animation until a matching Resume. Calls nest.
+// Pause erases the live region so something else can use the terminal. Calls nest, and events emitted
+// while paused still print.
 func (c *Console) Pause() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -170,7 +169,8 @@ func (c *Console) Pause() {
 	c.syncTicker()
 }
 
-// Resume redraws the live region and restarts the animation when the last Pause ends.
+// Resume undoes one Pause, and redraws once the last one is undone. It's a no-op if the console isn't
+// paused.
 func (c *Console) Resume() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -182,8 +182,8 @@ func (c *Console) Resume() {
 	c.syncTicker()
 }
 
-// Close stops the animation and leaves the live display mode for the rest of the run. The
-// console keeps rendering events afterward, with the cursor and input echo left on.
+// Close stops the animation and restores cursor and echo for good. The console still renders later
+// events, and whatever is in the live region stays on screen.
 func (c *Console) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -191,9 +191,9 @@ func (c *Console) Close() {
 	c.syncTicker()
 }
 
-// WatchInterrupts restores the terminal when the process receives an interrupt or termination
-// signal. After the restore it stops watching and re-raises the signal, unless guarded reports
-// that another handler owns it. The returned function stops the watch.
+// WatchInterrupts restores the terminal on SIGINT or SIGTERM, then re-raises the signal unless guarded
+// reports that someone else handles it. It only handles one signal. Call the returned function to stop
+// watching. No-op in plain mode.
 func (c *Console) WatchInterrupts(guarded func() bool) func() {
 	if !c.opts.Interactive {
 		return func() {}
@@ -225,10 +225,9 @@ func (c *Console) WatchInterrupts(guarded func() bool) func() {
 // Private Methods
 // =============================================================================
 
-// emitPlain writes event as one logfmt line. Each step line names the full step path, so lines
-// from concurrent steps stay readable when they interleave. Its status field is started, running,
-// done, or failed. Step and message lines show at info level or above, whatever the log level.
-// Progress lines repeat only when the text changes, or after progressHeartbeat.
+// emitPlain writes event as a logfmt line with the full step path, so concurrent steps stay readable.
+// Step and message lines ignore the configured log level, and unchanged progress only repeats every
+// progressHeartbeat.
 func (c *Console) emitPlain(ctx context.Context, event Event) {
 	switch event.Kind {
 	case KindApplying:
@@ -278,14 +277,15 @@ func (c *Console) emitPlain(ctx context.Context, event Event) {
 	}
 }
 
-// writeStep writes one logfmt record at level with msg and attrs, stamped with the console clock.
+// writeStep logs msg through the step handler, which is fixed at info level, using the console clock.
 func (c *Console) writeStep(ctx context.Context, level slog.Level, msg string, attrs ...slog.Attr) {
 	record := slog.NewRecord(c.now(), level, msg, 0)
 	record.AddAttrs(attrs...)
 	_ = c.steps.Handle(ctx, record)
 }
 
-// start registers an operation and redraws the live region.
+// start tracks a new operation and prints its parent's header. An unknown parent ID puts it at the top
+// level.
 func (c *Console) start(event Event) {
 	op := &consoleOp{id: event.ID, message: event.Message, started: c.now()}
 	if parent := c.ops[event.ParentID]; parent != nil {
@@ -299,9 +299,8 @@ func (c *Console) start(event Event) {
 	c.redraw()
 }
 
-// finish removes an operation and prints its end line with the elapsed time. An operation that
-// had child operations prints no end line on success, because its header and its children's end
-// lines already show the result. It still prints one on failure.
+// finish drops an operation and prints its result line. A successful parent prints nothing, since its
+// header and children already show what happened.
 func (c *Console) finish(event Event) {
 	op := c.ops[event.ID]
 	if op == nil {
@@ -329,7 +328,7 @@ func (c *Console) finish(event Event) {
 	c.print(func() { fmt.Fprintln(c.w, line) })
 }
 
-// progress stores the status text of an operation and redraws the live region.
+// progress sets the status text shown next to an operation's spinner.
 func (c *Console) progress(event Event) {
 	op := c.ops[event.ID]
 	if op == nil {
@@ -339,10 +338,8 @@ func (c *Console) progress(event Event) {
 	c.redraw()
 }
 
-// message prints a narrative line with a marker for warnings. Under a parent that has had child
-// operations, it prints the parent header and indents one level below it. Under a parent without
-// children, it prints at the parent's depth above the spinner line, with no header.
-// Each further line of a multi-line message is indented to align under the first line's text.
+// message prints a narrative line, with a marker for warnings. It indents one level below the parent,
+// and prints the parent's header, only if that parent has had child steps.
 func (c *Console) message(event Event) {
 	depth := 0
 	if parent := c.ops[event.ParentID]; parent != nil {
@@ -364,7 +361,7 @@ func (c *Console) message(event Event) {
 	c.print(func() { fmt.Fprintln(c.w, text) })
 }
 
-// printHeader prints the header line of op once.
+// printHeader prints op's header line, once.
 func (c *Console) printHeader(op *consoleOp) {
 	if op.printed {
 		return
@@ -374,14 +371,14 @@ func (c *Console) printHeader(op *consoleOp) {
 	c.print(func() { fmt.Fprintln(c.w, line) })
 }
 
-// print runs write between a clear and a redraw of the live region.
+// print runs write with the live region cleared, so the output lands above it.
 func (c *Console) print(write func()) {
 	c.clear()
 	write()
 	c.redraw()
 }
 
-// clear erases the live region and leaves the cursor where the region began.
+// clear erases the drawn lines and leaves the cursor where the region began.
 func (c *Console) clear() {
 	if c.drawn == 0 {
 		return
@@ -395,9 +392,8 @@ func (c *Console) clear() {
 	c.drawn = 0
 }
 
-// redraw replaces the live region with one line per active leaf operation in interactive mode.
-// Each line shows the time its operation has run so far. When more leaves are active than the
-// region holds, the last line counts the rest. It draws nothing while paused.
+// redraw repaints the live region with one line per leaf operation, folding the overflow into an "and
+// N more" line. No-op in plain mode or while paused.
 func (c *Console) redraw() {
 	if !c.opts.Interactive || c.paused > 0 {
 		return
@@ -435,8 +431,8 @@ func (c *Console) redraw() {
 	fmt.Fprint(c.w, b.String())
 }
 
-// liveLimit returns how many lines the live region may draw: maxLiveLines, or two fewer than the
-// terminal height when that is smaller, and never fewer than two.
+// liveLimit returns the line budget for the live region: maxLiveLines, or the terminal height minus 2
+// if that's positive and smaller, with a floor of 2.
 func (c *Console) liveLimit() int {
 	limit := maxLiveLines
 	if c.opts.Height != nil {
@@ -450,8 +446,8 @@ func (c *Console) liveLimit() int {
 	return limit
 }
 
-// syncTicker starts the animation ticker and enters the live display mode when the live region
-// has lines, and stops both otherwise. After Close it never enters the display mode again.
+// syncTicker starts or stops the ticker and the live display mode to match whether any lines are
+// drawn. Call it with mu held.
 func (c *Console) syncTicker() {
 	active := c.opts.Interactive && c.drawn > 0
 	if active && c.stopCh == nil && !c.closed {
@@ -475,7 +471,7 @@ func (c *Console) syncTicker() {
 	}
 }
 
-// tick advances the animation frame until stop closes.
+// tick advances the spinner and redraws until stop closes. It takes mu itself.
 func (c *Console) tick(stop chan struct{}) {
 	ticker := time.NewTicker(frameInterval)
 	defer ticker.Stop()
@@ -492,7 +488,7 @@ func (c *Console) tick(stop chan struct{}) {
 	}
 }
 
-// color wraps text in an ANSI color in interactive mode and returns it unchanged otherwise.
+// color wraps text in an ANSI code, or returns it as is in plain mode.
 func (c *Console) color(code, text string) string {
 	if !c.opts.Interactive {
 		return text
@@ -500,7 +496,7 @@ func (c *Console) color(code, text string) string {
 	return code + text + ansiReset
 }
 
-// elapsed returns the formatted duration suffix, or an empty string below one second.
+// elapsed returns the duration suffix for a line, or nothing under a second.
 func (c *Console) elapsed(d time.Duration) string {
 	if d < time.Second {
 		return ""
@@ -508,7 +504,7 @@ func (c *Console) elapsed(d time.Duration) string {
 	return "  " + c.color(ansiDim, FormatDuration(d))
 }
 
-// now returns the current time from the configured clock.
+// now returns the time from opts.Now, falling back to time.Now.
 func (c *Console) now() time.Time {
 	if c.opts.Now != nil {
 		return c.opts.Now()
@@ -520,7 +516,7 @@ func (c *Console) now() time.Time {
 // Helpers
 // =============================================================================
 
-// elapsedAttrs returns an elapsed attribute for d, or none below one second.
+// elapsedAttrs returns the elapsed log attr for d, or nil under a second.
 func elapsedAttrs(d time.Duration) []slog.Attr {
 	if d < time.Second {
 		return nil
@@ -528,13 +524,13 @@ func elapsedAttrs(d time.Duration) []slog.Attr {
 	return []slog.Attr{slog.String("elapsed", FormatDuration(d))}
 }
 
-// indent returns two spaces per depth level.
+// indent returns two spaces per level of depth.
 func indent(depth int) string {
 	return strings.Repeat("  ", depth)
 }
 
-// truncate shortens line to width visible columns, keeping ANSI codes intact. A width of 0 or
-// less keeps the whole line.
+// truncate cuts line to at most width-1 visible runes, not counting ANSI codes, and appends a color
+// reset if it cut anything. A width of 0 or less means no limit.
 func truncate(line string, width int) string {
 	if width <= 0 {
 		return line

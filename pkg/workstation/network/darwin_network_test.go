@@ -17,6 +17,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestDarwinNetworkManager_ConfigureHostRoute covers adding the live route and persisting it with
+// networksetup, including the fallback when there's no network service.
 func TestDarwinNetworkManager_ConfigureHostRoute(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -268,6 +270,8 @@ func TestDarwinNetworkManager_ConfigureHostRoute(t *testing.T) {
 	})
 }
 
+// TestDarwinNetworkManager_ConfigureDNS covers the resolver file, its progress step and its write errors,
+// plus domains that mustn't reach sudo.
 func TestDarwinNetworkManager_ConfigureDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -581,6 +585,8 @@ func TestDarwinNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 }
 
+// TestDarwinNetworkManager_RevertHostRoute checks that only a "not in table" failure from route delete is
+// ignored.
 func TestDarwinNetworkManager_RevertHostRoute(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -682,6 +688,8 @@ func TestDarwinNetworkManager_RevertHostRoute(t *testing.T) {
 	})
 }
 
+// TestDarwinNetworkManager_RevertDNS checks removal of the resolver file and rejection of a domain with a
+// path separator.
 func TestDarwinNetworkManager_RevertDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -754,6 +762,7 @@ func TestDarwinNetworkManager_RevertDNS(t *testing.T) {
 	})
 }
 
+// TestDarwinNetworkManager_FlushDNS checks that a failure of either flush command is returned.
 func TestDarwinNetworkManager_FlushDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()

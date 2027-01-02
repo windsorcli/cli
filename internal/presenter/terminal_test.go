@@ -11,6 +11,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestTTYModes checks the cursor codes, and that a regular file as input leaves nothing to restore.
 func TestTTYModes(t *testing.T) {
 	t.Run("TogglesTheCursorAndKeepsEchoForANonTerminalInput", func(t *testing.T) {
 		// Given terminal modes whose input is a regular file

@@ -1,7 +1,4 @@
-// The virt_test package is a test suite for the base Virt interface
-// It provides test coverage for the core virtualization abstraction layer
-// It serves as a verification framework for the base virtualization functionality
-// It enables testing of dependency injection and initialization patterns
+// Tests for BaseVirt, and the setup the other internal tests build on.
 
 package virt
 
@@ -30,7 +27,8 @@ type VirtTestMocks struct {
 	Shims         *Shims
 }
 
-// setupDefaultShims returns stub shims. A shared shim that it does not set stays nil, so a call to it fails the test.
+// setupDefaultShims returns stub shims for an 8GB, 4 CPU x86_64 host whose file writes do nothing. A shared
+// shim it doesn't set stays nil, so a call to it panics.
 func setupDefaultShims() *Shims {
 	shims := &Shims{}
 	shims.Shims = sharedshims.Shims{
@@ -93,10 +91,11 @@ func setupDefaultShims() *Shims {
 	return shims
 }
 
+// setupVirtMocks builds a runtime for "mock-context" with a real config handler and a mock shell. It changes
+// directory and sets env vars, so don't use it in parallel tests. The returned Shims aren't wired to anything.
 func setupVirtMocks(t *testing.T, opts ...func(*VirtTestMocks)) *VirtTestMocks {
 	t.Helper()
 
-	// Store original directory and create temp dir
 	origDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Failed to get working directory: %v", err)
@@ -107,20 +106,16 @@ func setupVirtMocks(t *testing.T, opts ...func(*VirtTestMocks)) *VirtTestMocks {
 		t.Fatalf("Failed to change to temp directory: %v", err)
 	}
 
-	// Set project root environment variable
 	os.Setenv("WINDSOR_PROJECT_ROOT", tmpDir)
 
-	// Create shell
 	mockShell := shell.NewMockShell()
-	// Mock GetProjectRoot to return a temporary directory
+	// Each call returns a new directory, not tmpDir.
 	mockShell.GetProjectRootFunc = func() (string, error) {
 		return t.TempDir(), nil
 	}
 
-	// Create config handler
 	configHandler := config.NewConfigHandler(mockShell)
 
-	// Create runtime
 	rt := &runtime.Runtime{
 		ProjectRoot:   tmpDir,
 		ConfigRoot:    tmpDir,
@@ -131,7 +126,6 @@ func setupVirtMocks(t *testing.T, opts ...func(*VirtTestMocks)) *VirtTestMocks {
 	}
 	configHandler.SetContext("mock-context")
 
-	// Load default config string
 	defaultConfigStr := `
 contexts:
   mock-context:
@@ -151,7 +145,6 @@ contexts:
 		t.Fatalf("Failed to load default config string: %v", err)
 	}
 
-	// Register cleanup to restore original state
 	t.Cleanup(func() {
 		os.Unsetenv("WINDSOR_PROJECT_ROOT")
 		os.Unsetenv("COMPOSE_FILE")
@@ -168,7 +161,6 @@ contexts:
 		Shims:         setupDefaultShims(),
 	}
 
-	// Apply any overrides
 	for _, opt := range opts {
 		opt(mocks)
 	}
@@ -180,6 +172,8 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
+// TestVirt_Initialize checks that NewBaseVirt returns a value. All three cases run the same check, and none
+// of them triggers a resolution error.
 func TestVirt_Initialize(t *testing.T) {
 	setup := func(t *testing.T) (*VirtTestMocks, *BaseVirt) {
 		t.Helper()

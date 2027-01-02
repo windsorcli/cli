@@ -1,7 +1,6 @@
-// The presenter package is the single seam between business code and terminal output.
-// It provides one Event envelope, a Presenter port, and console and JSON renderers.
-// Business code emits operations, messages, and progress, and never writes to a stream directly.
-// The context carries the presenter and the current operation, so nested events find their parent.
+// The one path from business code to terminal output. Code emits operations, messages and progress to
+// a Presenter instead of writing to a stream, and the context carries both the presenter and the
+// current operation so nested events find their parent.
 
 package presenter
 
@@ -89,9 +88,8 @@ var nextID atomic.Uint64
 // Discard is a Presenter that drops every event. FromContext returns it when ctx has none.
 var Discard Presenter = discard{}
 
-// New returns the Presenter for format that writes to w. For text output, opts configures the
-// console. Interactive stays on only when w is a terminal that accepts ANSI codes, and then the
-// console hides the cursor and stdin echo while it animates. JSON output ignores opts.
+// New returns the presenter for format, writing to w. Interactive output needs w to be a terminal that
+// takes ANSI codes, and is turned off otherwise. JSON ignores opts.
 func New(format logging.Format, w io.Writer, opts ConsoleOptions) Presenter {
 	if format == logging.FormatJSON {
 		return NewJSON(w)
@@ -132,7 +130,8 @@ func NewContext(ctx context.Context, p Presenter) context.Context {
 	return context.WithValue(ctx, presenterKey{}, p)
 }
 
-// FromContext returns the presenter in ctx, or Discard when ctx has none.
+// FromContext returns the presenter in ctx, or Discard if there isn't one. It doesn't fall back to
+// Default.
 func FromContext(ctx context.Context) Presenter {
 	if p, ok := ctx.Value(presenterKey{}).(Presenter); ok && p != nil {
 		return p
@@ -140,9 +139,8 @@ func FromContext(ctx context.Context) Presenter {
 	return Discard
 }
 
-// Begin emits KindApplying for a new operation under the operation in ctx. It returns a context
-// that carries the new operation and an end function that emits KindApplied for a nil error or
-// KindFailed otherwise, with the elapsed time. Calls to end after the first do nothing.
+// Begin starts an operation under the one in ctx and returns a context for it, plus a function that
+// ends it as applied or failed depending on the error. Only the first call to that function counts.
 func Begin(ctx context.Context, subject, message string) (context.Context, func(error)) {
 	p := FromContext(ctx)
 	id := strconv.FormatUint(nextID.Add(1), 10)
@@ -163,8 +161,8 @@ func Begin(ctx context.Context, subject, message string) (context.Context, func(
 	return context.WithValue(ctx, opKey{}, id), end
 }
 
-// Track runs fn as an operation that Begin starts and ends. It passes fn the context of the
-// new operation and returns the error from fn unchanged.
+// Track runs fn as an operation, with fn's context scoped to it, and returns fn's error unchanged. A
+// panic in fn leaves the operation open.
 func Track(ctx context.Context, subject, message string, fn func(context.Context) error) error {
 	opCtx, end := Begin(ctx, subject, message)
 	err := fn(opCtx)
@@ -172,17 +170,17 @@ func Track(ctx context.Context, subject, message string, fn func(context.Context
 	return err
 }
 
-// Message emits an info-level narrative line under the operation in ctx.
+// Message emits an info line under the operation in ctx.
 func Message(ctx context.Context, text string) {
 	FromContext(ctx).Emit(ctx, Event{Kind: KindMessage, ParentID: currentOp(ctx), Message: text, Level: slog.LevelInfo})
 }
 
-// Warn emits a warn-level narrative line under the operation in ctx.
+// Warn emits a warning line under the operation in ctx.
 func Warn(ctx context.Context, text string) {
 	FromContext(ctx).Emit(ctx, Event{Kind: KindMessage, ParentID: currentOp(ctx), Message: text, Level: slog.LevelWarn})
 }
 
-// Progress replaces the status text of the operation in ctx. It does nothing outside an operation.
+// Progress sets the status text of the operation in ctx. It's a no-op outside an operation.
 func Progress(ctx context.Context, text string) {
 	id := currentOp(ctx)
 	if id == "" {
@@ -191,14 +189,14 @@ func Progress(ctx context.Context, text string) {
 	FromContext(ctx).Emit(ctx, Event{Kind: KindProgress, ID: id, Message: text})
 }
 
-// Emit drops event.
+// Emit drops the event.
 func (discard) Emit(context.Context, Event) {}
 
 // =============================================================================
 // Helpers
 // =============================================================================
 
-// currentOp returns the ID of the operation in ctx, or an empty string when there is none.
+// currentOp returns the ID of the operation in ctx, or "" if there is none.
 func currentOp(ctx context.Context) string {
 	id, _ := ctx.Value(opKey{}).(string)
 	return id

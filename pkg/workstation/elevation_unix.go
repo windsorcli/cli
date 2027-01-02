@@ -1,8 +1,8 @@
 //go:build !windows
 // +build !windows
 
-// The unix elevation functions check for root or for cached passwordless sudo.
-// On unix, each privileged step runs its own sudo command, so the network preflight check always passes.
+// Elevation on Unix: root or cached sudo. Each privileged step runs its own sudo, so there's nothing
+// to check up front.
 
 package workstation
 
@@ -12,13 +12,11 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
-// geteuidFunc returns the effective user ID. The unix elevation tests replace it.
+// geteuidFunc is os.Geteuid, swappable in tests.
 var geteuidFunc = os.Geteuid
 
-// canElevateNonInteractivelyImpl reports whether the current process can run privileged
-// commands without prompting: either it is already root (CI as root, sudo windsor up) or
-// passwordless sudo is cached for the current user. Used by Down() to decide between silent
-// revert and the operator-facing deferred-work hint.
+// canElevateNonInteractivelyImpl reports whether we're root or "sudo -n true" works. NOPASSWD rules
+// limited to specific commands aren't detected.
 func canElevateNonInteractivelyImpl(sh shell.Shell) bool {
 	if geteuidFunc() == 0 {
 		return true
@@ -27,7 +25,5 @@ func canElevateNonInteractivelyImpl(sh shell.Shell) bool {
 	return err == nil
 }
 
-// PreflightConfigureNetwork gates 'windsor configure network' on platforms that need the
-// process itself to be elevated. On unix the privileged steps each invoke per-op sudo (cached
-// after the first prompt), so the process can start unprivileged and this returns nil.
+// PreflightConfigureNetwork always passes on Unix, since each privileged step can prompt through sudo.
 func PreflightConfigureNetwork() error { return nil }

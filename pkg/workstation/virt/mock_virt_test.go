@@ -1,7 +1,4 @@
-// The mock_virt_test package is a test suite for the MockVirt implementation
-// It provides comprehensive test coverage for all MockVirt interface methods
-// It serves as a verification framework for the mock virtualization layer
-// It enables testing of components that depend on virtualization without real VMs
+// Tests for MockVirt, and the mock types the internal tests share.
 
 package virt
 
@@ -28,6 +25,7 @@ type mockYAMLEncoder struct {
 	closeFunc  func() error
 }
 
+// Encode calls encodeFunc when set. Otherwise it succeeds and writes nothing.
 func (m *mockYAMLEncoder) Encode(v any) error {
 	if m.encodeFunc != nil {
 		return m.encodeFunc(v)
@@ -35,6 +33,7 @@ func (m *mockYAMLEncoder) Encode(v any) error {
 	return nil
 }
 
+// Close calls closeFunc when set, and otherwise succeeds.
 func (m *mockYAMLEncoder) Close() error {
 	if m.closeFunc != nil {
 		return m.closeFunc()
@@ -46,7 +45,7 @@ func (m *mockYAMLEncoder) Close() error {
 // Test Public Methods
 // =============================================================================
 
-// TestMockVirt_Up tests the Up method of MockVirt.
+// TestMockVirt_Up checks that Up succeeds with and without UpFunc. Neither case checks that UpFunc ran.
 func TestMockVirt_Up(t *testing.T) {
 	t.Run("UpFuncImplemented", func(t *testing.T) {
 		// Given a MockVirt with a custom UpFunc
@@ -78,7 +77,7 @@ func TestMockVirt_Up(t *testing.T) {
 	})
 }
 
-// TestMockVirt_Down tests the Down method of MockVirt.
+// TestMockVirt_Down checks that Down succeeds with and without DownFunc. Neither case checks that DownFunc ran.
 func TestMockVirt_Down(t *testing.T) {
 	t.Run("DownFuncImplemented", func(t *testing.T) {
 		// Given a MockVirt with a custom DownFunc
@@ -110,7 +109,8 @@ func TestMockVirt_Down(t *testing.T) {
 	})
 }
 
-// TestMockVirt_WriteConfig tests the WriteConfig method of MockVirt.
+// TestMockVirt_WriteConfig checks that WriteConfig succeeds with and without WriteConfigFunc. Neither case
+// checks that the func ran.
 func TestMockVirt_WriteConfig(t *testing.T) {
 	t.Run("WriteConfigFuncImplemented", func(t *testing.T) {
 		// Given a MockVirt with a custom WriteConfigFunc

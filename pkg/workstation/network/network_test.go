@@ -20,6 +20,7 @@ import (
 // Test Setup
 // =============================================================================
 
+// NetworkTestMocks holds the runtime and doubles that setupNetworkMocks builds.
 type NetworkTestMocks struct {
 	Runtime                  *runtime.Runtime
 	ConfigHandler            config.ConfigHandler
@@ -28,6 +29,8 @@ type NetworkTestMocks struct {
 	Shims                    *Shims
 }
 
+// setupDefaultShims returns shims that never touch the host. ReadFile returns no data and no error, so
+// every file looks present but empty.
 func setupDefaultShims() *Shims {
 	return &Shims{
 		Shims: sharedshims.Shims{
@@ -43,10 +46,11 @@ func setupDefaultShims() *Shims {
 	}
 }
 
+// setupNetworkMocks builds a runtime on a real config handler and mock shell with systemd-resolved active.
+// It changes the working directory, so tests using it can't run in parallel.
 func setupNetworkMocks(t *testing.T, opts ...func(*NetworkTestMocks)) *NetworkTestMocks {
 	t.Helper()
 
-	// Store original directory and create temp dir
 	origDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Failed to get working directory: %v", err)
@@ -57,10 +61,8 @@ func setupNetworkMocks(t *testing.T, opts ...func(*NetworkTestMocks)) *NetworkTe
 		t.Fatalf("Failed to change to temp directory: %v", err)
 	}
 
-	// Set project root environment variable
 	t.Setenv("WINDSOR_PROJECT_ROOT", tmpDir)
 
-	// Register cleanup to restore original state
 	t.Cleanup(func() {
 		os.Unsetenv("WINDSOR_PROJECT_ROOT")
 		if err := os.Chdir(origDir); err != nil {
@@ -68,13 +70,12 @@ func setupNetworkMocks(t *testing.T, opts ...func(*NetworkTestMocks)) *NetworkTe
 		}
 	})
 
-	// Create a mock shell first (needed for config handler)
+	// The shell comes first because the config handler needs it.
 	mockShell := shell.NewMockShell()
 	mockShell.GetProjectRootFunc = func() (string, error) {
 		return tmpDir, nil
 	}
 
-	// Create config handler
 	configHandler := config.NewConfigHandler(mockShell)
 
 	configYAML := `
@@ -93,13 +94,11 @@ contexts:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	// Configure mock shell functions
 	mockShell.ExecFunc = func(command string, args ...string) (string, error) {
 		return "", nil
 	}
 	mockShell.ExecSilentFunc = func(command string, args ...string) (string, error) {
-		// Default systemd-resolved as active so existing tests pass the
-		// ConfigureDNS preflight without each one re-mocking the probe.
+		// ConfigureDNS on Linux bails out unless systemd-resolved is active.
 		if command == "systemctl" && len(args) == 2 && args[0] == "is-active" && args[1] == "systemd-resolved" {
 			return "active", nil
 		}
@@ -129,13 +128,12 @@ contexts:
 		return "", nil
 	}
 
-	// Create a mock network interface provider with mock functions
 	mockNetworkInterfaceProvider := &MockNetworkInterfaceProvider{
 		InterfacesFunc: func() ([]net.Interface, error) {
 			return []net.Interface{
 				{Name: "eth0"},
 				{Name: "lo"},
-				{Name: "br-bridge0"}, // Include a "br-" interface to simulate a docker bridge
+				{Name: "br-bridge0"},
 			}, nil
 		},
 		InterfaceAddrsFunc: func(iface net.Interface) ([]net.Addr, error) {
@@ -187,7 +185,6 @@ contexts:
 	configHandler.SetContext("mock-context")
 	configHandler.Set("workstation.dns.address", "1.2.3.4")
 
-	// Apply any overrides
 	for _, opt := range opts {
 		opt(mocks)
 	}
@@ -199,6 +196,7 @@ contexts:
 // Test Constructor
 // =============================================================================
 
+// TestNetworkManager_NewNetworkManager checks that the constructor returns a manager.
 func TestNetworkManager_NewNetworkManager(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a runtime
@@ -221,6 +219,7 @@ func TestNetworkManager_NewNetworkManager(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestNetworkManager_ConfigureGuest checks that the base ConfigureGuest succeeds.
 func TestNetworkManager_ConfigureGuest(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -244,6 +243,8 @@ func TestNetworkManager_ConfigureGuest(t *testing.T) {
 	})
 }
 
+// TestNetworkManager_NeedsPrivilegeForCluster checks that only colima with a guest address and no route
+// needs privilege.
 func TestNetworkManager_NeedsPrivilegeForCluster(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -299,6 +300,7 @@ func TestNetworkManager_NeedsPrivilegeForCluster(t *testing.T) {
 	})
 }
 
+// TestNetworkManager_IsHostRouteInstalled checks the cases that report no installed route.
 func TestNetworkManager_IsHostRouteInstalled(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -354,6 +356,7 @@ func TestNetworkManager_IsHostRouteInstalled(t *testing.T) {
 	})
 }
 
+// TestNetworkManager_IsResolverInstalled checks that a missing domain or resolver IP reports not installed.
 func TestNetworkManager_IsResolverInstalled(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -388,6 +391,7 @@ func TestNetworkManager_IsResolverInstalled(t *testing.T) {
 	})
 }
 
+// TestNetworkManager_NeedsPrivilegeForDNS checks that a missing domain or resolver IP needs no privilege.
 func TestNetworkManager_NeedsPrivilegeForDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -426,6 +430,8 @@ func TestNetworkManager_NeedsPrivilegeForDNS(t *testing.T) {
 // Test Private Methods
 // =============================================================================
 
+// TestValidateDomain checks the allowed characters and that empty labels and injection attempts are
+// rejected.
 func TestValidateDomain(t *testing.T) {
 	t.Run("AcceptsRFC1123LabelCharsetDomains", func(t *testing.T) {
 		// Given domains using only RFC 1123 label characters (letters, digits, hyphen, dot)
@@ -446,7 +452,7 @@ func TestValidateDomain(t *testing.T) {
 		// into a filesystem path (e.g. /etc/resolver/.. resolves to /etc/ on darwin).
 		cases := []string{
 			".",        // single dot
-			"..",       // double dot — the darwin traversal exploit
+			"..",       // double dot
 			"...",      // triple dot
 			".foo",     // leading dot
 			"foo.",     // trailing dot
@@ -504,6 +510,7 @@ func TestValidateDomain(t *testing.T) {
 	})
 }
 
+// TestValidateCIDR checks canonicalization and rejection of malformed or injected input.
 func TestValidateCIDR(t *testing.T) {
 	t.Run("AcceptsValidCIDRsAndReturnsCanonicalForm", func(t *testing.T) {
 		// Given well-formed CIDRs (some intentionally non-canonical to verify normalization)
@@ -548,6 +555,7 @@ func TestValidateCIDR(t *testing.T) {
 	})
 }
 
+// TestValidateIPAddress checks that IPv4 and IPv6 literals pass and anything else is rejected.
 func TestValidateIPAddress(t *testing.T) {
 	t.Run("AcceptsValidIPv4AndIPv6", func(t *testing.T) {
 		cases := map[string]string{
@@ -587,6 +595,7 @@ func TestValidateIPAddress(t *testing.T) {
 	})
 }
 
+// TestValidateBridgeInterface checks the br- prefix, the 15 byte limit and the character allowlist.
 func TestValidateBridgeInterface(t *testing.T) {
 	t.Run("AcceptsWellFormedDockerBridgeNames", func(t *testing.T) {
 		// Given names matching Docker's br-<12-hex> shape and the broader kernel-allowed alphabet
@@ -635,6 +644,8 @@ func TestValidateBridgeInterface(t *testing.T) {
 	})
 }
 
+// TestNetworkManager_writeFileWithSudo checks the stage, move and chmod sequence, and temp dir cleanup when
+// the move fails.
 func TestNetworkManager_writeFileWithSudo(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()

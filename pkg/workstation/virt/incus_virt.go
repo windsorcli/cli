@@ -1,6 +1,6 @@
-// The IncusVirt runs the workstation containers and VMs on the Incus runtime inside Colima.
-// It provides Up and Down, and checks and prepares the Colima VM for Incus.
-// It adds the Incus remote and waits for each instance to become ready.
+// The Incus runtime, which lives inside a Colima VM and is driven by running incus over "colima ssh".
+// IncusVirt gets the VM lifecycle from ColimaVirt and adds the OCI remotes. Terraform creates the
+// instances, and nothing outside tests calls the launch, delete, or device methods.
 
 package virt
 
@@ -22,6 +22,7 @@ import (
 // Constants
 // =============================================================================
 
+// Wait and retry limits for incus operations, plus the name of the default bridge network.
 const (
 	defaultPollInterval       = 200 * time.Millisecond
 	defaultMaxWaitTimeout     = 5 * time.Second
@@ -35,24 +36,21 @@ const (
 	IncusNetworkName          = "incusbr0"
 )
 
-// instanceBusyHint is the remediation for an Incus instance that stays busy after the wait time.
+// instanceBusyHint is shown when an instance is still busy after waiting.
 const instanceBusyHint = "Run incus operation list in the VM to see the busy operation. Wait for it to finish, then try again."
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// IncusVirt implements both the ContainerRuntime and VirtualMachine interfaces for Incus.
-// It embeds ColimaVirt to inherit Colima VM functionality. Instance creation is handled by Terraform in the stack.
+// IncusVirt is the ContainerRuntime for platform incus, built on the Colima VM.
 type IncusVirt struct {
 	*ColimaVirt
 	pollInterval   time.Duration
 	maxWaitTimeout time.Duration
 }
 
-// IncusInstanceConfig represents the complete configuration for creating an Incus instance.
-// It contains all necessary parameters including instance name, type, image, network settings,
-// device configurations, profiles, and resource limits required for instance creation.
+// IncusInstanceConfig describes an instance to launch and the devices to attach to it.
 type IncusInstanceConfig struct {
 	Name      string
 	Type      string
@@ -65,9 +63,7 @@ type IncusInstanceConfig struct {
 	Resources map[string]string
 }
 
-// IncusInstance represents an Incus instance parsed from JSON output.
-// It contains the instance name, status information, type, and expanded device configurations
-// as returned by the Incus CLI when listing instances.
+// IncusInstance is an entry from "incus list --format json".
 type IncusInstance struct {
 	Name            string                 `json:"name"`
 	Status          string                 `json:"status"`
@@ -76,9 +72,7 @@ type IncusInstance struct {
 	ExpandedDevices map[string]interface{} `json:"expanded_devices"`
 }
 
-// IncusOperation represents an Incus operation parsed from JSON output.
-// It contains operation metadata including ID, status, timestamps, resources affected,
-// and error information as returned by the Incus CLI when listing operations.
+// IncusOperation is an entry from "incus operation list --format json".
 type IncusOperation struct {
 	ID         string         `json:"id"`
 	Class      string         `json:"class"`
@@ -92,9 +86,7 @@ type IncusOperation struct {
 	Err        string         `json:"err"`
 }
 
-// IncusRemote represents an Incus remote repository parsed from JSON output.
-// It contains the remote name, URL, protocol type, and public access flag
-// as returned by the Incus CLI when listing configured remotes.
+// IncusRemote is a configured remote from "incus remote list".
 type IncusRemote struct {
 	Name     string `json:"name"`
 	URL      string `json:"url"`
@@ -106,7 +98,7 @@ type IncusRemote struct {
 // Constructor
 // =============================================================================
 
-// NewIncusVirt returns an IncusVirt for rt that embeds a ColimaVirt for the VM.
+// NewIncusVirt returns an IncusVirt with default poll settings. It panics if rt is nil.
 func NewIncusVirt(rt *runtime.Runtime) *IncusVirt {
 	return &IncusVirt{
 		ColimaVirt:     NewColimaVirt(rt),
@@ -119,9 +111,8 @@ func NewIncusVirt(rt *runtime.Runtime) *IncusVirt {
 // Public Methods
 // =============================================================================
 
-// Up starts the Colima VM through ColimaVirt.Up when the VM is not running.
-// When the VM is running, it adds the docker and ghcr remotes that Incus does not have yet.
-// Workstation calls Up once as the VirtualMachine and once as the ContainerRuntime.
+// Up adds the OCI remotes if the VM is already running. Otherwise it only starts the VM, and the
+// remotes wait for a later call.
 func (v *IncusVirt) Up(ctx context.Context) error {
 	info, err := v.getVMInfo()
 	vmAlreadyRunning := err == nil && info.Address != ""
@@ -133,7 +124,8 @@ func (v *IncusVirt) Up(ctx context.Context) error {
 	return v.startIncusContainers()
 }
 
-// Down stops the Colima daemon and deletes the VM. Off platform incus, it only deletes the VM.
+// Down stops the Colima daemon and deletes the VM, trying to kill stuck processes if the delete
+// fails. On platforms other than incus it's just ColimaVirt.Down.
 func (v *IncusVirt) Down(ctx context.Context) error {
 	if v.configHandler.GetString("platform") != "incus" {
 		return v.ColimaVirt.Down(ctx)
@@ -154,8 +146,8 @@ func (v *IncusVirt) Down(ctx context.Context) error {
 // Private Methods
 // =============================================================================
 
-// startIncusContainers checks the running VM and adds the docker and ghcr remotes to Incus.
-// Terraform in the stack creates the instances.
+// startIncusContainers adds the docker and ghcr OCI remotes. Despite the name it starts no
+// containers, that's Terraform's job.
 func (v *IncusVirt) startIncusContainers() error {
 	info, err := v.getVMInfo()
 	if err == nil {
@@ -183,9 +175,7 @@ func (v *IncusVirt) startIncusContainers() error {
 	return nil
 }
 
-// validateVMForIncus checks that the VM has an IP address when the platform is incus.
-// For other platforms, it returns the VM info without a check.
-// When the VM has no IP address, it returns an error with a remediation hint.
+// validateVMForIncus fails if an incus VM has no IP address, and passes info through otherwise.
 func (v *IncusVirt) validateVMForIncus(info VMInfo) (VMInfo, error) {
 	if v.configHandler.GetString("platform") != "incus" {
 		return info, nil
@@ -201,8 +191,7 @@ func (v *IncusVirt) validateVMForIncus(info VMInfo) (VMInfo, error) {
 	return info, nil
 }
 
-// cleanupVMForIncus performs Incus-specific cleanup on the VM before deletion.
-// It only runs when workstation runtime is colima and platform is incus.
+// cleanupVMForIncus kills leftover processes for a colima incus VM. It always returns nil.
 func (v *IncusVirt) cleanupVMForIncus() error {
 	if v.configHandler.GetString("workstation.runtime") != "colima" || v.configHandler.GetString("platform") != "incus" {
 		return nil
@@ -214,11 +203,9 @@ func (v *IncusVirt) cleanupVMForIncus() error {
 	return nil
 }
 
-// killStuckProcessesForIncus cleans up stuck Colima processes for Incus runtime.
-// It checks for PID files to determine if processes are stuck, then stops Colima daemons
-// and Lima instances using force operations only if PID files indicate stuck processes.
-// Removes PID files and socket files to prepare for clean restarts. All operations use
-// timeouts to prevent hanging, and failures are silently ignored to allow cleanup to proceed.
+// killStuckProcessesForIncus stops the daemon if daemon.pid exists, and force-stops the Lima instance
+// if vmnet.sock exists, removing each file. It doesn't check that anything is actually stuck, and
+// errors are ignored.
 func (v *IncusVirt) killStuckProcessesForIncus(profileName, limaInstanceName string) {
 	homeDir, err := v.shims.UserHomeDir()
 	if err != nil {
@@ -238,9 +225,8 @@ func (v *IncusVirt) killStuckProcessesForIncus(profileName, limaInstanceName str
 	}
 }
 
-// pollUntilNotBusy checks at each poll interval whether the instance is busy, and returns when it is not.
-// A maxIterations value above zero sets a limit, and a deadline that is not zero sets a limit.
-// When the instance is still busy at the limit, it returns an error with a remediation hint.
+// pollUntilNotBusy waits for an instance's operations to settle, bounded by maxIterations and/or
+// deadline. Note that with 0 and a zero deadline it can wait forever.
 func (v *IncusVirt) pollUntilNotBusy(instanceName string, maxIterations int, deadline time.Time) error {
 	pollInterval := v.pollInterval
 	if pollInterval == 0 {
@@ -275,10 +261,8 @@ func (v *IncusVirt) pollUntilNotBusy(instanceName string, maxIterations int, dea
 	}
 }
 
-// ensureRemote ensures a remote is configured in Incus.
-// It checks if the remote already exists, and if not, adds it with the specified URL and protocol.
-// Uses idempotent behavior - if the remote already exists, the operation succeeds silently.
-// Returns an error only if the remote doesn't exist and cannot be added.
+// ensureRemote adds a public OCI remote unless one with that name exists. An existing remote's URL
+// isn't checked.
 func (v *IncusVirt) ensureRemote(name, url string) error {
 	exists, err := v.remoteExists(name)
 	if err != nil {
@@ -303,9 +287,7 @@ func (v *IncusVirt) ensureRemote(name, url string) error {
 	return nil
 }
 
-// remoteExists checks if an Incus remote exists by querying the list of configured remotes.
-// It searches through all remotes to find one matching the specified name.
-// Returns true if the remote exists, false if it does not, or an error if the query fails.
+// remoteExists reports whether Incus has a remote called remoteName.
 func (v *IncusVirt) remoteExists(remoteName string) (bool, error) {
 	remotes, err := v.getRemotes()
 	if err != nil {
@@ -319,10 +301,7 @@ func (v *IncusVirt) remoteExists(remoteName string) (bool, error) {
 	return false, nil
 }
 
-// getRemotes retrieves all Incus remotes as JSON from the Incus CLI.
-// Uses timeout to prevent hanging if SSH connection is broken. Parses the JSON output
-// which is a map of remote names to remote configurations, and converts it to a slice
-// of IncusRemote structs. Returns an error if the command fails or the JSON cannot be parsed.
+// getRemotes lists the configured remotes. Incus returns a map keyed by name, so the order is random.
 func (v *IncusVirt) getRemotes() ([]IncusRemote, error) {
 	output, err := v.execInVMQuiet("incus", []string{"remote", "list", "--format", "json"}, sshCommandTimeout)
 	if err != nil {
@@ -340,10 +319,8 @@ func (v *IncusVirt) getRemotes() ([]IncusRemote, error) {
 	return result, nil
 }
 
-// ensureFileExists ensures a file or directory exists in the VM by checking its existence
-// and creating parent directories if necessary. It first checks if the path exists, and if not,
-// creates the parent directory structure. Then attempts to create the path itself, handling
-// both file and directory creation. Returns an error if the path cannot be created or verified.
+// ensureFileExists makes sure filePath exists in the VM. Note that a missing path is always created
+// as a directory, even if a file was expected.
 func (v *IncusVirt) ensureFileExists(filePath string) error {
 	_, err := v.execInVM("test", "-e", filePath)
 	if err == nil {
@@ -365,10 +342,7 @@ func (v *IncusVirt) ensureFileExists(filePath string) error {
 	return nil
 }
 
-// waitForInstanceReady waits for an Incus instance to finish any in-progress operations.
-// It polls the instance until it is no longer busy, using the specified maximum wait duration.
-// If no duration is specified, it uses the configured maxWaitTimeout or the default timeout.
-// Returns an error if the instance does not become ready within the timeout period.
+// waitForInstanceReady waits until name has no busy operations. A zero maxWait uses the default.
 func (v *IncusVirt) waitForInstanceReady(name string, maxWait time.Duration) error {
 	maxWaitTimeout := v.getMaxWaitTimeout(maxWait)
 	deadline := time.Now().Add(maxWaitTimeout)
@@ -378,8 +352,7 @@ func (v *IncusVirt) waitForInstanceReady(name string, maxWait time.Duration) err
 	return nil
 }
 
-// getMaxWaitTimeout returns the maximum wait timeout, using the provided value if non-zero,
-// otherwise falling back to the configured maxWaitTimeout or the default timeout.
+// getMaxWaitTimeout returns maxWait, falling back to v.maxWaitTimeout and then the package default.
 func (v *IncusVirt) getMaxWaitTimeout(maxWait time.Duration) time.Duration {
 	if maxWait != 0 {
 		return maxWait
@@ -390,7 +363,7 @@ func (v *IncusVirt) getMaxWaitTimeout(maxWait time.Duration) time.Duration {
 	return defaultMaxWaitTimeout
 }
 
-// addQuietFlag adds --quiet to incus command args when not verbose.
+// addQuietFlag appends --quiet unless the shell is verbose.
 func (v *IncusVirt) addQuietFlag(args []string) []string {
 	if !v.shell.IsVerbose() {
 		return append(args, "--quiet")
@@ -402,9 +375,7 @@ func (v *IncusVirt) addQuietFlag(args []string) []string {
 // Helpers
 // =============================================================================
 
-// isBusyError checks if an error indicates an Incus instance is busy.
-// It checks for common busy error patterns including "busy" and "stop operation".
-// Returns true if any of these patterns are found in the error message.
+// isBusyError guesses from the message whether Incus refused because the instance is busy.
 func isBusyError(err error) bool {
 	if err == nil {
 		return false
@@ -413,10 +384,8 @@ func isBusyError(err error) bool {
 	return strings.Contains(errStr, "busy") || strings.Contains(errStr, "stop operation")
 }
 
-// isSSHError checks if an error is related to SSH connection failure.
-// Returns true if the error indicates the VM is unreachable, which is acceptable during cleanup.
-// This includes connection timeouts, handshake failures, connection resets, and missing
-// client configuration. These errors are treated as non-fatal during teardown operations.
+// isSSHError guesses from the message whether the VM is unreachable, which teardown can ignore. The
+// match is broad: any "timeout" counts.
 func isSSHError(err error) bool {
 	if err == nil {
 		return false
@@ -431,10 +400,8 @@ func isSSHError(err error) bool {
 		strings.Contains(errStr, "client configuration is not set")
 }
 
-// sanitizeInstanceName converts a service name to a valid Incus instance name.
-// It replaces any characters that are not alphanumeric or hyphens with hyphens to ensure
-// the resulting name is valid for Incus instance naming conventions. This ensures
-// service names with special characters can be used as instance identifiers.
+// sanitizeInstanceName replaces everything but ASCII letters, digits, and hyphens with hyphens. It
+// doesn't enforce Incus's rules on length or the first and last character.
 func sanitizeInstanceName(name string) string {
 	result := strings.Builder{}
 	for _, r := range name {
@@ -451,5 +418,5 @@ func sanitizeInstanceName(name string) string {
 // Interface Compliance
 // =============================================================================
 
-// Ensure IncusVirt implements ContainerRuntime
+// Compile-time interface check.
 var _ ContainerRuntime = (*IncusVirt)(nil)

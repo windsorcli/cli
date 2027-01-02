@@ -20,13 +20,13 @@ import (
 // Test Setup
 // =============================================================================
 
-// recorder is a presenter that stores each event it receives.
+// recorder is a presenter that keeps every event.
 type recorder struct {
 	mu     sync.Mutex
 	events []presenter.Event
 }
 
-// fixture holds a runtime with a mock shell and a mock config handler, a mock interface provider, and shims.
+// fixture is a mocked runtime plus what it records.
 type fixture struct {
 	runtime  *runtime.Runtime
 	shell    *shell.MockShell
@@ -39,9 +39,8 @@ type fixture struct {
 	ctx      context.Context
 }
 
-// newFixture returns a fixture for the context "local". The mock shell records each command in
-// f.commands and succeeds. The host has the interface bridge100 with the address 192.168.5.1/24.
-// Tests change config values through f.values.
+// newFixture returns a fixture for context "local" whose mock shell records commands and succeeds. The host has
+// bridge100 at 192.168.5.1/24. Change config through f.values. ExecProgress calls aren't recorded.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{
@@ -92,14 +91,14 @@ func newFixture(t *testing.T) *fixture {
 // Test Helpers
 // =============================================================================
 
-// Emit stores e.
+// Emit records e. It's locked, so it's safe to call concurrently.
 func (r *recorder) Emit(_ context.Context, e presenter.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)
 }
 
-// steps returns each operation event as "kind:message", in order.
+// steps returns the applying, applied and failed events as "kind:message", in order.
 func (r *recorder) steps() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -112,7 +111,7 @@ func (r *recorder) steps() []string {
 	return out
 }
 
-// warnings returns the message of each warning event, in order.
+// warnings returns the messages of events at warn level or above. Only plain message events count.
 func (r *recorder) warnings() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -125,7 +124,8 @@ func (r *recorder) warnings() []string {
 	return out
 }
 
-// commandsContaining returns each recorded command that contains part.
+// commandsContaining returns the recorded commands that contain part, matched against the command and args
+// joined by spaces.
 func (f *fixture) commandsContaining(part string) []string {
 	var out []string
 	for _, c := range f.commands {

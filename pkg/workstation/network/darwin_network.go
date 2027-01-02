@@ -1,9 +1,9 @@
 //go:build darwin
 // +build darwin
 
-// The DarwinNetworkManager is the network manager for macOS.
-// It adds the host route to the guest VM network and makes the route persistent with networksetup.
-// It configures DNS for the context domain with a file in /etc/resolver.
+// macOS host networking for clusters that run in a VM. Sets up a route to the cluster network and a
+// resolver entry for the cluster domain, and removes them on revert. Changes need sudo, so setup
+// checks the current state first and skips anything that's already in place.
 
 package network
 
@@ -23,12 +23,9 @@ import (
 // Public Methods
 // =============================================================================
 
-// ConfigureHostRoute ensures that a network route from the host to the VM guest is established.
-// Guest address is read from config (workstation.address). Installs the route in the live routing
-// table via `route add` when missing, then registers it as an additional route via
-// `networksetup -setadditionalroutes` so it survives reboots. The persistence step is best-effort:
-// if no primary network service can be detected, the live route is left in place and a warning is
-// printed.
+// ConfigureHostRoute adds a route from the host to the cluster network via the VM, and persists it
+// with networksetup so it survives a reboot. Persisting is best effort and only warns on failure.
+// Note that if the VM's address changes, the old persisted route is not cleaned up.
 func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
@@ -46,6 +43,7 @@ func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 
 	service, getRoutesOutput, err := n.macOSPrimaryServiceAndRoutes()
 	if err != nil {
+		// No service to persist the route on, so settle for a live route.
 		if routeInKernel {
 			presenter.Warn(ctx, fmt.Sprintf("host route to %s will not survive reboot on this system: %v", guestIP, err))
 			return nil
@@ -88,9 +86,9 @@ func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	})
 }
 
-// ConfigureDNS writes a resolver file in /etc/resolver that sends queries for dns.domain to the resolver IP.
-// effectiveResolverIP gives the resolver IP: workstation.dns.address, or 127.0.0.1 in localhost mode.
-// When the domain or the resolver IP is not set, it returns an error with a remediation hint.
+// ConfigureDNS writes /etc/resolver/<domain> so macOS sends lookups for the cluster domain to the
+// cluster's DNS server. It's a no-op if the file already has the right nameserver. Otherwise the
+// file is overwritten, even if we didn't create it.
 func (n *BaseNetworkManager) ConfigureDNS(ctx context.Context) error {
 	tld := n.configHandler.GetString("dns.domain")
 	if tld == "" {
@@ -129,9 +127,9 @@ func (n *BaseNetworkManager) ConfigureDNS(ctx context.Context) error {
 	})
 }
 
-// RevertHostRoute removes the host-to-guest route previously added by ConfigureHostRoute on macOS.
-// Idempotent: no-op when the network CIDR is unset, tolerates "not in table" for the live route
-// delete, and removes the matching networksetup additional-route entry when present.
+// RevertHostRoute removes the live and persisted routes added by ConfigureHostRoute. Safe to call
+// more than once. Note that it's a no-op when network.cidr_block is unset, while ConfigureHostRoute
+// falls back to DefaultNetworkCIDR in that case.
 func (n *BaseNetworkManager) RevertHostRoute() error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
@@ -155,8 +153,7 @@ func (n *BaseNetworkManager) RevertHostRoute() error {
 	return nil
 }
 
-// RevertDNS removes the per-domain resolver file installed by ConfigureDNS on macOS.
-// Idempotent: no-op when dns.domain is unset; rm -f tolerates a missing file silently.
+// RevertDNS removes /etc/resolver/<domain>. It doesn't check that we created the file.
 func (n *BaseNetworkManager) RevertDNS() error {
 	tld := n.configHandler.GetString("dns.domain")
 	if tld == "" {
@@ -165,6 +162,7 @@ func (n *BaseNetworkManager) RevertDNS() error {
 	if err := validateDomain(tld); err != nil {
 		return err
 	}
+	// Runs as root. tld is safe to use in the path because validateDomain rejects names like "..".
 	resolverFile := fmt.Sprintf("/etc/resolver/%s", tld)
 	if _, err := n.shell.ExecSudo("", "rm", "-f", resolverFile); err != nil {
 		return werror.Wrap(err, "Error removing resolver file")
@@ -172,7 +170,8 @@ func (n *BaseNetworkManager) RevertDNS() error {
 	return nil
 }
 
-// FlushDNS flushes the macOS DNS cache by running dscacheutil and restarting mDNSResponder.
+// FlushDNS clears the macOS DNS cache. macOS caches failed lookups too, so without this, cluster
+// names can keep failing after ConfigureDNS.
 func (n *BaseNetworkManager) FlushDNS(ctx context.Context) error {
 	return presenter.Track(ctx, "network:dns-flush", "Flushing DNS cache", func(ctx context.Context) error {
 		n.warnIfPrivilegeNeeded(ctx)
@@ -190,22 +189,24 @@ func (n *BaseNetworkManager) FlushDNS(ctx context.Context) error {
 // Private Methods
 // =============================================================================
 
-// warnIfPrivilegeNeeded warns that sudo may ask for a password, unless the process runs as root or
-// sudo already holds cached credentials.
+// warnIfPrivilegeNeeded warns that sudo may prompt for a password. Call it before the first
+// ExecSudo in a step.
 func (n *BaseNetworkManager) warnIfPrivilegeNeeded(ctx context.Context) {
 	if os.Geteuid() != 0 && !n.sudoCached() {
 		presenter.Warn(ctx, "This step needs elevated privileges; sudo may ask for your password.")
 	}
 }
 
-// sudoCached reports whether sudo credentials are currently cached, i.e., sudo -n true succeeds without a password prompt.
+// sudoCached reports whether sudo works without a password prompt. It probes with "sudo -n true",
+// so NOPASSWD rules limited to specific commands aren't detected.
 func (n *BaseNetworkManager) sudoCached() bool {
 	_, err := n.shell.ExecSilent("sudo", "-n", "true")
 	return err == nil
 }
 
-// macOSRouteInKernel reports whether the live routing table already has the configured CIDR
-// routed via guestIP. Backed by `route -n get <networkPrefix>` parsed for destination + gateway.
+// macOSRouteInKernel reports whether the routing table already sends networkCIDR to guestIP. "route
+// get" falls back to the default route instead of failing, so we have to check the destination. We
+// check the gateway too, since a stale route may point at an old VM.
 func (n *BaseNetworkManager) macOSRouteInKernel(networkCIDR, guestIP string) (bool, error) {
 	networkPrefix := strings.Split(networkCIDR, "/")[0]
 	output, err := n.shell.ExecSilent("route", "-n", "get", networkPrefix)
@@ -224,10 +225,8 @@ func (n *BaseNetworkManager) macOSRouteInKernel(networkCIDR, guestIP string) (bo
 	return strings.TrimSpace(found["destination"]) == networkPrefix && strings.TrimSpace(found["gateway"]) == guestIP, nil
 }
 
-// macOSPrimaryServiceAndRoutes returns the primary network service name (the first non-disabled
-// service from `networksetup -listallnetworkservices`) and the current additional-routes block
-// for that service (`networksetup -getadditionalroutes <service>`). The output blob is passed to
-// downstream helpers so they can either parse existing triples or emit the right replacement set.
+// macOSPrimaryServiceAndRoutes returns the network service we persist routes on and the raw output
+// of its current additional routes. networksetup stores routes per service (Wi-Fi, Ethernet, etc).
 func (n *BaseNetworkManager) macOSPrimaryServiceAndRoutes() (service string, routesOutput string, err error) {
 	listOutput, err := n.shell.ExecSilent("networksetup", "-listallnetworkservices")
 	if err != nil {
@@ -244,9 +243,9 @@ func (n *BaseNetworkManager) macOSPrimaryServiceAndRoutes() (service string, rou
 	return service, routesOutput, nil
 }
 
-// pickPrimaryNetworkService returns the first enabled service name from the output of
-// `networksetup -listallnetworkservices`. Disabled services are prefixed with `*` in the listing
-// and skipped. The preamble line ("An asterisk (*) denotes ...") is recognised and skipped too.
+// pickPrimaryNetworkService returns the first enabled service in the networksetup listing, where
+// "*" marks a disabled one. This is a heuristic: the first service isn't necessarily the active
+// one.
 func pickPrimaryNetworkService(listOutput string) string {
 	for _, line := range strings.Split(listOutput, "\n") {
 		line = strings.TrimSpace(line)
@@ -258,8 +257,8 @@ func pickPrimaryNetworkService(listOutput string) string {
 	return ""
 }
 
-// parseAdditionalRoutes parses the body of `networksetup -getadditionalroutes <service>` into a
-// slice of {dest, mask, router} triples. "There aren't any" / blank output yields an empty slice.
+// parseAdditionalRoutes returns the {dest, mask, gateway} triples from networksetup output. With no
+// routes set, networksetup prints a sentence instead, so lines that don't parse are skipped.
 func parseAdditionalRoutes(getRoutesOutput string) [][3]string {
 	var triples [][3]string
 	for _, line := range strings.Split(getRoutesOutput, "\n") {
@@ -271,8 +270,8 @@ func parseAdditionalRoutes(getRoutesOutput string) [][3]string {
 	return triples
 }
 
-// macOSRouteAlreadyPersistent reports whether the desired (cidr, gateway) is already among the
-// service's persistent additional routes.
+// macOSRouteAlreadyPersistent reports whether the route is already persisted with this exact
+// gateway.
 func macOSRouteAlreadyPersistent(getRoutesOutput, networkCIDR, guestIP string) bool {
 	dest, mask, err := cidrToDestMask(networkCIDR)
 	if err != nil {
@@ -286,9 +285,9 @@ func macOSRouteAlreadyPersistent(getRoutesOutput, networkCIDR, guestIP string) b
 	return false
 }
 
-// macOSSetAdditionalRoutesArgs builds the argv for `networksetup -setadditionalroutes` that
-// appends the new (cidr, gateway) entry to the service's existing triples. Caller invokes
-// `n.shell.ExecSudo("", "networksetup", args...)`.
+// macOSSetAdditionalRoutesArgs returns the networksetup args that persist our route.
+// -setadditionalroutes replaces the whole list, so existing routes have to be passed back in or
+// they're lost.
 func macOSSetAdditionalRoutesArgs(service, getRoutesOutput, networkCIDR, guestIP string) ([]string, error) {
 	dest, mask, err := cidrToDestMask(networkCIDR)
 	if err != nil {
@@ -303,11 +302,9 @@ func macOSSetAdditionalRoutesArgs(service, getRoutesOutput, networkCIDR, guestIP
 	return args, nil
 }
 
-// macOSRemoveAdditionalRouteArgs builds the argv for `networksetup -setadditionalroutes` that
-// drops any matching entry for the supplied (cidr, gateway). When guestIP is unset (revert called
-// with no workstation.address), drops any entry whose dest+mask matches regardless of gateway —
-// catches stale rows where the gateway changed between configure and revert. Returns removed=false
-// when there is nothing to remove, so the caller can skip the sudo call entirely.
+// macOSRemoveAdditionalRouteArgs returns the networksetup args that drop our route and keep the
+// rest. An empty guestIP matches any gateway, which covers reverting after the VM's address is gone
+// from config. If removed is false there's nothing to do and the caller can skip sudo.
 func macOSRemoveAdditionalRouteArgs(service, getRoutesOutput, networkCIDR, guestIP string) (args []string, removed bool) {
 	dest, mask, err := cidrToDestMask(networkCIDR)
 	if err != nil {
@@ -332,8 +329,8 @@ func macOSRemoveAdditionalRouteArgs(service, getRoutesOutput, networkCIDR, guest
 	return args, true
 }
 
-// cidrToDestMask converts a CIDR string ("192.168.5.0/24") to the dest + dotted-decimal mask
-// pair networksetup expects ("192.168.5.0", "255.255.255.0"). IPv4 only.
+// cidrToDestMask splits a CIDR into the address and dotted mask that networksetup expects, e.g.
+// 10.5.0.0/16 into 10.5.0.0 and 255.255.0.0. IPv4 only.
 func cidrToDestMask(networkCIDR string) (dest, mask string, err error) {
 	_, ipnet, err := net.ParseCIDR(networkCIDR)
 	if err != nil {
@@ -346,8 +343,8 @@ func cidrToDestMask(networkCIDR string) (dest, mask string, err error) {
 	return ipnet.IP.String(), mask, nil
 }
 
-// resolverAlreadyConfigured reports whether the resolver file content already has a nameserver line for desiredIP.
-// Used to skip writing and sudo when the effective config matches. Parses lines and checks the first nameserver line.
+// resolverAlreadyConfigured reports whether the first nameserver in a resolver file is desiredIP.
+// Anything after it is ignored.
 func resolverAlreadyConfigured(content, desiredIP string) bool {
 	for _, line := range strings.FieldsFunc(content, func(r rune) bool { return r == '\n' }) {
 		line = strings.TrimSpace(line)
@@ -359,9 +356,8 @@ func resolverAlreadyConfigured(content, desiredIP string) bool {
 	return false
 }
 
-// needsPrivilegeForResolver reports whether sudo is required to apply the desired DNS resolver IP on macOS.
-// Returns true when dns.domain is set and the resolver file at /etc/resolver/<domain> is missing, unreadable,
-// or does not already specify desiredIP.
+// needsPrivilegeForResolver reports whether ConfigureDNS would need sudo. An unreadable file counts
+// as yes.
 func (n *BaseNetworkManager) needsPrivilegeForResolver(desiredIP string) bool {
 	tld := n.configHandler.GetString("dns.domain")
 	if tld == "" {
@@ -378,9 +374,8 @@ func (n *BaseNetworkManager) needsPrivilegeForResolver(desiredIP string) bool {
 	return !resolverAlreadyConfigured(string(existingContent), desiredIP)
 }
 
-// needsPrivilegeForHostRoute reports whether sudo is required to add the host route for the guest on macOS.
-// Returns true when no route exists for network.cidr_block with gateway guestAddress; returns false when the
-// route exists, when CIDR or guest is unset, or when the route check fails.
+// needsPrivilegeForHostRoute reports whether ConfigureHostRoute would need sudo to add the live
+// route. Returns false if the lookup fails, and leaves the error for ConfigureHostRoute to report.
 func (n *BaseNetworkManager) needsPrivilegeForHostRoute(guestAddress string) bool {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" || guestAddress == "" {

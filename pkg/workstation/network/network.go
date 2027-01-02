@@ -1,6 +1,6 @@
-// The NetworkManager configures the local network of a development context.
-// It manages the host routes, the guest VM network, and the DNS for the context domain.
-// Terraform in the stack assigns the IP addresses of the services.
+// Local network setup shared by every OS: the NetworkManager interface, its base implementation and input
+// validation. The host route and DNS methods live in per-OS files behind build tags, and much config ends
+// up in commands run as root, so validate it first.
 
 package network
 
@@ -22,37 +22,47 @@ import (
 // Constants
 // =============================================================================
 
-// dnsDomainHint is the remediation for a context that has no DNS domain.
+// dnsDomainHint tells the user how to fix a missing DNS domain.
 const dnsDomainHint = "Set dns.domain in the context configuration."
 
-// dnsAddressHint is the remediation for a context that has no DNS address.
+// dnsAddressHint tells the user how to fix a missing DNS address.
 const dnsAddressHint = "Set workstation.dns.address in the context configuration."
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// NetworkManager configures the guest, the host route, and the DNS of the local network.
-// Each Revert method undoes its Configure method and does nothing when the state is absent.
-// IsHostRouteInstalled and IsResolverInstalled report whether that host state is present.
-// 'windsor down' uses them to find host state that it cannot remove without a prompt.
+// NetworkManager sets up and tears down the host and guest networking for a local cluster.
 type NetworkManager interface {
+	// ConfigureHostRoute routes the host to the cluster network.
 	ConfigureHostRoute(ctx context.Context) error
+	// ConfigureGuest sets up forwarding inside the guest VM, if there is one.
 	ConfigureGuest() error
+	// ConfigureDNS points the host resolver at the cluster DNS for dns.domain.
 	ConfigureDNS(ctx context.Context) error
+	// RevertHostRoute undoes ConfigureHostRoute.
 	RevertHostRoute() error
+	// RevertGuest undoes ConfigureGuest.
 	RevertGuest() error
+	// RevertDNS undoes ConfigureDNS.
 	RevertDNS() error
+	// FlushDNS clears the host's DNS cache, where the OS needs it.
 	FlushDNS(ctx context.Context) error
+	// NeedsPrivilegeForCluster reports whether a host route still has to be added.
 	NeedsPrivilegeForCluster() bool
+	// GuestNetworkReady reports whether ConfigureGuest has a network to forward to.
 	GuestNetworkReady() bool
+	// NeedsPrivilegeForDNS reports whether the host resolver needs a change.
 	NeedsPrivilegeForDNS() bool
+	// IsHostRouteInstalled reports host route state, so 'windsor down' can flag what's left behind.
 	IsHostRouteInstalled() bool
+	// IsResolverInstalled reports resolver state, so 'windsor down' can flag what's left behind.
 	IsResolverInstalled() bool
+	// DNSChanged reports whether ConfigureDNS changed the resolver config in this run.
 	DNSChanged() bool
 }
 
-// BaseNetworkManager is a concrete implementation of NetworkManager.
+// BaseNetworkManager is the NetworkManager for setups with no guest network of their own.
 type BaseNetworkManager struct {
 	shell                    shell.Shell
 	configHandler            config.ConfigHandler
@@ -65,7 +75,8 @@ type BaseNetworkManager struct {
 // Constructor
 // =============================================================================
 
-// NewBaseNetworkManager returns a BaseNetworkManager for rt. It panics when rt, its shell, or its config handler is nil.
+// NewBaseNetworkManager returns a BaseNetworkManager for rt. It panics if rt, its shell or its config
+// handler is nil.
 func NewBaseNetworkManager(rt *runtime.Runtime) *BaseNetworkManager {
 	if rt == nil {
 		panic("runtime is required")
@@ -88,24 +99,24 @@ func NewBaseNetworkManager(rt *runtime.Runtime) *BaseNetworkManager {
 // Public Methods
 // =============================================================================
 
-// ConfigureGuest does nothing. ColimaNetworkManager overrides it.
+// ConfigureGuest does nothing, since there's no guest VM to set up here. ColimaNetworkManager overrides it.
 func (n *BaseNetworkManager) ConfigureGuest() error {
 	return nil
 }
 
-// RevertGuest does nothing. ColimaNetworkManager overrides it.
+// RevertGuest does nothing. ColimaNetworkManager shadows it to remove its forwarding rule.
 func (n *BaseNetworkManager) RevertGuest() error {
 	return nil
 }
 
-// DNSChanged reports whether ConfigureDNS wrote a new configuration during this run.
+// DNSChanged reports whether ConfigureDNS found the resolver config out of date and went to rewrite it.
+// It's set before the write, so it stays true even if the write then fails.
 func (n *BaseNetworkManager) DNSChanged() bool {
 	return n.dnsChanged
 }
 
-// NeedsPrivilegeForCluster reports whether the host needs a host route before it can reach the cluster.
-// Only colima can need one, because docker-desktop has the cluster on 127.0.0.1.
-// A failed probe counts as false. ConfigureHostRoute reports its own errors.
+// NeedsPrivilegeForCluster reports whether a host route still has to be added. Only the colima runtime can
+// need one. A failed route check counts as false and is left for ConfigureHostRoute to report.
 func (n *BaseNetworkManager) NeedsPrivilegeForCluster() bool {
 	if n.configHandler.GetString("workstation.runtime") != "colima" {
 		return false
@@ -117,15 +128,14 @@ func (n *BaseNetworkManager) NeedsPrivilegeForCluster() bool {
 	return n.needsPrivilegeForHostRoute(guestAddress)
 }
 
-// GuestNetworkReady reports whether the guest has the network that ConfigureGuest forwards to.
-// BaseNetworkManager has no guest, so it always returns true. ColimaNetworkManager overrides it.
+// GuestNetworkReady always reports true, because there's no guest network to wait for. ColimaNetworkManager
+// overrides it.
 func (n *BaseNetworkManager) GuestNetworkReady() bool {
 	return true
 }
 
-// NeedsPrivilegeForDNS reports whether the host resolver needs a change to send *.dns.domain to the cluster DNS.
-// It is true when dns.domain and a resolver IP are set and the host resolver entry does not match.
-// A failed probe counts as false.
+// NeedsPrivilegeForDNS reports whether the host resolver needs a change for dns.domain. It's false if the
+// domain or resolver IP is unset. What counts as a failed check differs per OS.
 func (n *BaseNetworkManager) NeedsPrivilegeForDNS() bool {
 	if n.configHandler.GetString("dns.domain") == "" {
 		return false
@@ -137,8 +147,8 @@ func (n *BaseNetworkManager) NeedsPrivilegeForDNS() bool {
 	return n.needsPrivilegeForResolver(desiredIP)
 }
 
-// IsHostRouteInstalled reports whether the host route for the CIDR through the guest address is present.
-// It is always false when workstation.runtime is not colima.
+// IsHostRouteInstalled reports whether no host route needs adding, on the colima runtime only. Note that
+// it's also true if network.cidr_block is unset or the route check fails.
 func (n *BaseNetworkManager) IsHostRouteInstalled() bool {
 	if n.configHandler.GetString("workstation.runtime") != "colima" {
 		return false
@@ -150,8 +160,8 @@ func (n *BaseNetworkManager) IsHostRouteInstalled() bool {
 	return !n.needsPrivilegeForHostRoute(guestAddress)
 }
 
-// IsResolverInstalled reports whether the resolver entry for dns.domain is present with the resolver IP.
-// An entry with a different IP does not count. It is false when dns.domain or the resolver IP is not set.
+// IsResolverInstalled reports whether the host resolver needs no change for dns.domain. It's false if the
+// domain or resolver IP is unset. Some failed checks still count as installed.
 func (n *BaseNetworkManager) IsResolverInstalled() bool {
 	if n.configHandler.GetString("dns.domain") == "" {
 		return false
@@ -167,17 +177,13 @@ func (n *BaseNetworkManager) IsResolverInstalled() bool {
 // Private Methods
 // =============================================================================
 
-// isLocalhostMode reports whether workstation.runtime is docker-desktop.
+// isLocalhostMode reports whether the runtime is docker-desktop, where the cluster is reached on localhost.
 func (n *BaseNetworkManager) isLocalhostMode() bool {
 	return n.configHandler.GetString("workstation.runtime") == "docker-desktop"
 }
 
-// validateDomain restricts DNS domains to the RFC 1123 label character set (letters, digits,
-// hyphen, dot) and rejects empty labels. The character allowlist excludes shell metacharacters,
-// quotes, and path separators; the empty-label check rejects dot-only ("..", ".") and dot-edge
-// ("foo.", ".foo", "foo..bar") values that would escape into parent directories when interpolated
-// into a filesystem path under sudo (e.g. /etc/resolver/.. resolves to /etc/ on darwin).
-// Caller is responsible for the "empty domain" check.
+// validateDomain allows only letters, digits, hyphen and dot, with no empty labels, so a domain is safe in
+// commands and paths under sudo, where ".." would escape a directory. An empty domain is rejected too.
 func validateDomain(domain string) error {
 	for _, r := range domain {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
@@ -191,11 +197,8 @@ func validateDomain(domain string) error {
 	return nil
 }
 
-// validateCIDR parses cidr as a CIDR-notation network and returns the canonical form for
-// interpolation into shell or PowerShell command strings. Callers that build commands by
-// string concatenation (Windows PowerShell -Command, colima ssh sh -c) must use the returned
-// value rather than the raw config string to ensure no shell or PowerShell metacharacters can
-// be smuggled in via a tampered workstation.yaml.
+// validateCIDR parses cidr and returns its canonical network form, with host bits dropped. Put the result,
+// not the raw config value, into shell or PowerShell strings.
 func validateCIDR(cidr string) (string, error) {
 	_, network, err := net.ParseCIDR(cidr)
 	if err != nil {
@@ -204,9 +207,8 @@ func validateCIDR(cidr string) (string, error) {
 	return network.String(), nil
 }
 
-// validateIPAddress parses ip as an IPv4 or IPv6 literal and returns the canonical form. Same
-// rationale as validateCIDR: callers that interpolate IP-shaped config values into shell or
-// PowerShell command strings must use the canonical return value rather than the raw input.
+// validateIPAddress parses an IPv4 or IPv6 literal and returns its canonical form. Put the result, not the
+// raw config value, into shell or PowerShell strings.
 func validateIPAddress(ip string) (string, error) {
 	parsed := net.ParseIP(ip)
 	if parsed == nil {
@@ -215,9 +217,8 @@ func validateIPAddress(ip string) (string, error) {
 	return parsed.String(), nil
 }
 
-// validateBridgeInterface checks that iface is a Docker bridge name: a "br-" prefix, 15 bytes
-// or fewer, and only the characters [A-Za-z0-9_.-]. It returns iface for use in shell commands.
-// The bridge names come from the guest VM, so the check stops shell injection into sh -c commands.
+// validateBridgeInterface accepts a Docker bridge name: a "br-" prefix, at most 15 bytes, and only
+// [A-Za-z0-9_.-]. Names come from the guest VM, so this keeps them from injecting into sh -c.
 func validateBridgeInterface(iface string) (string, error) {
 	if !strings.HasPrefix(iface, "br-") {
 		return "", fmt.Errorf("invalid bridge interface %q: must begin with %q", iface, "br-")
@@ -234,10 +235,8 @@ func validateBridgeInterface(iface string) (string, error) {
 	return iface, nil
 }
 
-// writeFileWithSudo stages content in a freshly-created private temp directory (mode 0700) and
-// then sudo-moves it to destPath and sudo-chmods it to 0644. Using MkdirTemp ensures the source
-// path is unpredictable and that an unprivileged local user cannot pre-create a symlink at the
-// source before the sudo mv runs. The temp directory is removed on every exit path.
+// writeFileWithSudo stages content in a private temp dir, then moves it to destPath with sudo and sets mode
+// 0644. The temp dir is removed on every return path.
 func (n *BaseNetworkManager) writeFileWithSudo(destPath string, content []byte) error {
 	tempDir, err := n.shims.MkdirTemp("", "windsor-net-")
 	if err != nil {
@@ -261,7 +260,8 @@ func (n *BaseNetworkManager) writeFileWithSudo(destPath string, content []byte) 
 	return nil
 }
 
-// effectiveResolverIP returns workstation.dns.address, or 127.0.0.1 when it is not set on docker-desktop.
+// effectiveResolverIP returns workstation.dns.address, falling back to 127.0.0.1 on docker-desktop only. It
+// returns "" otherwise, and doesn't validate the value.
 func (n *BaseNetworkManager) effectiveResolverIP() string {
 	if v := n.configHandler.GetString("workstation.dns.address"); v != "" {
 		return v
@@ -272,7 +272,8 @@ func (n *BaseNetworkManager) effectiveResolverIP() string {
 	return ""
 }
 
-// incrementIP returns the IPv4 address after ip.
+// incrementIP returns the IPv4 address after ip. It may modify ip's backing array, and it isn't meant for
+// IPv6.
 func incrementIP(ip net.IP) net.IP {
 	ip = ip.To4()
 	for j := len(ip) - 1; j >= 0; j-- {
@@ -288,5 +289,5 @@ func incrementIP(ip net.IP) net.IP {
 // Interface Compliance
 // =============================================================================
 
-// BaseNetworkManager implements NetworkManager.
+// Compile-time check that BaseNetworkManager implements NetworkManager.
 var _ NetworkManager = (*BaseNetworkManager)(nil)
