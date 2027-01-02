@@ -52,13 +52,17 @@ type clusterValues struct {
 		Workers       nodePool             `yaml:"workers"`
 		Pools         map[string]cloudPool `yaml:"pools"`
 	} `yaml:"cluster"`
-	Proxmox     machine `yaml:"proxmox"`
-	Workstation machine `yaml:"workstation"`
+	Proxmox struct {
+		Arch string `yaml:"arch"`
+	} `yaml:"proxmox"`
+	Workstation workstation `yaml:"workstation"`
 }
 
-// machine holds the CPU type of a hypervisor or a workstation.
-type machine struct {
-	Arch string `yaml:"arch"`
+// workstation holds the values of a local workstation. An empty Runtime means that the context has none, and
+// Arch then has no effect.
+type workstation struct {
+	Arch    string `yaml:"arch"`
+	Runtime string `yaml:"runtime"`
 }
 
 // cloudPool holds the values of one pool in cluster.pools, which a managed cluster has in place of workers.
@@ -95,9 +99,9 @@ type nodePool struct {
 // =============================================================================
 
 // ChooseArchitecture returns the CPU type for a bundle. flag is the value of --arch, and it always wins.
-// host is the CPU type of this machine, which only docker and incus use.
+// values must come from GetContextValues, which sets workstation.arch from this machine for a workstation.
 // A cluster with nodes of both types gets ArchitectureAll.
-func ChooseArchitecture(flag, platform string, values map[string]any, host string) (Choice, error) {
+func ChooseArchitecture(flag, platform string, values map[string]any) (Choice, error) {
 	if flag != "" {
 		if flag != ArchitectureAll && !isArchitecture(flag) {
 			return Choice{}, unknownArchitecture(flag)
@@ -108,7 +112,7 @@ func ChooseArchitecture(flag, platform string, values map[string]any, host strin
 	if err != nil {
 		return Choice{}, err
 	}
-	choice := parsed.platformDefault(platform, host)
+	choice := parsed.platformDefault(platform)
 	found := parsed.nodeArchitectures(platform, choice.Architecture)
 	for architecture := range found {
 		if !isArchitecture(architecture) {
@@ -136,18 +140,19 @@ func (c Choice) Architectures() []string {
 // Private Methods
 // =============================================================================
 
-// platformDefault returns the CPU type of a node that sets none.
-func (v clusterValues) platformDefault(platform, host string) Choice {
+// platformDefault returns the CPU type of a node that sets none, by the rule of the core blueprint.
+// On docker and incus, only a workstation runs the nodes on this machine. An Incus cluster without one runs on
+// other servers, so the CPU type of this machine says nothing about its nodes.
+func (v clusterValues) platformDefault(platform string) Choice {
 	switch platform {
 	case "proxmox":
 		if v.Proxmox.Arch != "" {
 			return Choice{Architecture: v.Proxmox.Arch, Reason: "because proxmox.arch selects it"}
 		}
 	case "docker", "incus":
-		if v.Workstation.Arch != "" {
-			return Choice{Architecture: v.Workstation.Arch, Reason: "because workstation.arch selects it"}
+		if v.Workstation.Runtime != "" && v.Workstation.Arch != "" {
+			return Choice{Architecture: v.Workstation.Arch, Reason: "because the workstation has that CPU type"}
 		}
-		return Choice{Architecture: host, Reason: "because this machine has that CPU type"}
 	case "":
 		return Choice{Architecture: amd64, Reason: "because it is the default"}
 	}

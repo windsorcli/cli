@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"strings"
 	"time"
 
@@ -209,7 +208,7 @@ func (r *Composer) ChooseArchitecture(flag string) (airgap.Choice, error) {
 	if err != nil {
 		return airgap.Choice{}, werror.Wrap(err, "failed to read the values of the context")
 	}
-	return airgap.ChooseArchitecture(flag, r.configHandler.GetString("platform"), values, goruntime.GOARCH)
+	return airgap.ChooseArchitecture(flag, r.configHandler.GetString("platform"), values)
 }
 
 // BundleAirGap writes an air gap bundle with the artifacts of result to directory.

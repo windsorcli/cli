@@ -218,6 +218,32 @@ func TestBundleAirGap_PassesWhenNoArtifactIsMissing(t *testing.T) {
 	}
 }
 
+func TestBundleAirGap_TellsAnIncusClusterFromAWorkstation(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"prod":  "for amd64, because it is the default of the platform incus",
+		"local": "for " + runtime.GOARCH + ", because the workstation has that CPU type",
+	} {
+		// Given an incus context, which has a workstation on this machine only when its name is local
+		original := startClientRegistry(t, openAccess, false)
+		pushAirGapIndex(t, original.host)
+		dir, env := prepareRegistryProject(t, original.host, "")
+		useAppInBlueprint(t, dir)
+		env = append(env, "WINDSOR_CONTEXT="+name)
+		if _, stderr, err := helpers.RunCLI(dir, []string{"init", name, "--platform", "incus"}, env); err != nil {
+			t.Fatalf("%s: init: %v\nstderr: %s", name, err, stderr)
+		}
+
+		// When a bundle is built
+		_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "--air-gap", "-o", "out"}, env)
+
+		// Then only the workstation uses the CPU type of this machine
+		if err != nil || !strings.Contains(string(stderr), want) {
+			t.Errorf("%s: expected %q, got %v\nstderr: %s", name, want, err, stderr)
+		}
+	}
+}
+
 func TestBundleAirGap_RemovesItsFilesAfterAnInterrupt(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

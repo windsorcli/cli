@@ -29,6 +29,10 @@ func TestChooseArchitecture(t *testing.T) {
 		return map[string]any{"cluster": map[string]any{"pools": map[string]any{"extra": pool}}}
 	}
 	fixed := map[string]any{"enabled": false}
+	// workstation returns context values with workstation.arch set to arm64. An empty runtime means no workstation.
+	workstation := func(runtime string) map[string]any {
+		return map[string]any{"workstation": map[string]any{"runtime": runtime, "arch": "arm64"}}
+	}
 	arm := map[string]any{"arch": "arm64"}
 	board := map[string]any{"board": "rpi_5"}
 	plain := map[string]any{"node": "192.0.2.10"}
@@ -37,22 +41,21 @@ func TestChooseArchitecture(t *testing.T) {
 		flag     string
 		platform string
 		values   map[string]any
-		host     string
 		want     string
 		reason   string
 	}{
-		"VSphere": {platform: "vsphere", host: "arm64", want: "amd64", reason: "default of the platform vsphere"},
-		"HyperV":  {platform: "hyperv", host: "arm64", want: "amd64", reason: "default of the platform hyperv"},
-		"Nutanix": {platform: "nutanix", host: "arm64", want: "amd64", reason: "default of the platform nutanix"},
-		"AWS":     {platform: "aws", host: "arm64", want: "amd64", reason: "default of the platform aws"},
-		"Azure":   {platform: "azure", host: "arm64", want: "amd64", reason: "default of the platform azure"},
-		"GCP":     {platform: "gcp", host: "arm64", want: "amd64", reason: "default of the platform gcp"},
-		"Metal":   {platform: "metal", host: "arm64", want: "amd64", reason: "default of the platform metal"},
+		"VSphere": {platform: "vsphere", want: "amd64", reason: "default of the platform vsphere"},
+		"HyperV":  {platform: "hyperv", want: "amd64", reason: "default of the platform hyperv"},
+		"Nutanix": {platform: "nutanix", want: "amd64", reason: "default of the platform nutanix"},
+		"AWS":     {platform: "aws", want: "amd64", reason: "default of the platform aws"},
+		"Azure":   {platform: "azure", want: "amd64", reason: "default of the platform azure"},
+		"GCP":     {platform: "gcp", want: "amd64", reason: "default of the platform gcp"},
+		"Metal":   {platform: "metal", want: "amd64", reason: "default of the platform metal"},
 		"MetalWithABoardOnEachNode": {
-			platform: "metal", values: cluster(nodes(board), nil), host: "amd64", want: "arm64", reason: "cluster nodes",
+			platform: "metal", values: cluster(nodes(board), nil), want: "arm64", reason: "cluster nodes",
 		},
 		"MetalWithABoardOnThePool": {
-			platform: "metal", values: cluster(board, nil), host: "amd64", want: "arm64", reason: "cluster nodes",
+			platform: "metal", values: cluster(board, nil), want: "arm64", reason: "cluster nodes",
 		},
 		"MetalWithABoardOnOneNode": {
 			platform: "metal", values: cluster(nodes(plain), nodes(board)), want: "all", reason: "amd64 and arm64 nodes",
@@ -71,12 +74,12 @@ func TestChooseArchitecture(t *testing.T) {
 			platform: "proxmox", want: "all", reason: "amd64 and arm64 nodes",
 			values: cluster(arm, map[string]any{"count": "2"}),
 		},
-		"Proxmox": {platform: "proxmox", host: "arm64", want: "amd64", reason: "default of the platform proxmox"},
+		"Proxmox": {platform: "proxmox", want: "amd64", reason: "default of the platform proxmox"},
 		"ProxmoxWithAnArch": {
-			platform: "proxmox", values: map[string]any{"proxmox": arm}, host: "amd64",
+			platform: "proxmox", values: map[string]any{"proxmox": arm},
 			want: "arm64", reason: "proxmox.arch",
 		},
-		"Hetzner": {platform: "hetzner", host: "arm64", want: "amd64", reason: "default of the platform hetzner"},
+		"Hetzner": {platform: "hetzner", want: "amd64", reason: "default of the platform hetzner"},
 		"HetznerWithArmServers": {
 			platform: "hetzner", want: "arm64", reason: "cluster nodes",
 			values: cluster(map[string]any{"instance_type": "cax21"}, map[string]any{"instance_type": "cax31"}),
@@ -89,15 +92,20 @@ func TestChooseArchitecture(t *testing.T) {
 			platform: "hetzner", want: "arm64", reason: "cluster nodes",
 			values: cluster(map[string]any{"instance_type": "cax21"}, map[string]any{"count": 0}),
 		},
-		"DockerOnArm": {platform: "docker", host: "arm64", want: "arm64", reason: "this machine"},
-		"IncusOnAMD":  {platform: "incus", host: "amd64", want: "amd64", reason: "this machine"},
-		"DockerWithAWorkstation": {
-			platform: "docker", values: map[string]any{"workstation": arm}, host: "amd64",
-			want: "arm64", reason: "workstation.arch",
+		"DockerOnAWorkstation": {
+			platform: "docker", values: workstation("docker-desktop"), want: "arm64", reason: "the workstation has",
 		},
-		"IncusWithAWorkstation": {
-			platform: "incus", values: map[string]any{"workstation": arm}, host: "amd64",
-			want: "arm64", reason: "workstation.arch",
+		"IncusOnAWorkstation": {
+			platform: "incus", values: workstation("colima"), want: "arm64", reason: "the workstation has",
+		},
+		"AnIncusClusterOnOtherServers": {
+			platform: "incus", want: "amd64", reason: "default of the platform incus",
+		},
+		"AnIncusClusterIgnoresTheArchOfAWorkstation": {
+			platform: "incus", values: workstation(""), want: "amd64", reason: "default of the platform incus",
+		},
+		"AnIncusClusterWithArmNodes": {
+			platform: "incus", values: cluster(arm, arm), want: "arm64", reason: "cluster nodes",
 		},
 		"APoolWithTheArmClass": {
 			platform: "aws", values: pools(map[string]any{"class": "arm64", "count": 3}), want: "all",
@@ -117,16 +125,16 @@ func TestChooseArchitecture(t *testing.T) {
 		"APoolWithAnotherClass": {
 			platform: "gcp", values: pools(map[string]any{"class": "gpu", "count": 1}), want: "amd64",
 		},
-		"NoPlatform": {host: "arm64", want: "amd64", reason: "because it is the default"},
+		"NoPlatform": {want: "amd64", reason: "because it is the default"},
 		"TheFlagWinsOverTheNodes": {
 			flag: "amd64", platform: "metal", values: cluster(nodes(board), nil), want: "amd64", reason: "--arch",
 		},
 		"TheFlagSelectsAll": {flag: "all", platform: "metal", want: "all", reason: "--arch"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// Given the values of a context and a machine that builds the bundle
+			// Given the values of a context
 			// When the CPU type is chosen
-			choice, err := airgap.ChooseArchitecture(tc.flag, tc.platform, tc.values, tc.host)
+			choice, err := airgap.ChooseArchitecture(tc.flag, tc.platform, tc.values)
 
 			// Then it is the CPU type of the cluster, with the reason
 			if err != nil {
@@ -150,7 +158,7 @@ func TestChooseArchitecture(t *testing.T) {
 		t.Run("FailsFor"+name, func(t *testing.T) {
 			// Given a CPU type that no bundle can have, or values that are not valid
 			// When the CPU type is chosen
-			_, err := airgap.ChooseArchitecture(tc.flag, "metal", tc.values, "amd64")
+			_, err := airgap.ChooseArchitecture(tc.flag, "metal", tc.values)
 
 			// Then the error names the problem
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -165,7 +173,7 @@ func TestChooseArchitecture_KeepsAPasswordOutOfTheError(t *testing.T) {
 	values := map[string]any{"proxmox": map[string]any{"arch": map[string]any{"a": 1}, "password": "hunter2"}}
 
 	// When the CPU type is chosen
-	_, err := airgap.ChooseArchitecture("", "proxmox", values, "amd64")
+	_, err := airgap.ChooseArchitecture("", "proxmox", values)
 
 	// Then the error does not have the password
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
@@ -186,7 +194,7 @@ func TestChooseArchitecture_InstanceTypes(t *testing.T) {
 		}}}
 
 		// When the CPU type is chosen
-		choice, err := airgap.ChooseArchitecture("", "aws", values, "amd64")
+		choice, err := airgap.ChooseArchitecture("", "aws", values)
 
 		// Then an Arm instance type adds arm64
 		if err != nil || choice.Architecture != want {
