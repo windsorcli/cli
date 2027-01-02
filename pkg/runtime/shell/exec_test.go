@@ -124,6 +124,45 @@ func TestShell_Exec(t *testing.T) {
 	})
 }
 
+func TestShell_Exec_MasksStdoutWhenStartFails(t *testing.T) {
+	runs := map[string]func(*shell.DefaultShell) (string, error){
+		"Exec": func(s *shell.DefaultShell) (string, error) { return s.Exec("test") },
+		"ExecProgressVerbose": func(s *shell.DefaultShell) (string, error) {
+			s.SetVerbosity(true)
+			return s.ExecProgress("message", "test")
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			// Given a registered value and a command that prints it and then fails to start
+			mocks := setupShellMocks(t)
+			subject := shell.NewDefaultShell()
+			subject.SetShims(mocks.Shims)
+			subject.RegisterSecret("registeredvalue")
+			mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
+				return &exec.Cmd{Path: name, Args: append([]string{name}, args...)}
+			}
+			mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
+				if _, err := cmd.Stdout.Write([]byte("out registeredvalue end")); err != nil {
+					return err
+				}
+				return fmt.Errorf("start error")
+			}
+
+			// When the command runs
+			output, err := run(subject)
+
+			// Then the error is returned with the masked stdout
+			if err == nil {
+				t.Fatal("Expected error, got nil")
+			}
+			if want := "out ******** end"; output != want {
+				t.Errorf("Expected %q, got %q", want, output)
+			}
+		})
+	}
+}
+
 func TestShell_ExecSudo(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("ExecSudo Unix implementation tested here; Windows path covered in windows_shell_test.go")
@@ -326,6 +365,43 @@ func TestShell_ExecSudo(t *testing.T) {
 		}
 		if output != expectedOutput {
 			t.Errorf("Expected output %q, got %q", expectedOutput, output)
+		}
+	})
+
+	t.Run("MasksStdoutWhenTheCommandFails", func(t *testing.T) {
+		for name, failStart := range map[string]bool{"Start": true, "Wait": false} {
+			t.Run(name, func(t *testing.T) {
+				// Given a registered value and a command that prints it and then fails
+				subject, mocks := setup(t)
+				subject.RegisterSecret("registeredvalue")
+				mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
+					return &exec.Cmd{Path: name, Args: append([]string{name}, args...)}
+				}
+				mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
+					if _, err := cmd.Stdout.Write([]byte("out registeredvalue end")); err != nil {
+						return err
+					}
+					if failStart {
+						return fmt.Errorf("start error")
+					}
+					return nil
+				}
+				mocks.Shims.CmdWait = func(cmd *exec.Cmd) error { return fmt.Errorf("wait error") }
+				mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+					return os.OpenFile(os.DevNull, os.O_RDWR, 0)
+				}
+
+				// When the command runs
+				output, err := subject.ExecSudo("test", "test", "arg")
+
+				// Then the error is returned with the masked stdout
+				if err == nil {
+					t.Fatal("Expected error, got nil")
+				}
+				if want := "out ******** end"; output != want {
+					t.Errorf("Expected %q, got %q", want, output)
+				}
+			})
 		}
 	})
 

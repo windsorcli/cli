@@ -122,11 +122,11 @@ func (s *DefaultShell) ExecSudo(message string, command string, args ...string) 
 	cmd.Stdout = &stdoutBuf
 
 	if err := s.shims.CmdStart(cmd); err != nil {
-		return stdoutBuf.String(), err
+		return s.scrubString(stdoutBuf.String()), err
 	}
 
 	if err := s.shims.CmdWait(cmd); err != nil {
-		return stdoutBuf.String(), werror.Wrap(err, "command execution failed")
+		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command execution failed")
 	}
 
 	return s.scrubString(stdoutBuf.String()), nil

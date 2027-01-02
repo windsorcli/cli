@@ -60,7 +60,7 @@ func (s *DefaultShell) Exec(command string, args ...string) (string, error) {
 		cmd.Env = s.shims.Environ()
 	}
 	if err := s.shims.CmdStart(cmd); err != nil {
-		return stdoutBuf.String(), werror.Wrap(err, "command start failed")
+		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command start failed")
 	}
 	if err := s.shims.CmdWait(cmd); err != nil {
 		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command execution failed")
@@ -245,7 +245,7 @@ func (s *DefaultShell) execProgressVerbose(message string, command string, env m
 	}
 	defer s.startInterruptGuard(cmd, command, message)()
 	if err := s.shims.CmdStart(cmd); err != nil {
-		return stdoutBuf.String(), werror.Wrap(err, "command start failed")
+		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command start failed")
 	}
 	if err := s.shims.CmdWait(cmd); err != nil {
 		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command execution failed")

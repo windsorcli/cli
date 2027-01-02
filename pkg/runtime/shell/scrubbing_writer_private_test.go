@@ -11,23 +11,14 @@ import (
 // =============================================================================
 
 func TestScrubbingWriter_Write(t *testing.T) {
-	// setup builds a scrubbingWriter over a buffer with the given registered secrets, holding
-	// back a window sized to the longest secret — mirroring how DefaultShell.newScrubbingWriter
-	// wires scrubWithMaxLen to scrubStringWithMaxLen in production.
+	// setup builds the writer that a shell with the given registered secrets makes over a buffer.
 	setup := func(secrets ...string) (*scrubbingWriter, *bytes.Buffer) {
 		var sink bytes.Buffer
-		scrubWithMaxLen := func(in string) (string, int) {
-			out := in
-			maxLen := 0
-			for _, sec := range secrets {
-				out = strings.ReplaceAll(out, sec, "********")
-				if len(sec) > maxLen {
-					maxLen = len(sec)
-				}
-			}
-			return out, maxLen
+		shell := NewDefaultShell()
+		for _, secret := range secrets {
+			shell.RegisterSecret(secret)
 		}
-		return &scrubbingWriter{writer: &sink, scrubWithMaxLen: scrubWithMaxLen}, &sink
+		return shell.newScrubbingWriter(&sink), &sink
 	}
 
 	t.Run("StreamsImmediatelyWhenNoSecretsRegistered", func(t *testing.T) {
@@ -141,6 +132,49 @@ func TestScrubbingWriter_Write(t *testing.T) {
 			t.Errorf("Expected %d bytes consumed, got %d", len(input), n)
 		}
 	})
+}
+
+func TestScrubbingWriter_Write_ChunkBoundaries(t *testing.T) {
+	cases := []struct {
+		name    string
+		secrets []string
+		input   string
+		want    string
+	}{
+		{"SharedPrefix", []string{"abcdefgh", "abcdefghTAILPART"}, "value=abcdefghTAILPART and more text\n", "value=******** and more text\n"},
+		{"PartialOverlap", []string{"abcdefgh", "efghijkl"}, "value=abcdefghijkl and more text\n", "value=******** and more text\n"},
+		{"ValueAtTheEnd", []string{"abcdefgh", "abcdefghTAILPART"}, "value=abcdefghTAILPART", "value=********"},
+		{"AdjacentValues", []string{"abcdefgh", "ijklmnop"}, "abcdefghijklmnop and more text", "**************** and more text"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for size := 1; size <= len(tc.input); size++ {
+				// Given a writer over a buffer
+				var sink bytes.Buffer
+				shell := NewDefaultShell()
+				for _, secret := range tc.secrets {
+					shell.RegisterSecret(secret)
+				}
+				writer := shell.newScrubbingWriter(&sink)
+
+				// When the input arrives in chunks of this size
+				for start := 0; start < len(tc.input); start += size {
+					chunk := tc.input[start:min(start+size, len(tc.input))]
+					if _, err := writer.Write([]byte(chunk)); err != nil {
+						t.Fatalf("unexpected write error: %v", err)
+					}
+				}
+				if err := writer.Flush(); err != nil {
+					t.Fatalf("unexpected flush error: %v", err)
+				}
+
+				// Then the output does not depend on the chunk size
+				if sink.String() != tc.want {
+					t.Errorf("chunk size %d: expected %q, got %q", size, tc.want, sink.String())
+				}
+			}
+		})
+	}
 }
 
 func TestScrubbingWriter(t *testing.T) {
