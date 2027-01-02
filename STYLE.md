@@ -43,16 +43,25 @@ Test files may include (in order, only when non-empty):
 
 ## 3) Documentation Style
 
-### Class header
-Implementation files should include a 4-line class header at the top:
-- line 1 starts with `The <Name> is a`
-- line 2 starts with `It provides`
-- lines 3-4 explain role and capabilities
+Comments are Go doc comments. Write them as an open source developer does: direct, with technical
+terms and contractions where they fit. Simplified Technical English does not apply to comments.
+
+### File header
+Implementation files should start with a comment that says what the file is for and what would
+catch the reader out. A long block can have paragraphs.
 
 ### Function comments
-- Every function and method has a header comment of 4 lines or fewer.
-- Do not put comments in function bodies. `//nolint`, `//go:`, and `#nosec` directives are the exception.
-- Keep behavior and context in the function header.
+- Every function and method, private ones too, has a comment above it of 4 lines or fewer.
+- The comment is one block with no empty `//` line, and starts with the function name.
+- Say what the function does, then what would catch the reader out. Do not walk through the steps.
+- A short comment in a function body is fine where the code needs one. If a function needs more
+  than 4 lines above it, move the detail next to the code it explains.
+
+```go
+// cidrToDestMask splits a CIDR into the address and dotted mask that networksetup expects, e.g.
+// 10.5.0.0/16 into 10.5.0.0 and 255.255.0.0. IPv4 only.
+func cidrToDestMask(networkCIDR string) (dest, mask string, err error) {
+```
 
 ## 4) Testing Style
 
@@ -89,7 +98,7 @@ Run `task lint` before you push. CI runs it on each pull request.
 | Cognitive complexity | 30 |
 | Parameters | 5, with `context.Context` first |
 | Line length | 120 characters, formatted by `golines` |
-| Function header | 4 lines |
+| Function comment | 4 lines |
 
 A function can stay over a limit with a `//nolint:<linter> // reason` comment.
 

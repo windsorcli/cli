@@ -4,9 +4,13 @@ Skills are defined in `.claude/skills/` and are discovered automatically by Clau
 
 ## Non-negotiable rules
 
-1. **Function comment placement** — behavior documentation belongs in function header comments, never inside function bodies.
+1. **Code comments** — write Go doc comments, as an open source developer does. Every function and method, private ones too, has a comment above it:
+   - One block of 4 lines or fewer, with no empty `//` line. It starts with the function name.
+   - Say what the function does, then what would catch the reader out. Do not walk through the steps.
+   - A short comment in a function body is fine where the code needs one.
+   - Be direct. Technical terms and contractions are fine. Simplified Technical English does not apply to comments.
 
-2. **Writing style** — write all prose (comments, doc strings, CLI help text, error messages, commit and PR text) in Simplified Technical English (ASD-STE100):
+2. **Writing style** — write all other prose (docs, CLI help text, error messages, commit and PR text) in Simplified Technical English (ASD-STE100):
    - One instruction per sentence. Max 20 words for an instruction, 25 for a description.
    - Active voice. Name the actor.
    - Plain, consistent words. One word per meaning. No jargon, no idioms.

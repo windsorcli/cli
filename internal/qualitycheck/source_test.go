@@ -24,7 +24,7 @@ const excludeFixture = `linters:
       - {path: '^pkg/fixture/[^/]+\.go$', text: '.'}
 `
 
-// brokenSource breaks each of the three source rules one time.
+// brokenSource breaks each source rule, and has a body comment that no rule reports.
 const brokenSource = `package fixture
 
 // Run does one thing.
@@ -94,7 +94,6 @@ func TestSourceChecker_Check(t *testing.T) {
 			"pkg/fixture/fixture.go:14: package variable hook has a function type, so put it on a shims struct",
 			"pkg/fixture/fixture.go:16: package variable other has a function type, so put it on a shims struct",
 			"pkg/fixture/fixture.go:8: header of Run has 5 lines, and the limit is 4",
-			"pkg/fixture/fixture.go:9: comment in a function body, so move it to the function header",
 		}
 		if strings.Join(findings, "\n") != strings.Join(want, "\n") {
 			t.Errorf("expected %v, got %v", want, findings)
@@ -117,34 +116,18 @@ func TestSourceChecker_Check(t *testing.T) {
 		}
 	})
 
-	t.Run("KeepsBodyCommentsInTestFiles", func(t *testing.T) {
-		// Given a test file with a comment in a function body
-		root := setupModule(t, map[string]string{
-			"pkg/fixture/fixture.go":      "package fixture\n",
-			"pkg/fixture/fixture_test.go": "package fixture\n\nfunc helper() {\n\t// Given\n}\n",
-		})
-
-		// When the source is checked
-		findings := checkSource(t, root)
-
-		// Then there is no finding
-		if len(findings) != 0 {
-			t.Errorf("expected no findings, got %v", findings)
-		}
-	})
-
 	t.Run("ReportsAFileForAnotherPlatform", func(t *testing.T) {
 		// Given a file that builds only on plan9
 		root := setupModule(t, map[string]string{
 			"pkg/fixture/fixture.go": "package fixture\n",
-			"pkg/fixture/x_plan9.go": "package fixture\n\nfunc x() {\n\t// Comment\n}\n",
+			"pkg/fixture/x_plan9.go": "package fixture\n\n// x\n// 2\n// 3\n// 4\n// 5\nfunc x() {}\n",
 		})
 
 		// When the source is checked
 		findings := checkSource(t, root)
 
-		// Then the comment is reported
-		if len(findings) != 1 || !strings.HasPrefix(findings[0], "pkg/fixture/x_plan9.go:4:") {
+		// Then the header is reported
+		if len(findings) != 1 || !strings.HasPrefix(findings[0], "pkg/fixture/x_plan9.go:8:") {
 			t.Errorf("expected one finding in x_plan9.go, got %v", findings)
 		}
 	})

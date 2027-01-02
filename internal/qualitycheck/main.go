@@ -1,5 +1,5 @@
 // The qualitycheck command checks the code rules that golangci-lint cannot check.
-// It provides the source subcommand for comments and variables, and the coverage subcommand for tests.
+// It provides the source subcommand for function headers and variables, and the coverage subcommand for tests.
 // Run both from the repository root with `task lint`.
 
 package main
@@ -39,7 +39,7 @@ func newRootCmd(shims *Shims, out io.Writer) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&root, "root", ".", "Repository root")
 	cmd.AddCommand(&cobra.Command{
 		Use:   "source",
-		Short: "Check function headers, body comments, and function variables",
+		Short: "Check function headers and function variables",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return runSource(shims, root, out)
