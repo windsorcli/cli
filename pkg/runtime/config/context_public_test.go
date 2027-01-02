@@ -132,7 +132,7 @@ func TestSetContext(t *testing.T) {
 	})
 }
 
-// TestWithContext checks that the copy doesn't affect the original.
+// TestWithContext checks the override, and that top-level and pending Sets stay apart.
 func TestWithContext(t *testing.T) {
 	t.Run("OverridesTheContextWithoutTouchingTheOriginal", func(t *testing.T) {
 		// Given a handler on the context from the file

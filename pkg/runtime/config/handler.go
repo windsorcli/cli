@@ -320,7 +320,7 @@ func (c *configHandler) GetConfigRoot() (string, error) {
 }
 
 // GetBasePath returns the absolute base directory: the project root, or the root file's
-// paths.base. The first result is stored, so later edits to paths.base aren't seen.
+// paths.base. It's cached until the next config load, so edits to paths.base aren't seen before.
 func (c *configHandler) GetBasePath() (string, error) {
 	projectRoot, err := c.shell.GetProjectRoot()
 	if err != nil {
@@ -363,7 +363,8 @@ func (c *configHandler) Clean() error {
 	return nil
 }
 
-// IsLoaded reports whether any config has been loaded. A context with no files doesn't count.
+// IsLoaded reports whether a load found a root windsor.yaml, a context file or values.yaml, or took
+// a non-empty string. The root file alone counts, and workstation.yaml alone doesn't.
 func (c *configHandler) IsLoaded() bool {
 	return c.loaded
 }

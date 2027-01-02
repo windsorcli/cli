@@ -17,7 +17,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// TestLoadSchemaFromBytes covers parsing and the $schema checks.
+// TestLoadSchemaFromBytes covers parsing, the $schema checks and merging, the CLI schema included.
 func TestLoadSchemaFromBytes(t *testing.T) {
 	t.Run("RejectsInvalidSchemas", func(t *testing.T) {
 		// Given schemas with a missing, removed, or unknown dialect, or bad YAML
@@ -635,7 +635,7 @@ func TestGetContextValues(t *testing.T) {
 	})
 }
 
-// TestGetSetValues covers reading and writing single keys.
+// TestGetSetValues checks that the result is a deep copy without schema defaults.
 func TestGetSetValues(t *testing.T) {
 	t.Run("ReturnsAnIndependentDeepCopy", func(t *testing.T) {
 		// Given nested map and list values

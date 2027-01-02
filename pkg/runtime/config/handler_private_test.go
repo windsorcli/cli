@@ -270,7 +270,7 @@ func TestConfigHandler_Clean(t *testing.T) {
 	})
 }
 
-// TestConfigHandler_GenerateContextID checks that an existing id is kept.
+// TestConfigHandler_GenerateContextID checks generation, its error, and that an existing id is kept.
 func TestConfigHandler_GenerateContextID(t *testing.T) {
 	t.Run("GeneratesIDWhenNotSet", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
