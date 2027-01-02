@@ -4,11 +4,16 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -183,6 +188,103 @@ func TestBundleAirGap_WritesABundleFromTheOriginalRegistries(t *testing.T) {
 				t.Error("expected the second run to change nothing")
 			}
 		})
+	}
+}
+
+func TestBundleAirGap_PassesWhenNoArtifactIsMissing(t *testing.T) {
+	t.Parallel()
+	// Given two registries with one mirror, and a facet tag that the trace cannot resolve
+	first, second := startClientRegistry(t, openAccess, false), startClientRegistry(t, openAccess, false)
+	pushAirGapIndex(t, first.host)
+	dir, env := prepareRegistryProject(t, first.host, "")
+	useAppInBlueprint(t, dir)
+	writeProjectFile(t, dir, "kustomize/app/other.yaml", "image: "+second.host+"/example/app:1.0.0 # artifact: type=image\n")
+	writeProjectFile(t, dir, "kustomize/app/kustomization.yaml", "resources:\n  - app.yaml\n  - other.yaml\n")
+	writeProjectFile(t, dir, "contexts/_template/facets/open.yaml", "kind: Facet\napiVersion: blueprints.windsorcli.dev/v1alpha1\n"+
+		"metadata:\n  name: open\n  # artifact: type=image name="+second.host+"/example/app\n  description: 1.0.0\n")
+	appendValues(t, dir, "registries:\n  \""+first.host+"\":\n    endpoint: http://mirror.invalid\n  \""+second.host+"\":\n    endpoint: http://mirror.invalid\n")
+
+	// When two bundles are written inside the context directory
+	for _, name := range []string{"bundle-1", "bundle-2"} {
+		_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "--air-gap", "--arch", "all", "-o", "contexts/local/" + name}, env)
+
+		// Then each run passes and warns about the tag
+		if err != nil {
+			t.Fatalf("%s: %v\nstderr: %s", name, err, stderr)
+		}
+		if !strings.Contains(string(stderr), "warning: The trace cannot resolve") {
+			t.Errorf("expected a warning about the tag, got: %s", stderr)
+		}
+	}
+}
+
+func TestBundleAirGap_UsesTheCPUTypeOfTheVM(t *testing.T) {
+	t.Parallel()
+	for vmArch, want := range map[string]string{"x86_64": "amd64", "aarch64": "arm64"} {
+		original := startClientRegistry(t, openAccess, false)
+		pushAirGapIndex(t, original.host)
+		dir, env := prepareRegistryProject(t, original.host, "")
+		useAppInBlueprint(t, dir)
+		args := []string{"init", "local", "--vm-driver", "colima", "--platform", "docker", "--set", "vm.arch=" + vmArch}
+		if _, stderr, err := helpers.RunCLI(dir, args, env); err != nil {
+			t.Fatalf("init: %v\nstderr: %s", err, stderr)
+		}
+
+		_, stderr, err := helpers.RunCLI(dir, []string{"bundle", "--air-gap", "-o", "out"}, env)
+		if err != nil || !strings.Contains(string(stderr), "for "+want+", because vm.arch selects it") {
+			t.Errorf("expected %s for %s, got %v\nstderr: %s", want, vmArch, err, stderr)
+		}
+	}
+}
+
+func TestBundleAirGap_RemovesItsFilesAfterAnInterrupt(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("a test cannot send an interrupt to another process on Windows")
+	}
+	// Given a registry that does not finish the download of the image
+	original := startClientRegistry(t, openAccess, false)
+	pushAirGapIndex(t, original.host)
+	dir, env := prepareRegistryProject(t, original.host, "")
+	useAppInBlueprint(t, dir)
+	started := make(chan struct{})
+	var once sync.Once
+	hold := func(r *http.Request) {
+		if strings.Contains(r.URL.Path, "/example/app/blobs/") {
+			once.Do(func() { close(started) })
+			<-r.Context().Done()
+		}
+	}
+	original.hold.Store(&hold)
+
+	// When the command receives an interrupt during the download
+	var stderr bytes.Buffer
+	cmd := exec.Command(helpers.BinaryPath, "bundle", "--air-gap", "--arch", "all", "-o", "out")
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, append(os.Environ(), env...), &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- cmd.Wait() }()
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("expected a download, got %v\nstderr: %s", err, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out", "oci")); err != nil {
+		t.Errorf("expected files during the download, got %v", err)
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	err := <-finished
+
+	// Then it fails, and it leaves no directory
+	if err == nil || !strings.Contains(stderr.String(), "An interrupt stopped the command") {
+		t.Errorf("expected an error about the interrupt, got %v\nstderr: %s", err, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out")); !os.IsNotExist(err) {
+		t.Errorf("expected no directory, got %v", err)
 	}
 }
 

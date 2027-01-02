@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/dustin/go-humanize"
 	"github.com/spf13/cobra"
@@ -135,27 +137,40 @@ func runBundleAirGap(cmd *cobra.Command) error {
 	}
 	fmt.Fprintf(os.Stderr, "Building the bundle for %s, %s.\n", strings.Join(choice.Architectures(), " and "), choice.Reason)
 
-	result, err := listArtifacts(proj, inventory.Options{})
+	result, err := listArtifacts(proj, inventory.Options{NoDestinations: true})
 	if err != nil {
 		return err
 	}
-	if len(result.Notes) > 0 {
-		return werror.New(
-			"The bundle would not be complete:\n  "+strings.Join(result.Notes, "\n  "),
-			"Correct each line above, and run the command again.",
-			nil,
-		)
+	for _, warning := range result.Warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
 	}
+	ctx, release := cancelOnInterrupt(cmd.Context())
+	defer release()
 	var bundle *airgap.Bundle
-	err = presenter.Track(cmd.Context(), "bundle:save", "Saving the artifacts", func(ctx context.Context) error {
+	err = presenter.Track(ctx, "bundle:save", "Saving the artifacts", func(ctx context.Context) error {
 		bundle, err = proj.Composer.BundleAirGap(ctx, result, directory, choice)
 		return err
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return werror.New("An interrupt stopped the command before the bundle was complete.", "Run the command again.", err)
+		}
 		return err
 	}
 	fmt.Print(bundleSummary(directory, bundle))
 	return nil
+}
+
+// cancelOnInterrupt returns a context that the first Ctrl-C or SIGTERM cancels, so that the caller can remove its
+// files. A second signal ends the process, for a cleanup that hangs. Call the returned function to stop the watch.
+func cancelOnInterrupt(ctx context.Context) (context.Context, func()) {
+	unguard := presenter.GuardInterrupts()
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, func() {
+		stop()
+		unguard()
+	}
 }
 
 // bundleSummary returns the lines that tell what the bundle in directory has, and which parts it does not have.

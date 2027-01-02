@@ -69,6 +69,22 @@ func TestCheckBundleDirectory(t *testing.T) {
 		}
 	})
 
+	t.Run("RefusesALinkToAMissingDirectory", func(t *testing.T) {
+		// Given a link to a directory that does not exist
+		link := filepath.Join(t.TempDir(), "usb")
+		if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), link); err != nil {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+
+		// When it is checked
+		err := airgap.CheckBundleDirectory(link)
+
+		// Then the error names the link
+		if err == nil || !strings.Contains(err.Error(), "is a link") {
+			t.Errorf("expected an error about the link, got %v", err)
+		}
+	})
+
 	for file, want := range map[string]string{"bundle.cdx.json": "already holds a bundle", "notes.txt": "is not empty"} {
 		t.Run("RefusesADirectoryWith"+file, func(t *testing.T) {
 			// Given a directory with a file
@@ -230,6 +246,53 @@ func TestWriteBundle(t *testing.T) {
 		if string(before) != string(after) {
 			t.Error("expected no change of the contents file")
 		}
+	})
+
+	t.Run("WritesThroughALinkToAnEmptyDirectory", func(t *testing.T) {
+		// Given a link to an empty directory
+		r := setupRegistry(t)
+		r.pushIndex("app", "1.0", "amd64")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", "")})
+		target := bundleRequest(t, request)
+		directory := t.TempDir()
+		if err := os.Symlink(directory, target.Directory); err != nil {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+
+		// When the bundle is written to the link
+		_, err := writeBundle(target, request)
+
+		// Then the directory has the bundle
+		must(t, err)
+		if components := *readContents(t, directory).Components; len(components) < 2 {
+			t.Errorf("expected the image and its files, got %+v", components)
+		}
+	})
+
+	t.Run("RefusesAnInventoryWithNotes", func(t *testing.T) {
+		// Given an inventory with two notes
+		request := requestFor(t, nil)
+		request.Inventory.Notes = []string{"the first gap", "the second gap"}
+		target := bundleRequest(t, request)
+
+		// When the bundle is written
+		_, err := writeBundle(target, request)
+
+		// Then the error has each note, and there is no directory
+		if err == nil || !strings.Contains(err.Error(), "first gap") || !strings.Contains(err.Error(), "second gap") {
+			t.Errorf("expected an error with both notes, got %v", err)
+		}
+		assertMissing(t, target.Directory)
+	})
+
+	t.Run("AcceptsAnInventoryWithWarnings", func(t *testing.T) {
+		// Given an inventory with only a warning
+		request := requestFor(t, nil)
+		request.Inventory.Warnings = []string{"the trace cannot resolve a tag"}
+
+		// When the bundle is written, Then it passes
+		_, err := writeBundle(bundleRequest(t, request), request)
+		must(t, err)
 	})
 
 	t.Run("RemovesOnlyWhatItWroteAfterAnError", func(t *testing.T) {

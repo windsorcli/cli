@@ -508,6 +508,46 @@ func TestLayoutWriter_Save(t *testing.T) {
 		}
 	})
 
+	t.Run("IgnoresADigestInAnEarlierBundle", func(t *testing.T) {
+		for _, file := range []string{"bundle.cdx.json", "oci-layout"} {
+			// Given an index that only the files of an earlier bundle in the project name
+			r := setupRegistry(t)
+			index, children := r.pushIndex("app", "1.0", "amd64", "arm64")
+			request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+			root := writeFile(t, "bundle-1/"+file, index)
+			must(t, os.WriteFile(filepath.Join(root, "bundle-1", "index.json"), []byte(index), 0o600))
+			request.ProjectPaths = []string{root}
+
+			// When the layout is saved
+			artifacts, err := save(request)
+
+			// Then the layout has the image of one CPU type
+			must(t, err)
+			if artifacts[0].Digest != children["amd64"] {
+				t.Errorf("expected %s next to %s, got %+v", children["amd64"], file, artifacts[0])
+			}
+		}
+	})
+
+	t.Run("ReadsAProjectPathThatHoldsAContentsFile", func(t *testing.T) {
+		// Given a project directory with a copied contents file, and a value that names an index
+		r := setupRegistry(t)
+		index, _ := r.pushIndex("app", "1.0", "amd64", "arm64")
+		request := requestFor(t, []inventory.Entry{r.image("app", "1.0", index)})
+		root := writeFile(t, "values.yaml", "image: app@"+index)
+		must(t, os.WriteFile(filepath.Join(root, "bundle.cdx.json"), []byte("{}"), 0o600))
+		request.ProjectPaths = []string{root}
+
+		// When the layout is saved
+		artifacts, err := save(request)
+
+		// Then the layout has the complete index
+		must(t, err)
+		if artifacts[0].Digest != index {
+			t.Errorf("expected %s, got %+v", index, artifacts[0])
+		}
+	})
+
 	t.Run("FailsWhenTheProjectNamesABlueprintWhoseDigestChanges", func(t *testing.T) {
 		// Given a project file that names a blueprint by digest
 		r := setupRegistry(t)

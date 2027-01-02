@@ -77,7 +77,15 @@ func CheckBundleDirectory(directory string) error {
 }
 
 // WriteBundle writes a bundle with the artifacts that save saves. After an error, it removes what it wrote.
+// It refuses an inventory with notes, because each note tells about an artifact that the inventory can lack.
 func WriteBundle(ctx context.Context, request BundleRequest, save SaveLayout) (*Bundle, error) {
+	if notes := request.Inventory.Notes; len(notes) > 0 {
+		return nil, werror.New(
+			"The bundle would not be complete:\n  "+strings.Join(notes, "\n  "),
+			"Correct each line above, and run the command again.",
+			nil,
+		)
+	}
 	if err := CheckBundleDirectory(request.Directory); err != nil {
 		return nil, err
 	}
@@ -150,10 +158,15 @@ func writeBundle(ctx context.Context, request BundleRequest, save SaveLayout) (*
 
 // listFiles returns the path and the checksum of each file in directory, sorted by path, and their total size.
 // It reads each file from the disk again, so it finds a blob that the disk did not keep correctly.
+// directory can be a symlink, which WalkDir does not follow.
 func listFiles(ctx context.Context, directory string) ([]inventory.BundledFile, int64, error) {
 	var files []inventory.BundledFile
 	var size int64
-	err := filepath.WalkDir(directory, func(path string, file fs.DirEntry, err error) error {
+	directory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return nil, 0, werror.Wrap(err, "failed to find the bundle")
+	}
+	err = filepath.WalkDir(directory, func(path string, file fs.DirEntry, err error) error {
 		if err != nil || file.IsDir() {
 			return err
 		}

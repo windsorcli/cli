@@ -393,15 +393,15 @@ func TestBaseLister_List(t *testing.T) {
 		// When the list is made with the trace
 		result, err := lister.List(&blueprintv1alpha1.Blueprint{Metadata: blueprintv1alpha1.Metadata{Name: "project"}}, inventory.Options{Trace: trace})
 
-		// Then the unused tag is absent, the other tag stays, and the note appears
+		// Then the unused tag is absent, the other tag stays with a warning, and no note says that one is missing
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		if got := len(result.Inventory.Artifacts); got != 1 || result.Inventory.Artifacts[0].Reference != "ghcr.io/example/open" {
 			t.Errorf("expected only the open image, got %+v", result.Inventory.Artifacts)
 		}
-		if len(result.Notes) != 1 || result.Notes[0] != "cannot resolve" {
-			t.Errorf("expected one note, got %q", result.Notes)
+		if len(result.Warnings) != 1 || result.Warnings[0] != "cannot resolve" || len(result.Notes) != 0 {
+			t.Errorf("expected one warning and no note, got %q and %q", result.Warnings, result.Notes)
 		}
 	})
 

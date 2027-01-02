@@ -24,6 +24,17 @@ func TestChooseArchitecture(t *testing.T) {
 		}
 		return map[string]any{"nodes": named}
 	}
+	// pools returns context values with one pool in cluster.pools.
+	pools := func(pool map[string]any) map[string]any {
+		return map[string]any{"cluster": map[string]any{"pools": map[string]any{"extra": pool}}}
+	}
+	fixed := map[string]any{"enabled": false}
+	// colima returns the values of a workstation with workstation.arch from the host, and a VM type.
+	colima := func(runtime, vm string) map[string]any {
+		return map[string]any{
+			"workstation": map[string]any{"runtime": runtime, "arch": "arm64"}, "vm": map[string]any{"arch": vm},
+		}
+	}
 	arm := map[string]any{"arch": "arm64"}
 	board := map[string]any{"board": "rpi_5"}
 	plain := map[string]any{"node": "192.0.2.10"}
@@ -94,6 +105,33 @@ func TestChooseArchitecture(t *testing.T) {
 			platform: "incus", values: map[string]any{"workstation": arm}, host: "amd64",
 			want: "arm64", reason: "workstation.arch",
 		},
+		"ColimaWithAnAMDVM": {
+			platform: "docker", values: colima("colima", "x86_64"), host: "arm64", want: "amd64", reason: "vm.arch",
+		},
+		"ColimaWithAnArmVM": {
+			platform: "incus", values: colima("colima", "aarch64"), host: "arm64", want: "arm64", reason: "vm.arch",
+		},
+		"AnotherRuntimeIgnoresTheVMType": {
+			platform: "docker", values: colima("docker-desktop", "x86_64"), want: "arm64", reason: "workstation.arch",
+		},
+		"APoolWithTheArmClass": {
+			platform: "aws", values: pools(map[string]any{"class": "arm64", "count": 3}), want: "all",
+		},
+		"AnEmptyArmPoolThatScales": {
+			platform: "azure", values: pools(map[string]any{"class": "arm64", "count": 0}), want: "all",
+		},
+		"AnEmptyArmPoolThatDoesNotScale": {
+			platform: "aws", values: pools(map[string]any{"class": "arm64", "count": 0, "autoscaling": fixed}),
+			want: "amd64", reason: "default of the platform aws",
+		},
+		"AnEmptySystemPool": {
+			platform: "aws",
+			values:   pools(map[string]any{"class": "system", "count": 0, "instance_types": []string{"m7g.large"}}),
+			want:     "amd64", reason: "default of the platform aws",
+		},
+		"APoolWithAnotherClass": {
+			platform: "gcp", values: pools(map[string]any{"class": "gpu", "count": 1}), want: "amd64",
+		},
 		"NoPlatform": {host: "arm64", want: "amd64", reason: "because it is the default"},
 		"TheFlagWinsOverTheNodes": {
 			flag: "amd64", platform: "metal", values: cluster(nodes(board), nil), want: "amd64", reason: "--arch",
@@ -147,6 +185,28 @@ func TestChooseArchitecture_KeepsAPasswordOutOfTheError(t *testing.T) {
 	// Then the error does not have the password
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("expected an error with no password, got %v", err)
+	}
+}
+
+func TestChooseArchitecture_InstanceTypes(t *testing.T) {
+	for instanceType, want := range map[string]string{
+		"m7g.large": "all", "t4g.small": "all", "c7gn.xlarge": "all", "im4gn.large": "all", "a1.large": "all",
+		"Standard_D4pds_v5": "all", "Standard_E4-2pds_v5": "all", "c4a-standard-4": "all", "t2a-standard-1": "all",
+		"m7i.large": "amd64", "g4dn.xlarge": "amd64", "g6.xlarge": "amd64", "p5.48xlarge": "amd64",
+		"Standard_D4s_v5": "amd64", "Standard_NP10s": "amd64", "c4-standard-4": "amd64", "t2d-standard-1": "amd64",
+	} {
+		// Given a general pool with one instance type
+		values := map[string]any{"cluster": map[string]any{"pools": map[string]any{
+			"general": map[string]any{"class": "general", "count": 1, "instance_types": []string{instanceType}},
+		}}}
+
+		// When the CPU type is chosen
+		choice, err := airgap.ChooseArchitecture("", "aws", values, "amd64")
+
+		// Then an Arm instance type adds arm64
+		if err != nil || choice.Architecture != want {
+			t.Errorf("expected %s for %s, got %+v, %v", want, instanceType, choice, err)
+		}
 	}
 }
 

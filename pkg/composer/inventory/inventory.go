@@ -87,17 +87,22 @@ type Source struct {
 // Options holds the settings of one List call.
 // All selects the artifact tags of whole sources, also of the files that the blueprint does not use.
 // Trace removes the artifact tags of facet values that the blueprint does not use. It is optional.
+// NoDestinations leaves out the destinations, for a caller that uses no mirror. Two artifacts can then not collide.
 type Options struct {
-	ChartsTo string
-	All      bool
-	Trace    FacetTrace
+	ChartsTo       string
+	All            bool
+	Trace          FacetTrace
+	NoDestinations bool
 }
 
-// Result is the inventory, its source tree, and the notes that List writes for the operator.
+// Result is the inventory, its source tree, and the lines that List writes for the operator.
+// Each line in Notes tells about an artifact that the inventory can lack. Each line in Warnings tells about one
+// that it can list with no need.
 type Result struct {
 	Inventory Inventory
 	Tree      SourceTree
 	Notes     []string
+	Warnings  []string
 }
 
 // BaseLister is the default Lister.
@@ -152,8 +157,8 @@ func NewLister(rt *runtime.Runtime, artifactBuilder artifact.Artifact) *BaseList
 // List returns the artifacts of blueprint: each oci:// blueprint source, and each chart and image
 // that an artifact tag names in the files that blueprint uses, in the project and in the cache of
 // each oci:// source. With opts.All, it reads whole sources.
-// Each entry gets a destination, and the entries are unique and sorted. The tree of the result
-// groups the tags of each source under that source. The notes of the result name each image digest in
+// Each entry gets a destination unless opts.NoDestinations is set, and the entries are unique and sorted.
+// The tree of the result groups the tags of each source under that source. The notes of the result name each image digest in
 // those files that no artifact tag lists.
 func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) (*Result, error) {
 	if blueprint == nil {
@@ -164,12 +169,11 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 
 	entries := blueprintEntries(blueprint)
 
-	tagEntries, roots, listed, notes, err := l.tagEntries(blueprint, opts)
+	tagEntries, roots, listed, err := l.tagEntries(blueprint, opts, result)
 	if err != nil {
 		return nil, err
 	}
 	entries = append(entries, tagEntries...)
-	result.Notes = append(result.Notes, notes...)
 
 	digestNotes, err := l.untaggedDigestNotes(roots, listed, opts)
 	if err != nil {
@@ -177,12 +181,14 @@ func (l *BaseLister) List(blueprint *blueprintv1alpha1.Blueprint, opts Options) 
 	}
 	result.Notes = append(result.Notes, digestNotes...)
 
-	mirrors, err := config.NewMirrors(l.runtime.ConfigHandler.GetHeader().Registries)
-	if err != nil {
-		return nil, err
-	}
-	for i := range entries {
-		entries[i].Destination = destinationFor(entries[i], opts.ChartsTo, mirrors)
+	if !opts.NoDestinations {
+		mirrors, err := config.NewMirrors(l.runtime.ConfigHandler.GetHeader().Registries)
+		if err != nil {
+			return nil, err
+		}
+		for i := range entries {
+			entries[i].Destination = destinationFor(entries[i], opts.ChartsTo, mirrors)
+		}
 	}
 
 	tree, treeNotes := l.sourceTree(blueprint, roots, entries)

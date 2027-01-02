@@ -466,9 +466,14 @@ func imagesToSave(entries []inventory.Entry) []inventory.Entry {
 }
 
 // checkEmpty returns an error when directory exists and is not an empty directory.
+// It also refuses a symlink to a missing directory, because nothing can create a directory through it.
 func checkEmpty(directory string) error {
 	files, err := os.ReadDir(directory)
 	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(directory); err == nil {
+			return werror.New(
+				directory+" is a link to a directory that does not exist.", "Create that directory, or remove the link.", nil)
+		}
 		return nil
 	}
 	if err != nil {
@@ -483,7 +488,7 @@ func checkEmpty(directory string) error {
 // readProject returns the digests in each project file and each digest that an artifact tag of the project has.
 // It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
 // It follows each symlink and reads each directory one time, so a loop of directories stops.
-// It skips a symlink that resolves to nothing, such as a link to itself.
+// It skips a symlink that resolves to nothing, and an earlier bundle, which lists digests that are not pins.
 func readProject(request LayoutRequest) (*hexRuns, error) {
 	digests := &hexRuns{found: make(map[string]bool)}
 	for _, entry := range request.Inventory.Tree.Artifacts {
@@ -508,7 +513,7 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 			if err != nil {
 				return err
 			}
-			if file.IsDir() && path != root && strings.HasPrefix(file.Name(), ".") {
+			if file.IsDir() && skipsDirectory(path, root, i < len(request.ProjectPaths)) {
 				return fs.SkipDir
 			}
 			info, err := os.Stat(path)
@@ -531,6 +536,25 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 		}
 	}
 	return digests, nil
+}
+
+// skipsDirectory reports whether readProject leaves out the directory at path, in a walk that starts at root.
+// It always reads a root that the request names, even one that holds a copy of a contents file.
+func skipsDirectory(path, root string, named bool) bool {
+	if path == root {
+		return !named && isBundle(path)
+	}
+	return strings.HasPrefix(filepath.Base(path), ".") || isBundle(path)
+}
+
+// isBundle reports whether directory holds a bundle, or an OCI layout that a stopped build left.
+func isBundle(directory string) bool {
+	for _, name := range []string{contentsFile, "oci-layout"} {
+		if _, err := os.Stat(filepath.Join(directory, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvesToNothing reports whether err says that a path leads to no file. The path does not exist, its

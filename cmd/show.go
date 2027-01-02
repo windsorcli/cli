@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
@@ -83,7 +84,7 @@ windsor show artifacts --all -o cyclonedx`,
 		if err != nil {
 			return err
 		}
-		notes := result.Notes
+		notes := slices.Concat(result.Warnings, result.Notes)
 
 		switch showArtifactsOutput {
 		case "flux-mirror":

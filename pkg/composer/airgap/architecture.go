@@ -6,6 +6,8 @@ package airgap
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,6 +28,12 @@ const (
 	arm64 = "arm64"
 )
 
+// armInstanceType matches the instance types with an Arm CPU on AWS, Azure, and Google Cloud, such as m7g.large,
+// Standard_D4pds_v5, and c4a-standard-4.
+var armInstanceType = regexp.MustCompile(
+	`^([a-z]+\d+g[a-z]*\.|a1\.|Standard_[A-Z]+[\d-]+[a-z]*p[a-z]*_|(t2a|c4a|n4a|a4x)-)`,
+)
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -40,16 +48,30 @@ type Choice struct {
 // clusterValues holds the context values that set a CPU type.
 type clusterValues struct {
 	Cluster struct {
-		ControlPlanes nodePool `yaml:"controlplanes"`
-		Workers       nodePool `yaml:"workers"`
+		ControlPlanes nodePool             `yaml:"controlplanes"`
+		Workers       nodePool             `yaml:"workers"`
+		Pools         map[string]cloudPool `yaml:"pools"`
 	} `yaml:"cluster"`
 	Proxmox     machine `yaml:"proxmox"`
+	VM          machine `yaml:"vm"`
 	Workstation machine `yaml:"workstation"`
 }
 
-// machine holds the CPU type of a hypervisor or of a workstation.
+// machine holds the CPU type of a hypervisor, a workstation, or its VM. Only a workstation has a Runtime.
 type machine struct {
-	Arch string `yaml:"arch"`
+	Arch    string `yaml:"arch"`
+	Runtime string `yaml:"runtime"`
+}
+
+// cloudPool holds the values of one pool in cluster.pools, which a managed cluster has in place of workers.
+// Count can be any type, because a context can set it as text.
+type cloudPool struct {
+	Class         string   `yaml:"class"`
+	Count         any      `yaml:"count"`
+	InstanceTypes []string `yaml:"instance_types"`
+	Autoscaling   struct {
+		Enabled *bool `yaml:"enabled"`
+	} `yaml:"autoscaling"`
 }
 
 // node holds the values of one cluster node that set its CPU type.
@@ -124,6 +146,10 @@ func (v clusterValues) platformDefault(platform, host string) Choice {
 			return Choice{Architecture: v.Proxmox.Arch, Reason: "because proxmox.arch selects it"}
 		}
 	case "docker", "incus":
+		// Only Colima builds its VM from vm.arch. workstation.arch is then the host, unless the user set it.
+		if v.Workstation.Runtime == "colima" && v.VM.Arch != "" {
+			return Choice{Architecture: goArchitecture(v.VM.Arch), Reason: "because vm.arch selects it"}
+		}
 		if v.Workstation.Arch != "" {
 			return Choice{Architecture: v.Workstation.Arch, Reason: "because workstation.arch selects it"}
 		}
@@ -136,7 +162,8 @@ func (v clusterValues) platformDefault(platform, host string) Choice {
 
 // nodeArchitectures returns the CPU types of the nodes. fallback is the type of a node that sets none.
 // A cluster always has a control plane, but it has workers only when the context sets some.
-// Hetzner is the exception, because its clusters get one worker by default.
+// Hetzner is the exception, because its clusters get one worker by default. A pool in cluster.pools only adds
+// arm64, because the system nodes of a managed cluster have the type of the platform.
 func (v clusterValues) nodeArchitectures(platform, fallback string) map[string]bool {
 	found := make(map[string]bool)
 	workers := 0
@@ -145,7 +172,29 @@ func (v clusterValues) nodeArchitectures(platform, fallback string) map[string]b
 	}
 	v.Cluster.ControlPlanes.addArchitectures(found, platform, fallback, 1)
 	v.Cluster.Workers.addArchitectures(found, platform, fallback, workers)
+	for _, pool := range v.Cluster.Pools {
+		if pool.canHaveNodes() && pool.isArm() {
+			found[arm64] = true
+		}
+	}
 	return found
+}
+
+// canHaveNodes reports whether p has nodes or can get some. The core blueprint scales each class but system by
+// default, and its maximum is never 0, so a pool with the count 0 can still grow.
+func (p cloudPool) canHaveNodes() bool {
+	if count, err := strconv.Atoi(fmt.Sprint(p.Count)); err != nil || count > 0 {
+		return true
+	}
+	if p.Autoscaling.Enabled != nil {
+		return *p.Autoscaling.Enabled
+	}
+	return p.Class != "system"
+}
+
+// isArm reports whether p can have a node with an Arm CPU. A pool of any class can list Arm instance types.
+func (p cloudPool) isArm() bool {
+	return p.Class == arm64 || slices.ContainsFunc(p.InstanceTypes, armInstanceType.MatchString)
 }
 
 // addArchitectures adds the CPU type of each node of p to found. count is the size of a pool that sets no size.
@@ -191,7 +240,7 @@ func (p nodePool) architectureOf(n node, platform, fallback string) string {
 func readClusterValues(values map[string]any) (clusterValues, error) {
 	var parsed clusterValues
 	used := make(map[string]any)
-	for _, key := range []string{"cluster", "proxmox", "workstation"} {
+	for _, key := range []string{"cluster", "proxmox", "vm", "workstation"} {
 		if value, ok := values[key]; ok {
 			used[key] = value
 		}
@@ -205,6 +254,17 @@ func readClusterValues(values map[string]any) (clusterValues, error) {
 		return parsed, werror.Errorf("failed to read the cluster values of the context: %s", problem)
 	}
 	return parsed, nil
+}
+
+// goArchitecture returns the name that an image index has for a CPU type of Colima, such as amd64 for x86_64.
+func goArchitecture(name string) string {
+	switch name {
+	case "x86_64":
+		return amd64
+	case "aarch64":
+		return arm64
+	}
+	return name
 }
 
 // isArchitecture reports whether name is a CPU type that a bundle can have.
