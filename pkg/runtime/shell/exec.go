@@ -253,18 +253,16 @@ func (s *DefaultShell) execProgressVerbose(message string, command string, env m
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
-// scanProgressStream reads the lines of one progress command stream into buf and skips empty lines.
-// stream names the stream in the error text. A closed pipe at the end of the command is not an error.
+// scanProgressStream reads the lines of one progress command stream into buf. It keeps
+// empty lines, so that multi-line values stay intact. stream names the stream in the error text.
+// A closed pipe at the end of the command is not an error.
 func (s *DefaultShell) scanProgressStream(pipe io.Reader, buf *bytes.Buffer, stream string) error {
 	scanner := s.shims.NewScanner(pipe)
 	if scanner == nil {
 		return fmt.Errorf("failed to create %s scanner", stream)
 	}
 	for s.shims.ScannerScan(scanner) {
-		line := s.shims.ScannerText(scanner)
-		if line != "" {
-			buf.WriteString(line + "\n")
-		}
+		buf.WriteString(s.shims.ScannerText(scanner) + "\n")
 	}
 	if err := s.shims.ScannerErr(scanner); err != nil && err != io.EOF && !isClosedPipe(err) {
 		return werror.Wrap(err, "error reading %s", stream)

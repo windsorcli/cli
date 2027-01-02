@@ -1553,6 +1553,58 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 }
 
+func TestShell_ExecProgress_KeepsBlankLines(t *testing.T) {
+	setup := func(t *testing.T, stdout string) *shell.DefaultShell {
+		t.Helper()
+		mocks := setupShellMocks(t)
+		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd { return &exec.Cmd{Path: name} }
+		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(stdout)), nil
+		}
+		mocks.Shims.StderrPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("")), nil
+		}
+		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error { return nil }
+		mocks.Shims.CmdWait = func(cmd *exec.Cmd) error { return nil }
+		subject := shell.NewDefaultShell()
+		subject.SetShims(mocks.Shims)
+		return subject
+	}
+
+	t.Run("InTheReturnedOutput", func(t *testing.T) {
+		// Given a command that prints a blank line between two lines
+		subject := setup(t, "first\n\nsecond\n")
+
+		// When it runs as a progress step
+		output, err := subject.ExecProgress("message", "test")
+
+		// Then the output has the blank line
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if want := "first\n\nsecond\n"; output != want {
+			t.Errorf("Expected %q, got %q", want, output)
+		}
+	})
+
+	t.Run("InARegisteredValue", func(t *testing.T) {
+		// Given a registered value with a blank line in it
+		subject := setup(t, "start\nfirst\n\nsecond\nend\n")
+		subject.RegisterSecret("first\n\nsecond")
+
+		// When a progress step prints the value
+		output, err := subject.ExecProgress("message", "test")
+
+		// Then the full value becomes one mask
+		if err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		if want := "start\n********\nend\n"; output != want {
+			t.Errorf("Expected %q, got %q", want, output)
+		}
+	})
+}
+
 func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
