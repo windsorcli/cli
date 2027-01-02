@@ -1,7 +1,6 @@
-// The DotEnvEnvPrinter is a specialized component that manages per-context .env environment configuration.
-// It provides a lightweight, portable mechanism for operators to supply provider environment variables.
-// The DotEnvEnvPrinter reads contexts/<context>/.env, resolves secret(...) and other evaluator
-// expressions, and registers loaded values for output scrubbing since the file may hold credentials.
+// Per-context .env, for operators to supply provider env vars. contexts/<context>/.env may use
+// secret() and other expressions, and may hold credentials, so its values are registered for
+// output scrubbing.
 
 package env
 
@@ -23,14 +22,14 @@ import (
 // Constants
 // =============================================================================
 
-// dotEnvFileName is the name of the per-context environment file.
+// dotEnvFileName is looked up in the context's config root.
 const dotEnvFileName = ".env"
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// DotEnvEnvPrinter is a struct that implements per-context .env environment configuration
+// DotEnvEnvPrinter prints the variables of the context's .env file.
 type DotEnvEnvPrinter struct {
 	BaseEnvPrinter
 	evaluator     evaluator.ExpressionEvaluator
@@ -41,7 +40,8 @@ type DotEnvEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewDotEnvEnvPrinter creates a new DotEnvEnvPrinter instance
+// NewDotEnvEnvPrinter returns a DotEnvEnvPrinter. It panics if shell or configHandler is nil. With a
+// nil eval, expressions pass through unevaluated.
 func NewDotEnvEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler, eval evaluator.ExpressionEvaluator) *DotEnvEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -61,10 +61,9 @@ func NewDotEnvEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler, 
 // Public Methods
 // =============================================================================
 
-// GetEnvVars loads contexts/<context>/.env, evaluating secret(...) expressions and
-// registering every value with the shell for output scrubbing. A key already cached in
-// the shell is omitted rather than re-evaluated. Returns an empty map when the file is
-// absent, and warns (without failing) when the file has group- or world-readable permissions.
+// GetEnvVars loads the .env file, and returns an empty map if there isn't one. An expression whose
+// key is already in the environment is left out rather than re-evaluated, unless NO_CACHE turns
+// caching off or the old value is an error. Loose file permissions only warn.
 func (e *DotEnvEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 
@@ -115,10 +114,8 @@ func (e *DotEnvEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Private Methods
 // =============================================================================
 
-// warnOnLoosePermissions writes a non-fatal warning to warningWriter when path is
-// group- or world-accessible rather than restricted to the owner (0600-equivalent).
-// A no-op on Windows: NTFS has no owner/group/other model, so Go's FileMode bits
-// there don't reflect real ACL restrictiveness and chmod has no equivalent.
+// warnOnLoosePermissions warns if group or others can access path. It does nothing on Windows,
+// where the mode bits don't reflect the ACLs.
 func (e *DotEnvEnvPrinter) warnOnLoosePermissions(path string, mode os.FileMode) {
 	dotenv.WarnOnLoosePermissions(e.warningWriter, e.shims.Goos(), path, mode)
 }
@@ -127,5 +124,4 @@ func (e *DotEnvEnvPrinter) warnOnLoosePermissions(path string, mode os.FileMode)
 // Interface Compliance
 // =============================================================================
 
-// Ensure DotEnvEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*DotEnvEnvPrinter)(nil)

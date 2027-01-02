@@ -10,6 +10,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestRenderCsh covers RenderCsh.
 func TestRenderCsh(t *testing.T) {
 	t.Run("RendersSortedSetenvAndAliasLines", func(t *testing.T) {
 		// Given env vars and aliases, with empty values to remove
@@ -98,6 +99,7 @@ func TestRenderCsh(t *testing.T) {
 	})
 }
 
+// TestWithRemoved covers WithRemoved.
 func TestWithRemoved(t *testing.T) {
 	t.Run("AddsEmptyValuesForMissingNames", func(t *testing.T) {
 		// Given values and names, one of which values already has

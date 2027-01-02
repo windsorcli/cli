@@ -1,5 +1,5 @@
-// The export_test file gives the black-box tests of package shell_test their test seams.
-// It exposes private fields for fault injection and state checks. It does not expose private methods.
+// The export_test file gives the shell_test package its test seams: private fields, for fault
+// injection and state checks. It exposes no private methods.
 
 package shell
 

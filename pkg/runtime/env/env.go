@@ -1,7 +1,6 @@
-// The EnvPrinter is a core component that manages environment variable state and context.
-// It provides a unified interface for loading, printing, and managing environment variables,
-// The EnvPrinter acts as the central environment orchestrator for the application,
-// coordinating environment variable management, shell integration, and configuration persistence.
+// The base env printer. Each tool or platform has a printer that returns env vars and aliases, and
+// BaseEnvPrinter tracks which names Windsor set so they can be unset later without touching values
+// the operator set.
 
 package env
 
@@ -19,12 +18,9 @@ import (
 // Types
 // =============================================================================
 
-// EnvPrinter defines the method for printing environment variables. Secret-scrubbing contract:
-// only values resolved through the evaluator's secret() expression are scrub-protected (the
-// resolver in pkg/runtime/secrets calls shell.RegisterSecret automatically at resolve time). A
-// printer setting literal credential material directly, not via secret(), must call
-// shell.RegisterSecret itself; none of the provider printers do today, since none currently emit
-// raw credentials — only identifiers, paths, and config, with the actual secret left to secrets.
+// EnvPrinter produces the env vars and aliases of one tool or platform. Output is only scrubbed of
+// secrets registered with the shell, so a printer that emits one without going through secret()
+// has to call shell.RegisterSecret itself.
 type EnvPrinter interface {
 	GetEnvVars() (map[string]string, error)
 	GetAlias() (map[string]string, error)
@@ -35,7 +31,7 @@ type EnvPrinter interface {
 	Reset()
 }
 
-// BaseEnvPrinter is a base implementation of the EnvPrinter interface
+// BaseEnvPrinter holds the dependencies and managed-name lists that the printers embed.
 type BaseEnvPrinter struct {
 	EnvPrinter
 	shell         shell.Shell
@@ -49,7 +45,8 @@ type BaseEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewBaseEnvPrinter creates a new BaseEnvPrinter instance
+// NewBaseEnvPrinter returns a BaseEnvPrinter with real shims. It panics if shell or configHandler
+// is nil.
 func NewBaseEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *BaseEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -65,32 +62,33 @@ func NewBaseEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *B
 	}
 }
 
-// GetEnvVars is a placeholder for retrieving environment variables.
+// GetEnvVars returns an empty map. Printers override it.
 func (e *BaseEnvPrinter) GetEnvVars() (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
-// GetAlias is a placeholder for creating an alias for a command.
+// GetAlias returns an empty map, for printers that have no aliases.
 func (e *BaseEnvPrinter) GetAlias() (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
-// PostEnvHook simulates running any necessary commands after the environment variables have been set.
+// PostEnvHook does nothing. Printers with work to do after the env is set override it.
 func (e *BaseEnvPrinter) PostEnvHook(directory ...string) error {
 	return nil
 }
 
-// GetManagedEnv returns the environment variables that are managed by Windsor.
+// GetManagedEnv returns the env var names passed to SetManagedEnv. It's the internal slice, not a
+// copy.
 func (e *BaseEnvPrinter) GetManagedEnv() []string {
 	return e.managedEnv
 }
 
-// GetManagedAlias returns the shell aliases that are managed by Windsor.
+// GetManagedAlias returns the managed alias names. It's the internal slice, not a copy.
 func (e *BaseEnvPrinter) GetManagedAlias() []string {
 	return e.managedAlias
 }
 
-// SetManagedEnv sets the environment variables that are managed by Windsor.
+// SetManagedEnv records env as a name Windsor manages. Duplicates are ignored.
 func (e *BaseEnvPrinter) SetManagedEnv(env string) {
 	if slices.Contains(e.managedEnv, env) {
 		return
@@ -98,10 +96,8 @@ func (e *BaseEnvPrinter) SetManagedEnv(env string) {
 	e.managedEnv = append(e.managedEnv, env)
 }
 
-// ShouldSetManagedValue reports whether a printer may set key. It returns true when
-// key has no value in the environment yet, or when the previous round's
-// WINDSOR_MANAGED_ENV already lists key as Windsor's own. It returns false when an
-// operator's own value occupies key, so that value is left untouched.
+// ShouldSetManagedValue reports whether a printer may set key: it's unset, or WINDSOR_MANAGED_ENV
+// shows Windsor set it. Otherwise it's the operator's, even if empty, and should be left alone.
 func (e *BaseEnvPrinter) ShouldSetManagedValue(key string) bool {
 	_, exists := e.shims.LookupEnv(key)
 	if !exists {
@@ -117,8 +113,8 @@ func (e *BaseEnvPrinter) ShouldSetManagedValue(key string) bool {
 	return false
 }
 
-// Reset removes all managed environment variables and aliases.
-// It delegates to the shell's Reset method to handle the reset logic.
+// Reset clears the managed lists, then calls shell.Reset, which unsets everything named in
+// WINDSOR_MANAGED_ENV and WINDSOR_MANAGED_ALIAS and prints the unset commands.
 func (e *BaseEnvPrinter) Reset() {
 	e.managedEnv = make([]string, 0)
 	e.managedAlias = make([]string, 0)
@@ -129,8 +125,8 @@ func (e *BaseEnvPrinter) Reset() {
 // Private Methods
 // =============================================================================
 
-// shouldUseCache determines if the cache should be used based on NO_CACHE environment variable.
-// Cache is enabled by default and can be disabled by setting NO_CACHE=1 or NO_CACHE=true.
+// shouldUseCache reports whether values already in the environment can be reused. It's true unless
+// NO_CACHE is set to something other than "", "0", "false" or "False".
 func (e *BaseEnvPrinter) shouldUseCache() bool {
 	return dotenv.ShouldUseCache(e.shims.LookupEnv)
 }
@@ -139,9 +135,8 @@ func (e *BaseEnvPrinter) shouldUseCache() bool {
 // Helpers
 // =============================================================================
 
-// evaluateExpressionValue evaluates value through eval with deferred evaluation
-// enabled so secrets resolve immediately. Formats a resolution error inline as
-// "<ERROR: ...>" and normalizes a nil result to the empty string.
+// evaluateExpressionValue evaluates value with secrets resolved. A failure comes back in the value
+// as "<ERROR: ...>" rather than as an error, and a nil result is the empty string.
 func evaluateExpressionValue(eval evaluator.ExpressionEvaluator, value string) string {
 	return dotenv.EvaluateExpressionValue(eval, value)
 }

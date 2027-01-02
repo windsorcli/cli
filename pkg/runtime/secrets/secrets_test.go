@@ -14,6 +14,7 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupSecretsTestMocks returns a mock shell.
 func setupSecretsTestMocks(t *testing.T) *shell.MockShell {
 	t.Helper()
 	return shell.NewMockShell()
@@ -23,6 +24,7 @@ func setupSecretsTestMocks(t *testing.T) *shell.MockShell {
 // Test Constructor
 // =============================================================================
 
+// TestNewResolver checks the constructor.
 func TestNewResolver(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		sh := setupSecretsTestMocks(t)
@@ -37,6 +39,7 @@ func TestNewResolver(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestDeferredError checks the custom and default messages.
 func TestDeferredError(t *testing.T) {
 	t.Run("ErrorWithMessage", func(t *testing.T) {
 		err := &secrets.DeferredError{Expression: "secret(\"v\",\"i\",\"f\")", Message: "custom message"}
@@ -54,6 +57,7 @@ func TestDeferredError(t *testing.T) {
 	})
 }
 
+// TestResolver_Resolve checks provider dispatch and errors.
 func TestResolver_Resolve(t *testing.T) {
 	t.Run("DispatchesToMatchingProvider", func(t *testing.T) {
 		sh := setupSecretsTestMocks(t)
@@ -152,6 +156,7 @@ func TestResolver_Resolve(t *testing.T) {
 	})
 }
 
+// TestResolver_EvaluateHelper checks deferral, resolution and argument errors.
 func TestResolver_EvaluateHelper(t *testing.T) {
 	t.Run("ReturnsDeferredErrorWhenNotDeferred", func(t *testing.T) {
 		r := secrets.NewResolver([]secrets.Provider{}, nil)
@@ -234,6 +239,7 @@ func TestResolver_EvaluateHelper(t *testing.T) {
 	})
 }
 
+// TestResolver_LoadAll checks that every provider loads and the first error returns.
 func TestResolver_LoadAll(t *testing.T) {
 	t.Run("CallsLoadSecretsOnAllProviders", func(t *testing.T) {
 		calls := 0
@@ -258,6 +264,7 @@ func TestResolver_LoadAll(t *testing.T) {
 	})
 }
 
+// TestNormalizeExpression checks the rewrite of each notation, and what's left alone.
 func TestNormalizeExpression(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -303,6 +310,7 @@ func TestNormalizeExpression(t *testing.T) {
 	}
 }
 
+// TestNormalizeLegacyBraces checks the ${{ }} rewrite.
 func TestNormalizeLegacyBraces(t *testing.T) {
 	tests := []struct {
 		input string
@@ -326,6 +334,7 @@ func TestNormalizeLegacyBraces(t *testing.T) {
 	}
 }
 
+// TestIsCacheable checks which expressions are lone secret references.
 func TestIsCacheable(t *testing.T) {
 	cacheableInputs := []string{
 		`secret("vault", "item", "field")`,
@@ -360,7 +369,7 @@ func TestIsCacheable(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// isType checks error type without importing errors.
+// isType reports whether err is a *DeferredError and stores it in target. It doesn't unwrap.
 func isType(err error, target any) bool {
 	if de, ok := target.(**secrets.DeferredError); ok {
 		_, matched := err.(*secrets.DeferredError)
@@ -370,6 +379,7 @@ func isType(err error, target any) bool {
 	return false
 }
 
+// TestMockProvider checks the defaults and the replaceable funcs.
 func TestMockProvider(t *testing.T) {
 	t.Run("LoadSecretsDefaultsToNil", func(t *testing.T) {
 		p := secrets.NewMockProvider()

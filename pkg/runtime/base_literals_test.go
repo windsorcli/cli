@@ -16,6 +16,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestSourceDirectoriesJoinTheBasePath scans pkg and cmd for source directory joins that start at the
+// project root. It matches on literals and variable names, so it can miss indirect paths.
 func TestSourceDirectoriesJoinTheBasePath(t *testing.T) {
 	t.Run("NoJoinOfASourceDirectoryStartsAtTheProjectRoot", func(t *testing.T) {
 		// Given every non-test Go file under pkg and cmd
@@ -71,7 +73,7 @@ func isFilepathJoin(call *ast.CallExpr) bool {
 	return ok && pkg.Name == "filepath"
 }
 
-// hasSourceDirLiteral reports whether args holds a string literal that names a source directory.
+// hasSourceDirLiteral reports whether args has a source directory name as a string literal.
 func hasSourceDirLiteral(args []ast.Expr) bool {
 	for _, name := range []string{"terraform", "kustomize", "contexts"} {
 		if hasLiteral(args, name) {
@@ -81,7 +83,7 @@ func hasSourceDirLiteral(args []ast.Expr) bool {
 	return false
 }
 
-// hasLiteral reports whether args holds the string literal value.
+// hasLiteral reports whether args has value as a string literal.
 func hasLiteral(args []ast.Expr, value string) bool {
 	for _, arg := range args {
 		lit, ok := arg.(*ast.BasicLit)
@@ -95,8 +97,8 @@ func hasLiteral(args []ast.Expr, value string) bool {
 	return false
 }
 
-// startsAtProjectRoot reports whether the first argument of a Join is a variable or field that
-// names the project root. A call, such as a base path lookup that takes the project root, does not count.
+// startsAtProjectRoot reports whether arg is a variable or field named like the project root. Calls
+// don't count, so a base path lookup that takes the project root passes.
 func startsAtProjectRoot(arg ast.Expr) bool {
 	switch arg.(type) {
 	case *ast.Ident, *ast.SelectorExpr:

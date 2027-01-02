@@ -16,12 +16,13 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupWindsorEnvMocks is setupEnvMocks plus an environment map, a fixed session token and a real
+// LookupEnv. Passing a ConfigHandler in overrides skips the map.
 func setupWindsorEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
 
-	// Only load default config if ConfigHandler wasn't overridden
-	// If ConfigHandler was injected via overrides, assume test wants to control it
+	// An injected ConfigHandler keeps whatever config the test gave it.
 	if len(overrides) == 0 || overrides[0] == nil || overrides[0].ConfigHandler == nil {
 		configStr := `
 version: v1alpha1
@@ -37,20 +38,16 @@ contexts:
 		mocks.ConfigHandler.SetContext("mock-context")
 	}
 
-	// Get the temp dir that was set up in setupMocks
 	projectRoot, err := mocks.Shell.GetProjectRoot()
 	if err != nil {
 		t.Fatalf("Failed to get project root: %v", err)
 	}
 
-	// Set up shims for Windsor operations
 	mocks.Shims.LookupEnv = func(key string) (string, bool) {
-		// Use os.LookupEnv to get the real environment variables
 		val, ok := os.LookupEnv(key)
 		return val, ok
 	}
 
-	// Mock GetSessionToken
 	mocks.Shell.GetSessionTokenFunc = func() (string, error) {
 		return "mock-token", nil
 	}
@@ -61,7 +58,6 @@ contexts:
 		mocks.Shell.ResetSessionToken()
 	})
 
-	// Set environment variables using the temp dir
 	t.Setenv("WINDSOR_CONTEXT", "mock-context")
 	t.Setenv("WINDSOR_PROJECT_ROOT", projectRoot)
 
@@ -72,7 +68,8 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
-// TestWindsorEnv_GetEnvVars tests the GetEnvVars method of the WindsorEnvPrinter
+// TestWindsorEnv_GetEnvVars covers the WINDSOR_* vars, custom environment values and stale key
+// cleanup.
 func TestWindsorEnv_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*WindsorEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -449,12 +446,10 @@ contexts:
 		}
 
 		// And no additional variables should be added
-		// Note: BUILD_ID is now read-only and won't be generated automatically
 		t.Logf("Environment variables: %v", envVars)
 		if len(envVars) != 6 {
 			t.Errorf("Should have six base environment variables (BUILD_ID is read-only and not generated automatically)")
 		}
-		// BUILD_ID may be empty if file doesn't exist (read-only behavior)
 		if envVars["BUILD_ID"] != "" {
 			t.Errorf("BUILD_ID should be empty when file doesn't exist (read-only behavior), got: %s", envVars["BUILD_ID"])
 		}
@@ -723,7 +718,6 @@ contexts:
 			return nil, os.ErrNotExist
 		}
 
-		// Phase 1: No environment token present
 		mocks.Shims.LookupEnv = func(key string) (string, bool) {
 			return "", false
 		}
@@ -735,7 +729,6 @@ contexts:
 		}
 		firstToken := envVars["WINDSOR_SESSION_TOKEN"]
 
-		// Phase 2: Set environment token
 		mocks.Shims.LookupEnv = func(key string) (string, bool) {
 			if key == "WINDSOR_SESSION_TOKEN" {
 				return "testtoken", true
@@ -895,6 +888,7 @@ contexts:
 	})
 }
 
+// TestWindsorEnv_shouldUseCache covers the NO_CACHE values.
 func TestWindsorEnv_shouldUseCache(t *testing.T) {
 	setup := func(t *testing.T) (*WindsorEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -981,7 +975,7 @@ func TestWindsorEnv_shouldUseCache(t *testing.T) {
 	})
 }
 
-// TestWindsorEnv_getBuildID tests the getBuildID method of the WindsorEnvPrinter
+// TestWindsorEnv_getBuildID covers reading the build ID file.
 func TestWindsorEnv_getBuildID(t *testing.T) {
 	setup := func(t *testing.T) (*WindsorEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -1043,7 +1037,6 @@ func TestWindsorEnv_getBuildID(t *testing.T) {
 
 	t.Run("ReturnsEmptyStringWhenBuildIDFileDoesNotExist", func(t *testing.T) {
 		// Given a WindsorEnvPrinter with no existing build ID file
-		// Note: getBuildID is now read-only and does not create files
 		printer, mocks := setup(t)
 
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {

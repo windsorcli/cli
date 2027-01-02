@@ -10,6 +10,8 @@ import (
 // Test Accessors
 // =============================================================================
 
+// TestConfigHandler_GetTerraformBackendType checks that only cloud platforms change the "local"
+// fallback.
 func TestConfigHandler_GetTerraformBackendType(t *testing.T) {
 	t.Run("ExplicitValueWins", func(t *testing.T) {
 		mocks := setupConfigMocks(t)

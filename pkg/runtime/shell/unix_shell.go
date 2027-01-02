@@ -1,10 +1,8 @@
 //go:build !windows
 // +build !windows
 
-// The Unix shell methods are the DefaultShell methods for bash, zsh, fish, and other Unix shells.
-// It provides the unset and unalias commands, the export rendering, and sudo through /dev/tty.
-// It puts a progress command in its own process group, so that Windsor can interrupt or kill the group.
-// The methods in windows_shell.go provide the same methods for PowerShell.
+// The Unix shell methods render env and alias commands for bash, zsh, fish, and other Unix shells,
+// run sudo through /dev/tty, and signal process groups. windows_shell.go is the PowerShell side.
 
 package shell
 
@@ -25,9 +23,8 @@ import (
 // Public Methods
 // =============================================================================
 
-// UnsetEnvs generates a single unset command for multiple environment variables in Unix shells.
-// It prints a single 'unset' command with all provided variable names separated by spaces.
-// It skips a name that isEnvName rejects. If no name is left, no output is produced.
+// UnsetEnvs prints one unset command for all the names. Names that isEnvName rejects are skipped,
+// and nothing prints if none are left.
 func (s *DefaultShell) UnsetEnvs(envVars []string) {
 	names := make([]string, 0, len(envVars))
 	for _, name := range envVars {
@@ -41,9 +38,7 @@ func (s *DefaultShell) UnsetEnvs(envVars []string) {
 	fmt.Printf("unset %s\n", strings.Join(names, " "))
 }
 
-// UnsetAlias generates individual unalias commands for each alias in Unix shells.
-// It prints a separate 'unalias' command for each alias name provided.
-// It skips a name that isAliasName rejects. If the input slice is empty, no output is produced.
+// UnsetAlias prints an unalias command per name, skipping names that isAliasName rejects.
 func (s *DefaultShell) UnsetAlias(aliases []string) {
 	if len(aliases) == 0 {
 		return
@@ -56,8 +51,8 @@ func (s *DefaultShell) UnsetAlias(aliases []string) {
 	}
 }
 
-// RenderAliases returns the rendered aliases as a string using Unix shell syntax.
-// It skips a name that isAliasName rejects.
+// RenderAliases returns sorted alias commands, with unalias for an empty value. Values are quoted
+// with Go's %q. Names that isAliasName rejects are skipped.
 func (s *DefaultShell) RenderAliases(aliases map[string]string) string {
 	keys := make([]string, 0, len(aliases))
 	for k := range aliases {
@@ -79,11 +74,9 @@ func (s *DefaultShell) RenderAliases(aliases map[string]string) string {
 	return result.String()
 }
 
-// ExecSudo runs command with sudo and returns its output.
-// In verbose mode or without a TTY, it runs the command directly.
-// Otherwise it connects to /dev/tty for the password prompt and takes the terminal from the presenter.
-// A scrubbingWriter buffers stderr by line, so registered secrets never reach the terminal.
-// Because of the buffer, progress that uses only \r shows when the child writes \n or exits.
+// ExecSudo runs command under sudo and returns its stdout. It reads the password from /dev/tty and
+// pauses the presenter meanwhile. In verbose mode or without a TTY it goes through Exec. message
+// prints only in verbose mode.
 func (s *DefaultShell) ExecSudo(message string, command string, args ...string) (string, error) {
 	if command != "sudo" {
 		args = append([]string{command}, args...)
@@ -114,6 +107,7 @@ func (s *DefaultShell) ExecSudo(message string, command string, args ...string) 
 	defer tty.Close()
 
 	cmd.Stdin = tty
+	// The writer holds back the tail of stderr, so recent output can show late.
 	scrubbingTTYWriter := s.newScrubbingWriter(tty)
 	defer func() { _ = scrubbingTTYWriter.Flush() }()
 	cmd.Stderr = scrubbingTTYWriter
@@ -136,10 +130,8 @@ func (s *DefaultShell) ExecSudo(message string, command string, args ...string) 
 // Private Methods
 // =============================================================================
 
-// renderEnvVarsWithExport returns environment variables in sorted order using export commands as a string.
-// If a variable's value is empty, it returns an unset command instead.
-// Values containing special characters are quoted with single quotes to ensure safe shell evaluation.
-// It skips a name that isEnvName rejects.
+// renderEnvVarsWithExport returns sorted export commands, with unset for an empty value. Names that
+// isEnvName rejects are skipped.
 func (s *DefaultShell) renderEnvVarsWithExport(envVars map[string]string) string {
 	keys := make([]string, 0, len(envVars))
 	for k := range envVars {
@@ -166,14 +158,14 @@ func (s *DefaultShell) renderEnvVarsWithExport(envVars map[string]string) string
 // Helpers
 // =============================================================================
 
-// setProcessGroup places cmd in its own process group. A second terminal interrupt
-// then reaches cmd only through interruptGuard's call to interruptProcessGroup.
+// setProcessGroup starts cmd in its own process group, so terminal signals don't reach it directly.
+// It replaces any SysProcAttr already set.
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-// interruptProcessGroup sends SIGINT to cmd's process group. The negative pid
-// targets the whole group, the same as a terminal-delivered interrupt would.
+// interruptProcessGroup sends SIGINT to cmd's whole process group, as a terminal would. It's a no-op
+// if cmd hasn't started.
 func interruptProcessGroup(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
@@ -181,9 +173,8 @@ func interruptProcessGroup(cmd *exec.Cmd) error {
 	return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 }
 
-// killProcessGroup sends SIGKILL to cmd's process group. The negative pid targets the
-// whole group, so a subprocess cmd spawned (e.g. terraform's own provider plugins) dies
-// too, not just cmd itself.
+// killProcessGroup sends SIGKILL to cmd's whole process group, so children such as terraform's
+// provider plugins die too. It's a no-op if cmd hasn't started.
 func killProcessGroup(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil

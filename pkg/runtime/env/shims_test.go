@@ -6,6 +6,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/env"
 )
 
+// TestNewShims checks that NewShims fills in the shims.
 func TestNewShims(t *testing.T) {
 	t.Run("CreatesShimsWithAllFunctions", func(t *testing.T) {
 		// Given a new Shims instance

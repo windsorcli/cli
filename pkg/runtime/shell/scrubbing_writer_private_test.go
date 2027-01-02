@@ -10,6 +10,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestScrubbingWriter_Write covers scrubbingWriter.Write.
 func TestScrubbingWriter_Write(t *testing.T) {
 	// setup builds the writer that a shell with the given registered secrets makes over a buffer.
 	setup := func(secrets ...string) (*scrubbingWriter, *bytes.Buffer) {
@@ -134,6 +135,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 }
 
+// TestScrubbingWriter_Write_ChunkBoundaries covers input that arrives in chunks of each size.
 func TestScrubbingWriter_Write_ChunkBoundaries(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -177,6 +179,7 @@ func TestScrubbingWriter_Write_ChunkBoundaries(t *testing.T) {
 	}
 }
 
+// TestScrubbingWriter covers scrubbingWriter.
 func TestScrubbingWriter(t *testing.T) {
 	setup := func(t *testing.T) (*DefaultShell, *bytes.Buffer) {
 		t.Helper()
@@ -184,10 +187,8 @@ func TestScrubbingWriter(t *testing.T) {
 		shell := NewDefaultShell()
 		shell.shims = mocks.Shims
 
-		// Register a test secret
 		shell.RegisterSecret("secret123")
 
-		// Create a buffer to capture output
 		var buf bytes.Buffer
 		return shell, &buf
 	}

@@ -5,17 +5,14 @@ import (
 	"strings"
 )
 
-// The ConfigHelpers are shared low-level map and path utilities for config operations.
-// They provide nested map traversal, existence checks, and path parsing/mutation primitives,
-// The ConfigHelpers keep repeated map-path manipulation logic centralized and reusable,
-// and support accessor, resolver, and persistence workflows with consistent behavior.
+// Map and path utilities shared by the accessors, the resolver and persistence.
 
 // =============================================================================
 // Helpers
 // =============================================================================
 
-// getValueByPathFromMap returns the value in a nested map[string]any at the location specified by the pathKeys slice.
-// It traverses the map according to the keys, returning the value found at the leaf, or nil if any key is missing or the value is not a map.
+// getValueByPathFromMap returns the value at pathKeys, or nil if any step is missing or isn't a
+// map[string]any. An empty path gives nil too.
 func getValueByPathFromMap(data map[string]any, pathKeys []string) any {
 	if len(pathKeys) == 0 {
 		return nil
@@ -37,7 +34,7 @@ func getValueByPathFromMap(data map[string]any, pathKeys []string) any {
 	return current
 }
 
-// hasValueAtPath returns true when the full key path exists in the provided map.
+// hasValueAtPath reports whether every key in pathKeys exists, even if the last value is nil.
 func hasValueAtPath(data map[string]any, pathKeys []string) bool {
 	if len(pathKeys) == 0 {
 		return false
@@ -57,7 +54,8 @@ func hasValueAtPath(data map[string]any, pathKeys []string) bool {
 	return true
 }
 
-// setValueInMap sets a value in a nested map structure at the specified path, creating intermediate maps as needed.
+// setValueInMap sets value at pathKeys, creating maps on the way. A non-map in the way is replaced
+// without warning.
 func setValueInMap(data map[string]any, pathKeys []string, value any) {
 	if len(pathKeys) == 0 {
 		return
@@ -95,7 +93,7 @@ func hasPathPrefix(keys, prefix []string) bool {
 	return len(keys) >= len(prefix) && slices.Equal(keys[:len(prefix)], prefix)
 }
 
-// deepCopyValue returns a copy of v in which every nested map and slice is new.
+// deepCopyValue copies every nested map[string]any and []any. Other maps and slices stay shared.
 func deepCopyValue(v any) any {
 	switch typed := v.(type) {
 	case map[string]any:
@@ -115,9 +113,8 @@ func deepCopyValue(v any) any {
 	}
 }
 
-// parsePath splits a hierarchical path string into its individual key segments.
-// It supports dotted notation and bracket notation for keys, returning a slice of key strings.
-// For example, "foo.bar[baz]" would be parsed into []string{"foo", "bar", "baz"}.
+// parsePath splits a path into keys, e.g. "foo.bar[baz]" into foo, bar, baz. Dots inside brackets
+// belong to the key, and empty segments are dropped.
 func parsePath(path string) []string {
 	var keys []string
 	var currentKey strings.Builder
@@ -154,9 +151,8 @@ func parsePath(path string) []string {
 	return keys
 }
 
-// sensitivePathMatches reports whether a queried dotted path matches a sensitive-path pattern
-// segment-by-segment, where a "*" pattern segment matches any single path segment. Both are
-// tokenized with parsePath so bracket and dotted notation compare identically.
+// sensitivePathMatches reports whether path matches pattern segment by segment, with "*" matching
+// any one segment. The lengths must be equal.
 func sensitivePathMatches(pattern, path string) bool {
 	patternKeys := parsePath(pattern)
 	pathKeys := parsePath(path)

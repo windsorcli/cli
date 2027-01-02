@@ -1,7 +1,4 @@
-// The Shims are the system call abstractions of the runtime package.
-// It provides the shared shims of internal/shims and the OpenRoot shim.
-// Tests replace the shims to simulate environment state, the host OS, and project root access.
-// NewShims returns the shims with the real implementations.
+// System call shims for the runtime package, so tests can fake the host and project root access.
 
 package runtime
 
@@ -15,7 +12,7 @@ import (
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the runtime-specific shims.
+// Shims adds OpenRoot to the shared shims
 type Shims struct {
 	shims.Shims
 	OpenRoot func(name string) (*os.Root, error)
@@ -25,7 +22,7 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its real implementation.
+// NewShims returns a Shims backed by the real implementations.
 func NewShims() *Shims {
 	return &Shims{
 		Shims:    *shims.NewShims(),

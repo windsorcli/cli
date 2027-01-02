@@ -1,7 +1,5 @@
-// The config functions of the Runtime run the config pipeline of a command.
-// It provides the config defaults, the config load, the flag overrides, and the config save.
-// In dev mode, the defaults also set the platform and the workstation runtime if the config does not set them.
-// ResolveConfig runs the full pipeline one time for each command.
+// The Runtime config pipeline: defaults, load from disk, flag overrides and save. Order matters, since
+// some defaults are set before the load and can't tell what the files on disk say.
 
 package runtime
 
@@ -18,10 +16,9 @@ import (
 // Public Methods
 // =============================================================================
 
-// ApplyConfigDefaults sets pre-load defaults: dev mode, workstation runtime, platform, and a
-// baseline config set. Defers entirely when dev mode isn't knowable yet (no explicit platform,
-// no confirmed dev mode, nothing loaded), so it doesn't commit platform: "none" before
-// ResolveConfig's post-load call (setConfigDefaults) sees the real value.
+// ApplyConfigDefaults sets the pre-load defaults. It silently does nothing when the config has no
+// platform, isn't loaded and isn't in dev mode, so a premature platform "none" isn't committed.
+// A platform in flagOverrides doesn't count for that check.
 func (rt *Runtime) ApplyConfigDefaults(flagOverrides ...map[string]any) error {
 	if rt.canonicalPlatform() == "" && !rt.ConfigHandler.IsDevMode(rt.ContextName) && !rt.ConfigHandler.IsLoaded() {
 		return nil
@@ -29,11 +26,9 @@ func (rt *Runtime) ApplyConfigDefaults(flagOverrides ...map[string]any) error {
 	return rt.setConfigDefaults(flagOverrides...)
 }
 
-// ResolveConfig runs the config pipeline one time for a command. The steps are:
-//   - Set the pre-load defaults, load the config from disk, and set the post-load defaults.
-//   - Fail when the context sets both registries and docker.registries. Warn when it sets only docker.registries.
-//   - Set the flag overrides. A legacy "provider" override sets the platform.
-//   - Set the DNS defaults of a workstation, and in dev mode change a colima and incus vm.runtime to platform incus.
+// ResolveConfig applies defaults, loads the config from disk and applies flagOverrides on top. A
+// legacy "provider" override sets platform. It errors if both registries and docker.registries are
+// set, and in dev mode may change platform to incus for colima with vm.runtime incus.
 func (rt *Runtime) ResolveConfig(flagOverrides map[string]any) error {
 	if flagOverrides == nil {
 		flagOverrides = make(map[string]any)
@@ -66,6 +61,7 @@ func (rt *Runtime) ResolveConfig(flagOverrides map[string]any) error {
 	if legacyRegistries {
 		fmt.Fprintln(os.Stderr, "\033[33mWarning: docker.registries is deprecated. Move the map to the top-level registries key.\033[0m")
 	}
+	// Run the defaults again, since the loaded config can change what they resolve to.
 	if err := rt.setConfigDefaults(preLoadOverrides); err != nil {
 		return werror.Wrap(err, "failed to apply post-load config defaults")
 	}
@@ -85,6 +81,7 @@ func (rt *Runtime) ResolveConfig(flagOverrides map[string]any) error {
 			return werror.Wrap(err, "failed to set platform")
 		}
 	}
+	// DNS defaults only apply with a workstation, and an unset dns.enabled counts as enabled.
 	dnsEnabled := rt.ConfigHandler.Get("dns.enabled")
 	if (dnsEnabled == nil || dnsEnabled == true) && rt.ConfigHandler.GetString("workstation.runtime") != "" {
 		if rt.ConfigHandler.GetString("dns.domain") == "" {
@@ -108,8 +105,8 @@ func (rt *Runtime) ResolveConfig(flagOverrides map[string]any) error {
 	return nil
 }
 
-// SaveConfig saves the config through the config handler.
-// The handler writes the workstation keys to .windsor/contexts/<context>/workstation.yaml and not to values.yaml.
+// SaveConfig saves the workstation state, then the config. A failure of the first skips the second.
+// Without overwrite, an existing values.yaml is left as it is.
 func (rt *Runtime) SaveConfig(overwrite ...bool) error {
 	if rt.ConfigHandler == nil {
 		return fmt.Errorf("runtime not fully initialized: config handler missing")
@@ -124,12 +121,9 @@ func (rt *Runtime) SaveConfig(overwrite ...bool) error {
 // Private Methods
 // =============================================================================
 
-// setConfigDefaults sets the shared config defaults. ResolveConfig calls it before and after the config load.
-// It sets workstation.runtime from the host OS in dev mode, or when this run sets the docker platform.
-// A platform saved from an earlier run does not set workstation.runtime.
-// The incus platform gets colima in dev mode, because a local Incus workstation runs on colima.
-// Outside dev mode it gets no default, because it can target a remote cluster with no local workstation.
-// In dev mode, it also sets the platform if the config does not set it.
+// setConfigDefaults sets dev, workstation.runtime, platform and the default config. An unset platform
+// becomes the override, docker or incus in dev mode, and "none" from the default config otherwise.
+// Outside dev mode, workstation.runtime is only defaulted on a docker platform override.
 func (rt *Runtime) setConfigDefaults(flagOverrides ...map[string]any) error {
 	existingPlatform := rt.canonicalPlatform()
 	isDevMode := rt.ConfigHandler.IsDevMode(rt.ContextName)
@@ -161,6 +155,7 @@ func (rt *Runtime) setConfigDefaults(flagOverrides ...map[string]any) error {
 	explicitWorkstationPlatform := isWorkstationPlatform(overridePlatform)
 	shouldDefaultWorkstationRuntime := isDevMode || explicitWorkstationPlatform
 	if shouldDefaultWorkstationRuntime && workstationRuntime == "" {
+		// Local Incus runs on colima. Outside dev mode incus may target a remote cluster, so no default.
 		if isDevMode && effectivePlatform == "incus" {
 			workstationRuntime = "colima"
 		} else if needsWorkstationRuntime {
@@ -210,6 +205,7 @@ func (rt *Runtime) setConfigDefaults(flagOverrides ...map[string]any) error {
 	if isDevMode && platform != "none" {
 		defaultConfig = config.DefaultConfig_Dev
 	}
+	// Values that are already set win over these defaults.
 	if err := rt.ConfigHandler.SetDefault(defaultConfig); err != nil {
 		return werror.Wrap(err, "failed to set default config")
 	}
@@ -217,8 +213,9 @@ func (rt *Runtime) setConfigDefaults(flagOverrides ...map[string]any) error {
 	return nil
 }
 
-// inferDevPlatformOverride infers a dev-mode platform only when no explicit or configured platform exists.
-// It preserves legacy colima+incus inference behavior and returns empty string when no inference is needed.
+// inferDevPlatformOverride returns "docker", or "incus" for colima with vm.runtime incus. It returns ""
+// outside dev mode or when a platform is given or already in config. It runs before the config load,
+// so a platform saved on disk usually isn't visible yet.
 func (rt *Runtime) inferDevPlatformOverride(flagOverrides map[string]any) string {
 	if !rt.ConfigHandler.IsDevMode(rt.ContextName) {
 		return ""
@@ -251,13 +248,13 @@ func (rt *Runtime) inferDevPlatformOverride(flagOverrides map[string]any) string
 	return "docker"
 }
 
-// canonicalPlatform returns the platform from config.
+// canonicalPlatform returns the platform key from config, which may be empty.
 func (rt *Runtime) canonicalPlatform() string {
 	return rt.ConfigHandler.GetString("platform")
 }
 
-// explicitPlatformFromOverrides extracts an explicitly provided platform selection from CLI overrides.
-// It treats both "platform" and legacy "provider" override keys as explicit platform intent.
+// explicitPlatformFromOverrides returns the "platform" override, or else the legacy "provider" one.
+// The bool is true whenever either key is present, even with an empty or non-string value.
 func explicitPlatformFromOverrides(flagOverrides map[string]any) (string, bool) {
 	if flagOverrides == nil {
 		return "", false
@@ -277,8 +274,8 @@ func explicitPlatformFromOverrides(flagOverrides map[string]any) (string, bool) 
 	return "", false
 }
 
-// isWorkstationPlatform reports whether platform gets a workstation runtime default from the host OS.
-// Incus is excluded. setConfigDefaults defaults it to colima in dev mode only.
+// isWorkstationPlatform reports whether platform gets a workstation runtime based on the host OS.
+// Only docker does. incus is handled separately in setConfigDefaults.
 func isWorkstationPlatform(platform string) bool {
 	return platform == "docker"
 }

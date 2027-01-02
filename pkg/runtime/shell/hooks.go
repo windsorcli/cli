@@ -1,7 +1,5 @@
-// The shell hooks are the scripts that run windsor env on each prompt or directory change.
-// It provides a hook script for zsh, bash, fish, tcsh, and PowerShell.
-// InstallHook renders the hook for one shell with the path of the Windsor binary.
-// The user evaluates the output in the shell profile to install the hook.
+// The shell hooks are the scripts that run windsor env on each prompt or directory change. The user
+// evaluates InstallHook's output in the shell profile.
 
 package shell
 
@@ -84,9 +82,9 @@ var shellHooks = map[string]string{
 // Types
 // =============================================================================
 
-// HookContext are the variables available during hook template evaluation
+// HookContext holds the variables of a hook template.
 type HookContext struct {
-	// SelfPath is the unescaped absolute path to the Windsor binary
+	// SelfPath is the unescaped path to the Windsor binary.
 	SelfPath string
 }
 
@@ -94,8 +92,8 @@ type HookContext struct {
 // Public Methods
 // =============================================================================
 
-// InstallHook sets up a shell hook for a specified shell using a template with the Windsor path.
-// It returns an error if the shell is unsupported. For PowerShell, it formats the script into a single line.
+// InstallHook writes the hook script for shellName to os.Stdout, filled in with the path of this
+// binary. It errors on an unsupported shell. The PowerShell script is joined into one line.
 func (s *DefaultShell) InstallHook(shellName string) error {
 	hookCommand, ok := shellHooks[shellName]
 	if !ok {

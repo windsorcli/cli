@@ -14,6 +14,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestGetContext checks where the context comes from and that it's cached.
 func TestGetContext(t *testing.T) {
 	t.Run("DefaultsToLocal", func(t *testing.T) {
 		// Given no context file and no environment variable
@@ -76,6 +77,7 @@ func TestGetContext(t *testing.T) {
 	})
 }
 
+// TestSetContext checks what SetContext writes and which handlers see it.
 func TestSetContext(t *testing.T) {
 	t.Run("WritesTheFileAndEnvironmentAndUpdatesTheHandler", func(t *testing.T) {
 		// Given a handler that has resolved the default context
@@ -130,6 +132,7 @@ func TestSetContext(t *testing.T) {
 	})
 }
 
+// TestWithContext checks the override, and that top-level and pending Sets stay apart.
 func TestWithContext(t *testing.T) {
 	t.Run("OverridesTheContextWithoutTouchingTheOriginal", func(t *testing.T) {
 		// Given a handler on the context from the file
@@ -187,6 +190,7 @@ func TestWithContext(t *testing.T) {
 	})
 }
 
+// TestIsDevMode checks context names and the explicit dev value.
 func TestIsDevMode(t *testing.T) {
 	t.Run("MatchesLocalContextNames", func(t *testing.T) {
 		// Given a handler with no dev value
@@ -218,6 +222,7 @@ func TestIsDevMode(t *testing.T) {
 	})
 }
 
+// TestContextPaths checks the context directories and project root errors.
 func TestContextPaths(t *testing.T) {
 	t.Run("ResolveUnderTheProjectRoot", func(t *testing.T) {
 		// Given a handler on context prod
@@ -256,6 +261,7 @@ func TestContextPaths(t *testing.T) {
 	})
 }
 
+// TestClean checks that only the terraform caches are removed.
 func TestClean(t *testing.T) {
 	t.Run("RemovesTerraformCachesOnly", func(t *testing.T) {
 		// Given terraform caches and other files in the scratch path

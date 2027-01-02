@@ -14,6 +14,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestConfigHandler_LoadConfig checks source precedence and load errors.
 func TestConfigHandler_LoadConfig(t *testing.T) {
 	t.Run("LoadsAndMergesSourcesWithPrecedence", func(t *testing.T) {
 		handler, tmpDir := setupPrivateTestHandler(t)
@@ -176,6 +177,7 @@ custom_field: user_data
 	})
 }
 
+// TestConfigHandler_LoadConfigString checks how a contexts map is picked apart, and bad input.
 func TestConfigHandler_LoadConfigString(t *testing.T) {
 	t.Run("ExtractsCurrentContextSection", func(t *testing.T) {
 		os.Setenv("WINDSOR_CONTEXT", "test-context")
@@ -432,6 +434,8 @@ flat_key: flat_value
 	})
 }
 
+// TestConfigHandler_SaveConfig checks what gets written, when, and that pending changes are
+// cleared.
 func TestConfigHandler_SaveConfig(t *testing.T) {
 	t.Run("EnsuresRootConfigExistsAndWritesValues", func(t *testing.T) {
 		handler, tmpDir := setupPrivateTestHandler(t)
@@ -642,6 +646,8 @@ properties:
 	})
 }
 
+// TestConfigHandler_WorkstationStatePersistence checks the split between values.yaml and
+// workstation.yaml.
 func TestConfigHandler_WorkstationStatePersistence(t *testing.T) {
 	t.Run("SavesWorkstationStatePerContext", func(t *testing.T) {
 		mocks := setupConfigMocks(t)

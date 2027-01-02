@@ -24,15 +24,14 @@ type VirtEnvPrinterMocks struct {
 	ConfigHandler *config.MockConfigHandler
 }
 
-// setupVirtEnvMocks creates a new set of mocks for Virtual machine and container runtime environment tests
+// setupVirtEnvMocks is setupEnvMocks with a test-context docker registry and the colima runtime.
+// Passing a ConfigHandler in overrides skips that config.
 func setupVirtEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
 
-	// Only load default config if ConfigHandler wasn't overridden
-	// If ConfigHandler was injected via overrides, assume test wants to control it
+	// An injected ConfigHandler keeps whatever config the test gave it.
 	if len(overrides) == 0 || overrides[0] == nil || overrides[0].ConfigHandler == nil {
-		// Set the context environment variable first, before loading config
 		os.Setenv("WINDSOR_CONTEXT", "test-context")
 
 		configStr := `
@@ -51,11 +50,9 @@ contexts:
 			_ = mocks.ConfigHandler.Set("workstation.runtime", "colima")
 		}
 
-		// Set the context (this also updates the environment variable)
 		mocks.ConfigHandler.SetContext("test-context")
 	}
 
-	// Set up shims for Virtual machine operations
 	mocks.Shims.UserHomeDir = func() (string, error) {
 		return "/mock/home", nil
 	}
@@ -67,9 +64,8 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
-// TestVirtEnvPrinter_GetEnvVars tests the GetEnvVars method of the VirtEnvPrinter
+// TestVirtEnvPrinter_GetEnvVars covers the Docker, registry and Incus env vars.
 func TestVirtEnvPrinter_GetEnvVars(t *testing.T) {
-	// Save original env var and restore after all tests
 	originalDockerHost := os.Getenv("DOCKER_HOST")
 	defer os.Setenv("DOCKER_HOST", originalDockerHost)
 
@@ -294,7 +290,6 @@ contexts:
 		os.Unsetenv("DOCKER_HOST")
 		mocks := setupVirtEnvMocks(t)
 
-		// Override the UserHomeDir shim
 		mocks.Shims.UserHomeDir = func() (string, error) {
 			return "", errors.New("mock user home dir error")
 		}
@@ -318,7 +313,6 @@ contexts:
 		os.Unsetenv("DOCKER_HOST")
 		mocks := setupVirtEnvMocks(t)
 
-		// Override the MkdirAll shim
 		mocks.Shims.MkdirAll = func(path string, perm os.FileMode) error {
 			return errors.New("mock mkdirAll error")
 		}
@@ -342,7 +336,6 @@ contexts:
 		os.Unsetenv("DOCKER_HOST")
 		mocks := setupVirtEnvMocks(t)
 
-		// Override the WriteFile shim
 		mocks.Shims.WriteFile = func(filename string, data []byte, perm os.FileMode) error {
 			return errors.New("mock writeFile error")
 		}
@@ -1090,7 +1083,7 @@ contexts:
 	})
 }
 
-// TestVirtEnvPrinter_GetAlias tests the GetAlias method of the VirtEnvPrinter
+// TestVirtEnvPrinter_GetAlias covers the docker-compose alias.
 func TestVirtEnvPrinter_GetAlias(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a new VirtEnvPrinter with docker-compose plugin available

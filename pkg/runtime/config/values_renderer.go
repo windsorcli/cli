@@ -7,35 +7,25 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// The ValuesRenderer produces annotated YAML for context values.
-// It walks the union of schema properties and effective values so that every
-// configurable field appears in the output. Keys present in the effective values
-// are rendered as normal YAML; schema-defined keys absent from effective values
-// are rendered as commented-out lines, making the output a complete reference template.
+// Renders context values as YAML annotated from the schema, and redacts sensitive values. Keys the
+// schema declares but the values don't set come out commented, so the output doubles as a reference.
 
 // =============================================================================
 // Public Functions
 // =============================================================================
 
-// SensitiveRedactionMarker is the placeholder shown in place of a sensitive value in display
-// output, so operators see that a field exists and is sensitive without its value being printed.
+// SensitiveRedactionMarker stands in for a sensitive value in output, so the field still shows as
+// set.
 const SensitiveRedactionMarker = "<sensitive>"
 
-// RenderValuesWithDescriptions renders context values as YAML annotated with schema descriptions.
-// It walks the union of schema properties and effective values so that every configurable field
-// appears in the output. Set keys render as normal YAML with description comments; unset
-// schema-defined keys render as commented-out reference lines. Top-level keys are separated
-// by blank lines. Keys come in header order. When schema is nil, values are rendered as plain
-// YAML without comments.
+// RenderValuesWithDescriptions renders values as YAML in header order, with schema descriptions as
+// comments. A nil schema gives YAML without comments. It doesn't redact, so do that first.
 func RenderValuesWithDescriptions(values map[string]any, schema map[string]any) string {
 	return renderValuesBlock(values, schema, headerOrder(), "")
 }
 
-// RedactSensitiveValues replaces, in place, every existing value at a sensitive path with
-// SensitiveRedactionMarker so display surfaces (e.g. windsor show values) never print secret
-// material while still revealing that the field is set. A "*" path segment matches any single
-// key or list item. Absent paths are left untouched — redaction never fabricates keys. The same map
-// is returned for convenience.
+// RedactSensitiveValues overwrites each value at a sensitive path with the marker, in place, and
+// returns the same map. A "*" segment matches any key or list item. Missing keys stay missing.
 func RedactSensitiveValues(values map[string]any, sensitivePaths []string) map[string]any {
 	for _, path := range sensitivePaths {
 		redactValueAtPath(values, parsePath(path))
@@ -43,9 +33,8 @@ func RedactSensitiveValues(values map[string]any, sensitivePaths []string) map[s
 	return values
 }
 
-// SensitiveValues returns the scalar values that values holds at each sensitive path, as strings.
-// A "*" path segment matches any single key or list item. A map or list at a sensitive path gives
-// each scalar inside it. Absent paths and nil values give nothing.
+// SensitiveValues returns every scalar found at or under the sensitive paths, as strings. A "*"
+// segment matches any key or list item.
 func SensitiveValues(values map[string]any, sensitivePaths []string) []string {
 	var out []string
 	for _, path := range sensitivePaths {
@@ -58,8 +47,7 @@ func SensitiveValues(values map[string]any, sensitivePaths []string) []string {
 // Private Functions
 // =============================================================================
 
-// collectValuesAtPath appends each scalar under the node that segments address to out. A "*" segment
-// matches every key or list item at that level. A list matches no other segment.
+// collectValuesAtPath appends the scalars at segments to out. A list can only be crossed with "*".
 func collectValuesAtPath(node any, segments []string, out *[]string) {
 	if len(segments) == 0 {
 		collectScalars(node, out)
@@ -86,7 +74,7 @@ func collectValuesAtPath(node any, segments []string, out *[]string) {
 	}
 }
 
-// collectScalars appends every non-nil scalar in node to out, and walks into maps and lists.
+// collectScalars appends every non-nil scalar in node to out, walking maps and lists.
 func collectScalars(node any, out *[]string) {
 	switch v := node.(type) {
 	case nil:
@@ -105,10 +93,8 @@ func collectScalars(node any, out *[]string) {
 	}
 }
 
-// redactValueAtPath overwrites the leaf addressed by segments with SensitiveRedactionMarker. A "*"
-// segment matches every key or list item at that level: as the final segment it redacts each existing
-// value, otherwise it recurses into every child. A list matches no other segment. Missing keys are
-// ignored; no keys are created.
+// redactValueAtPath overwrites what segments address, in place. A list can only be crossed with
+// "*", and missing keys aren't created.
 func redactValueAtPath(node any, segments []string) {
 	if len(segments) == 0 {
 		return
@@ -151,10 +137,8 @@ func redactValueAtPath(node any, segments []string) {
 	}
 }
 
-// renderValuesBlock renders one level of RenderValuesWithDescriptions and recurses into objects.
-// marshalKeyValue formats scalars and arrays. order sets the key order, and indent sets the depth.
-// A schema key without a value renders as a commented-out key, so users can find it.
-// An object without renderable sub-properties renders as one commented-out key.
+// renderValuesBlock renders one level and recurses into objects. Unset keys are commented out, but
+// an unset object with declared sub-keys keeps its own key live above them.
 func renderValuesBlock(values map[string]any, schema map[string]any, order *keyOrder, indent string) string {
 	var sb strings.Builder
 
@@ -244,8 +228,8 @@ func renderValuesBlock(values map[string]any, schema map[string]any, order *keyO
 	return sb.String()
 }
 
-// marshalKeyValue serializes a key-value pair as indented YAML, correctly handling
-// multi-line scalars by prefixing every output line with indent.
+// marshalKeyValue renders one key as YAML, indenting every line. If marshalling fails it falls
+// back to %v.
 func marshalKeyValue(key string, val any, indent string) string {
 	b, err := yaml.Marshal(map[string]any{key: val})
 	if err != nil {
@@ -263,8 +247,7 @@ func marshalKeyValue(key string, val any, indent string) string {
 	return sb.String()
 }
 
-// unionKeys returns the union of keys from values and schemaProps, in no fixed order.
-// Either argument may be nil; duplicates are deduplicated.
+// unionKeys returns the keys of both maps without duplicates, in no particular order.
 func unionKeys(values, schemaProps map[string]any) []string {
 	seen := make(map[string]bool)
 	for k := range values {

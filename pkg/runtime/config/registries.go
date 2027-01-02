@@ -1,8 +1,5 @@
-// The registries rules read the registries map of a context.
-// It provides the merge of the deprecated docker.registries key into the top-level registries key.
-// It provides the Mirrors, which give each upstream registry host the mirror that its endpoint sets.
-// It provides the RegistrySettings, which hold the Mirrors and the private CAs for a registry client.
-// The image destinations, the source pulls, and the blueprint OCIRepository all read the Mirrors.
+// Registry mirrors from a context's registries map, used for image destinations, source pulls and
+// the blueprint OCIRepository. The deprecated docker.registries key still works on its own.
 
 package config
 
@@ -21,27 +18,26 @@ import (
 // Constants
 // =============================================================================
 
-// AllRegistriesKey is the registries key for each registry host with no entry.
+// AllRegistriesKey is the registries key for hosts that have no entry of their own.
 const AllRegistriesKey = "*"
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// Mirror is the mirror of one upstream registry host.
-// Location is the host, the optional port, and the optional path of the endpoint, with no scheme.
-// Insecure is true when the endpoint uses http.
+// Mirror is where to pull one upstream host from. Location is the endpoint's host, port and path
+// without the scheme, and Insecure means the endpoint was http.
 type Mirror struct {
 	Location string
 	Insecure bool
 }
 
-// Mirrors holds the mirror of each upstream registry host, keyed by host or by AllRegistriesKey.
-// An entry with an empty Location turns off the mirror for its host.
+// Mirrors maps an upstream host, or AllRegistriesKey, to its mirror. An empty Location turns
+// mirroring off for that host.
 type Mirrors map[string]Mirror
 
-// RegistrySettings are the settings of a context that a registry client needs.
-// TrustedCAs holds the PEM certificates of pki.trusted_cas.
+// RegistrySettings is what a registry client needs from a context. TrustedCAs holds the PEM
+// certificates of pki.trusted_cas.
 type RegistrySettings struct {
 	Mirrors    Mirrors
 	TrustedCAs []string
@@ -51,10 +47,8 @@ type RegistrySettings struct {
 // Constructor
 // =============================================================================
 
-// NewMirrors returns the mirror of each upstream host in registries.
-// The upstream host is the host of the entry's local value, or its key.
-// An entry with no endpoint gives its host an empty mirror, so the key * does not apply to that host.
-// It returns an error when two entries give different mirrors to one upstream host.
+// NewMirrors keys each entry by its local value's host, or by its own key. An entry with no
+// endpoint opts its host out of "*". Two different endpoints for one host are an error.
 func NewMirrors(registries map[string]cliconfig.Registry) (Mirrors, error) {
 	mirrors := make(Mirrors)
 	for _, key := range slices.Sorted(maps.Keys(registries)) {
@@ -79,9 +73,8 @@ func NewMirrors(registries map[string]cliconfig.Registry) (Mirrors, error) {
 	return mirrors, nil
 }
 
-// NewRegistrySettings returns the registry settings of the context that handler loaded.
-// A nil handler gives empty settings. It returns an error when one host has two mirrors.
-// It does not read the schema defaults, because blueprint sources can load a schema at the same time.
+// NewRegistrySettings reads the settings from a loaded handler; nil gives empty settings. It skips
+// schema defaults, since blueprint sources may be loading a schema concurrently.
 func NewRegistrySettings(handler ConfigHandler) (RegistrySettings, error) {
 	if handler == nil {
 		return RegistrySettings{}, nil
@@ -98,9 +91,8 @@ func NewRegistrySettings(handler ConfigHandler) (RegistrySettings, error) {
 	return settings, nil
 }
 
-// LoadRegistrySettings reads the registry settings of contextName from the files of the project of sh.
-// It uses a handler of its own, so the config of the running command does not change.
-// It does not validate the values, and a context with no files gives empty settings.
+// LoadRegistrySettings loads contextName with a throwaway handler, so the running command's config
+// doesn't change. No schema validation runs, and a context with no files gives empty settings.
 func LoadRegistrySettings(sh shell.Shell, contextName string) (RegistrySettings, error) {
 	handler := NewConfigHandler(sh).(*configHandler)
 	handler.schemaValidator = nil
@@ -115,8 +107,8 @@ func LoadRegistrySettings(sh shell.Shell, contextName string) (RegistrySettings,
 // Public Methods
 // =============================================================================
 
-// For returns the mirror of host. A host with no entry uses the entry of the key *.
-// It returns false when host has no mirror, or when the mirror is on host itself.
+// For returns the mirror of host, falling back to "*". It returns false when there's no mirror, or
+// the mirror is the host itself.
 func (m Mirrors) For(host string) (Mirror, bool) {
 	mirror, ok := m[host]
 	if !ok {
@@ -128,7 +120,7 @@ func (m Mirrors) For(host string) (Mirror, bool) {
 	return mirror, true
 }
 
-// Any reports whether at least one host has a mirror.
+// Any reports whether some host has a mirror.
 func (m Mirrors) Any() bool {
 	for host := range m {
 		if _, ok := m.For(host); ok {
@@ -138,9 +130,8 @@ func (m Mirrors) Any() bool {
 	return false
 }
 
-// OCIURL returns the oci:// URL of the mirror of url, and true when the mirror uses http.
-// The mirror URL keeps the path and the tag of url after the mirror location.
-// It returns url unchanged when url is not an oci:// URL or its host has no mirror.
+// OCIURL rewrites an oci:// URL to its mirror and reports whether the mirror is plain http. A URL
+// with no mirror, no path or another scheme comes back unchanged.
 func (m Mirrors) OCIURL(url string) (string, bool) {
 	ref, ok := strings.CutPrefix(url, "oci://")
 	if !ok {
@@ -157,9 +148,8 @@ func (m Mirrors) OCIURL(url string) (string, bool) {
 	return "oci://" + mirror.Location + "/" + path, mirror.Insecure
 }
 
-// CheckRegistriesKeys reports whether the context sets only the deprecated docker.registries map.
-// It reads the values the context sets, without schema defaults.
-// It returns an error when the context sets both registries and docker.registries.
+// CheckRegistriesKeys reports whether the context sets only the deprecated docker.registries.
+// Setting both it and registries is an error.
 func (c *configHandler) CheckRegistriesKeys() (bool, error) {
 	if legacyRegistries(c.data) == nil {
 		return false, nil
@@ -178,8 +168,8 @@ func (c *configHandler) CheckRegistriesKeys() (bool, error) {
 // Helpers
 // =============================================================================
 
-// mergeRegistries sets registries in values to a copy of docker.registries when only docker.registries is set.
-// Facets then read one registries map, whichever key the context sets.
+// mergeRegistries copies docker.registries to registries if only the former is set, so facets have
+// one key to read.
 func mergeRegistries(values map[string]any) {
 	legacy := legacyRegistries(values)
 	if legacy == nil {
@@ -191,7 +181,7 @@ func mergeRegistries(values map[string]any) {
 	values["registries"] = deepCopyValue(legacy)
 }
 
-// legacyRegistries returns the docker.registries map of values, or nil when it is not set.
+// legacyRegistries returns docker.registries, or nil if it's unset or empty.
 func legacyRegistries(values map[string]any) map[string]any {
 	docker, _ := values["docker"].(map[string]any)
 	legacy, _ := docker["registries"].(map[string]any)
@@ -201,8 +191,7 @@ func legacyRegistries(values map[string]any) map[string]any {
 	return legacy
 }
 
-// mirrorOf returns the mirror that the endpoint of entry sets.
-// An entry with no endpoint has an empty mirror.
+// mirrorOf returns the mirror an entry's endpoint describes, empty if it has none.
 func mirrorOf(entry cliconfig.Registry) Mirror {
 	if entry.Endpoint == nil {
 		return Mirror{}
@@ -214,7 +203,7 @@ func mirrorOf(entry cliconfig.Registry) Mirror {
 	}
 }
 
-// hostOf returns the host of value. It removes a URL scheme and any path.
+// hostOf returns the host, with any port, of value, dropping the scheme and path.
 func hostOf(value string) string {
 	host, _, _ := strings.Cut(stripScheme(value), "/")
 	return host

@@ -11,15 +11,14 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupVirtEnvMocks creates a new set of mocks for Virtual machine and container runtime environment tests
+// setupVirtEnvMocks is setupEnvMocks with a test-context docker registry and the colima runtime.
+// Passing a ConfigHandler in overrides skips that config.
 func setupVirtEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
 
-	// Only load default config if ConfigHandler wasn't overridden
-	// If ConfigHandler was injected via overrides, assume test wants to control it
+	// An injected ConfigHandler keeps whatever config the test gave it.
 	if len(overrides) == 0 || overrides[0] == nil || overrides[0].ConfigHandler == nil {
-		// Set the context environment variable first, before loading config
 		os.Setenv("WINDSOR_CONTEXT", "test-context")
 
 		configStr := `
@@ -38,11 +37,9 @@ contexts:
 			_ = mocks.ConfigHandler.Set("workstation.runtime", "colima")
 		}
 
-		// Set the context (this also updates the environment variable)
 		mocks.ConfigHandler.SetContext("test-context")
 	}
 
-	// Set up shims for Virtual machine operations
 	mocks.Shims.UserHomeDir = func() (string, error) {
 		return "/mock/home", nil
 	}
@@ -54,7 +51,7 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
-// TestVirtEnvPrinter_getRegistryURL tests the getRegistryURL method of the VirtEnvPrinter
+// TestVirtEnvPrinter_getRegistryURL covers how the registry URL and port are picked.
 func TestVirtEnvPrinter_getRegistryURL(t *testing.T) {
 	// setup creates a new VirtEnvPrinter with the given configuration
 	setup := func(t *testing.T, overrides ...*EnvTestMocks) (*VirtEnvPrinter, *EnvTestMocks) {
@@ -445,7 +442,7 @@ contexts:
 		mocks := setupVirtEnvMocks(t, &EnvTestMocks{
 			ConfigHandler: config.NewConfigHandler(baseMocks.Shell),
 		})
-		// Set the context environment variable after setup (setupVirtEnvMocks may have reset it)
+		// setupEnvMocks ran again inside setupVirtEnvMocks and reset WINDSOR_CONTEXT to local.
 		os.Setenv("WINDSOR_CONTEXT", "test-context")
 
 		configStr := `
@@ -462,7 +459,6 @@ contexts:
 		if err := mocks.ConfigHandler.LoadConfigString(configStr); err != nil {
 			t.Fatalf("Failed to load config: %v", err)
 		}
-		// Set the context to ensure GetConfig() returns the right config
 		mocks.ConfigHandler.SetContext("test-context")
 
 		printer := NewVirtEnvPrinter(mocks.Shell, mocks.ConfigHandler)

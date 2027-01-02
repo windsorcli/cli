@@ -23,12 +23,16 @@ type mockDirEntry struct {
 	isDir bool
 }
 
+// Name returns the entry's name.
 func (m mockDirEntry) Name() string { return m.name }
 
+// IsDir returns the entry's isDir flag.
 func (m mockDirEntry) IsDir() bool { return m.isDir }
 
+// Type always reports a directory, whatever isDir says.
 func (m mockDirEntry) Type() os.FileMode { return os.ModeDir }
 
+// Info returns a mockFileInfo with the entry's name.
 func (m mockDirEntry) Info() (os.FileInfo, error) { return mockFileInfo{name: m.name}, nil }
 
 // mockFileInfo is a simple mock implementation of os.FileInfo
@@ -37,19 +41,26 @@ type mockFileInfo struct {
 	size int64
 }
 
+// Name returns the file's name.
 func (m mockFileInfo) Name() string { return m.name }
 
+// Size returns the size field.
 func (m mockFileInfo) Size() int64 { return m.size }
 
+// Mode always reports a directory.
 func (m mockFileInfo) Mode() os.FileMode { return os.ModeDir }
 
+// ModTime returns the zero time.
 func (m mockFileInfo) ModTime() time.Time { return time.Time{} }
 
+// IsDir always returns true.
 func (m mockFileInfo) IsDir() bool { return true }
 
+// Sys returns nil.
 func (m mockFileInfo) Sys() any { return nil }
 
-// setupKubeEnvMocks creates a base mock setup for Kubernetes environment tests
+// setupKubeEnvMocks fakes two pvc- volume dirs and matching PVCs. It swaps the package-level
+// queryPersistentVolumeClaims and doesn't restore it.
 func setupKubeEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
@@ -66,7 +77,6 @@ func setupKubeEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		return ""
 	}
 
-	// Mock readDir to return some valid persistent volume folders
 	mocks.Shims.ReadDir = func(dirname string) ([]os.DirEntry, error) {
 		if strings.HasSuffix(dirname, "volumes") {
 			return []os.DirEntry{
@@ -77,7 +87,6 @@ func setupKubeEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		return nil, errors.New("mock readDir error")
 	}
 
-	// Mock stat to return nil for both kubeconfig and volumes
 	mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 		if strings.HasSuffix(name, ".kube/config") || strings.HasSuffix(name, "volumes") {
 			return mockFileInfo{name: filepath.Base(name)}, nil
@@ -85,7 +94,6 @@ func setupKubeEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		return nil, os.ErrNotExist
 	}
 
-	// Mock queryPersistentVolumeClaims to return some PVCs
 	queryPersistentVolumeClaims = func(_ string) (*corev1.PersistentVolumeClaimList, error) {
 		return &corev1.PersistentVolumeClaimList{
 			Items: []corev1.PersistentVolumeClaim{
@@ -114,7 +122,7 @@ func setupKubeEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 // Test Public Methods
 // =============================================================================
 
-// TestKubeEnvPrinter_GetEnvVars tests the GetEnvVars method of the KubeEnvPrinter
+// TestKubeEnvPrinter_GetEnvVars covers the kubeconfig vars and the PV_ volume vars.
 func TestKubeEnvPrinter_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*KubeEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -649,7 +657,6 @@ func TestKubeEnvPrinter_GetEnvVars(t *testing.T) {
 			t.Errorf("Expected PV_TEST_NS_PVC_1 to be an absolute path, got %s", pvPath)
 		}
 
-		// Restore original project root
 		if originalProjectRoot != "" {
 			t.Setenv("WINDSOR_PROJECT_ROOT", originalProjectRoot)
 		}
@@ -727,7 +734,6 @@ func TestKubeEnvPrinter_GetEnvVars(t *testing.T) {
 			}
 		}
 
-		// Restore original project root
 		if originalProjectRoot != "" {
 			t.Setenv("WINDSOR_PROJECT_ROOT", originalProjectRoot)
 		}

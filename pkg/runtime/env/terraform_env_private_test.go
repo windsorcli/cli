@@ -19,19 +19,17 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupTerraformEnvMocks creates and configures mock objects for Terraform environment tests.
+// setupTerraformEnvMocks is setupEnvMocks with a fake terraform project: a working directory under
+// terraform/, a main.tf in any directory, and a few tfvars files.
 func setupTerraformEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	mocks := setupEnvMocks(t, overrides...)
 
 	mocks.Shims.Getwd = func() (string, error) {
-		// Use platform-agnostic path
 		return filepath.Join("mock", "project", "root", "terraform", "project", "path"), nil
 	}
 
-	// Smart Glob function that handles any terraform directory pattern
 	mocks.Shims.Glob = func(pattern string) ([]string, error) {
 		if strings.Contains(pattern, "*.tf") {
-			// Extract directory from pattern and return a main.tf file in that directory
 			dir := filepath.Dir(pattern)
 			return []string{
 				filepath.Join(dir, "main.tf"),
@@ -43,10 +41,8 @@ func setupTerraformEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMo
 	mocks.ConfigHandler.Set("terraform.backend.type", "local")
 
 	mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-		// Convert paths to slash format for consistent comparison
 		nameSlash := filepath.ToSlash(name)
 
-		// Check for tfvars files in the expected paths
 		if strings.Contains(nameSlash, "project/path.tfvars") ||
 			strings.Contains(nameSlash, "project/path.tfvars.json") ||
 			strings.Contains(nameSlash, "project\\path.tfvars") ||
@@ -60,7 +56,7 @@ func setupTerraformEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMo
 	return mocks
 }
 
-// setupTerraformEnvPrinter creates a TerraformEnvPrinter with a mock provider for testing.
+// setupTerraformEnvPrinter builds a printer around provider, skipping the constructor's nil checks.
 func setupTerraformEnvPrinter(t *testing.T, mocks *EnvTestMocks, provider terraform.TerraformProvider) *TerraformEnvPrinter {
 	t.Helper()
 	printer := &TerraformEnvPrinter{
@@ -72,14 +68,13 @@ func setupTerraformEnvPrinter(t *testing.T, mocks *EnvTestMocks, provider terraf
 	return printer
 }
 
-// setupMockTerraformProvider creates a mock TerraformProvider with sensible defaults.
-// Individual functions can be overridden by setting them on the returned mock.
+// setupMockTerraformProvider returns a mock that delegates args and env vars to a real provider
+// using the test's shims. Every directory counts as a blueprint component unless overridden.
 func setupMockTerraformProvider(mocks *EnvTestMocks) *terraform.MockTerraformProvider {
 	testEvaluator := evaluator.NewExpressionEvaluator(mocks.ConfigHandler, "/test/project", "/test/template")
 	realProvider := terraform.NewTerraformProvider(mocks.ConfigHandler, mocks.Shell, mocks.ToolsManager, testEvaluator)
 
-	// Set up the real provider's Shims to use the test's mocked functions
-	// Use reflection to access the exported Shims field on the concrete type
+	// The real provider's Shims is a field of the concrete type, so reach it by reflection.
 	rv := reflect.ValueOf(realProvider)
 	if rv.Kind() == reflect.Ptr {
 		shimsField := rv.Elem().FieldByName("Shims")
@@ -149,8 +144,6 @@ func setupMockTerraformProvider(mocks *EnvTestMocks) *terraform.MockTerraformPro
 		},
 		ClearCacheFunc: func() {},
 		GenerateTerraformArgsFunc: func(componentID string, interactive bool) (*terraform.TerraformArgs, error) {
-			// Ensure the real provider uses the test's mocked Stat function
-			// We need to access the concrete type to set Shims
 			if provider, ok := realProvider.(interface{ GetShims() *terraform.Shims }); ok {
 				shims := provider.GetShims()
 				if shims != nil {
@@ -160,7 +153,6 @@ func setupMockTerraformProvider(mocks *EnvTestMocks) *terraform.MockTerraformPro
 			return realProvider.GenerateTerraformArgs(componentID, interactive)
 		},
 		GetEnvVarsFunc: func(componentID string, interactive bool) (map[string]string, []string, *terraform.TerraformArgs, error) {
-			// Ensure the real provider uses the test's mocked functions
 			rv := reflect.ValueOf(realProvider)
 			if rv.Kind() == reflect.Ptr {
 				shimsField := rv.Elem().FieldByName("Shims")
@@ -186,7 +178,7 @@ func setupMockTerraformProvider(mocks *EnvTestMocks) *terraform.MockTerraformPro
 // Test Public Methods
 // =============================================================================
 
-// TestTerraformEnv_GetEnvVars tests the GetEnvVars method of the TerraformEnvPrinter
+// TestTerraformEnv_GetEnvVars covers env vars inside and outside a terraform project.
 func TestTerraformEnv_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -199,13 +191,11 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 		// Given a new TerraformEnvPrinter with mock configuration
 		printer, mocks := setup(t)
 
-		// Mock the OS type
 		osType := "unix"
 		if mocks.Shims.Goos() == "windows" {
 			osType = "windows"
 		}
 
-		// Get the actual config root, windsor scratch path, and project root
 		configRoot, err := mocks.ConfigHandler.GetConfigRoot()
 		if err != nil {
 			t.Fatalf("Failed to get config root: %v", err)
@@ -266,7 +256,6 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 		// Given a TerraformEnvPrinter with failing Getwd
 		printer, mocks := setup(t)
 
-		// Update mock provider to return error
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "", fmt.Errorf("error getting current directory")
@@ -289,7 +278,6 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 		// Given a new TerraformEnvPrinter with no Terraform project path
 		printer, mocks := setup(t)
 
-		// Update mock provider to return empty path
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "", nil
@@ -324,7 +312,6 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 			return "", false
 		}
 
-		// Update mock provider to return empty path
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "", nil
@@ -647,7 +634,6 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 			return nil, fmt.Errorf("mock error checking file")
 		}
 
-		// Update the real provider's Shims to use the test's mocked Stat function
 		testEvaluator := evaluator.NewExpressionEvaluator(mocks.ConfigHandler, "/test/project", "/test/template")
 		realProvider := terraform.NewTerraformProvider(mocks.ConfigHandler, mocks.Shell, mocks.ToolsManager, testEvaluator)
 		rvProvider := reflect.ValueOf(realProvider)
@@ -680,12 +666,10 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 		// Given a new TerraformEnvPrinter on Windows
 		printer, mocks := setup(t)
 
-		// Mock Windows OS
 		mocks.Shims.Goos = func() string {
 			return "windows"
 		}
 
-		// Mock filesystem operations
 		mocks.Shims.Getwd = func() (string, error) {
 			return filepath.FromSlash("/mock/project/root/terraform/project/path"), nil
 		}
@@ -697,7 +681,6 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 			return nil, nil
 		}
 
-		// Get the actual config root, windsor scratch path, and project root
 		configRoot, err := mocks.ConfigHandler.GetConfigRoot()
 		if err != nil {
 			t.Fatalf("Failed to get config root: %v", err)
@@ -711,12 +694,9 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 			t.Fatalf("Failed to get project root: %v", err)
 		}
 
-		// Mock Stat to handle both tfvars files
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
-			// Convert paths to slash format for consistent comparison
 			nameSlash := filepath.ToSlash(name)
 
-			// Check for tfvars files in the expected paths
 			if strings.Contains(nameSlash, "project/path.tfvars") ||
 				strings.Contains(nameSlash, "project/path.tfvars.json") ||
 				strings.Contains(nameSlash, "project\\path.tfvars") ||
@@ -775,6 +755,7 @@ func TestTerraformEnv_GetEnvVars(t *testing.T) {
 	})
 }
 
+// TestTerraformEnv_PostEnvHook covers when the backend override is generated.
 func TestTerraformEnv_PostEnvHook(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -819,7 +800,6 @@ func TestTerraformEnv_PostEnvHook(t *testing.T) {
 	t.Run("ErrorFindingProjectPath", func(t *testing.T) {
 		printer, mocks := setup(t)
 
-		// Update mock provider to return error
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "", fmt.Errorf("error finding project path")
@@ -842,7 +822,6 @@ func TestTerraformEnv_PostEnvHook(t *testing.T) {
 		printer, mocks := setup(t)
 		mocks.ConfigHandler.Set("terraform.backend.type", "unsupported")
 
-		// Update mock provider to return error for unsupported backend
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "project/path", nil
@@ -867,7 +846,6 @@ func TestTerraformEnv_PostEnvHook(t *testing.T) {
 	t.Run("ErrorWritingBackendOverrideFile", func(t *testing.T) {
 		printer, mocks := setup(t)
 
-		// Update mock provider to return error for writing file
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "project/path", nil
@@ -921,9 +899,8 @@ func TestTerraformEnv_PostEnvHook(t *testing.T) {
 	})
 }
 
-// TestTerraformEnv_generateBackendOverrideTf - UPDATED
-// The generateBackendOverrideTf method has been moved to terraform.TerraformProvider.GenerateBackendOverride.
-// This test now verifies PostEnvHook which calls the provider's GenerateBackendOverride.
+// TestTerraformEnv_generateBackendOverrideTf runs PostEnvHook against a stand-in for the provider's
+// GenerateBackendOverride, so it doesn't test the real one.
 func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -977,13 +954,11 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 		// Given a TerraformEnvPrinter with mock configuration
 		printer, mocks := setup(t)
 
-		// Mock Getwd to return a directory
 		testDir := filepath.Join("test", "terraform", "module")
 		mocks.Shims.Getwd = func() (string, error) {
 			return testDir, nil
 		}
 
-		// Mock Glob to return terraform files
 		mocks.Shims.Glob = func(pattern string) ([]string, error) {
 			if strings.Contains(pattern, "*.tf") {
 				return []string{filepath.Join(testDir, "main.tf")}, nil
@@ -991,7 +966,6 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			return nil, nil
 		}
 
-		// Mock WriteFile to capture the output
 		var writtenData []byte
 		mocks.Shims.WriteFile = func(filename string, data []byte, perm os.FileMode) error {
 			writtenData = data
@@ -1191,7 +1165,6 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			return nil, nil
 		}
 
-		// Mock Stat and Remove to verify file deletion
 		fileExists := true
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 			if strings.Contains(name, "backend_override.tf") {
@@ -1241,7 +1214,6 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			return nil, nil
 		}
 
-		// Mock Stat to return file not exists
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 			if strings.Contains(name, "backend_override.tf") {
 				return nil, os.ErrNotExist
@@ -1286,7 +1258,6 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			return nil, nil
 		}
 
-		// Mock Stat to return file exists
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 			if strings.Contains(name, "backend_override.tf") {
 				return nil, nil
@@ -1294,7 +1265,6 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock Remove to return error
 		mocks.Shims.Remove = func(name string) error {
 			if strings.Contains(name, "backend_override.tf") {
 				return fmt.Errorf("mock error removing file")
@@ -1318,10 +1288,8 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 		// Given a TerraformEnvPrinter with mock configuration
 		printer, mocks := setup(t)
 
-		// Specify a custom directory
 		customDir := filepath.Join("custom", "terraform", "module", "path")
 
-		// Mock Glob to return terraform files in the custom directory
 		mocks.Shims.Glob = func(pattern string) ([]string, error) {
 			if strings.Contains(pattern, "*.tf") {
 				return []string{filepath.Join(customDir, "main.tf")}, nil
@@ -1329,7 +1297,6 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			return nil, nil
 		}
 
-		// Mock WriteFile to capture the output
 		var writtenData []byte
 		var writtenPath string
 		mocks.Shims.WriteFile = func(filename string, data []byte, perm os.FileMode) error {
@@ -1346,17 +1313,14 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 			t.Errorf("Expected no error, got %v", err)
 		}
 
-		// Verify that the custom directory was used for writing the file
 		if !strings.Contains(writtenPath, customDir) {
 			t.Errorf("Expected file to be written in directory %q, but got %q", customDir, writtenPath)
 		}
 
-		// Verify that the backend_override.tf file is written to the custom directory
 		if !strings.Contains(writtenPath, customDir) {
 			t.Errorf("Expected backend_override.tf to be written to %q, but got %q", customDir, writtenPath)
 		}
 
-		// Verify the content is correct
 		expectedContent := `terraform {
   backend "local" {}
 }`
@@ -1366,9 +1330,8 @@ func TestTerraformEnv_generateBackendOverrideTf(t *testing.T) {
 	})
 }
 
-// TestTerraformEnv_DependencyResolution - UPDATED
-// This test verifies that GetEnvVars no longer automatically injects dependency variables.
-// Dependency variable injection via addDependencyVariables has been removed.
+// TestTerraformEnv_DependencyResolution checks that other components' outputs aren't injected as
+// TF_VAR_* on their own.
 func TestTerraformEnv_DependencyResolution(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -1381,7 +1344,6 @@ func TestTerraformEnv_DependencyResolution(t *testing.T) {
 		// Given a TerraformEnvPrinter with valid dependency chain
 		printer, mocks := setup(t)
 
-		// Mock blueprint.yaml content
 		blueprintYAML := `apiVersion: v1alpha1
 kind: Blueprint
 metadata:
@@ -1397,7 +1359,6 @@ terraform:
     fullPath: /project/.windsor/contexts/local/terraform/app
     dependsOn: [subnets]`
 
-		// Mock ReadFile to return blueprint.yaml content
 		originalReadFile := mocks.Shims.ReadFile
 		mocks.Shims.ReadFile = func(filename string) ([]byte, error) {
 			if strings.Contains(filename, "blueprint.yaml") {
@@ -1406,7 +1367,6 @@ terraform:
 			return originalReadFile(filename)
 		}
 
-		// Set up the current working directory to match the "app" component
 		workingDir := filepath.Join(string(filepath.Separator), "project", "terraform", "app")
 		mocks.Shims.Getwd = func() (string, error) {
 			return workingDir, nil
@@ -1466,6 +1426,7 @@ terraform:
 	})
 }
 
+// TestTerraformProvider_GetEnvVars covers the terraform args and env vars, including parallelism.
 func TestTerraformProvider_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -1478,7 +1439,6 @@ func TestTerraformProvider_GetEnvVars(t *testing.T) {
 		// Given a TerraformEnvPrinter without parallelism configuration
 		printer, mocks := setup(t)
 
-		// Set up mock provider
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "test/path", nil
@@ -1522,7 +1482,6 @@ func TestTerraformProvider_GetEnvVars(t *testing.T) {
 		// Given a TerraformEnvPrinter with parallelism configuration
 		printer, mocks := setup(t)
 
-		// Mock blueprint.yaml content with parallelism
 		blueprintYAML := `apiVersion: v1alpha1
 kind: Blueprint
 metadata:
@@ -1531,7 +1490,6 @@ terraform:
   - path: test/path
     parallelism: 5`
 
-		// Mock ReadFile to return blueprint.yaml content
 		originalReadFile := mocks.Shims.ReadFile
 		mocks.Shims.ReadFile = func(filename string) ([]byte, error) {
 			if strings.Contains(filename, "blueprint.yaml") {
@@ -1540,7 +1498,6 @@ terraform:
 			return originalReadFile(filename)
 		}
 
-		// Set up mock provider
 		parallelism := 5
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.GetTerraformComponentFunc = func(componentID string) *blueprintv1alpha1.TerraformComponent {
@@ -1555,8 +1512,7 @@ terraform:
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "test/path", nil
 		}
-		// Override GenerateTerraformArgs to manually construct args with parallelism
-		// since the real provider's GetTerraformComponent loads from blueprint.yaml
+		// The real provider reads components from blueprint.yaml, so build the parallelism args by hand.
 		testEvaluator := evaluator.NewExpressionEvaluator(mocks.ConfigHandler, "/test/project", "/test/template")
 		realProvider := terraform.NewTerraformProvider(mocks.ConfigHandler, mocks.Shell, mocks.ToolsManager, testEvaluator)
 		rvProvider := reflect.ValueOf(realProvider)
@@ -1573,7 +1529,6 @@ terraform:
 			tfDataDir, _ := mockProvider.GetTFDataDirFunc(componentID)
 			tfPlanPath := filepath.ToSlash(filepath.Join(tfDataDir, "terraform.tfplan"))
 
-			// GenerateBackendConfigArgs is now private, get args from GenerateTerraformArgs
 			args, _ := realProvider.GenerateTerraformArgs(componentID, interactive)
 			backendConfigArgs := args.InitArgs[1:] // Skip "-backend=true"
 			initArgs := []string{"-backend=true"}
@@ -1654,7 +1609,6 @@ terraform:
 		// Given a TerraformEnvPrinter with parallelism for a different component
 		printer, mocks := setup(t)
 
-		// Mock blueprint.yaml with parallelism for different component
 		parallelism := 10
 		configRoot, _ := mocks.ConfigHandler.GetConfigRoot()
 		blueprintPath := filepath.Join(configRoot, "blueprint.yaml")
@@ -1675,7 +1629,6 @@ terraform:
 			return originalReadFile(filename)
 		}
 
-		// Set up mock provider
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "test/path", nil
@@ -1711,7 +1664,6 @@ terraform:
 		// Given a TerraformEnvPrinter without blueprint.yaml file
 		printer, mocks := setup(t)
 
-		// Set up mock provider
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "test/path", nil
@@ -1775,7 +1727,6 @@ terraform:
 			return originalReadFile(filename)
 		}
 
-		// Set up mock provider
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.GetTerraformComponentsFunc = func() []blueprintv1alpha1.TerraformComponent {
 			return []blueprintv1alpha1.TerraformComponent{
@@ -1830,7 +1781,6 @@ terraform:
 			t.Fatalf("Failed to get windsor scratch path: %v", err)
 		}
 
-		// Set up mock provider
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.GetTerraformComponentsFunc = func() []blueprintv1alpha1.TerraformComponent {
 			return []blueprintv1alpha1.TerraformComponent{
@@ -1874,7 +1824,6 @@ terraform:
 			t.Fatalf("Failed to get windsor scratch path: %v", err)
 		}
 
-		// Set up mock provider
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.GetTerraformComponentsFunc = func() []blueprintv1alpha1.TerraformComponent {
 			return []blueprintv1alpha1.TerraformComponent{
@@ -1914,7 +1863,6 @@ terraform:
 		}
 		printer.shims = mocks.Shims
 
-		// Set up mock provider that will fail on GetWindsorScratchPath
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "test/path", nil
@@ -1922,7 +1870,6 @@ terraform:
 		mockProvider.GetTFDataDirFunc = func(componentID string) (string, error) {
 			return "", fmt.Errorf("error getting windsor scratch path: test error")
 		}
-		// Override GenerateTerraformArgs to return error when GetTFDataDir fails
 		mockProvider.GenerateTerraformArgsFunc = func(componentID string, interactive bool) (*terraform.TerraformArgs, error) {
 			_, err := mockProvider.GetTFDataDirFunc(componentID)
 			if err != nil {
@@ -1950,7 +1897,6 @@ terraform:
 		// Given a TerraformEnvPrinter with parallelism configuration
 		printer, mocks := setup(t)
 
-		// Mock blueprint.yaml content with parallelism
 		blueprintYAML := `apiVersion: v1alpha1
 kind: Blueprint
 metadata:
@@ -1959,7 +1905,6 @@ terraform:
   - path: test/path
     parallelism: 3`
 
-		// Mock ReadFile to return blueprint.yaml content
 		originalReadFile := mocks.Shims.ReadFile
 		mocks.Shims.ReadFile = func(filename string) ([]byte, error) {
 			if strings.Contains(filename, "blueprint.yaml") {
@@ -1968,7 +1913,6 @@ terraform:
 			return originalReadFile(filename)
 		}
 
-		// Set up mock provider
 		parallelism := 3
 		mockProvider := setupMockTerraformProvider(mocks)
 		mockProvider.GetTerraformComponentFunc = func(componentID string) *blueprintv1alpha1.TerraformComponent {
@@ -1983,7 +1927,7 @@ terraform:
 		mockProvider.FindRelativeProjectPathFunc = func(directory ...string) (string, error) {
 			return "test/path", nil
 		}
-		// Override GenerateTerraformArgs to manually construct args with parallelism
+		// The real provider reads components from blueprint.yaml, so build the parallelism args by hand.
 		testEvaluator := evaluator.NewExpressionEvaluator(mocks.ConfigHandler, "/test/project", "/test/template")
 		realProvider := terraform.NewTerraformProvider(mocks.ConfigHandler, mocks.Shell, mocks.ToolsManager, testEvaluator)
 		rvProvider := reflect.ValueOf(realProvider)
@@ -2000,7 +1944,6 @@ terraform:
 			tfDataDir, _ := mockProvider.GetTFDataDirFunc(componentID)
 			tfPlanPath := filepath.ToSlash(filepath.Join(tfDataDir, "terraform.tfplan"))
 
-			// GenerateBackendConfigArgs is now private, get args from GenerateTerraformArgs
 			args, _ := realProvider.GenerateTerraformArgs(componentID, interactive)
 			backendConfigArgs := args.InitArgs[1:] // Skip "-backend=true"
 			initArgs := []string{"-backend=true"}
@@ -2055,7 +1998,6 @@ terraform:
 			t.Errorf("Expected first apply arg to be -parallelism=3, got %s", args.ApplyArgs[0])
 		}
 
-		// Plan file should be last argument
 		lastArg := args.ApplyArgs[len(args.ApplyArgs)-1]
 		if !strings.Contains(lastArg, "terraform.tfplan") {
 			t.Errorf("Expected last apply arg to contain terraform.tfplan, got %s", lastArg)
@@ -2063,7 +2005,7 @@ terraform:
 	})
 }
 
-// TestTerraformEnv_restoreEnvVar tests the restoreEnvVar method of the TerraformEnvPrinter
+// TestTerraformEnv_restoreEnvVar covers restoring and unsetting a variable.
 func TestTerraformEnv_restoreEnvVar(t *testing.T) {
 	setup := func(t *testing.T) (*TerraformEnvPrinter, *EnvTestMocks) {
 		t.Helper()

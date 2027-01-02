@@ -1,7 +1,5 @@
-// The secret scrubbing methods are the DefaultShell methods that hide secrets in command output.
-// It provides the secret registration and the replacement of each registered value with asterisks.
-// The scrub matches exact substrings only, so an encoded form of a secret does not match.
-// The scrubbingWriter in scrubbing_writer.go uses these methods to scrub streamed output.
+// The secret scrubbing methods register secrets and replace them in command output with asterisks.
+// Matching is by exact substring, so an encoded form of a secret doesn't match.
 
 package shell
 
@@ -15,9 +13,8 @@ import (
 // Constants
 // =============================================================================
 
-// minRegisteredSecretLength is the shortest value RegisterSecret will add to the scrub denylist.
-// Short common words/values ("true", "1", "admin", "dev") carry no real confidentiality, and
-// scrubbing them would mangle unrelated output every time that substring happens to appear.
+// minRegisteredSecretLength is the shortest value, in bytes, that RegisterSecret accepts. Scrubbing
+// short values like "true" or "dev" would mangle unrelated output.
 const minRegisteredSecretLength = 8
 
 // =============================================================================
@@ -34,10 +31,8 @@ type secretSpan struct {
 // Public Methods
 // =============================================================================
 
-// RegisterSecret adds a secret value to the internal list of secrets that will be scrubbed from all
-// command output. Values shorter than minRegisteredSecretLength are ignored, since scrubbing a short
-// common substring mangles unrelated output while providing no real confidentiality. Duplicate values
-// are automatically filtered out to maintain list efficiency. Safe for concurrent use with scrubString.
+// RegisterSecret adds value to the scrub list. Values shorter than minRegisteredSecretLength are
+// silently ignored. Safe for concurrent use.
 func (s *DefaultShell) RegisterSecret(value string) {
 	if len(value) < minRegisteredSecretLength {
 		return
@@ -45,9 +40,8 @@ func (s *DefaultShell) RegisterSecret(value string) {
 	s.addSecret(value)
 }
 
-// RegisterResolvedSecret registers a value that a secret provider resolved. It skips the length floor
-// of RegisterSecret, because a resolved value is a deliberate secret. Empty values are ignored.
-// A short value hides every occurrence of that text in command output, including inside other words.
+// RegisterResolvedSecret adds a secret provider's value to the scrub list with no length floor. Only
+// empty values are ignored, so a short one also masks matches inside other words.
 func (s *DefaultShell) RegisterResolvedSecret(value string) {
 	if value == "" {
 		return
@@ -55,8 +49,7 @@ func (s *DefaultShell) RegisterResolvedSecret(value string) {
 	s.addSecret(value)
 }
 
-// ScrubSecrets returns value with each registered secret replaced by "********".
-// The match is exact and best-effort, as for scrubbed command output.
+// ScrubSecrets returns value with registered secrets replaced by "********". Exact matches only.
 func (s *DefaultShell) ScrubSecrets(value string) string {
 	return s.scrubString(value)
 }
@@ -65,7 +58,7 @@ func (s *DefaultShell) ScrubSecrets(value string) string {
 // Private Methods
 // =============================================================================
 
-// addSecret appends value to the scrub list unless it is already present.
+// addSecret appends value to the scrub list unless it's already there.
 func (s *DefaultShell) addSecret(value string) {
 	s.secretsMu.Lock()
 	defer s.secretsMu.Unlock()
@@ -77,9 +70,9 @@ func (s *DefaultShell) addSecret(value string) {
 	s.secrets = append(s.secrets, value)
 }
 
-// scrubString returns input with each registered secret replaced by "********". Secrets that overlap
-// in input become one mask, whatever their registration order. Adjacent secrets keep separate masks.
-// It matches exact substrings only, so an encoded form of a secret stays as it is.
+// scrubString replaces each registered secret in input with "********". Overlapping secrets become
+// one mask, and adjacent ones keep separate masks. Exact substrings only: a base64, URL, or
+// JSON-escaped form won't match.
 func (s *DefaultShell) scrubString(input string) string {
 	spans, _ := s.secretSpans(input)
 	return maskSpans(input, spans)
@@ -138,7 +131,7 @@ func (s *DefaultShell) secretSpans(input string) ([]secretSpan, int) {
 	return merged, maxLen
 }
 
-// newScrubbingWriter builds a scrubbingWriter over w bound to this shell's registered secrets.
+// newScrubbingWriter wraps w with this shell's secret scrubbing. The caller must Flush it.
 func (s *DefaultShell) newScrubbingWriter(w io.Writer) *scrubbingWriter {
 	return &scrubbingWriter{writer: w, scrub: s.scrubString, scrubSettled: s.scrubSettled}
 }

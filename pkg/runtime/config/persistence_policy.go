@@ -1,35 +1,31 @@
 package config
 
-// The PersistencePolicy is a partitioning component for config persistence targets.
-// It provides deterministic routing of merged config data into values and workstation maps,
-// The PersistencePolicy centralizes conditional ownership rules for special keys like platform
-// and the computed network.cidr_block, and removes policy-specific booleans from file source
-// save method signatures.
+// The persistence policy decides which values go to values.yaml and which to workstation.yaml.
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// persistencePolicyInput provides runtime context for persistence ownership decisions.
+// persistencePolicyInput is what the policy needs to know about the context.
 type persistencePolicyInput struct {
 	IsDevMode          bool
 	WorkstationRuntime string
 }
 
-// persistencePartition contains split maps for each persistence destination.
+// persistencePartition holds the values bound for each file.
 type persistencePartition struct {
 	Values      map[string]any
 	Workstation map[string]any
 }
 
-// persistencePolicy partitions config data according to ownership rules.
+// persistencePolicy splits config data between the two files.
 type persistencePolicy struct{}
 
 // =============================================================================
 // Constructor
 // =============================================================================
 
-// newPersistencePolicy creates a persistencePolicy instance.
+// newPersistencePolicy returns a persistencePolicy.
 func newPersistencePolicy() *persistencePolicy {
 	return &persistencePolicy{}
 }
@@ -38,7 +34,8 @@ func newPersistencePolicy() *persistencePolicy {
 // Public Methods
 // =============================================================================
 
-// Partition splits data into values and workstation persistence maps.
+// Partition moves the workstation block, and platform in dev or workstation contexts, into the
+// workstation map. network stays in values; its cidr_block is also copied to workstation.
 func (p *persistencePolicy) Partition(data map[string]any, input persistencePolicyInput) persistencePartition {
 	values := make(map[string]any, len(data))
 	workstation := make(map[string]any)
@@ -72,7 +69,7 @@ func (p *persistencePolicy) Partition(data map[string]any, input persistencePoli
 // Private Methods
 // =============================================================================
 
-// shouldPersistPlatform reports whether platform should be owned by workstation state.
+// shouldPersistPlatform reports whether platform belongs to workstation state.
 func (p *persistencePolicy) shouldPersistPlatform(input persistencePolicyInput) bool {
 	if input.IsDevMode {
 		return true
@@ -81,9 +78,8 @@ func (p *persistencePolicy) shouldPersistPlatform(input persistencePolicyInput) 
 	return input.WorkstationRuntime != ""
 }
 
-// shouldPersistNetwork reports whether the computed network.cidr_block should be duplicated into
-// workstation state. Same condition as shouldPersistPlatform today, kept as its own predicate so a
-// future change to platform-persistence rules doesn't silently change network CIDR persistence too.
+// shouldPersistNetwork reports whether network.cidr_block is copied to workstation state. It's the
+// platform rule today, kept apart so that changing one doesn't silently change the other.
 func (p *persistencePolicy) shouldPersistNetwork(input persistencePolicyInput) bool {
 	if input.IsDevMode {
 		return true
@@ -92,7 +88,7 @@ func (p *persistencePolicy) shouldPersistNetwork(input persistencePolicyInput) b
 	return input.WorkstationRuntime != ""
 }
 
-// isWorkstationManagedKey reports whether key is always workstation-managed.
+// isWorkstationManagedKey reports whether key always lives in workstation.yaml.
 func (p *persistencePolicy) isWorkstationManagedKey(key string) bool {
 	for _, managedKey := range workstationStateManagedKeys {
 		if key == managedKey {
@@ -103,7 +99,7 @@ func (p *persistencePolicy) isWorkstationManagedKey(key string) bool {
 	return false
 }
 
-// networkCIDRBlock extracts the cidr_block field from a network config map, if present.
+// networkCIDRBlock returns network's cidr_block, if it has one.
 func networkCIDRBlock(value any) (any, bool) {
 	network, ok := value.(map[string]any)
 	if !ok {

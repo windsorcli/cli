@@ -1,7 +1,5 @@
-// The AzureEnvPrinter is a specialized component that manages Azure environment configuration.
-// It provides Azure-specific environment variable management and configuration,
-// The AzureEnvPrinter handles Azure configuration settings and environment setup,
-// ensuring proper Azure CLI integration and environment setup for operations.
+// Azure environment for the context. In project mode the az CLI keeps its state under the context's
+// .azure directory, so logins don't leak between contexts.
 
 package env
 
@@ -19,7 +17,7 @@ import (
 // Types
 // =============================================================================
 
-// AzureEnvPrinter is a struct that implements Azure environment configuration
+// AzureEnvPrinter prints the Azure environment variables of the context.
 type AzureEnvPrinter struct {
 	BaseEnvPrinter
 }
@@ -28,7 +26,7 @@ type AzureEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewAzureEnvPrinter creates a new AzureEnvPrinter instance
+// NewAzureEnvPrinter returns an AzureEnvPrinter. It panics if shell or configHandler is nil.
 func NewAzureEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *AzureEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -46,11 +44,9 @@ func NewAzureEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns the Azure environment variables of the current context.
-// In project mode, AZURE_CONFIG_DIR points at the .azure dir of the context, so az login stays scoped.
-// Both modes set ARM_SUBSCRIPTION_ID, ARM_TENANT_ID, ARM_ENVIRONMENT, and TF_VAR_kubelogin_mode.
-// It sets TF_VAR_region only when azure.region is set, so modules use their own defaults.
-// It registers each key as managed, so WindsorEnvPrinter unsets the key when this printer stops emitting it.
+// GetEnvVars returns the Azure env vars and marks them managed. AZURE_CONFIG_DIR is project mode
+// only. The ARM_* vars and TF_VAR_region are set only when the azure block has them, but
+// TF_VAR_kubelogin_mode is always set.
 func (e *AzureEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 	global := e.shell.IsGlobal()
@@ -91,12 +87,9 @@ func (e *AzureEnvPrinter) GetEnvVars() (map[string]string, error) {
 	return envVars, nil
 }
 
-// resolveKubeloginMode returns the kubelogin login mode for the AKS
-// kubeconfig, in precedence order: azure.kubelogin_mode (operator override,
-// the only path that handles managed-identity since MI has no env signal) →
-// AZURE_FEDERATED_TOKEN_FILE / GitHub Actions OIDC → workloadidentity →
-// AZURE_CLIENT_SECRET / AZURE_CLIENT_CERTIFICATE_PATH → spn → otherwise →
-// azurecli.
+// resolveKubeloginMode returns azure.kubelogin_mode if set, else workloadidentity for a federated
+// token file or GitHub OIDC, spn for a client secret or certificate, and azurecli otherwise.
+// Managed identity can't be detected from the env, so it needs the setting.
 func (e *AzureEnvPrinter) resolveKubeloginMode(config *cliconfig.Context) string {
 	if config != nil && config.Azure != nil && config.Azure.KubeloginMode != nil {
 		if v := *config.Azure.KubeloginMode; v != "" {

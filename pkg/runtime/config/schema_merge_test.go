@@ -11,6 +11,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestSchemaValidator_ConservativeKeywordMerge checks that the stricter constraint survives a
+// merge.
 func TestSchemaValidator_ConservativeKeywordMerge(t *testing.T) {
 	// loadMerged loads each fragment in turn and returns the resulting validator, so a test
 	// can assert the merged constraints without pinning to fragment load order.

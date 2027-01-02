@@ -1,7 +1,5 @@
-// The tool registry is the catalog of the external CLIs that Windsor checks for.
-// It provides the display name, the minimum version, and the install page of each tool.
-// The missing and outdated tool errors use it to tell the user how to install or upgrade a tool.
-// Each key is the binary name that the matching check passes to LookPath.
+// Registry of the external CLIs Windsor checks: display name, minimum version and install page, used
+// to build the missing and outdated errors.
 
 package tools
 
@@ -16,10 +14,8 @@ import (
 // Constants
 // =============================================================================
 
-// toolRegistry maps the on-PATH binary name to its toolInfo. Keys MUST match the argument
-// passed to LookPath in the corresponding check* function — missingToolError and
-// outdatedToolError look up by that key, and a mismatch silently degrades the error to a
-// generic message without install hints.
+// toolRegistry is keyed by binary name. A key has to match what the check passes to
+// missingToolError and outdatedToolError, or the error loses its install hint.
 var toolRegistry = map[string]toolInfo{
 	"docker": {
 		name:       "Docker",
@@ -82,12 +78,8 @@ var toolRegistry = map[string]toolInfo{
 // Types
 // =============================================================================
 
-// toolInfo describes the user-facing identity of a checked tool: the display name used in
-// error messages, the minimum version Windsor will accept, and the first-party
-// install/download page (vendor docs, never a third-party mirror or distribution-manager
-// package). We point operators at the vendor's own instructions so platform-specific
-// nuances (brew vs apt vs winget vs direct binary, signing, GPG keys) are handled by the
-// authoritative source rather than a half-correct copy here.
+// toolInfo is what errors say about a tool. download is the vendor's own install page, which covers
+// platform differences better than a copy here would.
 type toolInfo struct {
 	name       string
 	minVersion string
@@ -98,8 +90,8 @@ type toolInfo struct {
 // Helpers
 // =============================================================================
 
-// missingToolError returns the error for a tool that is not on PATH. The hint names the vendor
-// install page. An unknown key gets a plain error with no hint, so a typo in a check stays readable.
+// missingToolError returns the error for a tool that isn't on PATH, with the install page as the
+// hint. An unregistered key gets a plain error with no hint.
 func missingToolError(key string) error {
 	info, ok := toolRegistry[key]
 	if !ok {
@@ -109,8 +101,8 @@ func missingToolError(key string) error {
 		fmt.Sprintf("Install %s from %s.", info.name, info.download), nil)
 }
 
-// outdatedToolError returns the error for a tool below its minimum version. found is the version
-// that the tool printed, and an empty found shows as "(unknown)". The hint names the install page.
+// outdatedToolError returns the error for a tool below its registry minimum. An empty found shows as
+// "(unknown)", and an unregistered key gets a plain error.
 func outdatedToolError(key, found string) error {
 	if found == "" {
 		found = "(unknown)"

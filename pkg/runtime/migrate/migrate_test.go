@@ -13,7 +13,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// writeFiles writes each file under dir, creating parent directories.
+// writeFiles writes files, keyed by path relative to dir, creating parent directories.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
@@ -27,7 +27,7 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// readValues reads a YAML file into a map.
+// readValues reads a YAML file into a map, failing the test if it can't.
 func readValues(t *testing.T, path string) map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -41,7 +41,7 @@ func readValues(t *testing.T, path string) map[string]any {
 	return out
 }
 
-// exists reports whether the path exists.
+// exists reports whether Stat succeeds on path.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -61,6 +61,7 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
+// TestMigrator_Plan covers planning, and applying some of the plans.
 func TestMigrator_Plan(t *testing.T) {
 	t.Run("MergesSourcesAndMapsProvider", func(t *testing.T) {
 		// Given a root entry, a context file that overrides it, and a root driver
@@ -344,6 +345,7 @@ func TestMigrator_Plan(t *testing.T) {
 	})
 }
 
+// TestMigrator_LegacyFiles covers which files count as v1alpha1.
 func TestMigrator_LegacyFiles(t *testing.T) {
 	t.Run("ListsRootAndContextFiles", func(t *testing.T) {
 		// Given a v1alpha1 root and one context file

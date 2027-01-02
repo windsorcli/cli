@@ -8,6 +8,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestIsSecretExpression checks which bodies count as secret references.
 func TestIsSecretExpression(t *testing.T) {
 	trueInputs := []string{
 		"secret.op.vault.item.field",
@@ -35,6 +36,7 @@ func TestIsSecretExpression(t *testing.T) {
 	}
 }
 
+// TestParseKeys checks dot and bracket splitting.
 func TestParseKeys(t *testing.T) {
 	f := func(input string, expected []string) {
 		t.Helper()

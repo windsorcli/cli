@@ -14,12 +14,11 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// TestTalosEnv_GetEnvVars tests the GetEnvVars method of the TalosEnvPrinter
+// TestTalosEnv_GetEnvVars covers when TALOSCONFIG and OMNICONFIG are set.
 func TestTalosEnv_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T, clusterDriver string, platform string) (*env.TalosEnvPrinter, *EnvTestMocks) {
 		t.Helper()
 
-		// Create a mock config handler
 		mockConfigHandler := config.NewMockConfigHandler()
 		mockConfigHandler.GetStringFunc = func(key string, defaultValue ...string) string {
 			if key == "cluster.driver" {
@@ -35,7 +34,6 @@ func TestTalosEnv_GetEnvVars(t *testing.T) {
 			ConfigHandler: mockConfigHandler,
 		})
 
-		// Set up GetConfigRoot to return the correct path
 		mockConfigHandler.GetConfigRootFunc = func() (string, error) {
 			projectRoot, err := mocks.Shell.GetProjectRoot()
 			if err != nil {
@@ -54,7 +52,6 @@ func TestTalosEnv_GetEnvVars(t *testing.T) {
 		// Given a TalosEnvPrinter with talos cluster driver
 		printer, mocks := setup(t, "talos", "docker")
 
-		// Get the project root path
 		projectRoot, err := mocks.Shell.GetProjectRoot()
 		if err != nil {
 			t.Fatalf("Failed to get project root: %v", err)
@@ -91,7 +88,6 @@ func TestTalosEnv_GetEnvVars(t *testing.T) {
 		// Given a TalosEnvPrinter with omni platform and talos cluster driver
 		printer, mocks := setup(t, "talos", "omni")
 
-		// Get the project root path
 		projectRoot, err := mocks.Shell.GetProjectRoot()
 		if err != nil {
 			t.Fatalf("Failed to get project root: %v", err)
@@ -151,7 +147,6 @@ func TestTalosEnv_GetEnvVars(t *testing.T) {
 		// Given a new TalosOmniEnvPrinter with failing config root lookup
 		printer, _ := setup(t, "talos", "docker")
 
-		// Override the GetConfigRoot to return an error
 		printer.ConfigHandler().(*config.MockConfigHandler).GetConfigRootFunc = func() (string, error) {
 			return "", errors.New("mock project root error")
 		}

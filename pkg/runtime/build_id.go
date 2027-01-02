@@ -1,7 +1,5 @@
-// The build ID functions of the Runtime read and write the build ID of a project.
-// It provides build IDs in the YYMMDD.RANDOM.COUNTER format, stored in .windsor/.build-id.
-// A new build on the same day increments the counter.
-// A build on a new day gets a new random part and a counter of 1.
+// Build IDs for a project, in YYMMDD.RANDOM.COUNTER format, stored in .windsor/.build-id. The counter
+// goes up within a day and restarts with a new random part on a new day.
 
 package runtime
 
@@ -21,19 +19,18 @@ import (
 // Constants
 // =============================================================================
 
-// buildIDPath is the path of the build ID file, relative to the project root.
+// buildIDPath is relative to the project root
 const buildIDPath = ".windsor/.build-id"
 
-// corruptBuildIDHint tells the operator how to replace a build ID file that does not parse.
+// corruptBuildIDHint says how to replace a build ID file that doesn't parse
 const corruptBuildIDHint = "Delete .windsor/.build-id, then run 'windsor build-id --new'."
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// GetBuildID returns the build ID in .windsor/.build-id, or an empty string if the file does not exist.
-// It does not create a build ID. It creates the project root if the project root does not exist.
-// A file that it cannot read returns an error with a hint.
+// GetBuildID returns the stored build ID, or "" if there's no file. It never generates one, but it
+// does create the project root if that's missing.
 func (rt *Runtime) GetBuildID() (string, error) {
 	projectRoot := rt.ProjectRoot
 
@@ -63,8 +60,8 @@ func (rt *Runtime) GetBuildID() (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-// GenerateBuildID makes a new build ID and writes it to .windsor/.build-id, over any existing value.
-// It returns the new build ID.
+// GenerateBuildID writes the next build ID to .windsor/.build-id and returns it. An existing file that
+// doesn't parse is an error and isn't overwritten.
 func (rt *Runtime) GenerateBuildID() (string, error) {
 	newBuildID, err := rt.generateBuildID()
 	if err != nil {
@@ -82,9 +79,8 @@ func (rt *Runtime) GenerateBuildID() (string, error) {
 // Private Methods
 // =============================================================================
 
-// generateBuildID returns the next build ID in the YYMMDD.RANDOM.COUNTER format.
-// RANDOM is a random three-digit number, and COUNTER counts the builds of one day.
-// If a build ID exists, incrementBuildID makes the next one. If not, the counter starts at 1.
+// generateBuildID returns the next build ID without writing it. It follows on from the stored one, or
+// starts at counter 1 if there's none.
 func (rt *Runtime) generateBuildID() (string, error) {
 	now := time.Now()
 	datePart := fmt.Sprintf("%02d%02d%02d", now.Year()%100, int(now.Month()), now.Day())
@@ -105,9 +101,8 @@ func (rt *Runtime) generateBuildID() (string, error) {
 	return fmt.Sprintf("%s.%03d.1", datePart, random.Int64()), nil
 }
 
-// incrementBuildID returns the build ID that follows existingBuildID.
-// On the same date, it adds 1 to the counter. On a new date, it uses a new random part and a counter of 1.
-// A build ID that does not parse returns an error with a hint.
+// incrementBuildID bumps the counter, or starts over with a new random part if the date changed. Only
+// the dot count and the counter are validated.
 func (rt *Runtime) incrementBuildID(existingBuildID, currentDate string) (string, error) {
 	parts := strings.Split(existingBuildID, ".")
 	if len(parts) != 3 {
@@ -133,9 +128,8 @@ func (rt *Runtime) incrementBuildID(existingBuildID, currentDate string) (string
 	return fmt.Sprintf("%s.%s.%d", existingDate, existingRandom, existingCounter), nil
 }
 
-// writeBuildIDToFile writes buildID to .windsor/.build-id in the project root.
-// It creates the project root and the .windsor directory if they do not exist.
-// A file that it cannot write returns an error with a hint.
+// writeBuildIDToFile overwrites .windsor/.build-id with buildID, creating the project root and
+// .windsor as needed.
 func (rt *Runtime) writeBuildIDToFile(buildID string) error {
 	projectRoot := rt.ProjectRoot
 

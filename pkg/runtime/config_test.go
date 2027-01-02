@@ -15,7 +15,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupConfigStore backs the Get, GetString, and Set functions of the mock handler with a map.
+// setupConfigStore backs the mock handler's Get, GetString and Set with a map, which it returns.
 func setupConfigStore(handler *config.MockConfigHandler, initial map[string]any) map[string]any {
 	store := map[string]any{}
 	for k, v := range initial {
@@ -40,7 +40,8 @@ func setupConfigStore(handler *config.MockConfigHandler, initial map[string]any)
 	return store
 }
 
-// captureStderr returns what fn writes to os.Stderr.
+// captureStderr returns what fn writes to os.Stderr. It reads only after fn returns, so output larger
+// than the pipe buffer would block.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -60,6 +61,7 @@ func captureStderr(t *testing.T, fn func()) string {
 // Test Public Methods
 // =============================================================================
 
+// TestRuntime_ResolveConfig covers the config pipeline through the public method.
 func TestRuntime_ResolveConfig(t *testing.T) {
 	t.Run("LoadsConfigAndSetsFlagOverrides", func(t *testing.T) {
 		// Given a runtime outside dev mode and a flag override
@@ -261,6 +263,7 @@ func TestRuntime_ResolveConfig(t *testing.T) {
 	})
 }
 
+// TestRuntime_SaveConfig covers saving workstation state and config.
 func TestRuntime_SaveConfig(t *testing.T) {
 	t.Run("SavesWorkstationStateThenValues", func(t *testing.T) {
 		// Given a runtime whose config handler records save calls

@@ -19,12 +19,13 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupAwsEnvMocks is setupEnvMocks plus an aws block for test-context. Passing a ConfigHandler
+// in overrides skips the block.
 func setupAwsEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 
 	mocks := setupEnvMocks(t, overrides...)
 
-	// If ConfigHandler wasn't overridden, use MockConfigHandler
 	if _, ok := mocks.ConfigHandler.(*config.MockConfigHandler); !ok {
 		mocks.ConfigHandler = config.NewMockConfigHandler()
 	}
@@ -72,8 +73,7 @@ func setupAwsEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		return &cliconfig.Context{}
 	}
 
-	// Only load default config if ConfigHandler wasn't overridden
-	// If ConfigHandler was injected via overrides, assume test wants to control it
+	// An injected ConfigHandler keeps whatever config the test gave it.
 	if len(overrides) == 0 || overrides[0] == nil || overrides[0].ConfigHandler == nil {
 		defaultConfigStr := `
 version: v1alpha1
@@ -103,12 +103,11 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
-// TestAwsEnv_GetEnvVars tests the GetEnvVars method of the AwsEnvPrinter
+// TestAwsEnv_GetEnvVars covers the env vars in project and global mode, including when AWS_PROFILE
+// is held back.
 func TestAwsEnv_GetEnvVars(t *testing.T) {
-	// withProfile rewires the config-root mock to a real temp dir and writes
-	// the supplied AWS config + credentials bodies into <root>/.aws/. Used by
-	// project-mode tests that need awsprofile.ForContext(...).HasProfile to
-	// return true.
+	// withProfile points the config root at a temp dir with the given files in .aws/, so that
+	// awsprofile.ForContext can find a real profile.
 	withProfile := func(t *testing.T, mocks *EnvTestMocks, configBody, credentialsBody string) string {
 		t.Helper()
 		root := t.TempDir()
@@ -224,13 +223,8 @@ contexts:
 		}
 	})
 
-	// withAmbientProfile writes the named profile section into a tmp file and
-	// points AWS_CONFIG_FILE at it so global-mode tests get deterministic
-	// behavior regardless of whatever the developer's real ~/.aws/config has.
-	// AWS_SHARED_CREDENTIALS_FILE is also redirected to a separate empty file
-	// so the credentials-side check never accidentally matches the developer's
-	// real credentials file. Pass empty configBody to test the "no profile in
-	// ambient" case (CI runners with OIDC env keys but no ~/.aws/config).
+	// withAmbientProfile points AWS_CONFIG_FILE and an empty AWS_SHARED_CREDENTIALS_FILE at temp
+	// files, so global-mode tests never see the developer's ~/.aws. An empty configBody means no profile.
 	withAmbientProfile := func(t *testing.T, configBody string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -390,9 +384,8 @@ contexts:
 	})
 
 	t.Run("WarnsWhenExpectedProfileMissingButOtherProfileExists", func(t *testing.T) {
-		// cli#3155: a bare `aws configure sso` (no --profile) names the profile
-		// after the SSO role/account rather than the windsor context, so the
-		// context's .aws/config has a profile, just not the expected one
+		// A bare `aws configure sso` names the profile after the SSO role, so the context's .aws/config
+		// has a profile, just not the expected one.
 		mocks := setupAwsEnvMocks(t)
 		withProfile(t, mocks, "[profile AdministratorAccess-105746947080]\nregion = us-west-2\n", "")
 		subject := env.NewAwsEnvPrinter(mocks.Shell, mocks.ConfigHandler)

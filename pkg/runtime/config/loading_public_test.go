@@ -15,6 +15,7 @@ import (
 // Test Constructor
 // =============================================================================
 
+// TestNewConfigHandler checks the state of a new handler.
 func TestNewConfigHandler(t *testing.T) {
 	t.Run("PanicsWithoutAShell", func(t *testing.T) {
 		// Given no shell
@@ -52,6 +53,7 @@ func TestNewConfigHandler(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestLoadConfig checks which files load, how they layer, and which errors fail the load.
 func TestLoadConfig(t *testing.T) {
 	t.Run("SucceedsWithNoFilesAndStaysUnloaded", func(t *testing.T) {
 		// Given an empty project
@@ -331,6 +333,7 @@ func TestLoadConfig(t *testing.T) {
 	})
 }
 
+// TestLoadConfigForContext checks that loading a named context doesn't switch to it.
 func TestLoadConfigForContext(t *testing.T) {
 	t.Run("LoadsTheNamedContextWithoutSwitching", func(t *testing.T) {
 		// Given two contexts with values
@@ -356,6 +359,7 @@ func TestLoadConfigForContext(t *testing.T) {
 	})
 }
 
+// TestLoadConfigString checks how string content is merged.
 func TestLoadConfigString(t *testing.T) {
 	t.Run("IgnoresEmptyContent", func(t *testing.T) {
 		// Given a handler
@@ -427,6 +431,7 @@ func TestLoadConfigString(t *testing.T) {
 	})
 }
 
+// TestLoadConfig_RootEnvironment checks layering of the root file's environment.
 func TestLoadConfig_RootEnvironment(t *testing.T) {
 	t.Run("LoadsRootEnvironmentIntoTheMergedMap", func(t *testing.T) {
 		// Given a v1alpha2 root file with an environment map
@@ -518,6 +523,7 @@ func TestLoadConfig_RootEnvironment(t *testing.T) {
 	})
 }
 
+// TestLoadConfig_RootPaths checks paths.base, including the values it rejects.
 func TestLoadConfig_RootPaths(t *testing.T) {
 	t.Run("ReadsContextValuesFromTheConfiguredContextsDirectory", func(t *testing.T) {
 		// Given a root file with paths.base and values in the moved contexts directory

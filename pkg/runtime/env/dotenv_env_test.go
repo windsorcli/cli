@@ -17,6 +17,7 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupDotEnvEnvMocks is setupEnvMocks with LookupEnv reading the real environment.
 func setupDotEnvEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
@@ -28,8 +29,8 @@ func setupDotEnvEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks
 	return mocks
 }
 
-// writeDotEnvFixture writes content to contexts/<context>/.env for the mock's config
-// root and points Stat/ReadFile at the real filesystem so permission bits are honored.
+// writeDotEnvFixture writes contexts/<context>/.env and points Stat and ReadFile at the real file
+// system, so the permission bits count.
 func writeDotEnvFixture(t *testing.T, mocks *EnvTestMocks, content string, perm os.FileMode) string {
 	t.Helper()
 
@@ -52,29 +53,32 @@ func writeDotEnvFixture(t *testing.T, mocks *EnvTestMocks, content string, perm 
 	return path
 }
 
-// fakePermFileInfo is a minimal os.FileInfo with a caller-controlled Mode, used
-// to test permission-bit behavior independent of the host OS's real file
-// semantics (a real Stat on Windows never reports a POSIX-restrictive mode,
-// regardless of what os.WriteFile was asked for).
+// fakePermFileInfo is an os.FileInfo with a chosen Mode. A real Stat on Windows never reports a
+// restrictive POSIX mode.
 type fakePermFileInfo struct {
 	mode os.FileMode
 }
 
+// Name returns ".env".
 func (f fakePermFileInfo) Name() string { return ".env" }
 
+// Size returns 0.
 func (f fakePermFileInfo) Size() int64 { return 0 }
 
+// Mode returns the mode the test chose.
 func (f fakePermFileInfo) Mode() os.FileMode { return f.mode }
 
+// ModTime returns the zero time.
 func (f fakePermFileInfo) ModTime() time.Time { return time.Time{} }
 
+// IsDir returns false.
 func (f fakePermFileInfo) IsDir() bool { return false }
 
+// Sys returns nil.
 func (f fakePermFileInfo) Sys() any { return nil }
 
-// writeDotEnvFixtureWithMode writes a real .env file (so ReadFile returns real
-// content) but stubs Stat to report a caller-controlled FileMode, decoupling
-// permission-bit assertions from the host OS's actual file semantics.
+// writeDotEnvFixtureWithMode writes a real .env but fakes the mode Stat reports, so permission
+// checks don't depend on the host OS.
 func writeDotEnvFixtureWithMode(t *testing.T, mocks *EnvTestMocks, content string, mode os.FileMode) string {
 	t.Helper()
 
@@ -89,6 +93,7 @@ func writeDotEnvFixtureWithMode(t *testing.T, mocks *EnvTestMocks, content strin
 	return path
 }
 
+// setupDotEnvPrinter returns a DotEnvEnvPrinter wired to fresh mocks and the given evaluator.
 func setupDotEnvPrinter(t *testing.T, eval evaluator.ExpressionEvaluator) (*env.DotEnvEnvPrinter, *EnvTestMocks) {
 	t.Helper()
 	mocks := setupDotEnvEnvMocks(t)
@@ -101,6 +106,7 @@ func setupDotEnvPrinter(t *testing.T, eval evaluator.ExpressionEvaluator) (*env.
 // Test Constructor
 // =============================================================================
 
+// TestNewDotEnvEnvPrinter covers the constructor, including its panics on nil arguments.
 func TestNewDotEnvEnvPrinter(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given valid shell and config handler
@@ -148,6 +154,7 @@ func TestNewDotEnvEnvPrinter(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestDotEnvEnvPrinter_GetEnvVars covers loading, evaluating, caching and scrubbing .env values.
 func TestDotEnvEnvPrinter_GetEnvVars(t *testing.T) {
 	t.Run("ReturnsEmptyMapWhenFileMissing", func(t *testing.T) {
 		// Given a DotEnvEnvPrinter with no .env file on disk

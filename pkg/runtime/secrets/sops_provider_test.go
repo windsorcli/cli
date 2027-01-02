@@ -10,6 +10,7 @@ import (
 // Constructor
 // =============================================================================
 
+// TestNewSopsProvider checks the constructor.
 func TestNewSopsProvider(t *testing.T) {
 	p := secrets.NewSopsProvider("/config/path")
 	if p == nil {

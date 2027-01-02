@@ -1,7 +1,6 @@
-// The Migrate package converts a v1alpha1 project into the v1alpha2 layout.
-// It provides Plan, which reads the v1alpha1 sources and reports the moves and the conflicts, and Apply, which writes them.
-// It also provides LegacyFiles, which lists the v1alpha1 files that a project still holds.
-// The package never touches the .windsor directory.
+// Package migrate converts a v1alpha1 project to the v1alpha2 layout: Plan reads and reports, Apply
+// writes, and LegacyFiles lists what's left. Rewritten values.yaml files are re-encoded from a map,
+// so their comments are lost. The .windsor directory is left alone.
 
 package migrate
 
@@ -28,7 +27,7 @@ import (
 // Types
 // =============================================================================
 
-// Conflict is a key that holds different values in a v1alpha1 source and in values.yaml.
+// Conflict is a key with different values in a v1alpha1 source and in values.yaml
 type Conflict struct {
 	Context     string
 	KeyPath     string
@@ -38,21 +37,21 @@ type Conflict struct {
 	ValuesFile  string
 }
 
-// FileWrite is a file that Apply writes, with the planned content.
+// FileWrite is a file for Apply to write
 type FileWrite struct {
 	Path string
 	Data []byte
 }
 
-// Plan is the result of reading a project. It lists the files to write and delete and the
-// conflicts that stop the migration. A plan with conflicts writes nothing.
+// Plan lists the files to write and delete, and any conflicts. Apply refuses a plan with conflicts,
+// though Writes and Deletes may still be filled in.
 type Plan struct {
 	Writes    []FileWrite
 	Deletes   []string
 	Conflicts []Conflict
 }
 
-// Migrator reads and writes the files of a project through its shims.
+// Migrator migrates a project, going through shims for file access
 type Migrator struct {
 	shims *shims.Shims
 }
@@ -61,7 +60,7 @@ type Migrator struct {
 // Constructor
 // =============================================================================
 
-// NewMigrator creates a Migrator. A nil argument selects the real file system.
+// NewMigrator returns a Migrator. A nil s means the real file system.
 func NewMigrator(s *shims.Shims) *Migrator {
 	if s == nil {
 		s = shims.NewShims()
@@ -73,11 +72,9 @@ func NewMigrator(s *shims.Shims) *Migrator {
 // Public Methods
 // =============================================================================
 
-// Plan reads the v1alpha1 sources of the project and compares them with each values.yaml.
-// For each context it merges the root contexts.<name> map and then contexts/<name>/windsor.yaml.
-// It maps provider to platform, and copies a root terraform.driver into every context.
-// A key that only the sources hold is added to values.yaml. A key with a different value is a conflict.
-// A root key other than version, environment, paths, contexts, and terraform.driver fails the plan.
+// Plan works out what moves the v1alpha1 config into each context's values.yaml, without writing.
+// provider becomes platform, and a root terraform.driver applies to every context found. A differing
+// value in values.yaml is a conflict. Root keys the migration can't place are an error.
 func (m *Migrator) Plan(projectRoot string) (*Plan, error) {
 	rootPath := filepath.Join(projectRoot, "windsor.yaml")
 	root, hasRoot, err := m.readMap(rootPath)
@@ -108,6 +105,7 @@ func (m *Migrator) Plan(projectRoot string) (*Plan, error) {
 		}
 	}
 
+	// The root write goes last, after every values.yaml write.
 	if hasRoot && len(plan.Conflicts) == 0 {
 		if data, changed, err := rewriteRoot(root); err != nil {
 			return nil, err
@@ -118,9 +116,9 @@ func (m *Migrator) Plan(projectRoot string) (*Plan, error) {
 	return plan, nil
 }
 
-// Apply writes the files of a plan and deletes the context windsor.yaml files. It writes the root
-// file last, so that a failure leaves a project that migrate can read again. A plan with
-// conflicts writes nothing and returns an error.
+// Apply writes the plan's files in order, then deletes the context files, stopping at the first
+// error. The root file is the last write, so a failed write leaves its contexts in place for a rerun.
+// A plan with conflicts is an error and writes nothing.
 func (m *Migrator) Apply(plan *Plan) error {
 	if len(plan.Conflicts) > 0 {
 		return werror.New("The project has conflicts.", "Resolve the conflicts, then run 'windsor migrate' again.", nil)
@@ -141,9 +139,8 @@ func (m *Migrator) Apply(plan *Plan) error {
 	return nil
 }
 
-// LegacyFiles lists the v1alpha1 files of a project. They are the root windsor.yaml when its
-// version is v1alpha1 or missing, and each contexts/<name>/windsor.yaml or windsor.yml.
-// It returns nil when the project holds none.
+// LegacyFiles returns the root windsor.yaml if it's v1alpha1 or unversioned, plus each context's
+// windsor.yaml or windsor.yml. A root file that can't be read or parsed is silently left out.
 func (m *Migrator) LegacyFiles(projectRoot string) []string {
 	var files []string
 	rootPath := filepath.Join(projectRoot, "windsor.yaml")
@@ -155,14 +152,13 @@ func (m *Migrator) LegacyFiles(projectRoot string) []string {
 	return append(files, m.contextFiles(projectRoot)...)
 }
 
-// Empty reports whether the plan has nothing to write or delete and no conflict.
+// Empty reports whether the plan has no writes, deletes or conflicts.
 func (p *Plan) Empty() bool {
 	return len(p.Writes) == 0 && len(p.Deletes) == 0 && len(p.Conflicts) == 0
 }
 
-// Format returns the text that migrate prints for a plan. It lists each conflict with the key path,
-// both values, and both file names. Without conflicts it lists the files to write and delete.
-// A dry run words the list as a plan.
+// Format renders the plan for printing. Conflicts replace the file list. dryRun only changes the
+// heading above the list.
 func (p *Plan) Format(dryRun bool) string {
 	var b strings.Builder
 	if len(p.Conflicts) > 0 {
@@ -195,7 +191,8 @@ func (p *Plan) Format(dryRun bool) string {
 // Private Methods
 // =============================================================================
 
-// planContext adds the writes, deletes, and conflicts of one context to the plan.
+// planContext adds one context to plan. Sources merge as root driver, root contexts entry, then
+// context file, with later ones winning silently. Only disagreement with values.yaml is a conflict.
 func (m *Migrator) planContext(projectRoot, rootPath, name string, rootEntry map[string]any, driver any, plan *Plan) error {
 	ctxFile, ctxFileFound := m.contextFilePath(projectRoot, name)
 	var ctxValues map[string]any
@@ -259,7 +256,8 @@ func (m *Migrator) planContext(projectRoot, rootPath, name string, rootEntry map
 	return nil
 }
 
-// readMap reads a YAML file into a map. The boolean is false when the file does not exist.
+// readMap reads a YAML file into a map. The bool is false, with no error, whenever Stat fails, not
+// only when the file is missing.
 func (m *Migrator) readMap(path string) (map[string]any, bool, error) {
 	if _, err := m.shims.Stat(path); err != nil {
 		return nil, false, nil
@@ -275,8 +273,8 @@ func (m *Migrator) readMap(path string) (map[string]any, bool, error) {
 	return values, true, nil
 }
 
-// basePath returns the directory that holds the contexts directory: paths.base of the root file, or
-// projectRoot when the root file sets none. The config loader validates paths.base, so this method does not.
+// basePath returns the directory holding contexts/. paths.base only applies to a v1alpha2 root file.
+// It isn't validated here, and an unreadable or unparsable root falls back to projectRoot.
 func (m *Migrator) basePath(projectRoot string) string {
 	data, err := m.shims.ReadFile(filepath.Join(projectRoot, "windsor.yaml"))
 	if err != nil {
@@ -289,7 +287,8 @@ func (m *Migrator) basePath(projectRoot string) string {
 	return filepath.Join(projectRoot, filepath.FromSlash(root.Paths.Base))
 }
 
-// contextFilePath returns the windsor.yaml or windsor.yml of a context, when one exists.
+// contextFilePath returns the context's windsor.yaml or windsor.yml. If both exist, only
+// windsor.yaml is returned.
 func (m *Migrator) contextFilePath(projectRoot, name string) (string, bool) {
 	for _, file := range []string{"windsor.yaml", "windsor.yml"} {
 		path := filepath.Join(m.basePath(projectRoot), "contexts", name, file)
@@ -300,7 +299,7 @@ func (m *Migrator) contextFilePath(projectRoot, name string) (string, bool) {
 	return "", false
 }
 
-// contextFiles lists the context windsor.yaml and windsor.yml files in context name order.
+// contextFiles returns the legacy file of each context directory, in context name order.
 func (m *Migrator) contextFiles(projectRoot string) []string {
 	var files []string
 	for _, name := range m.contextDirs(projectRoot) {
@@ -311,7 +310,8 @@ func (m *Migrator) contextFiles(projectRoot string) []string {
 	return files
 }
 
-// contextDirs lists the directories under contexts/ that are not templates, in name order.
+// contextDirs returns the sorted directory names under contexts/, skipping "_" and "." prefixes. A
+// read error yields no names.
 func (m *Migrator) contextDirs(projectRoot string) []string {
 	entries, err := m.shims.ReadDir(filepath.Join(m.basePath(projectRoot), "contexts"))
 	if err != nil {
@@ -327,7 +327,8 @@ func (m *Migrator) contextDirs(projectRoot string) []string {
 	return names
 }
 
-// contextNames returns the context directories and the root contexts keys, without duplicates.
+// contextNames returns the sorted union of context directories and root contexts keys. The error is
+// always nil.
 func (m *Migrator) contextNames(projectRoot string, rootContexts map[string]map[string]any) ([]string, error) {
 	set := map[string]bool{}
 	for _, name := range m.contextDirs(projectRoot) {
@@ -343,8 +344,8 @@ func (m *Migrator) contextNames(projectRoot string, rootContexts map[string]map[
 // Helpers
 // =============================================================================
 
-// rootDriver returns the root terraform.driver. It fails on any other root key that the
-// migration cannot place.
+// rootDriver returns the root terraform.driver, or nil. It errors on any other terraform key and on
+// root keys it doesn't know.
 func rootDriver(rootPath string, root map[string]any) (any, error) {
 	for key := range root {
 		switch key {
@@ -369,14 +370,15 @@ func rootDriver(rootPath string, root map[string]any) (any, error) {
 	return tf["driver"], nil
 }
 
-// unmovableKey returns the error for a root key that the migration cannot place.
+// unmovableKey builds the error for a root key the migration can't place.
 func unmovableKey(rootPath, key string) error {
 	return werror.New(
 		fmt.Sprintf("The root file %s has the key %q. The migration cannot place it.", rootPath, key),
 		"Remove the key or move it into a context values.yaml, then run 'windsor migrate' again.", nil)
 }
 
-// rootContextMap returns the root contexts map with one map per context.
+// rootContextMap returns the root contexts map, with empty entries as empty maps. A non-map is an
+// error.
 func rootContextMap(rootPath string, root map[string]any) (map[string]map[string]any, error) {
 	out := map[string]map[string]any{}
 	raw, ok := root["contexts"]
@@ -401,8 +403,8 @@ func rootContextMap(rootPath string, root map[string]any) (map[string]map[string
 	return out, nil
 }
 
-// rewriteRoot returns the root file at version v1alpha2 with no contexts or terraform key. It keeps
-// environment and paths. The boolean is false when the file already has that content.
+// rewriteRoot renders a v1alpha2 root file keeping only environment and paths. The bool is false if
+// the version is already v1alpha2 with no contexts or terraform key.
 func rewriteRoot(root map[string]any) ([]byte, bool, error) {
 	_, hasContexts := root["contexts"]
 	_, hasTerraform := root["terraform"]
@@ -422,8 +424,8 @@ func rewriteRoot(root map[string]any) ([]byte, bool, error) {
 	return data, true, nil
 }
 
-// mapProvider moves provider to platform in place. A non-empty platform wins. When origin is not
-// nil, the platform key takes the origin of the key that supplied its value.
+// mapProvider renames provider to platform in place. A non-empty platform wins and provider is just
+// dropped. origin may be nil.
 func mapProvider(values map[string]any, origin map[string]string) {
 	provider, ok := values["provider"]
 	if !ok {
@@ -438,8 +440,8 @@ func mapProvider(values map[string]any, origin map[string]string) {
 	}
 }
 
-// deepMerge returns base with overlay merged in. Overlay wins, maps merge by key, and other values
-// replace. It copies the maps it returns and does not change its arguments.
+// deepMerge returns base with overlay merged in: maps merge by key, anything else is replaced. Neither
+// argument is modified, but maps found only in base are shared with the result.
 func deepMerge(base, overlay map[string]any) map[string]any {
 	out := make(map[string]any, len(base)+len(overlay))
 	for k, v := range base {
@@ -461,7 +463,7 @@ func deepMerge(base, overlay map[string]any) map[string]any {
 	return out
 }
 
-// recordOrigin records the file of every key path in values. A later call overwrites an earlier one.
+// recordOrigin notes file for every key path in values, overwriting earlier entries.
 func recordOrigin(prefix string, values map[string]any, file string, origin map[string]string) {
 	for k, v := range values {
 		path := prefix + k
@@ -472,9 +474,8 @@ func recordOrigin(prefix string, values map[string]any, file string, origin map[
 	}
 }
 
-// compare walks the source keys against the existing values. It adds each missing key to the
-// matching level of result and returns a conflict for each key with a different value. The result
-// maps are copies of the existing maps.
+// compare adds source keys missing from existing into result and returns a conflict for each differing
+// value. result must be a separate copy of existing, because it's modified in place.
 func compare(prefix, contextName string, source, existing, result map[string]any, origin map[string]string, valuesFile string) []Conflict {
 	var conflicts []Conflict
 	for _, key := range slices.Sorted(maps.Keys(source)) {
@@ -503,7 +504,7 @@ func compare(prefix, contextName string, source, existing, result map[string]any
 	return conflicts
 }
 
-// formatValue renders a value for the conflict list.
+// formatValue renders a value as flow-style YAML for the conflict list.
 func formatValue(v any) string {
 	data, err := yaml.MarshalWithOptions(v, yaml.Flow(true))
 	if err != nil {

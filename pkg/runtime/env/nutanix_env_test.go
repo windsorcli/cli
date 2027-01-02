@@ -15,6 +15,7 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupNutanixEnvMocks returns mocks whose config handler serves header as the context config.
 func setupNutanixEnvMocks(t *testing.T, header *cliconfig.Context) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t)
@@ -24,12 +25,14 @@ func setupNutanixEnvMocks(t *testing.T, header *cliconfig.Context) *EnvTestMocks
 	return mocks
 }
 
+// nutanixStr returns a pointer to s.
 func nutanixStr(s string) *string { return &s }
 
 // =============================================================================
 // Test Public Methods
 // =============================================================================
 
+// TestNutanixEnv_GetEnvVars covers the NUTANIX_* vars and how the password is resolved.
 func TestNutanixEnv_GetEnvVars(t *testing.T) {
 	port := 9440
 	insecure := true
@@ -191,6 +194,7 @@ func TestNutanixEnv_GetEnvVars(t *testing.T) {
 	})
 }
 
+// TestNewNutanixEnvPrinter_Panics covers the constructor's nil argument panics.
 func TestNewNutanixEnvPrinter_Panics(t *testing.T) {
 	mocks := setupNutanixEnvMocks(t, &cliconfig.Context{})
 	t.Run("NilShell", func(t *testing.T) {

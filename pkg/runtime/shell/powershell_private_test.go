@@ -6,6 +6,7 @@ import "testing"
 // Test Private Methods
 // =============================================================================
 
+// TestQuotePowerShell covers quotePowerShell.
 func TestQuotePowerShell(t *testing.T) {
 	testCases := []struct {
 		name     string

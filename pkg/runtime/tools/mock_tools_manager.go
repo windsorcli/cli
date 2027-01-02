@@ -1,11 +1,10 @@
-// The MockToolsManager is the test double of the ToolsManager interface.
-// It provides one function field for each ToolsManager method, which a test sets to control the result.
-// A method with no function field set returns a zero value, or uses a related function field.
-// Tests use it to simulate a passed or failed tool check without the tools installed.
+// MockToolsManager is a ToolsManager test double with a func field per method. Unset fields make the
+// method succeed, except that CheckRequirements falls back to CheckFunc and GetTerraformCommand
+// returns "terraform".
 
 package tools
 
-// MockToolsManager is a mock implementation of the ToolsManager interface for testing purposes.
+// MockToolsManager is a mock ToolsManager.
 type MockToolsManager struct {
 	InstallFunc             func() error
 	CheckFunc               func() error
@@ -19,7 +18,7 @@ type MockToolsManager struct {
 // Constructor
 // =============================================================================
 
-// NewMockToolsManager creates a new instance of MockToolsManager.
+// NewMockToolsManager returns a MockToolsManager with no funcs set.
 func NewMockToolsManager() *MockToolsManager {
 	return &MockToolsManager{}
 }
@@ -28,7 +27,7 @@ func NewMockToolsManager() *MockToolsManager {
 // Public Methods
 // =============================================================================
 
-// InstallTools calls the mock InstallToolsFunc if set, otherwise returns nil.
+// Install calls InstallFunc if set, else returns nil.
 func (m *MockToolsManager) Install() error {
 	if m.InstallFunc != nil {
 		return m.InstallFunc()
@@ -36,7 +35,7 @@ func (m *MockToolsManager) Install() error {
 	return nil
 }
 
-// Check calls the mock CheckFunc if set, otherwise returns nil.
+// Check calls CheckFunc if set, else returns nil.
 func (m *MockToolsManager) Check() error {
 	if m.CheckFunc != nil {
 		return m.CheckFunc()
@@ -44,10 +43,8 @@ func (m *MockToolsManager) Check() error {
 	return nil
 }
 
-// CheckRequirements calls the mock CheckRequirementsFunc when set, falls back to CheckFunc
-// when only the legacy hook is configured (so existing tests keep working without rewrites),
-// and otherwise returns nil. This mirrors the production aliasing where Check() routes through
-// CheckRequirements(AllRequirements()).
+// CheckRequirements calls CheckRequirementsFunc, else CheckFunc, else returns nil. The CheckFunc
+// fallback mirrors Check being CheckRequirements(AllRequirements()) in the real manager.
 func (m *MockToolsManager) CheckRequirements(reqs Requirements) error {
 	if m.CheckRequirementsFunc != nil {
 		return m.CheckRequirementsFunc(reqs)
@@ -58,7 +55,7 @@ func (m *MockToolsManager) CheckRequirements(reqs Requirements) error {
 	return nil
 }
 
-// CheckAuth calls the mock CheckAuthFunc if set, otherwise returns nil.
+// CheckAuth calls CheckAuthFunc if set, else returns nil.
 func (m *MockToolsManager) CheckAuth() error {
 	if m.CheckAuthFunc != nil {
 		return m.CheckAuthFunc()
@@ -66,7 +63,7 @@ func (m *MockToolsManager) CheckAuth() error {
 	return nil
 }
 
-// CheckTerraform calls the mock CheckTerraformFunc if set, otherwise returns nil.
+// CheckTerraform calls CheckTerraformFunc if set, else returns nil.
 func (m *MockToolsManager) CheckTerraform() error {
 	if m.CheckTerraformFunc != nil {
 		return m.CheckTerraformFunc()
@@ -74,7 +71,7 @@ func (m *MockToolsManager) CheckTerraform() error {
 	return nil
 }
 
-// GetTerraformCommand calls the mock GetTerraformCommandFunc if set, otherwise returns "terraform"
+// GetTerraformCommand calls GetTerraformCommandFunc if set, else returns "terraform".
 func (m *MockToolsManager) GetTerraformCommand() string {
 	if m.GetTerraformCommandFunc != nil {
 		return m.GetTerraformCommandFunc()
@@ -86,5 +83,4 @@ func (m *MockToolsManager) GetTerraformCommand() string {
 // Interface Compliance
 // =============================================================================
 
-// Ensure MockToolsManager implements ToolsManager.
 var _ ToolsManager = (*MockToolsManager)(nil)

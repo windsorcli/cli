@@ -10,8 +10,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_RegisterSecret covers RegisterSecret.
 func TestShell_RegisterSecret(t *testing.T) {
-	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -147,8 +147,8 @@ func TestShell_RegisterSecret(t *testing.T) {
 // Test Private Methods
 // =============================================================================
 
+// TestShell_scrubString covers scrubString.
 func TestShell_scrubString(t *testing.T) {
-	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -400,6 +400,7 @@ func TestShell_scrubString(t *testing.T) {
 	})
 }
 
+// TestShell_scrubString_OverlappingValues covers registered values that overlap in the input.
 func TestShell_scrubString_OverlappingValues(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -435,6 +436,7 @@ func TestShell_scrubString_OverlappingValues(t *testing.T) {
 	}
 }
 
+// TestShell_scrubSettled covers scrubSettled.
 func TestShell_scrubSettled(t *testing.T) {
 	t.Run("SettlesAllTextWhenNoSecretsRegistered", func(t *testing.T) {
 		// Given a shell with no registered values
@@ -479,6 +481,7 @@ func TestShell_scrubSettled(t *testing.T) {
 	})
 }
 
+// TestDefaultShell_ScrubSecrets covers ScrubSecrets.
 func TestDefaultShell_ScrubSecrets(t *testing.T) {
 	t.Run("ReplacesARegisteredSecret", func(t *testing.T) {
 		// Given a shell with a registered secret

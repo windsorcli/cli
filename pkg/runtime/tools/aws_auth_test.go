@@ -17,17 +17,13 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestToolsManager_CheckAuth covers CheckAuth for contexts that use AWS, or no cloud.
 func TestToolsManager_CheckAuth(t *testing.T) {
 	setup := func(t *testing.T, configStr string) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
-		// Clear every env var hasAmbientAWSCredentials consults so the binary-missing
-		// escape hatch in checkAWSAuth behaves identically on a dev laptop, an EKS pod,
-		// and a GitHub Actions runner. AWS_ROLE_ARN is included because the IRSA path
-		// requires both the token-file and role-ARN env vars to count as ambient.
-		// AWS_CONFIG_FILE / AWS_SHARED_CREDENTIALS_FILE redirect ambientAWSProfileExists
-		// to a non-existent path so global-mode tests don't accidentally read the
-		// developer's real ~/.aws/config — tests opt in to a populated ambient config
-		// via the withAmbientProfile helper.
+		// Clear what hasAmbientAWSCredentials reads so a laptop, an EKS pod and a CI runner behave the
+		// same. The AWS file variables point at missing files so global mode tests can't read the real
+		// ~/.aws. Tests that need an ambient profile use withAmbientProfile.
 		t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
 		t.Setenv("AWS_ROLE_ARN", "")
 		t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
@@ -53,9 +49,7 @@ func TestToolsManager_CheckAuth(t *testing.T) {
 		}
 	})
 
-	// awsBinaryMock wires LookPath and the version shell call so CheckAuth can reach the
-	// sts-get-caller-identity step. Every sub-test that exercises CheckAuth beyond the binary
-	// check uses this to get past the preliminaries.
+	// awsBinaryMock makes LookPath find aws. The version output still has to be stubbed per test.
 	awsBinaryMock := func(t *testing.T, mocks *Mocks) {
 		t.Helper()
 		originalExecLookPath := mocks.Shims.LookPath
@@ -149,9 +143,7 @@ contexts:
 		if !strings.Contains(errorText(err), "aws configure") && !strings.Contains(errorText(err), "aws sso login") {
 			t.Errorf("Expected an aws sso/configure remediation hint in error, got: %v", err)
 		}
-		// Guard against the noise regression: the raw shell-exec wrapper text and aws-CLI
-		// stderr must not be present in the surfaced error. If either reappears it means
-		// somebody re-introduced the %v err interpolation.
+		// The raw exec error and CLI stderr must stay out of the message; only the hint should show.
 		if strings.Contains(err.Error(), "command execution failed") {
 			t.Errorf("Expected raw shell-exec error text to be suppressed, got: %v", err)
 		}
@@ -160,10 +152,8 @@ contexts:
 		}
 	})
 
-	// withAmbientProfile writes configBody to a tmp file and points
-	// AWS_CONFIG_FILE at it so ambientAWSProfileExists has a deterministic
-	// ambient config to read. Pass empty configBody to test the "ambient has
-	// no profile" case (CI runner with OIDC env keys and no ~/.aws/config).
+	// withAmbientProfile points AWS_CONFIG_FILE at a temp file holding configBody, next to an empty
+	// credentials file. An empty configBody means no ambient profile, as on a CI runner with env keys.
 	withAmbientProfile := func(t *testing.T, configBody string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -179,11 +169,8 @@ contexts:
 		t.Setenv("AWS_SHARED_CREDENTIALS_FILE", credentialsPath)
 	}
 
-	// writeContextProfile seeds the named profile into the handler's reported
-	// config root so contextHasAWSProfile returns true. Uses the existing
-	// configHandler (which points at the per-test temp dir set up by setupMocks)
-	// rather than overriding GetConfigRoot, so the path the env vars get is the
-	// same path the test asserts against.
+	// writeContextProfile writes profileName into the context's .aws/config and returns the config
+	// root. It asks the real configHandler for the root, so asserted paths match the env.
 	writeContextProfile := func(t *testing.T, mocks *Mocks, profileName string) string {
 		t.Helper()
 		root, err := mocks.ConfigHandler.GetConfigRoot()

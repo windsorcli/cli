@@ -1,7 +1,5 @@
-// The AwsEnvPrinter is a specialized component that manages AWS environment configuration.
-// It provides AWS-specific environment variable management and configuration,
-// The AwsEnvPrinter handles AWS profile, endpoint, and S3 configuration settings,
-// ensuring proper AWS CLI integration and environment setup for AWS operations.
+// AWS environment for the context. In project mode the AWS CLI and SDKs are pointed at config files
+// under the context's .aws directory, not ~/.aws.
 
 package env
 
@@ -20,7 +18,7 @@ import (
 // Types
 // =============================================================================
 
-// AwsEnvPrinter is a struct that implements AWS environment configuration
+// AwsEnvPrinter prints the AWS environment variables of the context.
 type AwsEnvPrinter struct {
 	BaseEnvPrinter
 	warningWriter io.Writer
@@ -30,7 +28,8 @@ type AwsEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewAwsEnvPrinter creates a new AwsEnvPrinter instance
+// NewAwsEnvPrinter returns an AwsEnvPrinter. It panics if shell or configHandler is nil.
+// Warnings go to stderr.
 func NewAwsEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *AwsEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -49,11 +48,9 @@ func NewAwsEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *Aw
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns the AWS environment variables of the current context.
-// In project mode, AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE point at the .aws/ of the context.
-// It sets AWS_PROFILE only when the AWS config defines the profile, so the SDK credential chain can run.
-// In project mode, WarnOnProfileMismatch warns when a different profile exists. Global mode never warns.
-// It registers each key as managed, so WindsorEnvPrinter unsets the key when this printer stops emitting it.
+// GetEnvVars returns the AWS env vars and marks them managed. The config file paths are project mode
+// only. AWS_PROFILE (aws.profile, else the context name) is only set if that profile exists, so the
+// SDK credential chain still works. Project mode warns if only other profiles exist.
 func (e *AwsEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 	global := e.shell.IsGlobal()
@@ -117,5 +114,4 @@ func (e *AwsEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Interface Compliance
 // =============================================================================
 
-// Ensure AwsEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*AwsEnvPrinter)(nil)

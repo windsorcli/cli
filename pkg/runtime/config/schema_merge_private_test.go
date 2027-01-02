@@ -10,6 +10,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestSchemaValidator_mergeSchema covers merging of whole schema maps.
 func TestSchemaValidator_mergeSchema(t *testing.T) {
 	t.Run("MergesPropertiesRecursively", func(t *testing.T) {
 		// Given a schema validator
@@ -176,6 +177,7 @@ func TestSchemaValidator_mergeSchema(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_mergeProperties covers merging of property maps.
 func TestSchemaValidator_mergeProperties(t *testing.T) {
 	t.Run("MergesPropertyMaps", func(t *testing.T) {
 		// Given a schema validator
@@ -279,6 +281,7 @@ func TestSchemaValidator_mergeProperties(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_mergeRequired covers the union of required lists.
 func TestSchemaValidator_mergeRequired(t *testing.T) {
 	t.Run("UnionsRequiredArrays", func(t *testing.T) {
 		// Given a schema validator
@@ -357,6 +360,7 @@ func TestSchemaValidator_mergeRequired(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_mergeItemsSchema covers merging of array item schemas.
 func TestSchemaValidator_mergeItemsSchema(t *testing.T) {
 	t.Run("MergesObjectItemsSchemas", func(t *testing.T) {
 		// Given a schema validator

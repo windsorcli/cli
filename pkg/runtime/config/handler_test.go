@@ -13,12 +13,14 @@ import (
 // Test Setup
 // =============================================================================
 
+// ConfigTestMocks holds the mocks the handler tests share.
 type ConfigTestMocks struct {
 	Shell *shell.MockShell
 	Shims *config.Shims
 }
 
-// setupConfigMocks creates a new set of mocks for testing
+// setupConfigMocks makes a temporary project root and a mock shell pointing at it. It sets env vars
+// with os.Setenv, so tests using it can't run in parallel.
 func setupConfigMocks(t *testing.T) *ConfigTestMocks {
 	t.Helper()
 
@@ -49,13 +51,14 @@ func setupConfigMocks(t *testing.T) *ConfigTestMocks {
 // Test Public Methods
 // =============================================================================
 
+// TestConfigHandler_Initialize checks what the constructor sets up.
 func TestConfigHandler_Initialize(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
 
 		handler := config.NewConfigHandler(mocks.Shell)
 
-		// ConfigHandler is now fully initialized in constructor
+		// The constructor leaves nothing else to initialize
 		if handler == nil {
 			t.Error("Expected handler to be created")
 		}
@@ -70,7 +73,7 @@ func TestConfigHandler_Initialize(t *testing.T) {
 
 		handler := config.NewConfigHandler(mocks.Shell)
 
-		// ConfigHandler is now fully initialized in constructor
+		// The constructor leaves nothing else to initialize
 		if handler == nil {
 			t.Fatal("Expected handler to be created")
 		}
@@ -96,6 +99,7 @@ func TestConfigHandler_Initialize(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_GetConfigRoot checks the config root path and shell errors.
 func TestConfigHandler_GetConfigRoot(t *testing.T) {
 	t.Run("ReturnsConfigRoot", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -136,6 +140,7 @@ func TestConfigHandler_GetConfigRoot(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_GetWindsorScratchPath checks the scratch path and shell errors.
 func TestConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	t.Run("ReturnsWindsorScratchPath", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -173,6 +178,7 @@ func TestConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_IsLoaded checks which loads mark the handler loaded.
 func TestConfigHandler_IsLoaded(t *testing.T) {
 	t.Run("ReturnsFalseBeforeLoading", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -219,6 +225,7 @@ func TestConfigHandler_IsLoaded(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_IsDevMode checks the dev value against the context name rule.
 func TestConfigHandler_IsDevMode(t *testing.T) {
 	t.Run("ReturnsTrueWhenDevIsSetToTrue", func(t *testing.T) {
 		mocks := setupConfigMocks(t)

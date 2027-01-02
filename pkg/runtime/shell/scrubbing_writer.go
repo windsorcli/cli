@@ -1,7 +1,5 @@
 // The scrubbingWriter is the io.Writer that hides registered secrets in streamed command output.
-// It provides a scrub of the full pending buffer on each Write, so a secret split across writes still matches.
-// It holds back an unscrubbed tail, at least as long as the longest registered secret.
-// The caller must call Flush when the command completes to write the bytes that it held back.
+// Output lags behind input, so the caller must Flush when the command completes.
 
 package shell
 
@@ -13,9 +11,10 @@ import (
 // Types
 // =============================================================================
 
-// scrubbingWriter wraps an io.Writer and masks registered secrets in streamed output. pending holds
-// the unscrubbed tail, which could be part of a secret that is still arriving. It can span lines,
-// so a secret with a newline in it still matches. The caller must call Flush after the last Write.
+// scrubbingWriter masks registered secrets on the way to writer. It doesn't buffer by line, since a
+// multi-line secret such as a PEM key would never match whole. pending holds the unscrubbed tail, at
+// least as long as the longest secret, so a secret still arriving isn't released in part. It isn't
+// safe for concurrent Writes.
 type scrubbingWriter struct {
 	writer       io.Writer
 	scrub        func(string) string
@@ -27,8 +26,8 @@ type scrubbingWriter struct {
 // Public Methods
 // =============================================================================
 
-// Write adds p to the pending bytes and emits the scrubbed part that later writes can't change.
-// It reports the full length of p as written, so it works under io.MultiWriter.
+// Write adds p to the pending buffer and emits the scrubbed part that later writes can't change. It
+// reports len(p) consumed so it composes under io.MultiWriter, or 0 if the underlying write fails.
 func (sw *scrubbingWriter) Write(p []byte) (n int, err error) {
 	sw.pending = append(sw.pending, p...)
 
@@ -43,8 +42,7 @@ func (sw *scrubbingWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
-// Flush scrubs and emits the pending bytes. Call it after the source command finishes, or the
-// end of the output is lost.
+// Flush scrubs and writes whatever is still held back. Without it, the tail of the output is lost.
 func (sw *scrubbingWriter) Flush() error {
 	if len(sw.pending) == 0 {
 		return nil

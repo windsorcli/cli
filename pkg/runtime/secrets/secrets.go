@@ -1,7 +1,6 @@
-// The Resolver is the entry point of the secrets package.
-// It provides the secret() helper, which resolves a reference through the first provider that handles its vault.
-// It normalizes every supported secret notation to one SecretRef before resolution.
-// It registers each resolved value with the shell so that output scrubbing hides it.
+// The Resolver behind secret(). It asks the configured providers in order, and registers every value it gets
+// with the shell so output scrubbing hides it. Dotted notations such as op.vault.item.field are rewritten to
+// secret() calls.
 
 package secrets
 
@@ -21,7 +20,7 @@ import (
 // Constants
 // =============================================================================
 
-// secretArgsRemediation is the hint for a secret() call with arguments of the wrong number or type.
+// secretArgsRemediation is the hint for a secret() call with the wrong number or type of arguments.
 const secretArgsRemediation = `Call secret() with string arguments in the order vault, item, field. The field is optional.`
 
 // =============================================================================
@@ -32,38 +31,37 @@ var version = "dev"
 
 var legacyBracePattern = regexp.MustCompile(`\${{\s*(.*?)\s*}}`)
 
-// exactSecretCallPattern matches exactly secret("vault", "item") or secret("vault", "item", "field")
-// with no surrounding operators.
-// Each argument may contain any characters except unescaped double-quotes.
+// exactSecretCallPattern matches a lone secret() call with 2 or 3 double-quoted arguments. An argument can't
+// contain a double quote, even an escaped one.
 var exactSecretCallPattern = regexp.MustCompile(`^secret\(\s*"[^"]*"\s*,\s*"[^"]*"\s*(,\s*"[^"]*"\s*)?\)$`)
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// SecretRef is the canonical internal representation of a secret reference.
-// All notation formats normalize to this before resolution.
+// SecretRef is a secret reference after every notation has been normalized.
 type SecretRef struct {
 	Vault string // "sops" or a 1Password vault ID
 	Item  string // item name or SOPS key path
 	Field string // field name (empty for SOPS)
 }
 
-// OnePasswordVault identifies the 1Password vault that a 1Password provider reads. ID is the alias
-// that secret() references, Name is the vault name, and URL is the account.
+// OnePasswordVault is a configured 1Password vault. ID is the alias used in secret(), Name is the vault
+// name, and URL is the account.
 type OnePasswordVault struct {
 	ID   string
 	Name string
 	URL  string
 }
 
-// DeferredError signals that a secret expression should be preserved for later
-// evaluation. This is not an error condition but a control-flow signal.
+// DeferredError means a secret expression should be kept for a later pass. It is control flow, not a
+// failure.
 type DeferredError struct {
 	Expression string
 	Message    string
 }
 
+// Error returns Message, or a default that quotes the expression.
 func (e *DeferredError) Error() string {
 	if e.Message != "" {
 		return e.Message
@@ -75,20 +73,17 @@ func (e *DeferredError) Error() string {
 // Interfaces
 // =============================================================================
 
-// Provider is the minimal contract for secret backends.
+// Provider is a secrets backend.
 type Provider interface {
-	// LoadSecrets loads/unlocks the secret store.
+	// LoadSecrets unlocks the provider. Some backends read their files here.
 	LoadSecrets() error
 
-	// Resolve fetches a secret value by reference.
-	// Returns (value, handled, error). handled=false means this
-	// provider doesn't own the requested vault.
+	// Resolve returns the value for ref. handled is false when the vault belongs to another provider.
 	Resolve(ref SecretRef) (string, bool, error)
 }
 
-// Checker is the optional contract of a provider that can confirm its backend is reachable
-// before any secret is read. Account names the backend in messages and groups the providers
-// that share one account.
+// Checker is implemented by providers that can test access before any secret is read. Account names the
+// backend in messages, and providers sharing an account are checked once.
 type Checker interface {
 	Account() string
 	Check() error
@@ -98,14 +93,13 @@ type Checker interface {
 // Resolver
 // =============================================================================
 
-// Resolver dispatches secret references across configured providers and
-// serves as the evaluator helper implementation.
+// Resolver routes secret references to providers and implements the secret() helper.
 type Resolver struct {
 	providers []Provider
 	shell     shell.Shell
 }
 
-// NewResolver creates a Resolver from the given providers and shell.
+// NewResolver returns a Resolver. Providers are tried in order. A nil shell skips scrubbing registration.
 func NewResolver(providers []Provider, sh shell.Shell) *Resolver {
 	return &Resolver{
 		providers: providers,
@@ -113,8 +107,8 @@ func NewResolver(providers []Provider, sh shell.Shell) *Resolver {
 	}
 }
 
-// Resolve finds the right provider and returns the secret value.
-// Registers the value with shell for scrubbing.
+// Resolve returns the value from the first provider that handles ref, and registers it for scrubbing. It
+// fails if no provider handles the vault.
 func (r *Resolver) Resolve(ref SecretRef) (string, error) {
 	for _, p := range r.providers {
 		value, handled, err := p.Resolve(ref)
@@ -133,9 +127,8 @@ func (r *Resolver) Resolve(ref SecretRef) (string, error) {
 		`Set secrets.sops.enabled to true to use the "sops" vault, or add the vault under secrets.onepassword.vaults.`, nil)
 }
 
-// EvaluateHelper is the expr helper callback for secret(vault, item[, field]).
-// On first pass (deferred=false), returns DeferredError.
-// On second pass (deferred=true), resolves the secret.
+// EvaluateHelper implements secret(vault, item[, field]). It returns a DeferredError until deferred is true,
+// so secrets are only read on the late pass.
 func (r *Resolver) EvaluateHelper(params []any, deferred bool) (any, error) {
 	vault, item, field, err := parseHelperParams(params)
 	if err != nil {
@@ -151,7 +144,7 @@ func (r *Resolver) EvaluateHelper(params []any, deferred bool) (any, error) {
 	return r.Resolve(ref)
 }
 
-// LoadAll calls LoadSecrets on every provider.
+// LoadAll unlocks every provider and stops at the first error.
 func (r *Resolver) LoadAll() error {
 	for _, p := range r.providers {
 		if err := p.LoadSecrets(); err != nil {
@@ -161,9 +154,8 @@ func (r *Resolver) LoadAll() error {
 	return nil
 }
 
-// CheckReachable confirms that each 1Password account is reachable, with one check per account.
-// Each check shows as a progress step under ctx. It checks every account and returns all
-// failures joined, so one run reports every unreachable account.
+// CheckReachable checks each 1Password account once, with a progress step for each. It keeps going on
+// failure and returns all errors joined, so one run shows every unreachable account.
 func (r *Resolver) CheckReachable(ctx context.Context) error {
 	seen := make(map[string]bool)
 	var errs []error
@@ -193,10 +185,9 @@ const (
 	secretHelperPrefix = "secret("
 )
 
-// NormalizeExpression returns the secret("vault","item","field") call for a secret reference,
-// for example "secret.op.vault.item.field", "op.vault.item.field", or "secret.sops.key.path".
-// A "secrets." prefix is the same as "secret.". A sops reference becomes secret("sops","key.path","").
-// A canonical secret(...) call returns trimmed and false. A value that is not a reference returns "" and false.
+// NormalizeExpression rewrites secret.op.vault.item.field, sops.key.path and the like to a secret() call.
+// "secrets." works like "secret.". A secret() call comes back trimmed with false, and anything else as ""
+// with false.
 func NormalizeExpression(expr string) (string, bool) {
 	trimmed := strings.TrimSpace(expr)
 
@@ -230,12 +221,13 @@ func NormalizeExpression(expr string) (string, bool) {
 	return "", false
 }
 
-// NormalizeLegacyBraces converts ${{ expr }} to ${ expr }.
+// NormalizeLegacyBraces rewrites ${{ expr }} to ${ expr }.
 func NormalizeLegacyBraces(value string) string {
 	return legacyBracePattern.ReplaceAllString(value, `${ $1 }`)
 }
 
-// isSecretExpression reports whether an expression body is a secret reference.
+// isSecretExpression reports whether expr starts with secret., secrets. or secret(. The bare op. and sops.
+// forms don't count.
 func isSecretExpression(expr string) bool {
 	trimmed := strings.TrimSpace(expr)
 	if trimmed == "" {
@@ -246,8 +238,7 @@ func isSecretExpression(expr string) bool {
 		strings.HasPrefix(trimmed, secretHelperPrefix)
 }
 
-// IsCacheable reports whether an expression is a standalone secret reference
-// eligible for TF_VAR cache reuse.
+// IsCacheable reports whether expr is a lone secret reference, so its TF_VAR value can be reused from cache.
 func IsCacheable(expr string) bool {
 	trimmed := strings.TrimSpace(expr)
 	if isExactSecretHelperCall(trimmed) {
@@ -261,14 +252,14 @@ func IsCacheable(expr string) bool {
 // Private Helpers
 // =============================================================================
 
-// missingOnePasswordFieldError reports a secret() call to a 1Password vault that names no field.
+// missingOnePasswordFieldError is returned for a 1Password secret() call without a field.
 func missingOnePasswordFieldError(ref SecretRef) error {
 	return werror.New(fmt.Sprintf("The secret(%q, %q) call names no field, which a 1Password vault needs.", ref.Vault, ref.Item),
 		"Add the field name as the third argument of secret().", nil)
 }
 
-// parseHelperParams validates the secret(...) helper has 2 or 3 string arguments. A missing
-// field argument is returned as an empty string.
+// parseHelperParams checks for 2 or 3 string arguments and returns vault, item and field. A missing field is
+// "".
 func parseHelperParams(params []any) (string, string, string, error) {
 	if len(params) != 2 && len(params) != 3 {
 		return "", "", "", werror.New(fmt.Sprintf("The secret() helper takes 2 or 3 arguments, but the call has %d.", len(params)), secretArgsRemediation, nil)
@@ -291,13 +282,13 @@ func parseHelperParams(params []any) (string, string, string, error) {
 	return vault, item, field, nil
 }
 
-// isExactSecretHelperCall reports whether expr is a standalone secret(...) call
-// with two or three double-quoted string arguments and no surrounding operators.
+// isExactSecretHelperCall reports whether expr is a lone secret() call with no surrounding operators.
 func isExactSecretHelperCall(expr string) bool {
 	return exactSecretCallPattern.MatchString(expr)
 }
 
-// parseSecretNotationParts extracts tokens from secret.* and secrets.* notation.
+// parseSecretNotationParts splits what follows secret. or secrets. into parts. It reports false if there are
+// none or one is blank.
 func parseSecretNotationParts(expression string) ([]string, bool) {
 	rawPath, ok := stripSecretPrefix(expression)
 	if !ok {
@@ -315,7 +306,8 @@ func parseSecretNotationParts(expression string) ([]string, bool) {
 	return parts, true
 }
 
-// rewriteNotationParts rewrites parsed tokens into the secret(...) helper call.
+// rewriteNotationParts builds the secret() call. op needs exactly vault, item and field. sops joins the rest
+// into a single dotted key.
 func rewriteNotationParts(parts []string) (string, bool) {
 	if len(parts) == 0 {
 		return "", false
@@ -336,7 +328,8 @@ func rewriteNotationParts(parts []string) (string, bool) {
 	}
 }
 
-// stripSecretPrefix removes secret./secrets. prefix.
+// stripSecretPrefix removes a leading secret. or secrets. and reports false if there's none or nothing
+// follows.
 func stripSecretPrefix(expression string) (string, bool) {
 	rawPath := expression
 	switch {
@@ -353,8 +346,8 @@ func stripSecretPrefix(expression string) (string, bool) {
 	return rawPath, true
 }
 
-// parseKeys processes a string path with mixed dot and bracket notations,
-// extracting and returning an array of keys.
+// parseKeys splits a dot and bracket path into keys. Quotes are dropped, backslash escapes work only inside
+// quoted brackets, and it reads byte by byte, so non-ASCII keys come out garbled.
 func parseKeys(path string) []string {
 	var keys []string
 	var currentKey strings.Builder

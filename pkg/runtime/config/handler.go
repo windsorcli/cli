@@ -1,7 +1,6 @@
-// The ConfigHandler is the entry point for context configuration in the CLI.
-// It provides loading, saving, and access to the values of the current context.
-// It resolves the current context from an override, the context file, or the environment.
-// It delegates file reads and writes to the typed, values, and workstation sources.
+// ConfigHandler is where the CLI gets configuration for the current context. It picks the context,
+// loads and merges that context's files into one map, and reads and writes values in it. The file
+// formats themselves are handled by the typed, values, and workstation sources.
 
 package config
 
@@ -20,7 +19,7 @@ import (
 // Constants
 // =============================================================================
 
-// contextIDCharset is the character set GenerateContextID draws its random suffix from.
+// contextIDCharset is what GenerateContextID draws the random part of an id from.
 const contextIDCharset = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 const (
@@ -73,8 +72,7 @@ type ConfigHandler interface {
 	ValidateContextValues() error
 }
 
-// configHandler is the concrete implementation of the ConfigHandler interface that provides
-// YAML-based configuration management with support for contexts, schemas, and values files.
+// configHandler is the ConfigHandler backed by YAML files and an optional schema.
 type configHandler struct {
 	shell           shell.Shell
 	context         string
@@ -87,47 +85,45 @@ type configHandler struct {
 	workstation     *workstationSource
 	data            map[string]any
 
-	// rootEnvironment holds the root-file environment layer from the last load. SaveConfig omits
-	// these entries from a full values.yaml write so the context does not freeze root values.
+	// rootEnvironment is the root file's environment map from the last load. SaveConfig leaves these
+	// out of a full values.yaml write, so the context doesn't freeze the root values.
 	rootEnvironment map[string]any
 
-	// pendingOverrides and pendingDeletes feed SaveConfig's patch write.
+	// pendingOverrides and pendingDeletes are the changes SaveConfig patches into values.yaml.
 	pendingOverrides map[string]any
 	pendingDeletes   map[string]bool
 
-	// applySchemaDefaults forces schema-default materialization in GetContextValues even for a
-	// test context, which otherwise skips it. Consumers that want the production composition path
-	// under a test context (the facet test runner, per case) set this; it is a no-op elsewhere.
+	// applySchemaDefaults makes GetContextValues apply schema defaults in a test context too, which
+	// otherwise skips them. The facet test runner sets it to compose a case the way production does.
 	applySchemaDefaults bool
 
-	// resolvedContext memoizes GetContext's file/env/default lookup; see GetContext.
+	// resolvedContext caches the context name that GetContext resolved.
 	resolvedContext *contextCache
 
-	// base memoizes the base directory of the project; see GetBasePath.
+	// base caches the project's base directory; see GetBasePath.
 	base *baseCache
 
-	// stringSets keeps the original string of each value Set converted; see reconvertStringSets.
+	// stringSets remembers the strings Set converted; see reconvertStringSets.
 	stringSets map[string]stringSet
 }
 
-// stringSet is the original string that Set received at keys, and the value Set stored for it.
+// stringSet is a string that Set received at keys, and the value it stored instead.
 type stringSet struct {
 	keys    []string
 	raw     string
 	applied any
 }
 
-// contextCache memoizes GetContext's resolved value and guards concurrent access to it and to
-// configHandler.context. It is a pointer so WithContext's shallow copy can swap in its own cache
-// instead of sharing one.
+// contextCache holds GetContext's result and guards it and configHandler.context. It's a pointer
+// so that WithContext can give its copy a cache of its own.
 type contextCache struct {
 	mu       sync.RWMutex
 	resolved bool
 	value    string
 }
 
-// baseCache memoizes the base directory of one project root. It is a pointer so a copy of the
-// handler shares the value that the original loaded.
+// baseCache holds the base directory of one project root. It's a pointer, so copies of the handler
+// share what the original loaded.
 type baseCache struct {
 	mu   sync.Mutex
 	root string
@@ -138,7 +134,7 @@ type baseCache struct {
 // Constructor
 // =============================================================================
 
-// NewConfigHandler creates a new ConfigHandler instance with default context configuration.
+// NewConfigHandler returns a ConfigHandler with nothing loaded. It panics if shell is nil.
 func NewConfigHandler(shell shell.Shell) ConfigHandler {
 	if shell == nil {
 		panic("shell is required")
@@ -166,9 +162,8 @@ func NewConfigHandler(shell shell.Shell) ConfigHandler {
 // Public Methods
 // =============================================================================
 
-// SetDefault merges the default context into the handler's data. Values already present in data
-// take precedence over the default, so this is safe to call regardless of load order or how many
-// times it runs.
+// SetDefault merges context underneath the current data, so values already there win. That makes
+// it safe to call before or after a load, and more than once.
 func (c *configHandler) SetDefault(context cliconfig.Context) error {
 	contextData, err := c.shims.YamlMarshal(context)
 	if err != nil {
@@ -185,9 +180,9 @@ func (c *configHandler) SetDefault(context cliconfig.Context) error {
 	return nil
 }
 
-// GetHeader decodes the handler's data into the v1alpha2 header. Keys the header does not define
-// are left out. It returns an empty header when the data does not decode.
-// When the data sets only docker.registries, Registries holds the docker.registries entries.
+// GetHeader decodes the data into the v1alpha2 header, dropping unknown keys. It returns an empty
+// header, not an error, if the data doesn't decode. With only docker.registries set, Registries
+// holds those entries.
 func (c *configHandler) GetHeader() *cliconfig.Context {
 	contextData, err := c.shims.YamlMarshal(c.data)
 	if err != nil {
@@ -206,11 +201,9 @@ func (c *configHandler) GetHeader() *cliconfig.Context {
 	return &header
 }
 
-// GetContext returns the current context. The first source with a value wins:
-// the override of SetContextName, the .windsor/context file, WINDSOR_CONTEXT, and then "local".
-// The file wins over the variable, so a command after windsor set context uses the new context at once.
-// The handler caches the file and variable result, so a concurrent windsor set context does not change a run.
-// The override and the cache share the resolvedContext.mu lock, because SetContext can write the override.
+// GetContext returns the SetContext or WithContext override, else .windsor/context, else
+// WINDSOR_CONTEXT, else "local". The file beats the variable so that windsor set context takes
+// effect at once. The result is cached, so another process switching context won't affect this run.
 func (c *configHandler) GetContext() string {
 	if c.resolvedContext == nil {
 		if c.context != "" {
@@ -244,11 +237,9 @@ func (c *configHandler) GetContext() string {
 	return c.resolvedContext.value
 }
 
-// WithContext returns a shallow copy of the handler with an in-memory context override.
-// The override wins over the .windsor/context file and WINDSOR_CONTEXT. The receiver does not change.
-// The copy gets a shallow copy of the data map and its own resolvedContext cache.
-// It does not get the pending Set paths, because those paths target the values.yaml of the receiver.
-// Use it for overrides that must not touch the filesystem, such as windsor test.
+// WithContext returns a copy of the handler pinned to name, without touching the filesystem. The
+// data map is only cloned at the top level, so nested maps are shared with the receiver. Pending
+// changes aren't copied, because they target the receiver's values.yaml.
 func (c *configHandler) WithContext(name string) ConfigHandler {
 	cp := *c
 	cp.context = name
@@ -260,9 +251,8 @@ func (c *configHandler) WithContext(name string) ConfigHandler {
 	return &cp
 }
 
-// IsDevMode checks if the given context name represents a dev/local environment.
-// It first checks if "dev" is explicitly set in the configuration, which takes precedence.
-// If not set, it falls back to checking if the context name equals "local" or starts with "local-".
+// IsDevMode reports whether contextName is a dev context. A boolean "dev" value in the config
+// wins, whatever the name; otherwise it's "local" or anything starting with "local-".
 func (c *configHandler) IsDevMode(contextName string) bool {
 	if devValue := c.Get("dev"); devValue != nil {
 		if devBool, ok := devValue.(bool); ok {
@@ -272,10 +262,8 @@ func (c *configHandler) IsDevMode(contextName string) bool {
 	return contextName == "local" || strings.HasPrefix(contextName, "local-")
 }
 
-// SetContext writes the current context to the file and env var, and sets this handler's own
-// override so GetContext returns the new value immediately, taking priority the same way an
-// override from WithContext does. A different handler still sees the change only on its own
-// next resolution.
+// SetContext switches the context in .windsor/context, in WINDSOR_CONTEXT, and on this handler.
+// Other handlers that already resolved a context keep it. Loaded data isn't reloaded.
 func (c *configHandler) SetContext(context string) error {
 	projectRoot, err := c.shell.GetProjectRoot()
 	if err != nil {
@@ -309,14 +297,13 @@ func (c *configHandler) SetContext(context string) error {
 	return nil
 }
 
-// SetApplySchemaDefaults forces GetContextValues to materialize schema defaults even under a test
-// context, which otherwise skips them. It exists for the facet test runner to compose a case on the
-// production path; in any non-test context schema defaults already apply, so this is a no-op there.
+// SetApplySchemaDefaults makes GetContextValues apply schema defaults even in a test context.
+// Other contexts get them either way.
 func (c *configHandler) SetApplySchemaDefaults(enabled bool) {
 	c.applySchemaDefaults = enabled
 }
 
-// GetConfigRoot retrieves the configuration root path based on the current context
+// GetConfigRoot returns <base>/contexts/<context>, where base honors paths.base.
 func (c *configHandler) GetConfigRoot() (string, error) {
 	context := c.GetContext()
 
@@ -332,8 +319,8 @@ func (c *configHandler) GetConfigRoot() (string, error) {
 	return filepath.Join(basePath, contextDirName, context), nil
 }
 
-// GetBasePath returns the absolute base directory of the project: the project root, or paths.base of
-// the root file. The first call reads and validates the root file, and later calls return the stored path.
+// GetBasePath returns the absolute base directory: the project root, or the root file's
+// paths.base. It's cached until the next config load, so edits to paths.base aren't seen before.
 func (c *configHandler) GetBasePath() (string, error) {
 	projectRoot, err := c.shell.GetProjectRoot()
 	if err != nil {
@@ -342,7 +329,8 @@ func (c *configHandler) GetBasePath() (string, error) {
 	return c.basePath(projectRoot)
 }
 
-// GetWindsorScratchPath retrieves the windsor scratch directory path based on the current context
+// GetWindsorScratchPath returns .windsor/contexts/<context> under the project root. paths.base
+// doesn't move it.
 func (c *configHandler) GetWindsorScratchPath() (string, error) {
 	context := c.GetContext()
 	projectRoot, err := c.shell.GetProjectRoot()
@@ -353,8 +341,8 @@ func (c *configHandler) GetWindsorScratchPath() (string, error) {
 	return windsorScratchPath, nil
 }
 
-// Clean removes runtime caches (.terraform, .tfstate) from .windsor/contexts/<name>/. Cluster
-// credentials (.kube, .talos) are removed separately during 'down' (see Project.PerformCleanup).
+// Clean removes .terraform and .tfstate from the context's scratch directory. The cluster
+// credentials in .kube and .talos stay; Project.PerformCleanup removes those.
 func (c *configHandler) Clean() error {
 	windsorScratchPath, err := c.GetWindsorScratchPath()
 	if err != nil {
@@ -375,12 +363,13 @@ func (c *configHandler) Clean() error {
 	return nil
 }
 
-// IsLoaded checks if the configuration has been loaded
+// IsLoaded reports whether a load found a root windsor.yaml, a context file or values.yaml, or took
+// a non-empty string. The root file alone counts, and workstation.yaml alone doesn't.
 func (c *configHandler) IsLoaded() bool {
 	return c.loaded
 }
 
-// GenerateContextID generates a random context ID if one doesn't exist
+// GenerateContextID sets "id" to "w" plus 7 random characters, unless one is already set.
 func (c *configHandler) GenerateContextID() error {
 	if c.GetString("id") != "" {
 		return nil
@@ -403,8 +392,8 @@ func (c *configHandler) GenerateContextID() error {
 // Private Methods
 // =============================================================================
 
-// resolveContextFromFileOrEnv resolves context from file, env, or default. GetContext caches
-// the result.
+// resolveContextFromFileOrEnv returns the context from the file, the variable, or "local". Errors
+// reading the project root or the file are ignored.
 func (c *configHandler) resolveContextFromFileOrEnv() string {
 	if c.shell != nil {
 		projectRoot, err := c.shell.GetProjectRoot()
@@ -426,7 +415,8 @@ func (c *configHandler) resolveContextFromFileOrEnv() string {
 	return "local"
 }
 
-// convertInterfaceMap recursively converts map[any]any to map[string]any
+// convertInterfaceMap turns a map[any]any into a map[string]any, dropping non-string keys. It
+// doesn't descend into slices or into maps that are already map[string]any.
 func (c *configHandler) convertInterfaceMap(m map[any]any) map[string]any {
 	result := make(map[string]any)
 	for k, v := range m {
@@ -447,8 +437,8 @@ func (c *configHandler) convertInterfaceMap(m map[any]any) map[string]any {
 	return result
 }
 
-// deepMerge recursively merges two maps with overlay values taking precedence.
-// Nested maps are merged rather than replaced. Non-map values in overlay replace base values.
+// deepMerge returns base with overlay on top. Maps merge key by key and anything else, slices
+// included, is replaced. The result can share nested values with either input.
 func (c *configHandler) deepMerge(base, overlay map[string]any) map[string]any {
 	result := maps.Clone(base)
 	for k, overlayValue := range overlay {

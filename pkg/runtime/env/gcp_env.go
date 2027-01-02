@@ -1,7 +1,5 @@
-// The GcpEnvPrinter is a specialized component that manages GCP environment configuration.
-// It provides GCP-specific environment variable management and configuration,
-// The GcpEnvPrinter handles GCP configuration settings and environment setup,
-// ensuring proper gcloud CLI integration and environment setup for operations.
+// GCP environment for the context. In project mode gcloud keeps its state under the context's .gcp
+// directory. Client libraries find credentials through GOOGLE_APPLICATION_CREDENTIALS.
 
 package env
 
@@ -17,7 +15,7 @@ import (
 // Types
 // =============================================================================
 
-// GcpEnvPrinter is a struct that implements GCP environment configuration
+// GcpEnvPrinter prints the GCP environment variables of the context.
 type GcpEnvPrinter struct {
 	BaseEnvPrinter
 }
@@ -26,7 +24,7 @@ type GcpEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewGcpEnvPrinter creates a new GcpEnvPrinter instance
+// NewGcpEnvPrinter returns a GcpEnvPrinter. It panics if shell or configHandler is nil.
 func NewGcpEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *GcpEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -44,11 +42,9 @@ func NewGcpEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *Gc
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns the GCP environment variables of the current context.
-// Project mode always sets CLOUDSDK_CONFIG. Google client libraries read GOOGLE_APPLICATION_CREDENTIALS.
-// Windsor sets it from gcp.credentials_path, the service-account file, or the gcloud ADC file, in that order.
-// Windsor stat-checks the two fallback files and never guesses a path. It recomputes the value unless the operator set one.
-// GOOGLE_CLOUD_PROJECT, GCLOUD_PROJECT, and GOOGLE_CLOUD_QUOTA_PROJECT need a gcp: field.
+// GetEnvVars returns the GCP env vars and marks them managed. Project mode creates .gcp/gcloud, and
+// takes credentials from gcp.credentials_path, else the service account file, else the ADC file,
+// if it exists. Global mode only uses the setting. An operator's own credentials var is kept.
 func (e *GcpEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 	global := e.shell.IsGlobal()
@@ -112,5 +108,4 @@ func (e *GcpEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Interface Compliance
 // =============================================================================
 
-// Ensure GcpEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*GcpEnvPrinter)(nil)

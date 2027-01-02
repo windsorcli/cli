@@ -1,7 +1,5 @@
-// The Shims are the system call abstractions of the shell package.
-// It provides the shared shims of internal/shims and the exec, template, scanner, and signal shims.
-// Tests replace the shims to simulate command output, file access, and terminal state.
-// NewShims returns the shims with the real implementations.
+// The Shims are the shell package's system calls: the shared shims of internal/shims plus exec,
+// template, scanner, terminal, and signal calls. Tests replace them.
 
 package shell
 
@@ -23,7 +21,7 @@ import (
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the shell-specific shims.
+// Shims holds the shared and shell-specific system calls.
 type Shims struct {
 	shims.Shims
 	Executable            func() (string, error)
@@ -54,7 +52,7 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its real implementation.
+// NewShims returns Shims wired to the real implementations.
 func NewShims() *Shims {
 	return &Shims{
 		Shims:                 *shims.NewShims(),

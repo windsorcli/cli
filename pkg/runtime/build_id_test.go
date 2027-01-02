@@ -15,6 +15,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestRuntime_GetBuildID covers reading the build ID file.
 func TestRuntime_GetBuildID(t *testing.T) {
 	t.Run("ReturnsEmptyStringWhenNoBuildIDExists", func(t *testing.T) {
 		// Given a runtime with no existing build ID

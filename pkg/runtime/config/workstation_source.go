@@ -6,20 +6,17 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 )
 
-// The WorkstationSource is a configuration source for system-managed workstation state.
-// It provides load, save, and delete operations for context-scoped workstation.yaml files,
-// The WorkstationSource isolates ephemeral workstation persistence from user-authored values,
-// and centralizes filtering/policy logic for workstation-managed keys, platform persistence,
-// and the computed network.cidr_block a standalone 'configure network' needs to read back.
+// Reads and writes .windsor/contexts/<context>/workstation.yaml, the system-managed state kept
+// apart from user-authored values.
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// workstationStateManagedKeys lists top-level config keys that are system-managed via workstation.yaml.
+// workstationStateManagedKeys are the top-level keys that always live in workstation.yaml.
 var workstationStateManagedKeys = []string{"workstation"}
 
-// workstationSource handles workstation state persistence and filtering rules.
+// workstationSource reads and writes workstation state.
 type workstationSource struct {
 	shims  *Shims
 	policy *persistencePolicy
@@ -29,7 +26,7 @@ type workstationSource struct {
 // Constructor
 // =============================================================================
 
-// newWorkstationSource creates a workstationSource with shims.
+// newWorkstationSource returns a workstationSource.
 func newWorkstationSource(shims *Shims, policy *persistencePolicy) *workstationSource {
 	if shims == nil {
 		shims = NewShims()
@@ -48,12 +45,12 @@ func newWorkstationSource(shims *Shims, policy *persistencePolicy) *workstationS
 // Public Methods
 // =============================================================================
 
-// StatePath returns the context-scoped workstation state file path.
+// StatePath returns the path of the context's workstation.yaml.
 func (s *workstationSource) StatePath(projectRoot, contextName string) string {
 	return filepath.Join(projectRoot, ".windsor", "contexts", contextName, "workstation.yaml")
 }
 
-// Load loads workstation state for a context.
+// Load reads the context's workstation state. A file that can't be statted counts as missing.
 func (s *workstationSource) Load(projectRoot, contextName string) (map[string]any, bool, error) {
 	statePath := s.StatePath(projectRoot, contextName)
 	if _, err := s.shims.Stat(statePath); err != nil {
@@ -73,7 +70,7 @@ func (s *workstationSource) Load(projectRoot, contextName string) (map[string]an
 	return wsState, true, nil
 }
 
-// Save writes workstation state for a context based on persistence policy.
+// Save writes the policy's workstation share of data, or deletes the file if that share is empty.
 func (s *workstationSource) Save(projectRoot, contextName string, data map[string]any, input persistencePolicyInput) error {
 	statePath := s.StatePath(projectRoot, contextName)
 	stateDir := filepath.Dir(statePath)
@@ -97,7 +94,7 @@ func (s *workstationSource) Save(projectRoot, contextName string, data map[strin
 	return nil
 }
 
-// Delete removes workstation state for a context if present.
+// Delete removes the context's workstation state, if there is any.
 func (s *workstationSource) Delete(projectRoot, contextName string) error {
 	statePath := s.StatePath(projectRoot, contextName)
 	if _, err := s.shims.Stat(statePath); err == nil {

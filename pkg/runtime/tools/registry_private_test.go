@@ -12,10 +12,8 @@ import (
 // Test Helpers
 // =============================================================================
 
-// TestMissingToolError pins the formatting contract: registered keys produce errors that
-// carry the display name, minimum version, and vendor download URL; an unregistered key
-// falls back to a bare error so a programmer typo in a check* function still produces a
-// readable message instead of panicking.
+// TestMissingToolError checks that a registered key's error has the name, minimum and install page,
+// and that an unknown key still gives a readable error.
 func TestMissingToolError(t *testing.T) {
 	t.Run("RegisteredKeyIncludesVendorInstallHint", func(t *testing.T) {
 		// Given a key that is in the registry
@@ -69,9 +67,8 @@ func TestMissingToolError(t *testing.T) {
 	})
 }
 
-// TestOutdatedToolError pins the format for the version-too-low case, including the
-// behavior when the version extractor returned an empty string (rendered as "(unknown)"
-// rather than producing a malformed message).
+// TestOutdatedToolError checks the below-minimum error, including an empty found version and an
+// unknown key.
 func TestOutdatedToolError(t *testing.T) {
 	t.Run("RegisteredKeyShowsFoundAndMinimumVersions", func(t *testing.T) {
 		// Given a registered key and a found version below minimum
@@ -121,14 +118,10 @@ func TestOutdatedToolError(t *testing.T) {
 	})
 }
 
-// TestToolRegistry_KeysMatchCheckFunctions guards against drift between the toolRegistry
-// keys and the strings each check* function passes to LookPath. If a check* function
-// is added that uses an unregistered key, errors silently degrade to the bare-fallback
-// format with no install hints — that's the failure mode this test catches at CI time.
+// TestToolRegistry_KeysMatchCheckFunctions checks that a hand-kept list of binaries is registered. A
+// new check has to be added to the list here, or this test won't notice a missing entry.
 func TestToolRegistry_KeysMatchCheckFunctions(t *testing.T) {
-	// Each entry is a binary name passed to LookPath inside a check* function.
-	// "tofu" is included alongside "terraform" because GetTerraformCommand can return
-	// either depending on the configured driver; both must format errors identically.
+	// tofu is listed because GetTerraformCommand can return it instead of terraform.
 	expectedKeys := []string{"docker", "colima", "limactl", "terraform", "tofu", "op", "sops", "kubelogin", "aws", "az"}
 	for _, key := range expectedKeys {
 		if _, ok := toolRegistry[key]; !ok {

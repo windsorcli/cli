@@ -15,7 +15,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
-// Tests for Docker and Docker Compose version validation
+// TestToolsManager_checkDocker covers the docker presence and version check.
 func TestToolsManager_checkDocker(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -111,7 +111,7 @@ func TestToolsManager_checkDocker(t *testing.T) {
 	})
 }
 
-// Tests for Colima and Limactl version validation
+// TestToolsManager_checkColima covers the colima and limactl presence and version checks.
 func TestToolsManager_checkColima(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -254,7 +254,7 @@ func TestToolsManager_checkColima(t *testing.T) {
 	})
 }
 
-// Tests for the x86-64-v2 microarchitecture baseline check (cli#1268)
+// TestCheckX86V2Baseline covers which missing CPU features the error names.
 func TestCheckX86V2Baseline(t *testing.T) {
 	fullBaseline := x86V2Features{
 		HasCX16: true, HasPOPCNT: true, HasSSE3: true, HasSSSE3: true, HasSSE41: true, HasSSE42: true,
@@ -301,11 +301,11 @@ func TestCheckX86V2Baseline(t *testing.T) {
 	})
 }
 
+// TestCheckCPUMicroarchitecture covers the no-op on non-amd64 hosts.
 func TestCheckCPUMicroarchitecture(t *testing.T) {
 	t.Run("NoOpOnNonAMD64Architectures", func(t *testing.T) {
-		// runtime.GOARCH is fixed for this test binary, so this only exercises the
-		// gate directly when the test runner itself is non-amd64 (e.g. macOS/Linux
-		// arm64 in CI); the feature-level logic is covered by TestCheckX86V2Baseline.
+		// GOARCH is fixed per test binary, so this only runs on a non-amd64 host. The feature logic is
+		// covered by TestCheckX86V2Baseline.
 		if runtime.GOARCH == "amd64" {
 			t.Skip("test binary is amd64; the non-amd64 no-op path isn't exercised here")
 		}
@@ -315,7 +315,7 @@ func TestCheckCPUMicroarchitecture(t *testing.T) {
 	})
 }
 
-// Tests for 1Password CLI version validation
+// TestToolsManager_checkOnePassword covers the 1Password CLI presence and version check.
 func TestToolsManager_checkOnePassword(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -404,7 +404,7 @@ func TestToolsManager_checkOnePassword(t *testing.T) {
 	})
 }
 
-// Tests for SOPS CLI version validation
+// TestToolsManager_checkSops covers the sops presence and version check.
 func TestToolsManager_checkSops(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -495,7 +495,7 @@ func TestToolsManager_checkSops(t *testing.T) {
 	})
 }
 
-// Tests for kubelogin version validation
+// TestToolsManager_checkKubelogin covers kubelogin presence, version and required Azure variables.
 func TestToolsManager_checkKubelogin(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -770,7 +770,7 @@ func TestToolsManager_checkKubelogin(t *testing.T) {
 	})
 }
 
-// Tests for version comparison logic
+// Test_compareVersion covers ordering of dotted and pre-release versions.
 func Test_compareVersion(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -804,7 +804,7 @@ func Test_compareVersion(t *testing.T) {
 	}
 }
 
-// Tests for version string extraction
+// Test_extractVersion covers pulling a version out of tool output.
 func Test_extractVersion(t *testing.T) {
 	tests := []struct {
 		name     string

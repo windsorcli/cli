@@ -12,7 +12,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// TestMockEnvPrinter_NewMockEnvPrinter tests the NewMockEnvPrinter constructor
+// TestMockEnvPrinter_NewMockEnvPrinter covers the constructor.
 func TestMockEnvPrinter_NewMockEnvPrinter(t *testing.T) {
 	t.Run("CreateMockEnvPrinterWithoutContainer", func(t *testing.T) {
 		// When creating a new mock environment without an injector
@@ -24,7 +24,7 @@ func TestMockEnvPrinter_NewMockEnvPrinter(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_GetEnvVars tests the GetEnvVars method of the MockEnvPrinter
+// TestMockEnvPrinter_GetEnvVars covers GetEnvVars with and without GetEnvVarsFunc.
 func TestMockEnvPrinter_GetEnvVars(t *testing.T) {
 	t.Run("DefaultGetEnvVars", func(t *testing.T) {
 		// Given a mock environment printer with default implementation
@@ -68,7 +68,7 @@ func TestMockEnvPrinter_GetEnvVars(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_Print tests the Print method of the MockEnvPrinter
+// TestMockEnvPrinter_Print covers Print with and without PrintFunc.
 func TestMockEnvPrinter_Print(t *testing.T) {
 	t.Run("DefaultPrint", func(t *testing.T) {
 		// Given a mock environment printer with default implementation
@@ -101,7 +101,7 @@ func TestMockEnvPrinter_Print(t *testing.T) {
 	})
 }
 
-// TestMockPrinter_GetAlias tests the GetAlias method of the MockEnvPrinter
+// TestMockPrinter_GetAlias covers GetAlias with and without GetAliasFunc.
 func TestMockPrinter_GetAlias(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock environment printer with custom implementation
@@ -143,7 +143,7 @@ func TestMockPrinter_GetAlias(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_PrintAlias tests the PrintAlias method of the MockEnvPrinter
+// TestMockEnvPrinter_PrintAlias covers PrintAlias with and without PrintAliasFunc.
 func TestMockEnvPrinter_PrintAlias(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock environment printer with custom implementation
@@ -175,7 +175,7 @@ func TestMockEnvPrinter_PrintAlias(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_PostEnvHook tests the PostEnvHook method of the MockEnvPrinter
+// TestMockEnvPrinter_PostEnvHook covers PostEnvHook with and without PostEnvHookFunc.
 func TestMockEnvPrinter_PostEnvHook(t *testing.T) {
 	t.Run("DefaultPostEnvHook", func(t *testing.T) {
 		// Given a mock environment printer with default implementation
@@ -208,7 +208,7 @@ func TestMockEnvPrinter_PostEnvHook(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_Reset tests the Reset method of the MockEnvPrinter
+// TestMockEnvPrinter_Reset covers Reset with and without ResetFunc.
 func TestMockEnvPrinter_Reset(t *testing.T) {
 	t.Run("DefaultReset", func(t *testing.T) {
 		// Given a mock environment printer with default implementation
@@ -238,7 +238,7 @@ func TestMockEnvPrinter_Reset(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_GetManagedEnv tests the GetManagedEnv method of the MockEnvPrinter
+// TestMockEnvPrinter_GetManagedEnv covers the override and the fallback to the base list.
 func TestMockEnvPrinter_GetManagedEnv(t *testing.T) {
 	t.Run("CustomGetManagedEnv", func(t *testing.T) {
 		// Given a mock environment printer with custom implementation
@@ -272,7 +272,7 @@ func TestMockEnvPrinter_GetManagedEnv(t *testing.T) {
 	})
 }
 
-// TestMockEnvPrinter_GetManagedAlias tests the GetManagedAlias method of the MockEnvPrinter
+// TestMockEnvPrinter_GetManagedAlias covers the override and the fallback to the base list.
 func TestMockEnvPrinter_GetManagedAlias(t *testing.T) {
 	t.Run("CustomGetManagedAlias", func(t *testing.T) {
 		// Given a mock environment printer with custom implementation

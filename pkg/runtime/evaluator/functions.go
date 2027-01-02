@@ -1,7 +1,5 @@
-// The built-in functions are the expression helpers that every evaluation registers.
-// It provides string(), file(), env(), yaml(), yamlString(), jsonString(), toJSON(), split(), and sha256().
-// Each factory returns one expr option that checks the argument count and types.
-// The CIDR functions are in cidr.go.
+// The expression helpers available in every evaluation. Each factory returns an expr option that checks
+// argument count and types. The CIDR helpers are in cidr.go.
 
 package evaluator
 
@@ -22,8 +20,7 @@ import (
 // Private Methods
 // =============================================================================
 
-// stringFunction returns the string(value) helper. It renders a map or a slice as YAML,
-// renders nil as an empty string, and renders other values with fmt.Sprint.
+// stringFunction returns string(value). Maps and slices render as YAML, and nil renders as an empty string.
 func (e *DefaultExpressionEvaluator) stringFunction() expr.Option {
 	return expr.Function(
 		"string",
@@ -51,7 +48,7 @@ func (e *DefaultExpressionEvaluator) stringFunction() expr.Option {
 	)
 }
 
-// fileFunction returns the file(path) helper, which returns the raw file content as a string.
+// fileFunction returns file(path), the raw file content. The path must pass checkFileScope.
 func (e *DefaultExpressionEvaluator) fileFunction(facetPath string) expr.Option {
 	return expr.Function(
 		"file",
@@ -69,7 +66,8 @@ func (e *DefaultExpressionEvaluator) fileFunction(facetPath string) expr.Option 
 	)
 }
 
-// envFunction returns the env(name) helper. It returns nil when the variable is not set.
+// envFunction returns env(name). An unset variable is nil, so ?? can supply a default, while a variable set
+// to "" stays "".
 func (e *DefaultExpressionEvaluator) envFunction() expr.Option {
 	return expr.Function(
 		"env",
@@ -90,7 +88,7 @@ func (e *DefaultExpressionEvaluator) envFunction() expr.Option {
 	)
 }
 
-// yamlFunction returns the yaml(pathOrContent, input?) helper, which parses YAML from a file or a string.
+// yamlFunction returns yaml(pathOrContent, input?), which parses YAML from a file or an inline string.
 func (e *DefaultExpressionEvaluator) yamlFunction(facetPath string) expr.Option {
 	return expr.Function(
 		"yaml",
@@ -112,8 +110,8 @@ func (e *DefaultExpressionEvaluator) yamlFunction(facetPath string) expr.Option 
 	)
 }
 
-// yamlStringFunction returns the yamlString helper. yamlString(value) marshals value to YAML.
-// yamlString(path, input) templates the file at path with input and returns the text unparsed.
+// yamlStringFunction returns yamlString(). With one argument it marshals the value to YAML. With (path,
+// input) it templates the file and returns the text without parsing it.
 func (e *DefaultExpressionEvaluator) yamlStringFunction(facetPath string) expr.Option {
 	return expr.Function(
 		"yamlString",
@@ -139,8 +137,7 @@ func (e *DefaultExpressionEvaluator) yamlStringFunction(facetPath string) expr.O
 	)
 }
 
-// jsonStringFunction returns the jsonString(value) helper, which marshals value to compact JSON.
-// It resolves nested expressions in the argument first, as resolveJSONArgument describes.
+// jsonStringFunction returns jsonString(value), compact JSON with nested expressions resolved first.
 func (e *DefaultExpressionEvaluator) jsonStringFunction(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
 		"jsonString",
@@ -162,9 +159,8 @@ func (e *DefaultExpressionEvaluator) jsonStringFunction(facetPath string, deferr
 	)
 }
 
-// toJSONFunction returns the toJSON(value) helper, which replaces the expr-lang built-in.
-// It marshals value to JSON with a two-space indent, the same output as the built-in.
-// It resolves nested expressions in the argument first, as resolveJSONArgument describes.
+// toJSONFunction returns toJSON(value), which replaces the expr-lang built-in. The output matches it
+// (two-space indent), but nested expressions are resolved first.
 func (e *DefaultExpressionEvaluator) toJSONFunction(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
 		"toJSON",
@@ -190,9 +186,8 @@ func (e *DefaultExpressionEvaluator) toJSONFunction(facetPath string, deferred b
 	)
 }
 
-// resolveJSONArgument evaluates the nested ${...} strings in a map or list argument of a JSON helper.
-// The JSON then holds the resolved values and not escaped expression text, which Windsor cannot parse again.
-// The function returns other values unchanged. resolveNestedArgument describes the unresolved case.
+// resolveJSONArgument resolves nested expressions in a map or list argument, so the JSON holds values and
+// not escaped ${...} text that can't be parsed again. Other types pass through.
 func (e *DefaultExpressionEvaluator) resolveJSONArgument(name string, value any, facetPath string, deferred bool, scope map[string]any) (any, error) {
 	if !isStructuredValue(value) {
 		return value, nil
@@ -200,9 +195,9 @@ func (e *DefaultExpressionEvaluator) resolveJSONArgument(name string, value any,
 	return e.resolveNestedArgument(name, value, facetPath, deferred, scope)
 }
 
-// resolveNestedArgument evaluates the ${...} expressions in the argument of the helper name.
-// The function returns a value with no expression unchanged. When an expression stays unresolved and
-// deferred is false, it returns a DeferredError, and Windsor keeps the whole expression for a later pass.
+// resolveNestedArgument resolves the ${...} in the argument of helper name. If one stays unresolved, it
+// returns a DeferredError when deferred is false, so the whole call is retried later, and an error when
+// true.
 func (e *DefaultExpressionEvaluator) resolveNestedArgument(name string, value any, facetPath string, deferred bool, scope map[string]any) (any, error) {
 	if !ContainsExpression(value) {
 		return value, nil
@@ -226,7 +221,7 @@ func (e *DefaultExpressionEvaluator) resolveNestedArgument(name string, value an
 	return resolved, nil
 }
 
-// splitFunction returns the split(str, sep) helper, which returns the parts as a list.
+// splitFunction returns split(str, sep), the parts as a list.
 func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 	return expr.Function(
 		"split",
@@ -253,13 +248,9 @@ func (e *DefaultExpressionEvaluator) splitFunction() expr.Option {
 	)
 }
 
-// sha256Function returns the sha256(value) helper, which returns the SHA-256 digest of a string
-// as 64 lowercase hex characters. It resolves a nested expression in the argument first, because
-// a digest of the expression text would not change when the value becomes known.
-// Thus sha256(file(path)) is not a checksum of the file when the file holds ${...}:
-//   - A name that is not a config key becomes empty, so a change of ${HOME} to ${USER} can keep the digest.
-//     A file that holds only such a name returns a type error.
-//   - Text that is not a valid expression, such as ${VAR:-x}, returns a parse error.
+// sha256Function returns sha256(value) as lowercase hex. Nested ${...} in the string is resolved first, so
+// the digest follows the values. That means sha256(file(path)) isn't the file's checksum if the file
+// contains ${...}.
 func (e *DefaultExpressionEvaluator) sha256Function(facetPath string, deferred bool, scope map[string]any) expr.Option {
 	return expr.Function(
 		"sha256",
@@ -267,6 +258,8 @@ func (e *DefaultExpressionEvaluator) sha256Function(facetPath string, deferred b
 			if len(params) != 1 {
 				return nil, fmt.Errorf("sha256() requires exactly 1 argument, got %d", len(params))
 			}
+			// Unknown names resolve to empty, so editing ${HOME} to ${USER} can keep the digest, and text
+			// such as ${VAR:-x} is a parse error.
 			value := params[0]
 			if _, ok := value.(string); ok {
 				resolved, err := e.resolveNestedArgument("sha256", value, facetPath, deferred, scope)

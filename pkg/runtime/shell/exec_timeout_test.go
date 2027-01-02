@@ -19,6 +19,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_ExecSilentWithTimeout covers ExecSilentWithTimeout.
 func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -198,6 +199,7 @@ func TestShell_ExecSilentWithTimeout(t *testing.T) {
 	})
 }
 
+// TestShell_ExecSilentWithEnvAndTimeout covers ExecSilentWithEnvAndTimeout.
 func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -303,6 +305,7 @@ func TestShell_ExecSilentWithEnvAndTimeout(t *testing.T) {
 	})
 }
 
+// TestShell_ExecSilentWithEnvAndIdleTimeout covers ExecSilentWithEnvAndIdleTimeout.
 func TestShell_ExecSilentWithEnvAndIdleTimeout(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()

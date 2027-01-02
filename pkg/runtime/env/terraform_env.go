@@ -1,7 +1,6 @@
-// The TerraformEnvPrinter is a specialized component that manages Terraform environment configuration.
-// It provides Terraform-specific environment variable management and configuration,
-// The TerraformEnvPrinter handles backend configuration, variable files, and state management,
-// ensuring proper Terraform CLI integration and environment setup for infrastructure operations.
+// Terraform environment for the component in the current directory. The values come from the
+// terraform provider. This printer also remembers what it exported, so it can unset exactly that
+// after you leave the directory.
 
 package env
 
@@ -22,10 +21,10 @@ import (
 // Types
 // =============================================================================
 
-// TerraformArgs is an alias for terraform.TerraformArgs to maintain backward compatibility
+// TerraformArgs is an alias for terraform.TerraformArgs.
 type TerraformArgs = terraform.TerraformArgs
 
-// TerraformEnvPrinter is a struct that implements Terraform environment configuration
+// TerraformEnvPrinter prints the Terraform environment variables.
 type TerraformEnvPrinter struct {
 	BaseEnvPrinter
 	toolsManager      tools.ToolsManager
@@ -36,7 +35,7 @@ type TerraformEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewTerraformEnvPrinter creates a new TerraformEnvPrinter instance
+// NewTerraformEnvPrinter returns a TerraformEnvPrinter. It panics if any argument is nil.
 func NewTerraformEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler, toolsManager tools.ToolsManager, terraformProvider terraform.TerraformProvider) *TerraformEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -62,21 +61,17 @@ func NewTerraformEnvPrinter(shell shell.Shell, configHandler config.ConfigHandle
 // Public Methods
 // =============================================================================
 
-// terraformScopedEnvKeysVar is the managed env var recording every key this printer's
-// GetEnvVars last exported — its own base vars, any dynamic TF_VAR_* from the current
-// component's inputs, and any contexts/<context>/terraform/.env content — so
-// getEmptyEnvVars can unset exactly those keys on a later invocation even if the current
-// component, its inputs, or the .env file have since changed.
+// terraformScopedEnvKeysVar lists the keys GetEnvVars last exported, so getEmptyEnvVars can unset
+// them even if the component, its inputs or the terraform .env file have changed since.
 const terraformScopedEnvKeysVar = "WINDSOR_MANAGED_TERRAFORM_ENV"
 
-// TerraformScopedEnvKeysVar is the exported name of terraformScopedEnvKeysVar. The terraform stack
-// reads it to find the TF_VAR_* inputs of other components that the process environment holds.
+// TerraformScopedEnvKeysVar lets the terraform stack find TF_VAR_* inputs of other components that
+// are left in the process environment.
 const TerraformScopedEnvKeysVar = terraformScopedEnvKeysVar
 
-// GetEnvVars returns the Terraform environment variables of the current project directory.
-// It merges the contexts/<context>/terraform/.env content into the generated arguments.
-// Outside a Terraform project, it unsets the managed variables.
-// It records the emitted keys in WINDSOR_MANAGED_TERRAFORM_ENV, so a later run can unset them after a change.
+// GetEnvVars returns the env vars for the component in the current directory, and records their
+// names in WINDSOR_MANAGED_TERRAFORM_ENV. Outside a terraform dir it returns empty values to unset
+// them. If the provider errors, the map is still returned alongside the error.
 func (e *TerraformEnvPrinter) GetEnvVars() (map[string]string, error) {
 	projectPath, err := e.terraformProvider.FindRelativeProjectPath()
 	if err != nil {
@@ -105,10 +100,9 @@ func (e *TerraformEnvPrinter) GetEnvVars() (map[string]string, error) {
 	return terraformVars, err
 }
 
-// PostEnvHook executes operations after setting the environment variables. It writes
-// backend_override.tf only when the directory resolves to a component of the active context's
-// blueprint (see GetTerraformComponentForPath) — terraform module directories are shared on disk
-// across contexts, so a bare *.tf-file check is not enough to confirm directory belongs here.
+// PostEnvHook generates backend_override.tf in directory, or the working directory, but only if the
+// blueprint has a component at that path. Module directories are shared between contexts, so having
+// .tf files isn't enough.
 func (e *TerraformEnvPrinter) PostEnvHook(directory ...string) error {
 	var currentPath string
 	if len(directory) > 0 {
@@ -137,7 +131,8 @@ func (e *TerraformEnvPrinter) PostEnvHook(directory ...string) error {
 // Private Methods
 // =============================================================================
 
-// restoreEnvVar restores an environment variable to its original value or unsets it if it was empty
+// restoreEnvVar sets key back to originalValue in the process environment. An empty originalValue
+// unsets it, and errors are ignored.
 func (e *TerraformEnvPrinter) restoreEnvVar(key, originalValue string) {
 	if originalValue != "" {
 		_ = os.Setenv(key, originalValue)
@@ -146,12 +141,9 @@ func (e *TerraformEnvPrinter) restoreEnvVar(key, originalValue string) {
 	}
 }
 
-// getEmptyEnvVars returns env vars for unsetting managed variables when not in a terraform
-// project, scoped to exactly the keys this printer itself emits: its fixed base-var list,
-// plus any contexts/<context>/terraform/.env keys named in WINDSOR_MANAGED_TERRAFORM_ENV
-// (recorded by GetEnvVars when those keys were actually exported, since the file may have
-// changed or been removed since). It never sweeps WINDSOR_MANAGED_ENV for other printers'
-// TF_VAR_* keys — cross-printer cleanup on a context switch is WindsorEnvPrinter's job.
+// getEmptyEnvVars returns empty values for the base TF vars and recorded keys that are currently set.
+// It leaves other printers' TF_VAR_* alone: cleaning those up on a context switch is
+// WindsorEnvPrinter's job.
 func (e *TerraformEnvPrinter) getEmptyEnvVars() map[string]string {
 	envVars := make(map[string]string)
 	managedVars := []string{
@@ -190,5 +182,4 @@ func (e *TerraformEnvPrinter) getEmptyEnvVars() map[string]string {
 // Interface Compliance
 // =============================================================================
 
-// Ensure TerraformEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*TerraformEnvPrinter)(nil)

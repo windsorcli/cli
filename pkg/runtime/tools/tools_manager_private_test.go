@@ -38,18 +38,17 @@ contexts:
       enabled: true
 `
 
-// Global test setup helper that creates a temporary directory and mocks
-// This is used by most test functions to establish a clean test environment
+// setupMocks chdirs into a temp project and returns a mock shell answering version commands with the
+// minimums, a config handler on context "test" and a fake LookPath. kubelogin, aws, az and gcloud
+// aren't found by default.
 func setupMocks(t *testing.T, opts ...*SetupOptions) *Mocks {
 	t.Helper()
 
-	// Store original working directory
 	origDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Failed to get working directory: %v", err)
 	}
 
-	// Create temp dir using testing.TempDir()
 	tmpDir := t.TempDir()
 	if err := os.Chdir(tmpDir); err != nil {
 		t.Fatalf("Failed to change to temp directory: %v", err)
@@ -174,12 +173,8 @@ func setupMocks(t *testing.T, opts ...*SetupOptions) *Mocks {
 // Test Public Methods
 // =============================================================================
 
-// TestToolsManager_CheckRequirements asserts the per-command requirement gate: if a command
-// did NOT request a tool family, the corresponding check must not run even when the project
-// config would otherwise enable it. The opposite — requesting a family that the config does
-// not enable — is also a no-op (config gate wins). This test pins the contract Phase 5 (per
-// command Requirements) is built on; weakening it would silently re-introduce the eager-check
-// behavior the registry/Requirements split was meant to fix.
+// TestToolsManager_CheckRequirements checks that a check runs only when it's both requested and
+// enabled in config.
 func TestToolsManager_CheckRequirements(t *testing.T) {
 	setup := func(t *testing.T, configStr string) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -189,9 +184,8 @@ func TestToolsManager_CheckRequirements(t *testing.T) {
 		return mocks, toolsManager
 	}
 
-	// configWithEverythingEnabled turns on every tool family the manager knows about so a
-	// permissive Requirements set would have many ways to fail. Each sub-test then asserts
-	// that the narrow Requirements still passes even though the underlying tools are absent.
+	// configWithEverythingEnabled turns on tool families in config, so a check that ignores the
+	// narrow Requirements would fail on the absent tools.
 	configWithEverythingEnabled := `
 contexts:
   test:
@@ -454,10 +448,8 @@ contexts:
 		mocks.ConfigHandler.Set("terraform.enabled", false)
 		mocks.ConfigHandler.Set("secrets.sops.enabled", false)
 		mocks.ConfigHandler.Set("workstation.runtime", "none")
-		// Azure is gated on platform=="azure" or an azure: block being present, not on
-		// a separate `azure.enabled` flag (we removed that to match AWS). Setting
-		// azure.enabled=false here would actually OPT IN to the kubelogin check by
-		// causing the config handler to materialize the azure block as a side effect.
+		// Azure has no enabled flag: it's gated on platform or an azure block, and setting
+		// azure.enabled=false would create the block and turn the kubelogin check on.
 		mocks.Shims.LookPath = func(name string) (string, error) {
 			return "", exec.ErrNotFound
 		}
@@ -504,7 +496,7 @@ contexts:
 // Test Private Methods
 // =============================================================================
 
-// Tests for getTerraformDriver functionality
+// TestToolsManager_getTerraformDriver covers the configured driver and the PATH fallback.
 func TestToolsManager_getTerraformDriver(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -663,7 +655,7 @@ func TestToolsManager_getTerraformDriver(t *testing.T) {
 	})
 }
 
-// Tests for detectTerraformDriver functionality
+// TestToolsManager_detectTerraformDriver covers detection order and the default.
 func TestToolsManager_detectTerraformDriver(t *testing.T) {
 	setup := func(t *testing.T) *BaseToolsManager {
 		t.Helper()
@@ -743,8 +735,8 @@ func TestToolsManager_detectTerraformDriver(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// errorText returns the message and the remediation of the WindsorError in err, or err.Error()
-// when err has no WindsorError.
+// errorText returns the WindsorError message and remediation from err, or err.Error() if there's no
+// WindsorError in the chain.
 func errorText(err error) string {
 	if err == nil {
 		return ""

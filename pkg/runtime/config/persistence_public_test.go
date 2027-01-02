@@ -15,6 +15,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestSaveConfig checks full writes, patches and when nothing is written.
 func TestSaveConfig(t *testing.T) {
 	t.Run("WritesANewValuesFileAndRootFile", func(t *testing.T) {
 		// Given values in a non-dev context
@@ -275,6 +276,7 @@ func TestSaveConfig(t *testing.T) {
 	})
 }
 
+// TestSaveWorkstationState checks which keys reach workstation.yaml.
 func TestSaveWorkstationState(t *testing.T) {
 	t.Run("WritesManagedKeysInDevMode", func(t *testing.T) {
 		// Given workstation, platform, and network values in the local context
@@ -350,6 +352,7 @@ func TestSaveWorkstationState(t *testing.T) {
 	})
 }
 
+// TestSetDefault checks that defaults only fill gaps.
 func TestSetDefault(t *testing.T) {
 	t.Run("FillsOnlyMissingValues", func(t *testing.T) {
 		// Given a handler with a platform already set
@@ -381,6 +384,7 @@ func TestSetDefault(t *testing.T) {
 	})
 }
 
+// TestGetHeader checks the header decode.
 func TestGetHeader(t *testing.T) {
 	t.Run("ReturnsHeaderFieldsAndDropsTheRest", func(t *testing.T) {
 		// Given header and blueprint values
@@ -426,6 +430,7 @@ func TestGetHeader(t *testing.T) {
 	})
 }
 
+// TestIsNewContext checks which sources make a context exist.
 func TestIsNewContext(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -461,6 +466,8 @@ func TestIsNewContext(t *testing.T) {
 	}
 }
 
+// TestSaveConfig_RootEnvironment checks that root environment entries aren't copied into
+// values.yaml.
 func TestSaveConfig_RootEnvironment(t *testing.T) {
 	t.Run("OmitsRootEnvironmentFromANewValuesFile", func(t *testing.T) {
 		// Given a root environment, a context override of one key, and a Set of another

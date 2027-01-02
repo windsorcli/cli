@@ -1,7 +1,6 @@
-// The SensitiveRedactor is a filter that hides sensitive values in command output.
-// It provides redaction of strings, errors, and whole resources.
-// It searches for the values, so it also finds a secret that an expression copied to another field.
-// A nil redactor changes nothing.
+// SensitiveRedactor hides sensitive values in command output: strings, errors and whole resources.
+// It searches for the values themselves, so it also catches a secret that an expression copied into
+// another field. A nil redactor changes nothing.
 
 package config
 
@@ -23,16 +22,16 @@ import (
 // Constants
 // =============================================================================
 
-// minEmbeddedLength is the length in bytes of the shortest value that the redactor finds in longer text.
+// minEmbeddedLength is the shortest value, in bytes, that's searched for inside longer text.
 const minEmbeddedLength = 4
 
-// maxBase64Depth is the number of nested base64 layers that the redactor decodes.
+// maxBase64Depth is how many nested base64 layers get decoded.
 const maxBase64Depth = 3
 
-// lineBreak matches the space between two lines of a value, raw or as JSON escapes, with any indentation.
+// lineBreak matches the gap between two lines of a value, raw or JSON-escaped, at any indentation.
 const lineBreak = `(?:\s|\\[nrt])+`
 
-// base64Tokens match the runs of characters that can be standard or URL-safe base64.
+// base64Tokens match runs that could be standard or URL-safe base64.
 var base64Tokens = []*regexp.Regexp{
 	regexp.MustCompile(`[A-Za-z0-9+/]{4,}={0,2}`),
 	regexp.MustCompile(`[A-Za-z0-9_-]{4,}={0,2}`),
@@ -68,8 +67,8 @@ type ExpressionResolver interface {
 // Constructor
 // =============================================================================
 
-// NewSensitiveRedactor creates a redactor for the values at sensitivePaths in each of the value maps.
-// It ignores empty values, booleans, and values that contain an unresolved expression.
+// NewSensitiveRedactor collects the values at sensitivePaths in each of the value maps. Empty
+// values, booleans and values that still hold a ${...} expression are skipped.
 func NewSensitiveRedactor(sensitivePaths []string, valueMaps ...map[string]any) *SensitiveRedactor {
 	r := &SensitiveRedactor{exact: make(map[string]bool)}
 	for _, values := range valueMaps {
@@ -80,11 +79,9 @@ func NewSensitiveRedactor(sensitivePaths []string, valueMaps ...map[string]any) 
 	return r
 }
 
-// NewContextRedactor creates a redactor for the sensitive values of the current context.
-// It reads the context values from the handler, and the same paths in the composed config scope.
-// The resolver gives the result of each sensitive value that is an expression.
-// The redactor ignores an expression that fails or that is deferred.
-// Without a handler it returns nil. Without a resolver it ignores all expressions.
+// NewContextRedactor covers the context values and the composed scope, plus whatever their
+// sensitive expressions resolve to. Errors from the handler or the resolver are ignored, as are
+// deferred expressions. It returns nil without a handler, and resolves nothing without a resolver.
 func NewContextRedactor(handler ConfigHandler, resolver ExpressionResolver, scope map[string]any) *SensitiveRedactor {
 	if handler == nil {
 		return nil
@@ -110,10 +107,9 @@ func NewContextRedactor(handler ConfigHandler, resolver ExpressionResolver, scop
 // Public Methods
 // =============================================================================
 
-// RedactString returns the marker when the text equals a sensitive value or its base64 form.
-// In longer text, it replaces each sensitive value and each base64 token that contains one.
-// It finds a value of more than one line with any indentation.
-// It does not search longer text for a value under 4 bytes.
+// RedactString replaces each sensitive value in text, and each base64 token that contains one. A
+// whole-text match gives just the marker. Multi-line values match at any indentation, but values
+// under 4 bytes are only matched against the whole text.
 func (r *SensitiveRedactor) RedactString(text string) string {
 	if r == nil || len(r.exact) == 0 {
 		return text
@@ -130,9 +126,8 @@ func (r *SensitiveRedactor) RedactString(text string) string {
 	return replaceSpans(text, spans)
 }
 
-// Redact returns a copy of the resource without its sensitive values, and does not change the original.
-// The marker also replaces a number in an untyped field when the number equals a sensitive value.
-// Map keys stay as they are.
+// Redact returns a redacted copy of the resource and leaves the original alone. A number in an
+// any-typed field is replaced too if it equals a sensitive value. Map keys stay as they are.
 func (r *SensitiveRedactor) Redact(resource any) any {
 	if r == nil || len(r.exact) == 0 || resource == nil {
 		return resource
@@ -140,7 +135,7 @@ func (r *SensitiveRedactor) Redact(resource any) any {
 	return r.redactUntyped(resource)
 }
 
-// RedactError returns the error with its sensitive values replaced, in the message and in the remediation.
+// RedactError redacts the text of the error, remediation included, and keeps its structure.
 func (r *SensitiveRedactor) RedactError(err error) error {
 	return werror.MapText(err, r.RedactString)
 }
@@ -149,7 +144,8 @@ func (r *SensitiveRedactor) RedactError(err error) error {
 // Private Methods
 // =============================================================================
 
-// add records a value, its plain decimal form, its JSON-escaped forms, and its base64 forms.
+// add records a value with its plain decimal, JSON-escaped and base64 forms. Empty strings,
+// "true", "false" and text holding a ${...} expression are dropped.
 func (r *SensitiveRedactor) add(value string) {
 	value = strings.TrimSpace(value)
 	if value == "" || value == "true" || value == "false" || containsExpression(value) {
@@ -173,7 +169,8 @@ func (r *SensitiveRedactor) add(value string) {
 	}
 }
 
-// addResolved records each scalar in the result of a value that contains an expression.
+// addResolved records each scalar that an expression value evaluates to. It does nothing for a
+// plain value, and ignores an evaluation error.
 func (r *SensitiveRedactor) addResolved(value string, resolver ExpressionResolver, scope map[string]any) {
 	if !containsExpression(value) {
 		return
@@ -189,7 +186,7 @@ func (r *SensitiveRedactor) addResolved(value string, resolver ExpressionResolve
 	}
 }
 
-// valueSpans returns the range of each occurrence of each value in the text, overlaps included.
+// valueSpans returns the range of every occurrence of every value in text, overlaps included.
 func (r *SensitiveRedactor) valueSpans(text string) []textSpan {
 	var spans []textSpan
 	for _, value := range r.embedded {
@@ -211,8 +208,8 @@ func (r *SensitiveRedactor) valueSpans(text string) []textSpan {
 	return spans
 }
 
-// tokenHoldsValue reports whether the token decodes from base64 to text that contains a value.
-// It tries each alignment, because a path or a word can stand directly before the encoded text.
+// tokenHoldsValue reports whether the token base64-decodes to text containing a value. It tries
+// all four alignments, since a path or word can sit right before the encoded part.
 func (r *SensitiveRedactor) tokenHoldsValue(token string, depth int) bool {
 	token = strings.NewReplacer("-", "+", "_", "/").Replace(strings.TrimRight(token, "="))
 	for offset := 0; offset < 4 && offset < len(token); offset++ {
@@ -251,7 +248,8 @@ func (r *SensitiveRedactor) holdsValue(text string, depth int) bool {
 	return false
 }
 
-// redactUntyped redacts a value whose field accepts any type, so the marker can replace a number.
+// redactUntyped redacts a value from an any-typed slot, where the string marker can replace a
+// number.
 func (r *SensitiveRedactor) redactUntyped(value any) any {
 	switch v := value.(type) {
 	case float32, float64:
@@ -266,8 +264,8 @@ func (r *SensitiveRedactor) redactUntyped(value any) any {
 	return r.redactValue(reflect.ValueOf(value)).Interface()
 }
 
-// redactValue returns a redacted copy of a value and keeps its type.
-// A struct keeps its unexported fields and its typed numbers unchanged.
+// redactValue returns a redacted copy with the same type. Typed numbers and unexported struct
+// fields are copied unchanged.
 func (r *SensitiveRedactor) redactValue(v reflect.Value) reflect.Value {
 	switch v.Kind() {
 	case reflect.String:
@@ -311,13 +309,14 @@ func (r *SensitiveRedactor) redactValue(v reflect.Value) reflect.Value {
 // Helpers
 // =============================================================================
 
-// containsExpression reports whether the text contains an unresolved "${...}" expression.
+// containsExpression reports whether text has a "${" with a "}" somewhere after it.
 func containsExpression(text string) bool {
 	_, after, found := strings.Cut(text, "${")
 	return found && strings.Contains(after, "}")
 }
 
-// escapedForms returns the text as JSON writes it in a string, with and without HTML escapes.
+// escapedForms returns text as it appears inside a JSON string, both with and without HTML
+// escaping.
 func escapedForms(text string) []string {
 	var forms []string
 	for _, escapeHTML := range []bool{false, true} {
@@ -333,8 +332,8 @@ func escapedForms(text string) []string {
 	return forms
 }
 
-// linePattern returns a pattern for the lines of a value, each one raw or JSON-escaped.
-// It ignores blank lines and the space around each line.
+// linePattern matches the non-blank lines of a value in order, each raw or JSON-escaped, ignoring
+// the whitespace around them.
 func linePattern(value string) *regexp.Regexp {
 	var lines []string
 	for line := range strings.Lines(value) {
@@ -351,7 +350,7 @@ func linePattern(value string) *regexp.Regexp {
 	return regexp.MustCompile(strings.Join(lines, lineBreak))
 }
 
-// tokenSpans returns the range of each run of characters that can be base64.
+// tokenSpans returns the range of each run that could be base64. The two alphabets can overlap.
 func tokenSpans(text string) []textSpan {
 	var spans []textSpan
 	for _, pattern := range base64Tokens {
@@ -362,7 +361,7 @@ func tokenSpans(text string) []textSpan {
 	return spans
 }
 
-// replaceSpans replaces each range with the marker. Ranges that overlap or touch give one marker.
+// replaceSpans swaps each range for the marker. Overlapping or touching ranges share one marker.
 func replaceSpans(text string, spans []textSpan) string {
 	if len(spans) == 0 {
 		return text
