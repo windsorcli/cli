@@ -191,6 +191,19 @@ func (d *RegistryDigests) archiveDigest(repo, archiveURL string) (string, error)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
+// httpClient returns the client of a chart download. It asks the registry client for its transport at each
+// call, because a command gives that client the private CAs after it creates d.
+func (d *RegistryDigests) httpClient() (*http.Client, error) {
+	if d.client.Transport != nil || d.registry == nil {
+		return d.client, nil
+	}
+	transport, err := d.registry.Transport()
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Timeout: d.client.Timeout, Transport: transport}, nil
+}
+
 // download returns the body of a GET of target, as the server stores it. It asks for no compression, because
 // Go would then unpack a chart archive that a server marks as gzip. A status other than 200 is an error.
 func (d *RegistryDigests) download(ctx context.Context, target string) ([]byte, error) {
@@ -199,7 +212,11 @@ func (d *RegistryDigests) download(ctx context.Context, target string) ([]byte, 
 		return nil, &PermanentError{werror.Wrap(err, "failed to download %s", target)}
 	}
 	req.Header.Set("Accept-Encoding", "identity")
-	resp, err := d.client.Do(req) // #nosec G704 -- the URL is a chart repository that a tag names
+	client, err := d.httpClient()
+	if err != nil {
+		return nil, &PermanentError{err}
+	}
+	resp, err := client.Do(req) // #nosec G704 -- the URL is a chart repository that a tag names
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to download %s", target)
 	}
