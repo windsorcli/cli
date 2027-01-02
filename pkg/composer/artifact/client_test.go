@@ -166,3 +166,32 @@ func TestRegistryClient_Settings(t *testing.T) {
 		})
 	}
 }
+
+func TestRegistryClient_Transport(t *testing.T) {
+	t.Run("ReturnsTheDefaultTransportWithNoPrivateCA", func(t *testing.T) {
+		// Given a client with no settings
+		client := artifact.NewRegistryClient(nil)
+
+		// When the transport is read
+		transport, err := client.Transport()
+
+		// Then it is the default one
+		if err != nil || transport != remote.DefaultTransport {
+			t.Errorf("expected the default transport, got %v and %v", transport, err)
+		}
+	})
+
+	t.Run("RejectsAnEntryWithNoCertificate", func(t *testing.T) {
+		// Given a client whose settings have a trusted CA that is not a certificate
+		client := artifact.NewRegistryClient(nil)
+		client.UseSettings(config.RegistrySettings{TrustedCAs: []string{"not a certificate"}})
+
+		// When the transport is read
+		_, err := client.Transport()
+
+		// Then it returns an error
+		if err == nil {
+			t.Error("expected an error")
+		}
+	})
+}
