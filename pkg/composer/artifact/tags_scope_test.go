@@ -275,6 +275,28 @@ func TestScanTagsScoped(t *testing.T) {
 		}
 	})
 
+	t.Run("ReadsTheTagsOfARootFileNamedKustomization", func(t *testing.T) {
+		// Given a kustomization and an entry directory whose root files have the name Kustomization
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{
+			"kustomize/app/Kustomization":  "resources:\n  - ../base\n" + imageTag("app"),
+			"kustomize/base/Kustomization": imageTag("base"),
+		})
+		scope := artifact.TagScope{Kustomizations: []artifact.KustomizationScope{{Name: "app", Dir: "kustomize/app"}}}
+
+		// When the scan runs
+		tags, notes, err := artifact.ScanTagsScoped(root, scope)
+
+		// Then the scan reads the tags of both root files
+		if err != nil || len(notes) != 0 {
+			t.Fatalf("expected no error and no notes, got %v and %q", err, notes)
+		}
+		want := []string{"kustomize/app/Kustomization", "kustomize/base/Kustomization"}
+		if got := tagFiles(tags); !reflect.DeepEqual(got, want) {
+			t.Errorf("expected %v, got %v", want, got)
+		}
+	})
+
 	t.Run("NotesAKustomizationFileItCannotParse", func(t *testing.T) {
 		// Given a kustomization file that is not valid YAML
 		files := map[string]string{"kustomize/app/kustomization.yaml": "resources: [\n"}
