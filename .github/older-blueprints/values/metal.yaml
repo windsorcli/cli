@@ -1,0 +1,40 @@
+platform: metal
+network:
+  cidr_block: 10.5.0.0/16
+  loadbalancer_ips: {start: 10.5.1.20, end: 10.5.1.100}
+cluster:
+  driver: talos
+  controlplanes:
+    nodes:
+      controlplane-1: {endpoint: "10.5.0.10:50000", node: 10.5.0.10, hostname: controlplane-1}
+  workers:
+    volumes: [/var/mnt/local]
+dns:
+  public_domain: example.test
+  public_zone: false
+  private_domain: internal.test
+  private:
+    driver: coredns
+gateway:
+  internal:
+    ip: 10.5.2.30
+devices:
+  enabled: true
+tunnel:
+  driver: cloudflare
+  cloudflare:
+    account_id: "0123456789abcdef0123456789abcdef"
+database:
+  postgres:
+    enabled: true
+demo:
+  enabled: true
+  resources:
+    static: true
+    bookinfo: true
+identity:
+  enabled: true
+object_store:
+  enabled: true
+observability:
+  enabled: true

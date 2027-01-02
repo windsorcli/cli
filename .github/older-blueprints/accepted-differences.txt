@@ -1,0 +1,5 @@
+# Differences from the reference CLI that are accepted. One per line:
+#   core|platform|kustomization|reason
+# core is a tag or a minor (v0.9), and each field can be a shell glob (*). The kustomization
+# "substitutions" stands for the substitution values, and "-" for a whole platform.
+# A line with no reason accepts nothing. Delete a line after the next CLI release contains the change.

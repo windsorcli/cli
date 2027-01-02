@@ -1,0 +1,21 @@
+platform: aws
+aws: {region: us-west-2}
+dns:
+  public_domain: example.test
+  private_domain: internal.test
+  private:
+    driver: coredns
+database:
+  postgres:
+    enabled: true
+demo:
+  enabled: true
+  resources:
+    static: true
+    bookinfo: true
+identity:
+  enabled: true
+object_store:
+  enabled: true
+observability:
+  enabled: true

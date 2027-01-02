@@ -1,0 +1,26 @@
+platform: docker
+workstation: {runtime: colima}
+network:
+  cidr_block: 10.5.0.0/16
+  loadbalancer_ips: {start: 10.5.1.20, end: 10.5.1.100}
+cluster:
+  driver: talos
+dns:
+  public_domain: example.test
+  private_domain: internal.test
+  private:
+    enabled: true
+database:
+  postgres:
+    enabled: true
+demo:
+  enabled: true
+  resources:
+    static: true
+    bookinfo: true
+identity:
+  enabled: true
+object_store:
+  enabled: true
+observability:
+  enabled: true

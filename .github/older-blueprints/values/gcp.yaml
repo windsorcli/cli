@@ -1,0 +1,14 @@
+# core composes no csi on gcp, so the add-ons that depend on it stay off.
+platform: gcp
+gcp: {project_id: windsor-test}
+dns:
+  public_domain: example.test
+  private_domain: internal.test
+  private:
+    driver: coredns
+demo:
+  enabled: true
+  resources:
+    static: true
+    bookinfo: true
+    database: false

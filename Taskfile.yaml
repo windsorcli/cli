@@ -142,6 +142,11 @@ tasks:
       - go run ./internal/qualitycheck source
       - go run ./internal/qualitycheck coverage
 
+  test:blueprints:
+    desc: Check that this CLI works with the two newest core minors. Needs gh, jq, and kustomize.
+    cmds:
+      - bash .github/older-blueprints/check.sh
+
   scan:
     desc: Scan for security vulnerabilities
     vars:
