@@ -127,7 +127,7 @@ func (d *RegistryDigests) ociDigest(ref string) (string, error) {
 // chartDigest returns the digest of the archive of chart chartName at version in the Helm repository repo.
 // A version with a leading v matches an index version without it, and the other way around.
 func (d *RegistryDigests) chartDigest(repo, chartName, version string) (string, error) {
-	index := d.index(repo)
+	index := d.index(context.Background(), repo)
 	if index.err != nil {
 		return "", index.err
 	}
@@ -147,7 +147,7 @@ func (d *RegistryDigests) chartDigest(repo, chartName, version string) (string, 
 }
 
 // index returns the index of the Helm repository repo. It downloads each index once.
-func (d *RegistryDigests) index(repo string) *chartIndex {
+func (d *RegistryDigests) index(ctx context.Context, repo string) *chartIndex {
 	d.mu.Lock()
 	index, ok := d.indexes[repo]
 	if !ok {
@@ -156,7 +156,7 @@ func (d *RegistryDigests) index(repo string) *chartIndex {
 	}
 	d.mu.Unlock()
 	index.once.Do(func() {
-		data, err := d.download(repo + "/index.yaml")
+		data, err := d.download(ctx, repo+"/index.yaml")
 		if err != nil {
 			index.err = err
 			return
@@ -165,7 +165,7 @@ func (d *RegistryDigests) index(repo string) *chartIndex {
 			Entries map[string][]chartVersion `yaml:"entries"`
 		}
 		if err := yaml.Unmarshal(data, &parsed); err != nil {
-			index.err = werror.Wrap(err, "failed to parse the index of %s", repo)
+			index.err = &PermanentError{werror.Wrap(err, "failed to parse the index of %s", repo)}
 			return
 		}
 		index.entries = parsed.Entries
@@ -183,7 +183,7 @@ func (d *RegistryDigests) archiveDigest(repo, archiveURL string) (string, error)
 	if err != nil {
 		return "", werror.Wrap(err, "invalid chart URL %s", archiveURL)
 	}
-	data, err := d.download(base.ResolveReference(ref).String())
+	data, err := d.download(context.Background(), base.ResolveReference(ref).String())
 	if err != nil {
 		return "", err
 	}
@@ -191,15 +191,26 @@ func (d *RegistryDigests) archiveDigest(repo, archiveURL string) (string, error)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-// download returns the body of a GET of target. It fails on a status other than 200.
-func (d *RegistryDigests) download(target string) ([]byte, error) {
-	resp, err := d.client.Get(target) // #nosec G107 -- the URL is a chart repository that a tag names
+// download returns the body of a GET of target, as the server stores it. It asks for no compression, because
+// Go would then unpack a chart archive that a server marks as gzip. A status other than 200 is an error.
+func (d *RegistryDigests) download(ctx context.Context, target string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, &PermanentError{werror.Wrap(err, "failed to download %s", target)}
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := d.client.Do(req) // #nosec G704 -- the URL is a chart repository that a tag names
 	if err != nil {
 		return nil, werror.Wrap(err, "failed to download %s", target)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to download %s: %s", target, resp.Status)
+		err := fmt.Errorf("failed to download %s: %s", target, resp.Status)
+		code := resp.StatusCode
+		if code < http.StatusInternalServerError && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests {
+			return nil, &PermanentError{err}
+		}
+		return nil, err
 	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {

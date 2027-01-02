@@ -1,6 +1,9 @@
 package inventory
 
 import (
+	"bytes"
+	"compress/gzip"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,16 +46,42 @@ func TestRegistryDigests_ChartArchive(t *testing.T) {
 		t.Cleanup(server.Close)
 		digests := NewRegistryDigests(nil)
 		entry := Entry{Reference: server.URL, Name: "app", Version: "1.0.0"}
-		if _, err := digests.ChartArchive(entry); err == nil {
+		if _, err := digests.ChartArchive(context.Background(), entry); err == nil {
 			t.Fatal("expected the first call to fail")
 		}
 
 		// When the archive is read again
-		data, err := digests.ChartArchive(entry)
+		data, err := digests.ChartArchive(context.Background(), entry)
 
 		// Then the call passes
 		if err != nil || string(data) != "archive" {
 			t.Errorf("expected the archive, got %q and %v", data, err)
+		}
+	})
+
+	t.Run("KeepsTheArchiveThatAServerMarksAsGzip", func(t *testing.T) {
+		// Given a server that sends Content-Encoding: gzip with the archive file
+		var compressed bytes.Buffer
+		writer := gzip.NewWriter(&compressed)
+		_, _ = writer.Write([]byte("tar"))
+		_ = writer.Close()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/index.yaml" {
+				_, _ = w.Write([]byte("entries:\n  app:\n    - version: 1.0.0\n      urls: [app.tgz]\n"))
+				return
+			}
+			w.Header().Set("Content-Encoding", "gzip")
+			_, _ = w.Write(compressed.Bytes())
+		}))
+		t.Cleanup(server.Close)
+
+		// When the archive is read
+		data, err := NewRegistryDigests(nil).ChartArchive(context.Background(),
+			Entry{Reference: server.URL, Name: "app", Version: "1.0.0"})
+
+		// Then it has the bytes of the file
+		if err != nil || !bytes.Equal(data, compressed.Bytes()) {
+			t.Errorf("expected the compressed bytes, got %q and %v", data, err)
 		}
 	})
 
@@ -73,7 +102,7 @@ func TestRegistryDigests_ChartArchive(t *testing.T) {
 			entry := Entry{Reference: serve(t, c.index), Name: "app", Version: "v1.0.0"}
 
 			// When the archive is read
-			_, err := NewRegistryDigests(nil).ChartArchive(entry)
+			_, err := NewRegistryDigests(nil).ChartArchive(context.Background(), entry)
 
 			// Then the error says why
 			if err == nil || !strings.Contains(err.Error(), c.want) {

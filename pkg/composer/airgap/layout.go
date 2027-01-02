@@ -107,9 +107,9 @@ type item struct {
 	open       func() (any, error)
 }
 
-// save holds the state of one Save call. replaced has the new digest of each digest that changed, both as
-// hexadecimal text. project has the digests of the project files. pins has the charts that name each digest.
-// overridden has each image that a blueprint names by digest. cancel stops the downloads of the call.
+// save holds the state of one Save call. replaced maps each digest that changed to its new one, as hex text.
+// project has the digests of the project files, pins the charts that name each digest, refs the images that
+// charts name with a tag and a digest, and overridden the images that a blueprint names by digest.
 type save struct {
 	cancel       context.CancelCauseFunc
 	retryDelay   time.Duration
@@ -118,6 +118,7 @@ type save struct {
 	architecture string
 	project      *hexRuns
 	pins         map[string][]string
+	refs         []chartRef
 	overridden   map[string]bool
 	replaced     map[string]string
 }
@@ -237,7 +238,23 @@ func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, e
 			items = append(items, item{Artifact: Artifact{Entry: entry}})
 		}
 	}
-	err := s.parallel(ctx, len(items), func(i int) error {
+	if err := s.resolveImages(ctx, items); err != nil {
+		return nil, err
+	}
+	pinned := s.otherPins(items)
+	if err := s.resolveImages(ctx, pinned); err != nil {
+		return nil, err
+	}
+	items = append(items, pinned...)
+	for _, item := range items {
+		s.record(item.Artifact)
+	}
+	return items, nil
+}
+
+// resolveImages replaces each item with the image that its registry has for the entry of the item.
+func (s *save) resolveImages(ctx context.Context, items []item) error {
+	return s.parallel(ctx, len(items), func(i int) error {
 		resolved, err := s.image(ctx, items[i].Entry)
 		if err != nil {
 			return werror.Wrap(err, "failed to read the image %s", items[i].Entry.Upstream())
@@ -245,18 +262,11 @@ func (s *save) images(ctx context.Context, entries []inventory.Entry) ([]item, e
 		items[i] = resolved
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range items {
-		s.record(item.Artifact)
-	}
-	return items, nil
 }
 
 // image returns the image of entry for the CPU type of s. For an index, that is one image of the index.
-// It returns the index itself when a project file names the digest of the index, or when a chart pins that
-// digest and no blueprint names the image by digest.
+// It keeps the index when a project file names its digest, or when a chart pins it. A blueprint that names the
+// image by digest overrides one chart, so with two charts the index stays.
 func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	descriptor, err := s.get(ctx, entry)
 	if err != nil {
@@ -285,7 +295,8 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	if s.inProject(descriptor.Digest.Hex) {
 		return whole, nil
 	}
-	if charts := s.pinned(descriptor.Digest.Hex); len(charts) > 0 && !s.overridden[entry.Reference+":"+entry.Version] {
+	charts := s.pinned(descriptor.Digest.Hex)
+	if len(charts) > 1 || len(charts) == 1 && !s.overridden[entry.Reference+":"+entry.Version] {
 		whole.PinnedBy = charts
 		if whole.ExtraSize, err = extraSize(index, child.Digest); err != nil {
 			return item{}, err
@@ -430,7 +441,8 @@ func (s *save) download(ctx context.Context, read func() error) error {
 		err := read()
 		var fileErr *fs.PathError
 		var registryErr *transport.Error
-		if err == nil || attempt == maxAttempts || errors.As(err, &fileErr) ||
+		var permanentErr *inventory.PermanentError
+		if err == nil || attempt == maxAttempts || errors.As(err, &fileErr) || errors.As(err, &permanentErr) ||
 			errors.As(err, &registryErr) && !registryErr.Temporary() {
 			return err
 		}
