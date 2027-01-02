@@ -49,7 +49,7 @@ contexts:
 	vars := map[string]string{"TF_DATA_DIR": "/tmp/scratch/.terraform/dns"}
 	scopedArgs := func() *envvars.TerraformArgs {
 		return &envvars.TerraformArgs{
-			InitArgs:       []string{"-backend=true", "-backend-config=key=staging-w8k2x9q/dns/terraform.tfstate"},
+			InitArgs:       []string{"-backend=true", "-backend-config=key=staging-w8k2x9q/dns/terraform.tfstate", "-backend-config=bucket=b"},
 			LegacyKeyField: "key",
 			LegacyKeyValue: "dns/terraform.tfstate",
 		}
@@ -93,6 +93,21 @@ contexts:
 		}
 		if strings.Contains(got, "-migrate-state") || strings.Contains(got, "staging-w8k2x9q") {
 			t.Errorf("expected no migration and no scoped key, got %s", got)
+		}
+	})
+
+	t.Run("PlanDoesNotReconfigureWhenTheBucketAlsoDiffers", func(t *testing.T) {
+		// Given a pointer at the legacy key of another bucket
+		stack, inits := setup(t, `{"backend":{"type":"s3","config":{"bucket":"old","key":"dns/terraform.tfstate"}}}`)
+
+		// When a plan inits the component
+		if err := stack.runTerraformInitReadOnly(component, vars, nil, scopedArgs(), defaultInitFlags...); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Then the init is plain, so terraform refuses the new bucket
+		if got := inits()[0]; slices.Contains(got, "-reconfigure") || slices.Contains(got, "-migrate-state") {
+			t.Errorf("expected a plain init, got %v", got)
 		}
 	})
 

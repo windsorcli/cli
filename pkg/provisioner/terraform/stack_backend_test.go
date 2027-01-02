@@ -639,6 +639,21 @@ contexts:
 		}
 	})
 
+	t.Run("PlanDoesNotReconfigureWhenTheSuffixAndTheNamespaceDiffer", func(t *testing.T) {
+		// Given a pointer with another namespace and another secret suffix
+		stack, inits := setup(t, `{"backend":{"type":"kubernetes","config":{"namespace":"old","secret_suffix":"other","config_path":"../../contexts/home/.kube/admin"}}}`)
+
+		// When a plan path inits the component
+		if err := stack.runTerraformInitReadOnly(component, vars, nil, args, defaultInitFlags...); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+
+		// Then no flag is added
+		if got := inits()[0]; slices.Contains(got, "-reconfigure") || slices.Contains(got, "-migrate-state") {
+			t.Errorf("Expected a plain init, got %v", got)
+		}
+	})
+
 	for _, tc := range []struct {
 		name        string
 		backendType string
@@ -654,6 +669,12 @@ contexts:
 		{"AzurermKeepsTheStateWhenTheContainerDiffers", "azurerm", `{"backend":{"type":"azurerm","config":{"container_name":"old"}}}`, []string{"-backend-config=container_name=new"}, false},
 		{"GcsReconfiguresWhenTheCredentialsDiffer", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","credentials":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=credentials=new"}, true},
 		{"GcsKeepsTheStateWhenThePrefixDiffers", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","prefix":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=prefix=new"}, false},
+		{"S3KeepsTheStateWhenTheBucketAndTheProfileDiffer", "s3", `{"backend":{"type":"s3","config":{"bucket":"old","key":"k","profile":"old"}}}`, []string{"-backend-config=bucket=new", "-backend-config=key=k", "-backend-config=profile=new"}, false},
+		{"S3KeepsTheStateWhenOnlyThePointerSetsTheRegion", "s3", `{"backend":{"type":"s3","config":{"bucket":"b","region":"us-east-1","profile":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=profile=new"}, false},
+		{"AzurermKeepsTheStateWhenTheContainerAndTheTokenFileDiffer", "azurerm", `{"backend":{"type":"azurerm","config":{"container_name":"old","oidc_token_file_path":"old"}}}`, []string{"-backend-config=container_name=new", "-backend-config=oidc_token_file_path=new"}, false},
+		{"GcsKeepsTheStateWhenThePrefixAndTheCredentialsDiffer", "gcs", `{"backend":{"type":"gcs","config":{"bucket":"b","prefix":"old","credentials":"old"}}}`, []string{"-backend-config=bucket=b", "-backend-config=prefix=new", "-backend-config=credentials=new"}, false},
+		{"KubernetesReconfiguresWhenTheConfigPathDiffers", "kubernetes", `{"backend":{"type":"kubernetes","config":{"namespace":null,"secret_suffix":"cni","config_path":"old"}}}`, []string{"-backend-config=secret_suffix=cni", "-backend-config=config_path=new"}, true},
+		{"KubernetesKeepsTheStateWhenTheSuffixAndTheConfigPathDiffer", "kubernetes", `{"backend":{"type":"kubernetes","config":{"secret_suffix":"old","config_path":"old"}}}`, []string{"-backend-config=secret_suffix=cni", "-backend-config=config_path=new"}, false},
 		{"LocalNeverReconfigures", "local", `{"backend":{"type":"local","config":{"path":"/old"}}}`, []string{"-backend-config=path=/new"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
