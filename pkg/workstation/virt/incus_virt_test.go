@@ -19,6 +19,8 @@ type IncusTestMocks struct {
 	VM *MockVirt
 }
 
+// setupIncusMocks builds platform incus mocks with one instance, "test-service", that starts out stopped.
+// The package runs incus only through "colima ssh", so stubs that match command "incus" never fire.
 func setupIncusMocks(t *testing.T, opts ...func(*IncusTestMocks)) *IncusTestMocks {
 	t.Helper()
 
@@ -27,15 +29,10 @@ func setupIncusMocks(t *testing.T, opts ...func(*IncusTestMocks)) *IncusTestMock
 	instanceRunning := false
 	deviceExists := false
 
-	// Use MockShell directly, just like ColimaVirt tests do
-	// Mock ExecSilentWithTimeout for getInstances() which now uses timeout
 	mocks.Shell.ExecSilentWithTimeoutFunc = func(command string, args []string, timeout time.Duration) (string, error) {
-		// Handle colima ls for getVMInfo - colima returns array but code expects single object
-		// Return just the JSON object (first element of array)
 		if command == "colima" && len(args) >= 3 && args[0] == "ls" && args[1] == "--profile" {
 			return `{"name":"windsor-mock-context","status":"Running","address":"192.168.1.100","arch":"x86_64","cpus":2,"disk":60,"memory":2147483648,"runtime":"incus"}`, nil
 		}
-		// Handle colima ssh commands that wrap incus commands
 		if command == "colima" && len(args) >= 7 && args[0] == "ssh" && args[3] == "--" && args[4] == "sh" && args[5] == "-c" {
 			actualCmd := args[6]
 			if strings.Contains(actualCmd, "incus list --format json") {
@@ -71,7 +68,6 @@ func setupIncusMocks(t *testing.T, opts ...func(*IncusTestMocks)) *IncusTestMock
 				return "", nil
 			}
 		}
-		// Direct incus commands (for backward compatibility)
 		if command == "incus" && len(args) >= 3 && args[0] == "list" && args[1] == "--format" && args[2] == "json" {
 			status := "Stopped"
 			statusCode := 102
@@ -85,13 +81,13 @@ func setupIncusMocks(t *testing.T, opts ...func(*IncusTestMocks)) *IncusTestMock
 			}
 			return fmt.Sprintf(`[{"name":"test-service","status":"%s","status_code":%d,"type":"container","expanded_devices":%s}]`, status, statusCode, devices), nil
 		}
-		// Fall back to ExecSilent for other commands
 		if mocks.Shell.ExecSilentFunc != nil {
 			return mocks.Shell.ExecSilentFunc(command, args...)
 		}
 		return "", fmt.Errorf("unexpected command: %s %v", command, args)
 	}
 
+	// Any other incus command in the VM succeeds with no output.
 	mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
 		if command == "colima" && len(args) >= 2 && args[0] == "delete" {
 			return "", nil
@@ -199,6 +195,7 @@ contexts:
 // Test Constructor
 // =============================================================================
 
+// TestNewIncusVirt checks that the constructor embeds a ColimaVirt. NilServiceList passes no service list.
 func TestNewIncusVirt(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -236,6 +233,7 @@ func TestNewIncusVirt(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestIncusVirt_Up runs Up against a VM that's already running, including a failed remote list.
 func TestIncusVirt_Up(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -309,6 +307,8 @@ func TestIncusVirt_Up(t *testing.T) {
 
 }
 
+// TestIncusVirt_Down checks that Down succeeds on and off platform incus and stops the daemon of the right
+// profile. Down never touches instances.
 func TestIncusVirt_Down(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -322,13 +322,11 @@ func TestIncusVirt_Down(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given an IncusVirt with valid mocks
 		incusVirt, mocks := setup(t)
-		// Mock ExecSilentWithTimeout for instanceExists check
 		originalExecSilentWithTimeout := mocks.Shell.ExecSilentWithTimeoutFunc
 		mocks.Shell.ExecSilentWithTimeoutFunc = func(command string, args []string, timeout time.Duration) (string, error) {
 			if command == "colima" && len(args) >= 7 && args[0] == "ssh" && args[3] == "--" && args[4] == "sh" && args[5] == "-c" {
 				actualCmd := args[6]
 				if strings.Contains(actualCmd, "incus list --format json") {
-					// Instance exists
 					return `[{"name":"test-service","status":"Running","status_code":103,"type":"container","expanded_devices":{}}]`, nil
 				}
 			}
@@ -448,6 +446,8 @@ func TestIncusVirt_Down(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_WriteConfig checks that the inherited WriteConfig succeeds. The runtime isn't colima here, so
+// nothing is written.
 func TestIncusVirt_WriteConfig(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -476,6 +476,7 @@ func TestIncusVirt_WriteConfig(t *testing.T) {
 // Test Private Methods
 // =============================================================================
 
+// TestIncusVirt_validateVMForIncus checks that on incus a VM without an address fails with a remediation.
 func TestIncusVirt_validateVMForIncus(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -520,6 +521,8 @@ func TestIncusVirt_validateVMForIncus(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_ensureRemote covers an existing remote and a failed lookup. Note that the default stub already
+// lists docker, so the cases that override ExecSilentFunc never reach "remote add".
 func TestIncusVirt_ensureRemote(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -630,6 +633,7 @@ func TestIncusVirt_ensureRemote(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_remoteExists covers a listed remote, a missing one, and a failed list.
 func TestIncusVirt_remoteExists(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -705,6 +709,7 @@ func TestIncusVirt_remoteExists(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_getRemotes covers a failed command and invalid JSON.
 func TestIncusVirt_getRemotes(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -771,6 +776,7 @@ func TestIncusVirt_getRemotes(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_ensureFileExists covers an existing path, a missing one, and a failed mkdir.
 func TestIncusVirt_ensureFileExists(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -867,6 +873,7 @@ func TestIncusVirt_ensureFileExists(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_waitForInstanceReady covers an instance that stops being busy and one that hits the deadline.
 func TestIncusVirt_waitForInstanceReady(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -938,6 +945,8 @@ func TestIncusVirt_waitForInstanceReady(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_pollUntilNotBusy covers both limits, iteration count and deadline. With neither set, it polls
+// until the instance is free.
 func TestIncusVirt_pollUntilNotBusy(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -1072,6 +1081,7 @@ func TestIncusVirt_pollUntilNotBusy(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
+// TestIncusVirt_sanitizeInstanceName checks that anything but letters, digits, and hyphens becomes a hyphen.
 func TestIncusVirt_sanitizeInstanceName(t *testing.T) {
 	tests := []struct {
 		name     string

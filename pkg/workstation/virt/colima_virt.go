@@ -1,7 +1,6 @@
-// The ColimaVirt is the VirtualMachine that runs the workstation VM with Colima.
-// It writes the Colima configuration, and it starts and deletes the VM of the context.
-// The VM size comes from the cluster node sizes, or from half the host resources without a cluster.
-// The profile name of the VM is windsor-<context>.
+// Runs the workstation VM with Colima, under the profile windsor-<context>. Writes the profile's
+// colima.yaml, starts the VM, and deletes it along with its data on the way down. A VM that's already
+// running is reused as is, so config changes don't reach it until it's restarted.
 
 package virt
 
@@ -27,32 +26,29 @@ import (
 // Constants
 // =============================================================================
 
-// colimaNoAddressHint is the remediation for a Colima VM that gets no IP address after it starts.
+// colimaNoAddressHint is shown when the VM starts but never reports an IP address.
 const colimaNoAddressHint = "Run colima list to see the VM state. Then run windsor down --clean and windsor up again."
 
-// colimaMountMismatchHint is the remediation for a running Colima VM whose mounts differ from colima.yaml.
-// The placeholder is the profile name.
+// colimaMountMismatchHint is shown when a running VM lacks a mount. The placeholder is the profile.
 const colimaMountMismatchHint = "Run 'colima stop %s' to stop the VM. Then run 'windsor up' again to start it with the new mount."
 
-// colimaDiskLockHint is the remediation for a Lima data disk that a stopped instance still locks.
-// The placeholders are the Lima home directory and the disk name.
+// colimaDiskLockHint is shown for a stale Lima disk lock. Placeholders are the Lima home and disk.
 const colimaDiskLockHint = "Run 'LIMA_HOME=%s limactl disk unlock %s' to remove the stale lock. Then run 'windsor up' again."
 
-// limaDiskLockPattern matches the disk name in the Lima error "could not attach disk `<name>`".
-// Lima quotes the name with backquotes or with double quotes, and the colima log can escape the double quotes.
+// limaDiskLockPattern pulls the disk name from Lima's attach error, whichever way the log quotes it.
 var limaDiskLockPattern = regexp.MustCompile("could not attach disk \\\\?[`\"]([A-Za-z0-9._-]+)\\\\?[`\"]")
 
-// testForceMemoryOverflow makes getDefaultValues use the overflow branch. Only tests set it.
+// testForceMemoryOverflow lets tests reach the memory overflow branch of getDefaultValues.
 var testForceMemoryOverflow = false
 
-// testRetryAttempts is the number of times startColima reads the VM info. Tests lower it.
+// testRetryAttempts is how many times startColima polls for an address. Tests lower it.
 var testRetryAttempts = 10
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// ColimaVirt is the VirtualMachine for Colima.
+// ColimaVirt is a VM managed by the colima CLI.
 type ColimaVirt struct {
 	*BaseVirt
 }
@@ -61,7 +57,7 @@ type ColimaVirt struct {
 // Constructor
 // =============================================================================
 
-// NewColimaVirt returns a ColimaVirt for rt. It panics when rt is nil.
+// NewColimaVirt returns a ColimaVirt for rt. It panics if rt is nil or incomplete.
 func NewColimaVirt(rt *runtime.Runtime) *ColimaVirt {
 	if rt == nil {
 		panic("runtime is required")
@@ -76,13 +72,8 @@ func NewColimaVirt(rt *runtime.Runtime) *ColimaVirt {
 // Public Methods
 // =============================================================================
 
-// Up starts the Colima VM and configures its network settings.
-// It initializes the VM with the appropriate configuration and waits for it to become ready.
-// If the VM is already running, it skips the start operation and reuses the existing VM.
-// It returns an error with a remediation when the mounts of the running VM differ from colima.yaml.
-// The VM address is set in the configuration handler for later use.
-// Kills stuck processes before starting if VM is not already running to prevent vmnet/daemon issues.
-// Returns an error if the VM fails to start or if the address cannot be set.
+// Up starts the VM and records its address in workstation.address. If the VM already has an address
+// it isn't restarted, but Up fails if it doesn't mount the project root.
 func (v *ColimaVirt) Up(ctx context.Context) error {
 	info, err := v.getVMInfo()
 	if err == nil && info.Address != "" {
@@ -109,8 +100,8 @@ func (v *ColimaVirt) Up(ctx context.Context) error {
 	})
 }
 
-// Down stops and deletes the Colima VM, ensuring resources are reclaimed.
-// Attempts graceful shutdown, then deletes the VM. Returns an error if deletion fails.
+// Down stops the VM and force-deletes it, including its data disk. A failed stop is ignored, and
+// only the delete can return an error.
 func (v *ColimaVirt) Down(ctx context.Context) error {
 	return presenter.Track(ctx, "vm:colima", "Deleting Colima VM", func(ctx context.Context) error {
 		contextName := v.configHandler.GetContext()
@@ -120,9 +111,9 @@ func (v *ColimaVirt) Down(ctx context.Context) error {
 	})
 }
 
-// WriteConfig writes ~/.colima/windsor-<context>/colima.yaml from the context and the host resources.
-// It writes a temporary file and then renames it to the final file.
-// It does nothing when workstation.runtime is not colima.
+// WriteConfig generates colima.yaml for the context, replacing any existing file. It does nothing
+// unless workstation.runtime is colima. Note that the VM type follows the host arch, even if vm.arch
+// asks for a different one.
 func (v *ColimaVirt) WriteConfig() error {
 	context := v.configHandler.GetContext()
 
@@ -226,9 +217,8 @@ func (v *ColimaVirt) WriteConfig() error {
 // Private Methods
 // =============================================================================
 
-// colimaMountsForProjectRoot returns Colima mount entries for the given project root.
-// When projectRoot is non-empty (after trimming), returns a single mount with Location set to the trimmed and cleaned path and Writable true so bind mounts in the VM see the full repo.
-// Returns nil when projectRoot is empty or only whitespace so Colima can apply its default behaviour when no mounts are specified.
+// colimaMountsForProjectRoot returns a writable mount of the project root so bind mounts work inside
+// the VM. A blank root returns nil, which leaves Colima's default mounts in place.
 func colimaMountsForProjectRoot(projectRoot string) []colimaConfig.Mount {
 	trimmed := strings.TrimSpace(projectRoot)
 	if trimmed == "" {
@@ -240,10 +230,8 @@ func colimaMountsForProjectRoot(projectRoot string) []colimaConfig.Mount {
 	}
 }
 
-// checkRunningMounts compares the mounts of colima.yaml with the mounts of the running VM.
-// It reads the running mounts from the Lima instance file ~/.colima/_lima/colima-<profile>/lima.yaml.
-// It returns an error with a remediation when a mount of colima.yaml is not in the running VM.
-// It returns nil when it cannot read or parse the Lima instance file.
+// checkRunningMounts fails if the running VM lacks the project root mount, going by Lima's
+// lima.yaml. It's best effort: if that file can't be read or parsed, the check passes.
 func (v *ColimaVirt) checkRunningMounts() error {
 	wanted := colimaMountsForProjectRoot(v.BaseVirt.projectRoot)
 	if len(wanted) == 0 {
@@ -282,11 +270,8 @@ func (v *ColimaVirt) checkRunningMounts() error {
 	return nil
 }
 
-// getVMInfo returns the information about the Colima VM
-// Retrieves the VM details from the Colima CLI and parses the JSON output
-// Uses timeout to prevent hanging if colima ls is stuck
-// Converts memory and disk values from bytes to gigabytes for easier consumption
-// Returns a VMInfo struct with the parsed information or an error if retrieval fails
+// getVMInfo returns what "colima ls" reports for the context's profile, with sizes converted to GB.
+// It gives up after 5 seconds in case colima hangs.
 func (v *ColimaVirt) getVMInfo() (VMInfo, error) {
 	contextName := v.configHandler.GetContext()
 
@@ -326,7 +311,7 @@ func (v *ColimaVirt) getVMInfo() (VMInfo, error) {
 	return vmInfo, nil
 }
 
-// getArch returns the host architecture in the Colima format: x86_64 for amd64 and aarch64 for arm64.
+// getArch returns the host arch in Colima's naming (x86_64, aarch64). Others pass through unchanged.
 func (v *ColimaVirt) getArch() string {
 	switch arch := v.shims.GOARCH(); arch {
 	case "amd64":
@@ -338,12 +323,8 @@ func (v *ColimaVirt) getArch() string {
 	}
 }
 
-// getDefaultValues retrieves the default values for the VM properties
-// Calculates CPU count and memory based on cluster node resources and services when cluster is enabled
-// Falls back to system-based defaults (half of system resources) when cluster is disabled
-// Sets a default disk size of 100GB
-// Generates a hostname based on the context name
-// Returns the calculated values for CPU, disk, memory, hostname, and architecture
+// getDefaultValues returns cpu, disk GB, memory GB, hostname, and arch. With a cluster driver set,
+// cpu and memory are sized from the node topology, otherwise they're half the host's.
 func (v *ColimaVirt) getDefaultValues(context string) (int, int, int, string, string) {
 	disk := 100
 	hostname := fmt.Sprintf("windsor-%s", context)
@@ -382,11 +363,9 @@ func (v *ColimaVirt) getDefaultValues(context string) (int, int, int, string, st
 	return cpu, disk, memory, hostname, arch
 }
 
-// calculateVMResources returns the Colima VM CPU count and memory in GB for the cluster node topology.
-// Explicit cluster.controlplanes and cluster.workers values win. Unset node sizes fall back to the
-// constants package, which mirrors the defaults core applies to the nodes; update both together.
-// The control plane count defaults to 1. A control plane without workers runs workloads, so it uses the schedulable defaults.
-// The VM adds fixed overhead for the base system and services, and warns when it exceeds the host.
+// calculateVMResources returns the vCPUs and memory GB needed for the cluster nodes plus overhead.
+// Default node sizes mirror the ones core applies, so keep the constants package in step with core.
+// It warns if the host is too small, even when vm.cpu or vm.memory later override the result.
 func (v *ColimaVirt) calculateVMResources() (int, int) {
 	const (
 		vmAndServiceCPUOverhead    = 1
@@ -445,8 +424,8 @@ func (v *ColimaVirt) calculateVMResources() (int, int) {
 	return cpu, memory
 }
 
-// validateVMResources compares the VM resources with the host resources.
-// It sends a warning to the default presenter when the VM needs more CPUs or memory than the host has.
+// validateVMResources warns if the VM wants more CPUs than the host has, or more memory than is left
+// after the OS reserve. It never fails.
 func (v *ColimaVirt) validateVMResources(cpu, memory, hostMemoryReserveGB int) {
 	hostCPU := v.BaseVirt.shims.NumCPU()
 	if cpu > hostCPU {
@@ -475,9 +454,8 @@ func (v *ColimaVirt) validateVMResources(cpu, memory, hostMemoryReserveGB int) {
 	}
 }
 
-// executeColimaCommand runs colima <action> windsor-<context> with additionalArgs and shows progress.
-// For the delete action, it adds --force.
-// It returns an error with the command output when the command fails.
+// executeColimaCommand runs "colima <action> windsor-<context>" with progress output. Note that
+// delete gets --force, so colima won't ask for confirmation.
 func (v *ColimaVirt) executeColimaCommand(action string, additionalArgs ...string) error {
 	contextName := v.configHandler.GetContext()
 	command := "colima"
@@ -498,11 +476,9 @@ func (v *ColimaVirt) executeColimaCommand(action string, additionalArgs ...strin
 	return nil
 }
 
-// startColima starts the Colima VM and returns the VM info after the VM gets an IP address.
-// It runs colima start, then gets the VM info again until the VM has an address or the attempts end.
-// If colima start fails, the error includes the command output.
-// When Lima reports a disk in use by an instance, the error has the limactl disk unlock command as its remediation.
-// If the VM gets no address, it returns an error with a remediation hint.
+// startColima runs "colima start" and polls with linear backoff until the VM has an address. A stale
+// Lima disk lock is reported with the command that clears it. An earlier poll error wins over the
+// timeout error.
 func (v *ColimaVirt) startColima() (VMInfo, error) {
 	contextName := v.configHandler.GetContext()
 
@@ -550,7 +526,7 @@ func (v *ColimaVirt) startColima() (VMInfo, error) {
 	return VMInfo{}, werror.New("timed out waiting for Colima VM to get an IP address", colimaNoAddressHint, nil)
 }
 
-// getProvisionScripts returns the provision scripts that Colima runs in the VM.
+// getProvisionScripts loads br_netfilter in the VM so bridged traffic passes through iptables.
 func (v *ColimaVirt) getProvisionScripts() []colimaConfig.Provision {
 	return []colimaConfig.Provision{
 		{
@@ -560,14 +536,14 @@ func (v *ColimaVirt) getProvisionScripts() []colimaConfig.Provision {
 	}
 }
 
-// getProfileName returns the Colima profile name for the current context.
+// getProfileName returns the Colima profile name, windsor-<context>.
 func (v *ColimaVirt) getProfileName() string {
 	contextName := v.configHandler.GetContext()
 	return fmt.Sprintf("windsor-%s", contextName)
 }
 
-// execInVM runs a command in the VM through colima ssh without output and returns its stdout.
-// The command discards its own stderr, so the colima ssh connection messages do not appear.
+// execInVM runs a command in the VM over "colima ssh" and returns stdout. Args are joined unquoted
+// into "sh -c", so the VM's shell splits and expands them.
 func (v *ColimaVirt) execInVM(command string, args ...string) (string, error) {
 	profileName := v.getProfileName()
 	fullCommand := command
@@ -577,8 +553,7 @@ func (v *ColimaVirt) execInVM(command string, args ...string) (string, error) {
 	return v.shell.ExecSilent("colima", "ssh", "--profile", profileName, "--", "sh", "-c", fullCommand+" 2>/dev/null </dev/null")
 }
 
-// execInVMQuiet runs a command in the VM through colima ssh with a timeout and returns its stdout.
-// Callers use it for queries that return large JSON documents.
+// execInVMQuiet is execInVM with a timeout, for calls that could hang on a broken SSH connection.
 func (v *ColimaVirt) execInVMQuiet(command string, args []string, timeout time.Duration) (string, error) {
 	profileName := v.getProfileName()
 	fullCommand := command
@@ -589,7 +564,8 @@ func (v *ColimaVirt) execInVMQuiet(command string, args []string, timeout time.D
 	return output, err
 }
 
-// execInVMProgress runs a command in the VM through colima ssh, shows message as progress, and returns the output.
+// execInVMProgress is execInVM with a progress message. Unlike execInVM it doesn't redirect stderr
+// or stdin.
 func (v *ColimaVirt) execInVMProgress(message string, command string, args ...string) (string, error) {
 	profileName := v.getProfileName()
 	fullCommand := command
@@ -603,8 +579,8 @@ func (v *ColimaVirt) execInVMProgress(message string, command string, args ...st
 // Helpers
 // =============================================================================
 
-// lockedLimaDisk reports whether output has the Lima error for a disk that an instance locks.
-// It returns the disk name from "could not attach disk", or "" when the output does not name the disk.
+// lockedLimaDisk reports whether output shows a disk locked by a Lima instance. The disk name may be
+// empty even when locked is true.
 func lockedLimaDisk(output string) (string, bool) {
 	if !strings.Contains(output, "in use by instance") {
 		return "", false
@@ -625,6 +601,6 @@ func ptrBool(b bool) *bool {
 // Interface Compliance
 // =============================================================================
 
-// ColimaVirt implements Virt and VirtualMachine.
+// Compile-time interface checks.
 var _ Virt = (*ColimaVirt)(nil)
 var _ VirtualMachine = (*ColimaVirt)(nil)

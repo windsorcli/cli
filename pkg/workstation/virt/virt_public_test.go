@@ -11,6 +11,8 @@ import (
 // Test Constructor
 // =============================================================================
 
+// TestNewBaseVirt checks that NewBaseVirt panics on a nil runtime, shell, or config handler, and returns a
+// value for a complete runtime.
 func TestNewBaseVirt(t *testing.T) {
 	f := newFixture(t)
 	cases := map[string]*runtime.Runtime{

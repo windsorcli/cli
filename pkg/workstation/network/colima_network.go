@@ -1,7 +1,5 @@
-// The ColimaNetworkManager is the network manager for a Colima VM.
-// It extends the base network manager with the network setup of the guest VM.
-// It runs commands in the VM with colima ssh to find the Docker bridge interface.
-// It sets iptables rules that forward traffic from the host network to that interface.
+// Guest networking for the Colima VM. Adds the iptables rule, over colima ssh, that lets host traffic reach
+// the Docker bridge or Incus network inside the VM.
 
 package network
 
@@ -23,7 +21,7 @@ import (
 // Types
 // =============================================================================
 
-// ColimaNetworkManager is the NetworkManager for a Colima VM.
+// ColimaNetworkManager is a BaseNetworkManager that also sets up forwarding inside the Colima VM.
 type ColimaNetworkManager struct {
 	BaseNetworkManager
 	networkInterfaceProvider NetworkInterfaceProvider
@@ -33,7 +31,8 @@ type ColimaNetworkManager struct {
 // Constructor
 // =============================================================================
 
-// NewColimaNetworkManager returns a ColimaNetworkManager for rt. It panics when rt or the provider is nil.
+// NewColimaNetworkManager returns a ColimaNetworkManager for rt. It panics if rt or
+// networkInterfaceProvider is nil.
 func NewColimaNetworkManager(rt *runtime.Runtime, networkInterfaceProvider NetworkInterfaceProvider) *ColimaNetworkManager {
 	if rt == nil {
 		panic("runtime is required")
@@ -50,8 +49,8 @@ func NewColimaNetworkManager(rt *runtime.Runtime, networkInterfaceProvider Netwo
 	return manager
 }
 
-// ConfigureGuest forwards guest traffic in the Colima VM to the Docker bridge, or to the Incus network on platform incus.
-// It does nothing when workstation.address is empty.
+// ConfigureGuest lets the host reach the Docker bridge inside the Colima VM, or the Incus network on
+// platform incus. It does nothing if workstation.address is unset.
 func (n *ColimaNetworkManager) ConfigureGuest() error {
 	if n.configHandler.GetString("workstation.address") == "" {
 		return nil
@@ -68,10 +67,8 @@ func (n *ColimaNetworkManager) ConfigureGuest() error {
 	return n.configureDockerForwarding(networkCIDR)
 }
 
-// GuestNetworkReady reports whether the VM has a Docker bridge interface to forward to.
-// On a first run, Terraform creates the bridge after the VM starts, so it is false until then.
-// It is always true on platform incus and when workstation.address is empty.
-// A failed probe counts as true, so ConfigureGuest reports its own errors.
+// GuestNetworkReady reports whether the VM has a Docker bridge to forward to yet. On a first run Terraform
+// creates it after the VM starts. A failed probe counts as ready, so ConfigureGuest can report the error.
 func (n *ColimaNetworkManager) GuestNetworkReady() bool {
 	if n.configHandler.GetString("workstation.address") == "" || n.configHandler.GetString("platform") == "incus" {
 		return true
@@ -93,10 +90,8 @@ func (n *ColimaNetworkManager) GuestNetworkReady() bool {
 	return false
 }
 
-// RevertGuest removes the iptables FORWARD rule in the VM that ConfigureGuest installed.
-// It finds the Docker bridge as ConfigureGuest does, and then deletes the rule.
-// It returns nil when the rule, the bridge, or the VM is absent.
-// It does nothing when workstation.address is empty.
+// RevertGuest removes the FORWARD rule that ConfigureGuest added in the VM. It returns nil if the VM can't
+// be probed or has no bridge. On platform incus it skips the probe and goes straight to the delete.
 func (n *ColimaNetworkManager) RevertGuest() error {
 	if n.configHandler.GetString("workstation.address") == "" {
 		return nil
@@ -137,8 +132,8 @@ func (n *ColimaNetworkManager) RevertGuest() error {
 // Private Methods
 // =============================================================================
 
-// configureDockerForwarding sets up iptables forwarding from col0 to the Docker bridge interface.
-// Host IP is resolved from config (workstation.address) via getHostIP. Uses colima ssh to run commands in the VM.
+// configureDockerForwarding forwards col0 traffic to the first valid br- interface in the VM. It errors if
+// there isn't one, and only that first bridge gets a rule.
 func (n *ColimaNetworkManager) configureDockerForwarding(networkCIDR string) error {
 	contextName := n.configHandler.GetContext()
 	profileName := fmt.Sprintf("windsor-%s", contextName)
@@ -168,9 +163,8 @@ func (n *ColimaNetworkManager) configureDockerForwarding(networkCIDR string) err
 	return n.setupForwardingRule(networkCIDR, dockerBridgeInterface)
 }
 
-// configureIncusNetwork configures the Incus bridge network with the specified CIDR
-// It calculates the gateway IP (first IP in the CIDR) and sets it on incusbr0 using the CIDR mask from the config
-// Uses colima ssh to execute the command directly, avoiding SSH session creation issues
+// configureIncusNetwork gives the Incus network the first address after the CIDR's base as its gateway,
+// keeping the CIDR's prefix length. It runs through colima ssh.
 func (n *ColimaNetworkManager) configureIncusNetwork(networkCIDR string) error {
 	_, ipNet, err := net.ParseCIDR(networkCIDR)
 	if err != nil {
@@ -194,10 +188,8 @@ func (n *ColimaNetworkManager) configureIncusNetwork(networkCIDR string) error {
 	return nil
 }
 
-// removeForwardingRule deletes the iptables FORWARD rule that setupForwardingRule installed.
-// It returns nil when the host IP is absent, because the VM bridge is gone.
-// iptables -D exits 1 when the rule is absent, so exit code 1 is not an error.
-// IP forwarding stays on, because other workloads in the VM can need it.
+// removeForwardingRule deletes the rule setupForwardingRule added. A missing rule (exit code 1) isn't an
+// error, and neither is any failure to find the host IP. IP forwarding stays on.
 func (n *ColimaNetworkManager) removeForwardingRule(networkCIDR, outputInterface string) error {
 	cidr, err := validateCIDR(networkCIDR)
 	if err != nil {
@@ -221,8 +213,8 @@ func (n *ColimaNetworkManager) removeForwardingRule(networkCIDR, outputInterface
 	return nil
 }
 
-// setupForwardingRule sets up iptables forwarding from col0 to the specified output interface.
-// Host IP is resolved from config (workstation.address) via getHostIP.
+// setupForwardingRule enables IP forwarding in the VM and accepts col0 traffic from the host IP to the
+// CIDR. The rule is appended only if iptables -C fails, whatever the reason for the failure.
 func (n *ColimaNetworkManager) setupForwardingRule(networkCIDR, outputInterface string) error {
 	cidr, err := validateCIDR(networkCIDR)
 	if err != nil {
@@ -264,7 +256,8 @@ func (n *ColimaNetworkManager) setupForwardingRule(networkCIDR, outputInterface 
 	return nil
 }
 
-// getHostIP returns the host IP that shares the same subnet as the guest. Guest address is read from config (workstation.address).
+// getHostIP returns the host's address on the interface whose subnet contains workstation.address. It
+// errors if no interface does, or if any interface's addresses can't be read.
 func (n *ColimaNetworkManager) getHostIP() (string, error) {
 	guestAddress := n.configHandler.GetString("workstation.address")
 	if guestAddress == "" {
@@ -309,16 +302,15 @@ func (n *ColimaNetworkManager) getHostIP() (string, error) {
 // Interface Compliance
 // =============================================================================
 
-// ColimaNetworkManager implements NetworkManager.
+// Compile-time check that ColimaNetworkManager implements NetworkManager.
 var _ NetworkManager = (*ColimaNetworkManager)(nil)
 
 // =============================================================================
 // Helpers
 // =============================================================================
 
-// isExitCode checks if an error is an ExitError with the specified exit code.
-// It unwraps the error chain to find the underlying ExitError.
-// For iptables -C, exit code 1 means the rule doesn't exist (expected case).
+// isExitCode reports whether err wraps an *exec.ExitError with the given exit code. A nil or unrelated
+// error is false.
 func isExitCode(err error, code int) bool {
 	if err == nil {
 		return false

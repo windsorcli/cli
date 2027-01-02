@@ -1,5 +1,5 @@
-// The device methods of the IncusVirt add and update the devices of Incus instances.
-// They configure the network device of an instance and add the other configured devices.
+// Device management for Incus instances. Most changes need the instance stopped, so these stop it,
+// make the change, and start it again. An error in between can leave it stopped.
 
 package virt
 
@@ -15,10 +15,8 @@ import (
 // Private Methods
 // =============================================================================
 
-// deviceExists checks if a device exists on an Incus instance by querying the instance's
-// expanded devices configuration. It searches through the instance's device list to find
-// a device matching the specified name. Returns true if found, false if not, or an error
-// if the instance cannot be queried.
+// deviceExists reports whether the instance has the device, including ones inherited from profiles.
+// A missing instance is false, not an error.
 func (v *IncusVirt) deviceExists(instanceName, deviceName string) (bool, error) {
 	instances, err := v.getInstances()
 	if err != nil {
@@ -36,10 +34,7 @@ func (v *IncusVirt) deviceExists(instanceName, deviceName string) (bool, error) 
 	return false, nil
 }
 
-// configureNetworkDevice configures the network device for an instance.
-// It checks if the network device exists, and if not, adds it. If it already exists,
-// updates the device configuration. This method handles both initial device creation
-// and device modification scenarios.
+// configureNetworkDevice adds eth0 with the configured static IP, or updates it if it's there.
 func (v *IncusVirt) configureNetworkDevice(config *IncusInstanceConfig) error {
 	exists, err := v.deviceExists(config.Name, "eth0")
 	if err != nil {
@@ -53,10 +48,8 @@ func (v *IncusVirt) configureNetworkDevice(config *IncusInstanceConfig) error {
 	return v.updateNetworkDevice(config)
 }
 
-// addNetworkDevice adds a network device to an instance.
-// It ensures the instance is not busy, stops it if running, adds the network device with
-// the specified network and IP address, and restarts the instance if it was previously running.
-// Handles busy state errors with retry logic and proper error reporting.
+// addNetworkDevice adds eth0 on config.Network with a static IP, restarting a running instance.
+// An add that errors still counts as success if the device shows up.
 func (v *IncusVirt) addNetworkDevice(config *IncusInstanceConfig) error {
 	if err := v.pollUntilNotBusy(config.Name, maxIterationsForDevice, time.Time{}); err != nil {
 		return werror.Wrap(err, "instance is busy, cannot add network device")
@@ -106,11 +99,8 @@ func (v *IncusVirt) addNetworkDevice(config *IncusInstanceConfig) error {
 	return nil
 }
 
-// updateNetworkDevice updates the network device IP address for an instance.
-// It checks the current IP address and skips update if it already matches. Otherwise,
-// it ensures the instance is not busy, stops it if running, updates the device IP address,
-// and restarts the instance if it was previously running. Uses device override as a fallback
-// if device set fails, with retry logic for busy state errors.
+// updateNetworkDevice changes eth0's static IP, doing nothing if it already matches. If "device set"
+// fails, as it does for a profile-inherited device, it falls back to "device override".
 func (v *IncusVirt) updateNetworkDevice(config *IncusInstanceConfig) error {
 	getArgs := []string{"config", "device", "get", config.Name, "eth0", "ipv4.address"}
 	getArgs = v.addQuietFlag(getArgs)
@@ -173,10 +163,8 @@ func (v *IncusVirt) updateNetworkDevice(config *IncusInstanceConfig) error {
 	return nil
 }
 
-// addNonNetworkDevices adds all non-network devices to an instance.
-// It iterates through all devices in the configuration, skipping the eth0 network device,
-// and adds each device that has a valid type specified. This method handles device
-// creation for storage, disk, and other non-network device types.
+// addNonNetworkDevices adds every configured device except eth0, in random order. Devices without a
+// type are skipped.
 func (v *IncusVirt) addNonNetworkDevices(config *IncusInstanceConfig) error {
 	for deviceName, deviceConfig := range config.Devices {
 		if deviceName == "eth0" {
@@ -193,10 +181,8 @@ func (v *IncusVirt) addNonNetworkDevices(config *IncusInstanceConfig) error {
 	return nil
 }
 
-// addDevice adds a single device to an instance.
-// It checks if the device already exists, and if not, ensures any required source files
-// exist for disk devices, then adds the device with the specified configuration.
-// Uses idempotent behavior - if the device already exists, the operation succeeds silently.
+// addDevice attaches a device unless one with that name exists, without comparing its settings. For
+// disks, a missing source path is created in the VM first.
 func (v *IncusVirt) addDevice(instanceName, deviceName string, deviceConfig map[string]string) error {
 	exists, err := v.deviceExists(instanceName, deviceName)
 	if err != nil {

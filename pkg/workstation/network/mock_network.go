@@ -1,5 +1,5 @@
-// The MockNetworkManager is a test implementation of the NetworkManager interface.
-// Each method calls its function field when the test sets it. Otherwise the method returns a zero value.
+// Test doubles for NetworkManager and NetworkInterfaceProvider. Each method calls its func field. The
+// manager returns defaults for unset funcs, but the interface provider panics.
 
 package network
 
@@ -12,7 +12,7 @@ import (
 // Types
 // =============================================================================
 
-// MockNetworkManager is a struct that simulates a network manager for testing purposes.
+// MockNetworkManager is a NetworkManager whose behavior tests set through func fields.
 type MockNetworkManager struct {
 	NetworkManager
 	ConfigureHostRouteFunc       func() error
@@ -34,7 +34,7 @@ type MockNetworkManager struct {
 // Constructor
 // =============================================================================
 
-// NewMockNetworkManager creates a new instance of MockNetworkManager.
+// NewMockNetworkManager returns a MockNetworkManager with no funcs set.
 func NewMockNetworkManager() *MockNetworkManager {
 	return &MockNetworkManager{}
 }
@@ -43,7 +43,8 @@ func NewMockNetworkManager() *MockNetworkManager {
 // Public Methods
 // =============================================================================
 
-// ConfigureHostRoute calls the custom ConfigureHostRouteFunc if provided.
+// ConfigureHostRoute calls ConfigureHostRouteFunc if it's set, and otherwise returns nil. The ctx isn't
+// passed on.
 func (m *MockNetworkManager) ConfigureHostRoute(_ context.Context) error {
 	if m.ConfigureHostRouteFunc != nil {
 		return m.ConfigureHostRouteFunc()
@@ -51,7 +52,7 @@ func (m *MockNetworkManager) ConfigureHostRoute(_ context.Context) error {
 	return nil
 }
 
-// ConfigureGuest calls the custom ConfigureGuestFunc if provided.
+// ConfigureGuest calls ConfigureGuestFunc if it's set, and otherwise returns nil.
 func (m *MockNetworkManager) ConfigureGuest() error {
 	if m.ConfigureGuestFunc != nil {
 		return m.ConfigureGuestFunc()
@@ -59,7 +60,7 @@ func (m *MockNetworkManager) ConfigureGuest() error {
 	return nil
 }
 
-// ConfigureDNS calls the custom ConfigureDNSFunc if provided.
+// ConfigureDNS calls ConfigureDNSFunc if it's set, and otherwise returns nil. The ctx isn't passed on.
 func (m *MockNetworkManager) ConfigureDNS(_ context.Context) error {
 	if m.ConfigureDNSFunc != nil {
 		return m.ConfigureDNSFunc()
@@ -67,7 +68,7 @@ func (m *MockNetworkManager) ConfigureDNS(_ context.Context) error {
 	return nil
 }
 
-// RevertHostRoute calls the custom RevertHostRouteFunc if provided.
+// RevertHostRoute calls RevertHostRouteFunc if it's set, and otherwise returns nil.
 func (m *MockNetworkManager) RevertHostRoute() error {
 	if m.RevertHostRouteFunc != nil {
 		return m.RevertHostRouteFunc()
@@ -75,7 +76,7 @@ func (m *MockNetworkManager) RevertHostRoute() error {
 	return nil
 }
 
-// RevertGuest calls the custom RevertGuestFunc if provided.
+// RevertGuest calls RevertGuestFunc if it's set, and otherwise returns nil.
 func (m *MockNetworkManager) RevertGuest() error {
 	if m.RevertGuestFunc != nil {
 		return m.RevertGuestFunc()
@@ -83,7 +84,7 @@ func (m *MockNetworkManager) RevertGuest() error {
 	return nil
 }
 
-// RevertDNS calls the custom RevertDNSFunc if provided.
+// RevertDNS calls RevertDNSFunc if it's set, and otherwise returns nil.
 func (m *MockNetworkManager) RevertDNS() error {
 	if m.RevertDNSFunc != nil {
 		return m.RevertDNSFunc()
@@ -91,7 +92,7 @@ func (m *MockNetworkManager) RevertDNS() error {
 	return nil
 }
 
-// FlushDNS calls the custom FlushDNSFunc if provided.
+// FlushDNS calls FlushDNSFunc if it's set, and otherwise returns nil. The ctx isn't passed on.
 func (m *MockNetworkManager) FlushDNS(_ context.Context) error {
 	if m.FlushDNSFunc != nil {
 		return m.FlushDNSFunc()
@@ -99,7 +100,7 @@ func (m *MockNetworkManager) FlushDNS(_ context.Context) error {
 	return nil
 }
 
-// NeedsPrivilegeForCluster calls the custom NeedsPrivilegeForClusterFunc if provided.
+// NeedsPrivilegeForCluster calls NeedsPrivilegeForClusterFunc if it's set, and otherwise returns false.
 func (m *MockNetworkManager) NeedsPrivilegeForCluster() bool {
 	if m.NeedsPrivilegeForClusterFunc != nil {
 		return m.NeedsPrivilegeForClusterFunc()
@@ -107,7 +108,8 @@ func (m *MockNetworkManager) NeedsPrivilegeForCluster() bool {
 	return false
 }
 
-// GuestNetworkReady calls the custom GuestNetworkReadyFunc if provided. Otherwise it returns true.
+// GuestNetworkReady calls GuestNetworkReadyFunc if it's set, and otherwise returns true, not the zero
+// value.
 func (m *MockNetworkManager) GuestNetworkReady() bool {
 	if m.GuestNetworkReadyFunc != nil {
 		return m.GuestNetworkReadyFunc()
@@ -115,7 +117,7 @@ func (m *MockNetworkManager) GuestNetworkReady() bool {
 	return true
 }
 
-// NeedsPrivilegeForDNS calls the custom NeedsPrivilegeForDNSFunc if provided.
+// NeedsPrivilegeForDNS calls NeedsPrivilegeForDNSFunc if it's set, and otherwise returns false.
 func (m *MockNetworkManager) NeedsPrivilegeForDNS() bool {
 	if m.NeedsPrivilegeForDNSFunc != nil {
 		return m.NeedsPrivilegeForDNSFunc()
@@ -123,7 +125,7 @@ func (m *MockNetworkManager) NeedsPrivilegeForDNS() bool {
 	return false
 }
 
-// IsHostRouteInstalled calls the custom IsHostRouteInstalledFunc if provided.
+// IsHostRouteInstalled calls IsHostRouteInstalledFunc if it's set, and otherwise returns false.
 func (m *MockNetworkManager) IsHostRouteInstalled() bool {
 	if m.IsHostRouteInstalledFunc != nil {
 		return m.IsHostRouteInstalledFunc()
@@ -131,7 +133,7 @@ func (m *MockNetworkManager) IsHostRouteInstalled() bool {
 	return false
 }
 
-// IsResolverInstalled calls the custom IsResolverInstalledFunc if provided.
+// IsResolverInstalled calls IsResolverInstalledFunc if it's set, and otherwise returns false.
 func (m *MockNetworkManager) IsResolverInstalled() bool {
 	if m.IsResolverInstalledFunc != nil {
 		return m.IsResolverInstalledFunc()
@@ -139,7 +141,7 @@ func (m *MockNetworkManager) IsResolverInstalled() bool {
 	return false
 }
 
-// DNSChanged calls the custom DNSChangedFunc if provided.
+// DNSChanged calls DNSChangedFunc if it's set, and otherwise returns false.
 func (m *MockNetworkManager) DNSChanged() bool {
 	if m.DNSChangedFunc != nil {
 		return m.DNSChangedFunc()
@@ -147,16 +149,11 @@ func (m *MockNetworkManager) DNSChanged() bool {
 	return false
 }
 
-// The MockNetworkInterfaceProvider is a test implementation of the NetworkInterfaceProvider interface.
-// It provides mock implementations of network interface operations for testing,
-// The MockNetworkInterfaceProvider enables controlled testing of network interface-dependent code,
-// allowing verification of interface operations without actual system access.
-
 // =============================================================================
 // Types
 // =============================================================================
 
-// MockNetworkInterfaceProvider is a struct that simulates a network interface provider for testing purposes.
+// MockNetworkInterfaceProvider is a NetworkInterfaceProvider whose results tests set through func fields.
 type MockNetworkInterfaceProvider struct {
 	InterfacesFunc     func() ([]net.Interface, error)
 	InterfaceAddrsFunc func(iface net.Interface) ([]net.Addr, error)
@@ -166,7 +163,7 @@ type MockNetworkInterfaceProvider struct {
 // Constructor
 // =============================================================================
 
-// NewMockNetworkInterfaceProvider creates a new instance of MockNetworkInterfaceProvider with default implementations.
+// NewMockNetworkInterfaceProvider returns a mock whose funcs report no interfaces and no addresses.
 func NewMockNetworkInterfaceProvider() *MockNetworkInterfaceProvider {
 	return &MockNetworkInterfaceProvider{
 		InterfacesFunc: func() ([]net.Interface, error) {
@@ -182,12 +179,12 @@ func NewMockNetworkInterfaceProvider() *MockNetworkInterfaceProvider {
 // Public Methods
 // =============================================================================
 
-// Interfaces calls the custom InterfacesFunc if provided.
+// Interfaces calls InterfacesFunc. It panics if that's nil, as it is on a zero-value mock.
 func (m *MockNetworkInterfaceProvider) Interfaces() ([]net.Interface, error) {
 	return m.InterfacesFunc()
 }
 
-// InterfaceAddrs calls the custom InterfaceAddrsFunc if provided.
+// InterfaceAddrs calls InterfaceAddrsFunc. It panics if that's nil, as it is on a zero-value mock.
 func (m *MockNetworkInterfaceProvider) InterfaceAddrs(iface net.Interface) ([]net.Addr, error) {
 	return m.InterfaceAddrsFunc(iface)
 }
@@ -196,8 +193,8 @@ func (m *MockNetworkInterfaceProvider) InterfaceAddrs(iface net.Interface) ([]ne
 // Interface Compliance
 // =============================================================================
 
-// Ensure MockNetworkInterfaceProvider implements the NetworkInterfaceProvider interface
+// Compile-time check that MockNetworkInterfaceProvider implements NetworkInterfaceProvider.
 var _ NetworkInterfaceProvider = (*MockNetworkInterfaceProvider)(nil)
 
-// Ensure MockNetworkManager implements the NetworkManager interface
+// Compile-time check that MockNetworkManager implements NetworkManager.
 var _ NetworkManager = (*MockNetworkManager)(nil)

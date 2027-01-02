@@ -16,13 +16,17 @@ type pausingRecorder struct {
 	calls []string
 }
 
-func (p *pausingRecorder) Pause()  { p.calls = append(p.calls, "pause") }
+// Pause records the call.
+func (p *pausingRecorder) Pause() { p.calls = append(p.calls, "pause") }
+
+// Resume records the call.
 func (p *pausingRecorder) Resume() { p.calls = append(p.calls, "resume") }
 
 // =============================================================================
 // Test Public Methods
 // =============================================================================
 
+// TestDefault checks the default presenter and Background. It changes process-wide state.
 func TestDefault(t *testing.T) {
 	t.Cleanup(func() { presenter.SetDefault(nil) })
 
@@ -54,6 +58,7 @@ func TestDefault(t *testing.T) {
 	})
 }
 
+// TestHandOff checks pause and resume, including a presenter that can't pause.
 func TestHandOff(t *testing.T) {
 	t.Cleanup(func() { presenter.SetDefault(nil) })
 
@@ -84,6 +89,7 @@ func TestHandOff(t *testing.T) {
 	})
 }
 
+// TestGuardInterrupts checks that guards are counted and that releasing one twice only counts once.
 func TestGuardInterrupts(t *testing.T) {
 	t.Run("ReportsGuardedUntilEveryGuardIsReleased", func(t *testing.T) {
 		// Given two open guards

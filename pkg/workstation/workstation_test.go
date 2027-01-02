@@ -32,28 +32,24 @@ type WorkstationTestMocks struct {
 	ContainerRuntime *virt.MockVirt
 }
 
+// setupWorkstationMocks returns mocks for a colima workstation in a temp dir. Set values are
+// remembered by GetString, and opts run last, after the runtime is built.
 func setupWorkstationMocks(t *testing.T, opts ...func(*WorkstationTestMocks)) *WorkstationTestMocks {
 	t.Helper()
 
-	// Create mock config handler
 	mockConfigHandler := config.NewMockConfigHandler()
 
-	// Create mock shell
 	mockShell := shell.NewMockShell()
 
-	// Create mock network manager
 	mockNetworkManager := network.NewMockNetworkManager()
 
-	// Create mock virtual machine
 	mockVirtualMachine := virt.NewMockVirt()
 
-	// Create mock container runtime
 	mockContainerRuntime := virt.NewMockVirt()
 
 	// Store values set via Set() for GetString() to retrieve
 	configValues := make(map[string]any)
 
-	// Set up mock behaviors
 	mockConfigHandler.SetFunc = func(key string, value any) error {
 		configValues[key] = value
 		return nil
@@ -128,12 +124,10 @@ func setupWorkstationMocks(t *testing.T, opts ...func(*WorkstationTestMocks)) *W
 		return "/test/project", nil
 	}
 
-	// Set up mock network manager behaviors
 	mockNetworkManager.ConfigureHostRouteFunc = func() error { return nil }
 	mockNetworkManager.ConfigureGuestFunc = func() error { return nil }
 	mockNetworkManager.ConfigureDNSFunc = func() error { return nil }
 
-	// Set up mock virtual machine behaviors
 	mockVirtualMachine.UpFunc = func(verbose ...bool) error {
 		if err := mockConfigHandler.Set("workstation.address", "192.168.1.10"); err != nil {
 			return err
@@ -142,7 +136,6 @@ func setupWorkstationMocks(t *testing.T, opts ...func(*WorkstationTestMocks)) *W
 	}
 	mockVirtualMachine.DownFunc = func() error { return nil }
 
-	// Set up mock container runtime behaviors
 	mockContainerRuntime.UpFunc = func(verbose ...bool) error { return nil }
 	mockContainerRuntime.DownFunc = func() error { return nil }
 
@@ -166,7 +159,6 @@ func setupWorkstationMocks(t *testing.T, opts ...func(*WorkstationTestMocks)) *W
 		ContainerRuntime: mockContainerRuntime,
 	}
 
-	// Apply any overrides
 	for _, opt := range opts {
 		opt(mocks)
 	}
@@ -178,6 +170,7 @@ func setupWorkstationMocks(t *testing.T, opts ...func(*WorkstationTestMocks)) *W
 // Test Constructor
 // =============================================================================
 
+// TestNewWorkstation covers construction, component overrides and the panics for missing dependencies.
 func TestNewWorkstation(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a properly configured runtime with all required dependencies
@@ -383,6 +376,7 @@ func TestNewWorkstation(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestWorkstation_AnnotateApplyError checks the pass-through when the runtime has no hint.
 func TestWorkstation_AnnotateApplyError(t *testing.T) {
 	t.Run("ReturnsErrorUnchangedWhenRuntimeHasNoHint", func(t *testing.T) {
 		// Given a workstation whose container runtime offers no hint
@@ -417,6 +411,7 @@ func TestWorkstation_AnnotateApplyError(t *testing.T) {
 	})
 }
 
+// TestWorkstation_Up covers start-up order, deferred host setup and error wrapping.
 func TestWorkstation_Up(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a workstation with all dependencies configured
@@ -802,6 +797,7 @@ func TestWorkstation_Up(t *testing.T) {
 
 }
 
+// TestWorkstation_Down covers teardown, errors, and the host revert with and without elevation.
 func TestWorkstation_Down(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given
@@ -1044,6 +1040,7 @@ func TestWorkstation_Down(t *testing.T) {
 	})
 }
 
+// TestWorkstation_Integration runs Up and Down together against mocks.
 func TestWorkstation_Integration(t *testing.T) {
 	t.Run("FullUpDownCycle", func(t *testing.T) {
 		// Given

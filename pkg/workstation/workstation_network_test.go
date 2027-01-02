@@ -36,6 +36,7 @@ type recorder struct {
 // Test Public Methods
 // =============================================================================
 
+// TestWorkstation_Prepare checks which components each runtime and platform get.
 func TestWorkstation_Prepare(t *testing.T) {
 	t.Run("CreatesColimaComponentsForDockerPlatform", func(t *testing.T) {
 		// Given workstation runtime colima and platform docker
@@ -129,6 +130,7 @@ func TestWorkstation_Prepare(t *testing.T) {
 	})
 }
 
+// TestWorkstation_ConfigureNetwork covers the configure steps, status messages and errors.
 func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	setup := func(t *testing.T) (*WorkstationTestMocks, *workstation.Workstation, *recorder, context.Context) {
 		t.Helper()
@@ -271,6 +273,7 @@ func TestWorkstation_ConfigureNetwork(t *testing.T) {
 	})
 }
 
+// TestWorkstation_DeferredWork checks how deferred work is recorded and reset.
 func TestWorkstation_DeferredWork(t *testing.T) {
 	t.Run("ReturnsNilWhenNothingAppended", func(t *testing.T) {
 		// Given a fresh workstation with no deferred work recorded
@@ -342,6 +345,7 @@ func TestWorkstation_DeferredWork(t *testing.T) {
 	})
 }
 
+// TestWorkstation_IsProvisioned checks the state file lookup against a real temp dir.
 func TestWorkstation_IsProvisioned(t *testing.T) {
 	t.Run("ReturnsFalseWhenStateFileMissing", func(t *testing.T) {
 		// Given a project root with no .windsor/contexts/<context>/workstation.yaml
@@ -431,6 +435,7 @@ func TestWorkstation_IsProvisioned(t *testing.T) {
 	})
 }
 
+// TestWorkstation_FlushDNS checks that a flush needs a network manager, domain and address.
 func TestWorkstation_FlushDNS(t *testing.T) {
 	t.Run("CallsFlushDNSWhenDNSConfigured", func(t *testing.T) {
 		// Given a workstation with DNS domain and address configured
@@ -525,6 +530,7 @@ func TestWorkstation_FlushDNS(t *testing.T) {
 	})
 }
 
+// TestWorkstation_PrepareForUp checks when host setup is deferred.
 func TestWorkstation_PrepareForUp(t *testing.T) {
 	t.Run("ClearsDeferHostGuestSetupWhenBlueprintNil", func(t *testing.T) {
 		mocks := setupWorkstationMocks(t)
@@ -608,6 +614,7 @@ func TestWorkstation_PrepareForUp(t *testing.T) {
 	})
 }
 
+// TestWorkstation_RestoreClusterRoute covers when the route is restored, skipped or deferred.
 func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 	setup := func(t *testing.T, backend string, routeMissing bool) (*WorkstationTestMocks, *workstation.Workstation, *[]string) {
 		t.Helper()
@@ -746,6 +753,7 @@ func TestWorkstation_RestoreClusterRoute(t *testing.T) {
 	})
 }
 
+// TestWorkstation_RevertNetwork covers the reverts, their order and errors.
 func TestWorkstation_RevertNetwork(t *testing.T) {
 	t.Run("NoOpWhenNetworkManagerNil", func(t *testing.T) {
 		// Given a workstation without a NetworkManager
@@ -843,6 +851,7 @@ func TestWorkstation_RevertNetwork(t *testing.T) {
 	})
 }
 
+// TestWorkstation_PendingNetworkChanges checks the dry-run list of changes.
 func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 	t.Run("EmptyWhenNothingPending", func(t *testing.T) {
 		// Given a workstation whose network manager reports neither cluster nor DNS work pending
@@ -921,6 +930,7 @@ func TestWorkstation_PendingNetworkChanges(t *testing.T) {
 	})
 }
 
+// TestWorkstation_PendingNetworkReverts checks the dry-run list of reverts.
 func TestWorkstation_PendingNetworkReverts(t *testing.T) {
 	t.Run("EmptyWhenNothingInstalled", func(t *testing.T) {
 		// Given a workstation whose network manager reports no host route and no resolver entry
@@ -1004,6 +1014,8 @@ func TestWorkstation_PendingNetworkReverts(t *testing.T) {
 	})
 }
 
+// TestWorkstation_MakeApplyHook covers halting, deferred work and errors. The hook must never
+// configure the host itself.
 func TestWorkstation_MakeApplyHook(t *testing.T) {
 	t.Run("ReturnsNilWhenDeferHostGuestSetupFalse", func(t *testing.T) {
 		mocks := setupWorkstationMocks(t)
@@ -1256,6 +1268,8 @@ func TestWorkstation_MakeApplyHook(t *testing.T) {
 	})
 }
 
+// TestWorkstation_MakePostApplyHook checks that only a changed DNS after the workstation component
+// flushes.
 func TestWorkstation_MakePostApplyHook(t *testing.T) {
 	t.Run("ReturnsNilWhenDeferHostGuestSetupFalse", func(t *testing.T) {
 		mocks := setupWorkstationMocks(t)
@@ -1366,14 +1380,14 @@ func TestWorkstation_MakePostApplyHook(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// Emit stores e.
+// Emit stores e, safe for concurrent use.
 func (r *recorder) Emit(_ context.Context, e presenter.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)
 }
 
-// messages returns the text of each message event at level, in order.
+// messages returns the text of the message events at level, in order.
 func (r *recorder) messages(level slog.Level) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

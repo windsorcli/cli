@@ -1,7 +1,4 @@
-// The MockVirt is a test implementation of the Virt interface
-// It provides mockable function fields for all Virt interface methods
-// It serves as a testing aid by allowing test cases to control behavior
-// It enables isolated testing of components that depend on virtualization
+// MockVirt is a Virt for tests, with a func field per method. Unset funcs succeed and do nothing.
 
 package virt
 
@@ -11,7 +8,7 @@ import "context"
 // Types
 // =============================================================================
 
-// MockVirt is a struct that simulates a virt environment for testing purposes.
+// MockVirt is a fake Virt, usable as a VirtualMachine or a ContainerRuntime.
 type MockVirt struct {
 	UpFunc          func(verbose ...bool) error
 	DownFunc        func() error
@@ -22,7 +19,7 @@ type MockVirt struct {
 // Constructor
 // =============================================================================
 
-// NewMockVirt creates a new instance of MockVirt.
+// NewMockVirt returns a MockVirt with no funcs set.
 func NewMockVirt() *MockVirt {
 	return &MockVirt{}
 }
@@ -31,8 +28,7 @@ func NewMockVirt() *MockVirt {
 // Public Methods
 // =============================================================================
 
-// Up starts the mock virt.
-// If a custom UpFunc is provided, it will use that function instead.
+// Up calls UpFunc if set. The context is dropped, and UpFunc's verbose argument is never passed.
 func (m *MockVirt) Up(_ context.Context) error {
 	if m.UpFunc != nil {
 		return m.UpFunc()
@@ -40,8 +36,7 @@ func (m *MockVirt) Up(_ context.Context) error {
 	return nil
 }
 
-// Down stops the mock virt.
-// If a custom DownFunc is provided, it will use that function instead.
+// Down calls DownFunc if set. The context is dropped.
 func (m *MockVirt) Down(_ context.Context) error {
 	if m.DownFunc != nil {
 		return m.DownFunc()
@@ -49,8 +44,7 @@ func (m *MockVirt) Down(_ context.Context) error {
 	return nil
 }
 
-// WriteConfig writes the configuration of the mock virt.
-// If a custom WriteConfigFunc is provided, it will use that function instead.
+// WriteConfig calls WriteConfigFunc if set.
 func (m *MockVirt) WriteConfig() error {
 	if m.WriteConfigFunc != nil {
 		return m.WriteConfigFunc()
@@ -62,7 +56,7 @@ func (m *MockVirt) WriteConfig() error {
 // Interface Compliance
 // =============================================================================
 
-// Ensure MockVirt implements the Virt, VirtualMachine, and ContainerRuntime interfaces
+// Compile-time interface checks.
 var _ Virt = (*MockVirt)(nil)
 var _ VirtualMachine = (*MockVirt)(nil)
 var _ ContainerRuntime = (*MockVirt)(nil)

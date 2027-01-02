@@ -41,9 +41,9 @@ type fixture struct {
 	ctx      context.Context
 }
 
-// newFixture returns a fixture for the context "local". The host has 8 CPUs, 16GB of memory, and
-// the arm64 architecture. The home directory is a temporary directory. The fixture is also the
-// default presenter until the test ends. Tests change config values through f.values.
+// newFixture builds a "local" context on an arm64 host with 8 CPUs and 16GB, with a temporary home. Config
+// reads come from f.values. Only the shims set here are stubbed; the rest hit the real file system. It also
+// sets the global default presenter, so tests using it can't run in parallel.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{
@@ -115,14 +115,14 @@ func newFixture(t *testing.T) *fixture {
 // Test Helpers
 // =============================================================================
 
-// Emit stores e.
+// Emit records e. It's safe to call from more than one goroutine.
 func (r *recorder) Emit(_ context.Context, e presenter.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)
 }
 
-// steps returns each operation event as "kind:message", in order.
+// steps returns the applying, applied, and failed events as "kind:message", in order. Warnings aren't included.
 func (r *recorder) steps() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -135,7 +135,7 @@ func (r *recorder) steps() []string {
 	return out
 }
 
-// warnings returns the message of each warning event, in order.
+// warnings returns the message of each message event at warn level or above, in order.
 func (r *recorder) warnings() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -148,12 +148,13 @@ func (r *recorder) warnings() []string {
 	return out
 }
 
-// commandLine joins a command and its arguments with spaces.
+// commandLine joins a command and its arguments with spaces. It doesn't quote, so argument boundaries are lost.
 func commandLine(command string, args ...string) string {
 	return strings.TrimSpace(command + " " + strings.Join(args, " "))
 }
 
-// writeLimaConfig writes content as the lima.yaml of the Lima instance of the context "local" in the home of f.
+// writeLimaConfig writes content as lima.yaml for the colima-windsor-local instance under f.home. The path is
+// fixed to the "local" context.
 func writeLimaConfig(t *testing.T, f *fixture, content string) {
 	t.Helper()
 	dir := filepath.Join(f.home, ".colima", "_lima", "colima-windsor-local")

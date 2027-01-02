@@ -16,6 +16,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestConsole_WatchInterrupts sends a real SIGINT to the test process. The guard returns true so it
+// isn't re-raised.
 func TestConsole_WatchInterrupts(t *testing.T) {
 	t.Run("RestoresTheTerminalOnAGuardedInterrupt", func(t *testing.T) {
 		// Given an interactive console with a running operation and a guarded interrupt watch

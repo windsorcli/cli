@@ -16,7 +16,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupIncusVirt returns a fixture for platform incus and an IncusVirt that uses the stub shims of the fixture.
+// setupIncusVirt returns a fixture on platform incus with the colima runtime, and an IncusVirt using its shims.
 func setupIncusVirt(t *testing.T) (*fixture, *virt.IncusVirt) {
 	t.Helper()
 	f := newFixture(t)
@@ -27,7 +27,8 @@ func setupIncusVirt(t *testing.T) (*fixture, *virt.IncusVirt) {
 	return f, incusVirt
 }
 
-// runningVM returns an ExecSilentWithTimeout stub for a running VM with remoteList as the incus remote list output.
+// runningVM stubs ExecSilentWithTimeout for a running VM. "incus remote list" gets remoteList and remoteErr,
+// and every other command gets the VM address.
 func runningVM(remoteList string, remoteErr error) func(string, []string, time.Duration) (string, error) {
 	return func(command string, args []string, _ time.Duration) (string, error) {
 		if strings.Contains(strings.Join(args, " "), "incus remote list") {
@@ -41,6 +42,8 @@ func runningVM(remoteList string, remoteErr error) func(string, []string, time.D
 // Test Public Methods
 // =============================================================================
 
+// TestIncusVirt_Up covers a stopped VM, which only gets started, and a running one, which only gets the
+// missing Incus remotes.
 func TestIncusVirt_Up(t *testing.T) {
 	t.Run("StartsTheVMWhenItIsNotRunning", func(t *testing.T) {
 		// Given no running VM, and a VM that gets an address after colima start
@@ -111,6 +114,8 @@ func TestIncusVirt_Up(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_Down covers delete on and off platform incus, and the stuck process cleanup after a failed
+// delete. That cleanup only acts when the daemon PID file or vmnet socket exists.
 func TestIncusVirt_Down(t *testing.T) {
 	t.Run("DeletesOnlyTheColimaVMOffIncus", func(t *testing.T) {
 		// Given platform docker

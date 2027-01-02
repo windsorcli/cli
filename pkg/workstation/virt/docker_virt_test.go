@@ -15,7 +15,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupDockerVirt returns a fixture and a DockerVirt that uses the stub shims of the fixture.
+// setupDockerVirt returns a fixture and a DockerVirt using its shims.
 func setupDockerVirt(t *testing.T) (*fixture, *virt.DockerVirt) {
 	t.Helper()
 	f := newFixture(t)
@@ -24,7 +24,8 @@ func setupDockerVirt(t *testing.T) (*fixture, *virt.DockerVirt) {
 	return f, dockerVirt
 }
 
-// dockerListStub returns an ExecSilent stub that answers docker version and the volume and network listings.
+// dockerListStub stubs ExecSilent for docker version and the volume and network listings. Every other command
+// succeeds with no output.
 func dockerListStub(volumes, networks string) func(string, ...string) (string, error) {
 	return func(command string, args ...string) (string, error) {
 		switch {
@@ -39,7 +40,7 @@ func dockerListStub(volumes, networks string) func(string, ...string) (string, e
 	}
 }
 
-// assertErrorContains fails the test when err is nil or its text lacks one of the parts.
+// assertErrorContains checks that err has every part in its text. A nil err stops the test.
 func assertErrorContains(t *testing.T, err error, parts ...string) {
 	t.Helper()
 	if err == nil {
@@ -56,6 +57,7 @@ func assertErrorContains(t *testing.T, err error, parts ...string) {
 // Test Constructor
 // =============================================================================
 
+// TestNewDockerVirt checks that the constructor sets BaseVirt and panics on a nil runtime.
 func TestNewDockerVirt(t *testing.T) {
 	t.Run("CreatesDockerVirtWithRuntime", func(t *testing.T) {
 		// Given a runtime
@@ -90,6 +92,8 @@ func TestNewDockerVirt(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestDockerVirt_Up covers the daemon check and the check for resources another project owns. A failed
+// listing doesn't fail Up.
 func TestDockerVirt_Up(t *testing.T) {
 	t.Run("SucceedsWhenDaemonAnswers", func(t *testing.T) {
 		// Given a daemon that answers docker version
@@ -248,6 +252,8 @@ func TestDockerVirt_Up(t *testing.T) {
 	})
 }
 
+// TestDockerVirt_AnnotateApplyError checks that only a workstation/docker apply error with the context network
+// present gets the extra text.
 func TestDockerVirt_AnnotateApplyError(t *testing.T) {
 	applyErr := fmt.Errorf("error running terraform apply for workstation/docker: command execution failed")
 
@@ -315,6 +321,7 @@ func TestDockerVirt_AnnotateApplyError(t *testing.T) {
 	})
 }
 
+// TestDockerVirt_WriteConfig checks that WriteConfig returns no error.
 func TestDockerVirt_WriteConfig(t *testing.T) {
 	t.Run("SucceedsWithNoError", func(t *testing.T) {
 		// Given a DockerVirt
@@ -330,6 +337,8 @@ func TestDockerVirt_WriteConfig(t *testing.T) {
 	})
 }
 
+// TestDockerVirt_Down covers the cleanup of containers, volumes, and the network. Cleanup is best effort, so
+// Down returns nil even when docker fails.
 func TestDockerVirt_Down(t *testing.T) {
 	t.Run("WhenDockerHostSocketMissingSkipsCleanupSilently", func(t *testing.T) {
 		// Given a DOCKER_HOST unix socket that does not exist

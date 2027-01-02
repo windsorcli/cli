@@ -1,9 +1,8 @@
 //go:build windows
 // +build windows
 
-// The WindowsNetworkManager is the network manager for Windows.
-// It adds the host route to the guest VM network.
-// It configures DNS for the context domain with a Name Resolution Policy Table rule.
+// Windows host networking for clusters that run in a VM. Routes to the cluster network and resolves the
+// cluster domain with an NRPT rule. There's no sudo, so changes need an elevated shell.
 
 package network
 
@@ -21,20 +20,15 @@ import (
 // Constants
 // =============================================================================
 
-// NRPT PowerShell scripts read their parameters from $env:WINDSOR_NRPT_* set by the Go side via
-// ExecSilentWithEnv / ExecProgressWithEnv, eliminating fmt.Sprintf interpolation into PowerShell
-// source strings. TF-output-derived values (domain, dns IP) are validated upstream, so this is
-// defense-in-depth, but it also makes the scripts easier to read in isolation.
+// The NRPT scripts take input from $env:WINDSOR_NRPT_* so config values never land in script text.
 
-// nrptCheckScript returns the comma-joined NameServers for the first NRPT rule matching the
-// configured namespace, or empty when no rule exists. Go parses the first entry for compare.
+// nrptCheckScript prints the name servers of the first rule for the namespace, comma-joined, or nothing.
 const nrptCheckScript = `
 $r = Get-DnsClientNrptRule | Where-Object { $_.Namespace -eq $env:WINDSOR_NRPT_NAMESPACE } | Select-Object -First 1
 if (-not $r) { '' } else { ($r.NameServers -join ',') }
 `
 
-// nrptAddOrUpdateScript installs or updates the per-domain NRPT rule with administrator privileges.
-// Display name reads $env:WINDSOR_NRPT_DOMAIN; NameServer reads $env:WINDSOR_NRPT_DNS.
+// nrptAddOrUpdateScript sets or adds the namespace's rule, then clears the DNS cache.
 const nrptAddOrUpdateScript = `
 $namespace = $env:WINDSOR_NRPT_NAMESPACE
 $dns = $env:WINDSOR_NRPT_DNS
@@ -49,15 +43,12 @@ if ($?) {
 }
 `
 
-// nrptRevertScript removes the per-domain NRPT rule. -ErrorAction SilentlyContinue keeps revert
-// idempotent: a missing rule is not an error.
+// nrptRevertScript removes the namespace's rule and stays quiet if there isn't one.
 const nrptRevertScript = `
 Remove-DnsClientNrptRule -Namespace $env:WINDSOR_NRPT_NAMESPACE -Force -ErrorAction SilentlyContinue
 `
 
-// nrptEffectiveFirstNameServerScript returns the first effective NameServer for the configured
-// namespace (post-GPO merge), or empty when no effective rule exists. Used by R23 to detect when a
-// Group Policy is shadowing our local NRPT rule.
+// nrptEffectiveFirstNameServerScript prints the first name server in effect after Group Policy is merged.
 const nrptEffectiveFirstNameServerScript = `
 $rule = Get-DnsClientNrptPolicy -Effective -ErrorAction SilentlyContinue | Where-Object { $_.Namespace -eq $env:WINDSOR_NRPT_NAMESPACE } | Select-Object -First 1
 if ($rule) {
@@ -70,9 +61,8 @@ if ($rule) {
 // Public Methods
 // =============================================================================
 
-// ConfigureHostRoute sets up the local development network.
-// Guest address is read from config (workstation.address). It checks if the route exists via
-// PowerShell; if not, adds a route to the VM guest.
+// ConfigureHostRoute adds a route to the cluster network via the VM, unless one already exists. There's no
+// sudo here, so it only works from an elevated shell, and the warning is all it does about that.
 func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
@@ -118,11 +108,8 @@ func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	})
 }
 
-// ConfigureDNS installs an NRPT rule that sends queries for dns.domain to the resolver IP.
-// When the domain or the resolver IP is not set, it returns an error with a remediation hint.
-// It adds or updates the rule only when the first name server of the rule is not the resolver IP.
-// It then reads the effective NRPT policy and shows a warning when a GPO overrides the rule.
-// The arguments go to PowerShell in $env:WINDSOR_NRPT_* variables, not in the script text.
+// ConfigureDNS adds or updates an NRPT rule that sends dns.domain lookups to the cluster DNS server. It
+// leaves the rule alone if its first name server already matches, and warns if Group Policy overrides it.
 func (n *BaseNetworkManager) ConfigureDNS(ctx context.Context) error {
 	domain := n.configHandler.GetString("dns.domain")
 	if domain == "" {
@@ -187,10 +174,8 @@ func (n *BaseNetworkManager) ConfigureDNS(ctx context.Context) error {
 // Private Methods
 // =============================================================================
 
-// RevertHostRoute removes the host-to-guest route previously added by ConfigureHostRoute on
-// Windows. Idempotent via -ErrorAction SilentlyContinue: a missing route does not surface an
-// error. Like the other Windows network operations, requires the cobra command to already be
-// running in an elevated PowerShell — there is no equivalent of 'sudo' to call from here.
+// RevertHostRoute removes every route to the cluster CIDR, whatever the next hop, and ignores a missing
+// one. Note that it's a no-op if network.cidr_block is unset, unlike ConfigureHostRoute.
 func (n *BaseNetworkManager) RevertHostRoute() error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
@@ -207,8 +192,8 @@ func (n *BaseNetworkManager) RevertHostRoute() error {
 	return nil
 }
 
-// RevertDNS removes the NRPT rule installed by ConfigureDNS on Windows. Idempotent via
-// -ErrorAction SilentlyContinue: a missing rule does not surface an error.
+// RevertDNS removes the NRPT rule for dns.domain. A missing rule isn't an error, and an unset domain is a
+// no-op.
 func (n *BaseNetworkManager) RevertDNS() error {
 	domain := n.configHandler.GetString("dns.domain")
 	if domain == "" {
@@ -224,7 +209,7 @@ func (n *BaseNetworkManager) RevertDNS() error {
 	return nil
 }
 
-// FlushDNS clears the Windows DNS client cache via PowerShell.
+// FlushDNS clears the Windows DNS client cache.
 func (n *BaseNetworkManager) FlushDNS(ctx context.Context) error {
 	if _, err := n.shell.ExecSilent("powershell", "-Command", "Clear-DnsClientCache"); err != nil {
 		return werror.Wrap(err, "Error flushing DNS cache")
@@ -232,8 +217,8 @@ func (n *BaseNetworkManager) FlushDNS(ctx context.Context) error {
 	return nil
 }
 
-// needsPrivilegeForResolver reports whether the NRPT rule for the configured DNS domain is missing
-// or has a different name server than desiredIP. Returns false on any error or when domain is unset.
+// needsPrivilegeForResolver reports whether the NRPT rule for dns.domain is missing or has another first
+// name server. It's false if the domain is unset or invalid, or the check fails.
 func (n *BaseNetworkManager) needsPrivilegeForResolver(desiredIP string) bool {
 	domain := n.configHandler.GetString("dns.domain")
 	if domain == "" {
@@ -257,11 +242,8 @@ func (n *BaseNetworkManager) needsPrivilegeForResolver(desiredIP string) bool {
 	return currentIP != desiredIP
 }
 
-// gpoOverridesNrptRuleWarning queries the effective NRPT policy (post-GPO merge) and returns a
-// non-fatal hint when the first effective name server for our namespace differs from desiredIP.
-// Returns "" when there is no effective rule, when the call fails, or when the effective server
-// matches — all benign on stand-alone machines and on GPO-friendly enterprise images. The "%[1]s"
-// in the warning is the GPO-served IP so operators can spot which policy is winning.
+// gpoOverridesNrptRuleWarning returns a warning if the effective NRPT policy names a different server than
+// desiredIP, which usually means Group Policy. No effective rule or a failed query returns "".
 func (n *BaseNetworkManager) gpoOverridesNrptRuleWarning(env map[string]string, desiredIP string) string {
 	output, err := n.shell.ExecSilentWithEnv("powershell", env, "-Command", nrptEffectiveFirstNameServerScript)
 	if err != nil {
@@ -274,8 +256,8 @@ func (n *BaseNetworkManager) gpoOverridesNrptRuleWarning(env map[string]string, 
 	return fmt.Sprintf("\n⚠ NRPT rule for *.%s was added locally, but the effective rule resolves to a different name server (%s). This usually means a Group Policy is overriding the local rule. Contact your IT administrator to permit per-machine NRPT for *.%s.", env["WINDSOR_NRPT_DOMAIN"], effectiveIP, env["WINDSOR_NRPT_DOMAIN"])
 }
 
-// needsPrivilegeForHostRoute reports whether a host route for the configured network CIDR and guest IP
-// is missing. Returns false when CIDR or guestAddress is unset or when the route check fails.
+// needsPrivilegeForHostRoute reports whether the route via guestAddress is missing. It's false if the CIDR
+// or address is unset or invalid, or the check fails.
 func (n *BaseNetworkManager) needsPrivilegeForHostRoute(guestAddress string) bool {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" || guestAddress == "" {

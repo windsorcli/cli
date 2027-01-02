@@ -30,12 +30,14 @@ type recorder struct {
 	events []presenter.Event
 }
 
+// Emit stores the event, safe for concurrent use.
 func (r *recorder) Emit(_ context.Context, event presenter.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, event)
 }
 
+// kinds returns the kind of each recorded event, in order. It doesn't lock.
 func (r *recorder) kinds() []presenter.Kind {
 	var kinds []presenter.Kind
 	for _, e := range r.events {
@@ -49,20 +51,22 @@ type syncBuffer struct {
 	buf bytes.Buffer
 }
 
+// Write appends p under the lock, since the console's ticker writes from its own goroutine.
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.Write(p)
 }
 
+// String returns everything written so far.
 func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
 
-// screen replays terminal output and returns the visible lines. It applies line feeds,
-// carriage returns, cursor-up, and clear-line codes, and drops color codes.
+// screen replays terminal output into the lines a user would see. It only understands CR, LF,
+// cursor-up and clear-line, and drops other escape codes.
 func screen(out string) []string {
 	lines := []string{""}
 	row, col := 0, 0
@@ -118,26 +122,32 @@ type fakeTerminal struct {
 	calls []string
 }
 
+// Enter records the call.
 func (f *fakeTerminal) Enter() { f.record("enter") }
+
+// Leave records the call.
 func (f *fakeTerminal) Leave() { f.record("leave") }
 
+// record appends call under the lock.
 func (f *fakeTerminal) record(call string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
 }
 
+// String returns the recorded calls joined by commas.
 func (f *fakeTerminal) String() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return strings.Join(f.calls, ",")
 }
 
+// plainLines splits out into lines, ignoring trailing newlines.
 func plainLines(out string) []string {
 	return strings.Split(strings.TrimRight(out, "\n"), "\n")
 }
 
-// logfmtLines returns the lines of out with the leading time field removed.
+// logfmtLines returns the lines of out without their leading time field, so tests can compare them.
 func logfmtLines(out string) []string {
 	var lines []string
 	for _, line := range plainLines(out) {
@@ -149,6 +159,7 @@ func logfmtLines(out string) []string {
 	return lines
 }
 
+// decodeLines parses each line of out as JSON, and fails the test on a bad line.
 func decodeLines(t *testing.T, out string) []map[string]any {
 	t.Helper()
 	var lines []map[string]any
@@ -166,6 +177,7 @@ func decodeLines(t *testing.T, out string) []map[string]any {
 // Test Constructor
 // =============================================================================
 
+// TestNew checks which renderer each format gets, and that a non-terminal writer gets no escape codes.
 func TestNew(t *testing.T) {
 	t.Run("SelectsTheRendererForTheFormat", func(t *testing.T) {
 		// Given a writer that is not a terminal
@@ -203,6 +215,7 @@ func TestNew(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestFromContext checks presenter lookup, and that helpers are safe without a presenter.
 func TestFromContext(t *testing.T) {
 	t.Run("ReturnsTheInjectedPresenter", func(t *testing.T) {
 		// Given a context that carries a presenter
@@ -235,6 +248,7 @@ func TestFromContext(t *testing.T) {
 	})
 }
 
+// TestTrack checks the events, IDs, parents and error of tracked operations.
 func TestTrack(t *testing.T) {
 	t.Run("EmitsApplyingThenAppliedForOneOperation", func(t *testing.T) {
 		// Given a recording presenter
@@ -299,6 +313,7 @@ func TestTrack(t *testing.T) {
 	})
 }
 
+// TestBegin checks that a second call to end emits nothing.
 func TestBegin(t *testing.T) {
 	t.Run("EndsOnlyOnce", func(t *testing.T) {
 		// Given an operation started with Begin
@@ -316,6 +331,7 @@ func TestBegin(t *testing.T) {
 	})
 }
 
+// TestMessageWarnProgress checks which operation messages and progress attach to.
 func TestMessageWarnProgress(t *testing.T) {
 	t.Run("AttachToTheCurrentOperation", func(t *testing.T) {
 		// Given an operation context
@@ -358,6 +374,7 @@ func TestMessageWarnProgress(t *testing.T) {
 	})
 }
 
+// TestConsole_Plain checks the logfmt output, including levels, timing and the progress heartbeat.
 func TestConsole_Plain(t *testing.T) {
 	t.Run("WritesOneLogfmtLinePerEvent", func(t *testing.T) {
 		// Given a plain console
@@ -528,6 +545,7 @@ func TestConsole_Plain(t *testing.T) {
 	})
 }
 
+// TestConsole_Interactive checks the tree and live region, mostly by replaying output with screen.
 func TestConsole_Interactive(t *testing.T) {
 	t.Run("LeavesOnlyFinishedLinesOnScreen", func(t *testing.T) {
 		// Given an interactive console
@@ -717,6 +735,7 @@ func TestConsole_Interactive(t *testing.T) {
 	})
 }
 
+// TestConsole_Lifecycle checks nested Pause and Resume.
 func TestConsole_Lifecycle(t *testing.T) {
 	t.Run("PausesTheLiveRegionForAnotherWriter", func(t *testing.T) {
 		// Given an interactive console with a running operation
@@ -762,6 +781,8 @@ func TestConsole_Lifecycle(t *testing.T) {
 	})
 }
 
+// TestConsole_Terminal checks when the console enters and leaves the live display mode, and that plain
+// mode never touches it.
 func TestConsole_Terminal(t *testing.T) {
 	t.Run("EntersOnlyWhileTheLiveRegionIsShown", func(t *testing.T) {
 		// Given an interactive console with a recording terminal
@@ -829,6 +850,7 @@ func TestConsole_Terminal(t *testing.T) {
 	})
 }
 
+// TestJSON_Emit checks the JSON fields for operations, errors and log records.
 func TestJSON_Emit(t *testing.T) {
 	t.Run("WritesOneLinePerEvent", func(t *testing.T) {
 		// Given a JSON presenter
@@ -946,6 +968,7 @@ func TestJSON_Emit(t *testing.T) {
 	})
 }
 
+// TestLogHandler checks level filtering, the parent operation and empty group names.
 func TestLogHandler(t *testing.T) {
 	t.Run("DropsRecordsBelowTheLevel", func(t *testing.T) {
 		// Given a log handler at info level

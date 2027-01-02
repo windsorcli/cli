@@ -11,6 +11,8 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestIncusVirt_deviceExists covers a missing device, a missing instance, and a failed list. The list comes
+// from the default stub, so ExecSilentFunc overrides matching "incus" don't change it.
 func TestIncusVirt_deviceExists(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -114,6 +116,8 @@ func TestIncusVirt_deviceExists(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_configureNetworkDevice covers adding eth0 and handling one that exists. The default stub
+// reports the wanted IP, so the existing device is never changed.
 func TestIncusVirt_configureNetworkDevice(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -254,6 +258,7 @@ func TestIncusVirt_configureNetworkDevice(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_addNetworkDevice covers a clean add and a failed one, with and without eth0 present afterward.
 func TestIncusVirt_addNetworkDevice(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -428,6 +433,8 @@ func TestIncusVirt_addNetworkDevice(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_updateNetworkDevice expects no error in every case. The default stub reports 10.0.0.10 as the
+// current IP, so each one returns before any stop, set, or override.
 func TestIncusVirt_updateNetworkDevice(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -611,6 +618,7 @@ func TestIncusVirt_updateNetworkDevice(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_addNonNetworkDevices checks that a disk is added and a device without a type is skipped.
 func TestIncusVirt_addNonNetworkDevices(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()
@@ -697,6 +705,8 @@ func TestIncusVirt_addNonNetworkDevices(t *testing.T) {
 	})
 }
 
+// TestIncusVirt_addDevice covers an existing device and a new disk. The add runs through ExecSilent, so an
+// ExecProgressFunc stub can't make it fail.
 func TestIncusVirt_addDevice(t *testing.T) {
 	setup := func(t *testing.T) (*IncusVirt, *IncusTestMocks) {
 		t.Helper()

@@ -13,6 +13,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestGroup covers when children start, held progress, and Close. Never-started children must emit
+// nothing.
 func TestGroup(t *testing.T) {
 	kinds := func(rec *recorder, from int) []string {
 		var got []string

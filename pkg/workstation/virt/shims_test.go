@@ -12,6 +12,8 @@ import (
 // Test Constructor
 // =============================================================================
 
+// TestNewShims checks the host shims and some shared shims for nil, not every field. It calls the real
+// GOARCH, NumCPU, VirtualMemory, and YAML encoder, so it depends on the host.
 func TestNewShims(t *testing.T) {
 	// Given NewShims is called
 	shims := virt.NewShims()

@@ -1,9 +1,9 @@
 //go:build linux
 // +build linux
 
-// The LinuxNetworkManager is the network manager for Linux.
-// It adds the host route to the guest VM network and makes the route persistent with systemd-networkd or NetworkManager.
-// It configures DNS for the context domain with a systemd-resolved drop-in file.
+// Linux host networking for clusters that run in a VM. Routes to the cluster network, persisted with
+// systemd-networkd or NetworkManager, and resolves the cluster domain with a systemd-resolved drop-in.
+// Changes need sudo.
 
 package network
 
@@ -22,22 +22,18 @@ import (
 // Constants
 // =============================================================================
 
-// systemdResolvedNotRunningHint is the remediation for a host where systemd-resolved is not running.
+// systemdResolvedNotRunningHint tells the user what to do when systemd-resolved isn't active.
 const systemdResolvedNotRunningHint = "Run 'sudo systemctl enable --now systemd-resolved', then run 'windsor configure network' again. If your distribution does not include systemd-resolved, configure your resolver to send *.<domain> queries to the DNS address."
 
-// systemdResolvedSymlinkHint is the remediation for a host where /etc/resolv.conf does not point at the systemd-resolved stub.
+// systemdResolvedSymlinkHint tells the user how to point /etc/resolv.conf back at the resolved stub.
 const systemdResolvedSymlinkHint = "Run 'sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf', then run 'windsor configure network' again. If NetworkManager writes /etc/resolv.conf again, set 'dns=systemd-resolved' in /etc/NetworkManager/conf.d/dns.conf and reload NetworkManager."
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// ConfigureHostRoute sets up the local development network for Linux. Guest address is read from
-// config (workstation.address). Installs the route in the live routing table via `ip route add`
-// when missing, then writes a systemd-networkd drop-in at /etc/systemd/network/windsor-<context>.network
-// (or registers a persistent route via `nmcli` when NetworkManager owns the connection) so the
-// route survives reboot. When neither persistence mechanism is available the live route is left in
-// place and an actionable warning is printed.
+// ConfigureHostRoute adds a route to the cluster network via the VM and persists it with systemd-networkd
+// or NetworkManager. Persisting is best effort and only warns, so the live route may not survive a reboot.
 func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
@@ -72,10 +68,9 @@ func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	return nil
 }
 
-// ConfigureDNS writes a systemd-resolved drop-in file that sends queries for dns.domain to the resolver IP.
-// It does not change the global DNS. It returns an error with a remediation hint when the domain or the
-// resolver IP is not set, when systemd-resolved is not running, or when /etc/resolv.conf does not point at
-// the systemd-resolved stub. It shows a warning when the NetworkManager dns=default mode can replace the drop-in.
+// ConfigureDNS writes a systemd-resolved drop-in that sends dns.domain lookups to the cluster DNS server.
+// It errors unless resolved is active and /etc/resolv.conf links to its stub. A matching drop-in is a
+// no-op.
 func (n *BaseNetworkManager) ConfigureDNS(ctx context.Context) error {
 	domain := n.configHandler.GetString("dns.domain")
 	if domain == "" {
@@ -131,17 +126,16 @@ func (n *BaseNetworkManager) ConfigureDNS(ctx context.Context) error {
 // Private Methods
 // =============================================================================
 
-// warnIfPrivilegeNeeded warns that sudo may ask for a password, unless the process runs as root.
+// warnIfPrivilegeNeeded warns that sudo may ask for a password, unless we're already root. It doesn't check
+// whether sudo has cached credentials.
 func (n *BaseNetworkManager) warnIfPrivilegeNeeded(ctx context.Context) {
 	if os.Geteuid() != 0 {
 		presenter.Warn(ctx, "This step needs elevated privileges; sudo may ask for your password.")
 	}
 }
 
-// RevertHostRoute removes the host-to-guest route previously added by ConfigureHostRoute on Linux.
-// Idempotent: no-op when the network CIDR is unset, tolerates "No such process" for the live
-// delete, removes any matching systemd-networkd drop-in, and drops the NetworkManager persistent
-// route when one was installed via nmcli.
+// RevertHostRoute deletes the live route and its persisted copy. A missing live route isn't an error. Note
+// that it's a no-op if network.cidr_block is unset, while ConfigureHostRoute falls back to a default.
 func (n *BaseNetworkManager) RevertHostRoute() error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
@@ -157,10 +151,8 @@ func (n *BaseNetworkManager) RevertHostRoute() error {
 	return nil
 }
 
-// RevertDNS removes the systemd-resolved drop-in installed by ConfigureDNS on Linux and restarts
-// systemd-resolved so it picks up the change. Idempotent: no-op when dns.domain is unset; rm -f
-// tolerates a missing file silently. The restart is best-effort — a failure surfaces an error
-// because operators expect DNS state to be coherent after revert.
+// RevertDNS removes the drop-in for dns.domain and restarts systemd-resolved. A missing file is fine, but
+// the restart runs anyway and its failure is returned.
 func (n *BaseNetworkManager) RevertDNS() error {
 	domain := n.configHandler.GetString("dns.domain")
 	if domain == "" {
@@ -179,22 +171,21 @@ func (n *BaseNetworkManager) RevertDNS() error {
 	return nil
 }
 
-// FlushDNS is a no-op on Linux; DNS cache is cleared by restarting systemd-resolved during ConfigureDNS.
+// FlushDNS does nothing on Linux. ConfigureDNS already restarts systemd-resolved when it changes the
+// drop-in.
 func (n *BaseNetworkManager) FlushDNS(ctx context.Context) error {
 	return nil
 }
 
-// isSystemdResolvedStubLink reports whether the /etc/resolv.conf symlink target points at
-// systemd-resolved's stub resolver. Accepts both the relative form (most distros) and the
-// absolute form (Fedora, some Ubuntu cloud images).
+// isSystemdResolvedStubLink reports whether a resolv.conf link target is systemd-resolved's stub. Only the
+// two exact spellings, relative and absolute, match.
 func isSystemdResolvedStubLink(target string) bool {
 	return target == "../run/systemd/resolve/stub-resolv.conf" ||
 		target == "/run/systemd/resolve/stub-resolv.conf"
 }
 
-// needsPrivilegeForResolver reports whether sudo is required to apply the desired DNS resolver IP
-// for the configured domain. It returns true when systemd-resolved is in use and the current
-// drop-in for dns.domain is missing, unreadable, or has different Domains= or DNS= values.
+// needsPrivilegeForResolver reports whether the drop-in for dns.domain is unreadable or differs from what
+// ConfigureDNS would write. It's false if resolv.conf doesn't link to the resolved stub.
 func (n *BaseNetworkManager) needsPrivilegeForResolver(desiredIP string) bool {
 	domain := n.configHandler.GetString("dns.domain")
 	if domain == "" {
@@ -216,9 +207,8 @@ func (n *BaseNetworkManager) needsPrivilegeForResolver(desiredIP string) bool {
 	return string(existingContent) != expectedContent
 }
 
-// networkManagerShadowsResolverWarning returns a non-fatal hint when NM is active and configured to
-// rewrite /etc/resolv.conf directly (dns=default, or dns= unset). Walks NetworkManager.conf then
-// conf.d/*.conf in lexical order — last [main] dns= wins. Returns "" otherwise.
+// networkManagerShadowsResolverWarning returns a warning if an active NetworkManager has dns=default or no
+// dns= set, as it can then overwrite resolv.conf. Later conf.d files win. It returns "" otherwise.
 func (n *BaseNetworkManager) networkManagerShadowsResolverWarning(domain string) string {
 	status, err := n.shell.ExecSilent("systemctl", "is-active", "NetworkManager")
 	if err != nil || strings.TrimSpace(status) != "active" {
@@ -242,9 +232,8 @@ func (n *BaseNetworkManager) networkManagerShadowsResolverWarning(domain string)
 	return fmt.Sprintf("\n⚠ NetworkManager is configured with 'dns=default' (or unset). NM will rewrite /etc/resolv.conf directly, which can shadow the systemd-resolved drop-in this command just wrote. If '*.%s' fails to resolve after this, add 'dns=systemd-resolved' to /etc/NetworkManager/conf.d/dns.conf and run 'sudo systemctl reload NetworkManager'.", domain)
 }
 
-// readNetworkManagerMainDNS parses an NM-style INI file and returns the dns=
-// value from the [main] section if present. Honors comments (# and ;) and is
-// section-aware so a stray `dns=` in `[connection]` or similar doesn't leak.
+// readNetworkManagerMainDNS returns the first dns= value in the [main] section of an NM config file. Keys
+// in other sections are ignored, and an unreadable file counts as not found.
 func readNetworkManagerMainDNS(readFile func(string) ([]byte, error), path string) (value string, found bool) {
 	data, err := readFile(path)
 	if err != nil {
@@ -271,8 +260,8 @@ func readNetworkManagerMainDNS(readFile func(string) ([]byte, error), path strin
 	return "", false
 }
 
-// linuxRouteInKernel reports whether the live routing table already has the configured CIDR
-// routed via guestIP. Backed by `ip route show <cidr>` parsed for the gateway.
+// linuxRouteInKernel reports whether `ip route show` for the CIDR mentions guestIP. It's a substring match,
+// so 10.0.0.1 also matches a route via 10.0.0.10.
 func (n *BaseNetworkManager) linuxRouteInKernel(networkCIDR, guestIP string) (bool, error) {
 	output, err := n.shell.ExecSilent("ip", "route", "show", networkCIDR)
 	if err != nil {
@@ -286,11 +275,8 @@ func (n *BaseNetworkManager) linuxRouteInKernel(networkCIDR, guestIP string) (bo
 	return false, nil
 }
 
-// persistLinuxHostRoute installs a reboot-surviving host route via the host's network manager.
-// Tries systemd-networkd first (writes /etc/systemd/network/windsor-<context>.network and asks
-// networkctl to reload). Falls back to NetworkManager when nmcli is active (appends an ipv4.routes
-// entry on the first active connection). Returns an error when neither backend is available — the
-// caller surfaces that as a non-fatal "won't survive reboot" warning to the operator.
+// persistLinuxHostRoute saves the route with systemd-networkd if it's active, otherwise with
+// NetworkManager. It errors if neither is active, and doesn't fall back if the networkd write fails.
 func (n *BaseNetworkManager) persistLinuxHostRoute(networkCIDR, guestIP string) error {
 	if status, err := n.shell.ExecSilent("systemctl", "is-active", "systemd-networkd"); err == nil && strings.TrimSpace(status) == "active" {
 		return n.writeNetworkdHostRouteDropIn(networkCIDR, guestIP)
@@ -301,10 +287,8 @@ func (n *BaseNetworkManager) persistLinuxHostRoute(networkCIDR, guestIP string) 
 	return fmt.Errorf("no systemd-networkd or NetworkManager detected")
 }
 
-// writeNetworkdHostRouteDropIn writes a per-context drop-in to /etc/systemd/network/ that
-// declares the route, then asks `networkctl reload` to pick it up. The Match=* clause keeps the
-// drop-in interface-agnostic since the route is "via <guestIP>" — systemd-networkd resolves the
-// outgoing interface from the gateway at apply time.
+// writeNetworkdHostRouteDropIn writes a per-context .network file with the route and reloads networkd. Note
+// that it matches every interface (Name=*). An identical file skips both the write and the reload.
 func (n *BaseNetworkManager) writeNetworkdHostRouteDropIn(networkCIDR, guestIP string) error {
 	contextName := n.configHandler.GetContext()
 	if contextName == "" {
@@ -325,12 +309,8 @@ func (n *BaseNetworkManager) writeNetworkdHostRouteDropIn(networkCIDR, guestIP s
 	return nil
 }
 
-// addNetworkManagerPersistentRoute appends a persistent ipv4.routes entry on the first active
-// NetworkManager connection. The duplicate guard probes for both the CIDR and the gateway as
-// independent substrings in `nmcli -t -f ipv4.routes` — format-agnostic across NM versions
-// (modern NM emits `{ ip = …, nh = …, mt = N }`; older ones emit `<cidr> <gateway>`). False
-// positives are limited to the unlikely case of a different route already containing both
-// strings, where the worst outcome is skipping an already-correct add.
+// addNetworkManagerPersistentRoute appends the route to the first active connection's ipv4.routes. It skips
+// the add if the CIDR and gateway both appear anywhere in the current value.
 func (n *BaseNetworkManager) addNetworkManagerPersistentRoute(networkCIDR, guestIP string) error {
 	conn, err := n.firstActiveNetworkManagerConnection()
 	if err != nil {
@@ -346,9 +326,8 @@ func (n *BaseNetworkManager) addNetworkManagerPersistentRoute(networkCIDR, guest
 	return nil
 }
 
-// firstActiveNetworkManagerConnection returns the name of the first active NM connection
-// (terse output: NAME on the first column). Used to pick the connection profile that owns the
-// route we're persisting.
+// firstActiveNetworkManagerConnection returns the name of the first active NM connection. That isn't
+// necessarily the one that reaches the VM.
 func (n *BaseNetworkManager) firstActiveNetworkManagerConnection() (string, error) {
 	output, err := n.shell.ExecSilent("nmcli", "-t", "-f", "NAME", "connection", "show", "--active")
 	if err != nil {
@@ -362,11 +341,8 @@ func (n *BaseNetworkManager) firstActiveNetworkManagerConnection() (string, erro
 	return "", fmt.Errorf("no active NetworkManager connection")
 }
 
-// unpersistLinuxHostRoute removes the persistent route that ConfigureHostRoute installed.
-// It removes the systemd-networkd drop-in and then runs networkctl reload, which can fail without an error.
-// When NetworkManager is active, it removes the nmcli ipv4.routes entry for the CIDR.
-// NetworkManager 1.36 and later match the entry by CIDR, so an entry with an old gateway is also removed.
-// Each branch does nothing when its backend is not in use. An nmcli exit for no match is not an error.
+// unpersistLinuxHostRoute removes the networkd file and the route on the first active NM connection.
+// Failures of the reload and of nmcli are ignored, including "no such route".
 func (n *BaseNetworkManager) unpersistLinuxHostRoute(networkCIDR string) error {
 	contextName := n.configHandler.GetContext()
 	if contextName == "" {
@@ -387,9 +363,8 @@ func (n *BaseNetworkManager) unpersistLinuxHostRoute(networkCIDR string) error {
 	return nil
 }
 
-// needsPrivilegeForHostRoute reports whether sudo is required to add the host route for the guest.
-// It returns true when the route for network.cidr_block via guestAddress does not yet exist;
-// it returns false when the route exists, when CIDR or guest is unset, or when the route check fails.
+// needsPrivilegeForHostRoute reports whether the live route still has to be added. It's false if the CIDR
+// or guest address is unset, or if the route check fails.
 func (n *BaseNetworkManager) needsPrivilegeForHostRoute(guestAddress string) bool {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" || guestAddress == "" {

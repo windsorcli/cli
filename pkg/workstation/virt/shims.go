@@ -1,7 +1,5 @@
-// The Shims are the system call abstractions of the virt package.
-// It provides the shared shims of internal/shims and the runtime, memory, and YAML encoder shims.
-// Tests replace the shims to simulate the host and the file system.
-// NewShims returns the shims with the real implementations.
+// OS and library calls the virt package makes, behind function fields so tests can fake the host.
+// Note that not every call goes through here: sleeps, clocks, and some JSON decoding are direct.
 
 package virt
 
@@ -18,7 +16,7 @@ import (
 // Interfaces
 // =============================================================================
 
-// YAMLEncoder is an interface for encoding YAML data.
+// YAMLEncoder is the part of yaml.Encoder that virt uses.
 type YAMLEncoder interface {
 	Encode(v any) error
 	Close() error
@@ -28,7 +26,7 @@ type YAMLEncoder interface {
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the host shims of the virt package.
+// Shims adds host and YAML encoder calls to the shared shims.Shims.
 type Shims struct {
 	shims.Shims
 	GOARCH         func() string
@@ -41,7 +39,7 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its real implementation.
+// NewShims returns Shims backed by the real host and libraries.
 func NewShims() *Shims {
 	return &Shims{
 		Shims:         *shims.NewShims(),

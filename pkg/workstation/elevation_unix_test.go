@@ -14,6 +14,8 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestCanElevateNonInteractivelyImpl_Unix covers root, cached sudo and neither, by swapping
+// geteuidFunc.
 func TestCanElevateNonInteractivelyImpl_Unix(t *testing.T) {
 	originalGeteuid := geteuidFunc
 	t.Cleanup(func() { geteuidFunc = originalGeteuid })
@@ -71,6 +73,7 @@ func TestCanElevateNonInteractivelyImpl_Unix(t *testing.T) {
 	})
 }
 
+// TestPreflightConfigureNetwork_Unix checks that the preflight passes on Unix.
 func TestPreflightConfigureNetwork_Unix(t *testing.T) {
 	t.Run("ReturnsNilSoPerOpSudoHandlesElevation", func(t *testing.T) {
 		// Given a unix host

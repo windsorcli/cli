@@ -20,7 +20,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupColimaVirt returns a fixture and a ColimaVirt that uses the stub shims of the fixture.
+// setupColimaVirt returns a fixture with the colima runtime, and a ColimaVirt using its shims.
 func setupColimaVirt(t *testing.T) (*fixture, *virt.ColimaVirt) {
 	t.Helper()
 	f := newFixture(t)
@@ -34,6 +34,7 @@ func setupColimaVirt(t *testing.T) (*fixture, *virt.ColimaVirt) {
 // Test Constructor
 // =============================================================================
 
+// TestNewColimaVirt checks that a nil runtime panics.
 func TestNewColimaVirt(t *testing.T) {
 	t.Run("PanicsWhenRuntimeIsNil", func(t *testing.T) {
 		// Given no runtime
@@ -53,6 +54,8 @@ func TestNewColimaVirt(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestColimaVirt_WriteConfig reads colima.yaml back from the temporary home to check sizing, VM type, mounts,
+// warnings, and write errors.
 func TestColimaVirt_WriteConfig(t *testing.T) {
 	t.Run("DoesNothingWhenRuntimeIsNotColima", func(t *testing.T) {
 		// Given a context whose workstation runtime is docker-desktop
@@ -269,6 +272,8 @@ func TestColimaVirt_WriteConfig(t *testing.T) {
 	})
 }
 
+// TestColimaVirt_Up covers reusing a running VM, checking its mounts, starting a stopped one, and the hints
+// for a locked Lima disk.
 func TestColimaVirt_Up(t *testing.T) {
 	t.Run("ReusesARunningVM", func(t *testing.T) {
 		// Given a VM that is already running with an address
@@ -451,6 +456,8 @@ func TestColimaVirt_Up(t *testing.T) {
 	})
 }
 
+// TestColimaVirt_Down checks that Down stops and then deletes the profile, and returns the delete output on
+// failure.
 func TestColimaVirt_Down(t *testing.T) {
 	t.Run("StopsAndDeletesTheVM", func(t *testing.T) {
 		// Given a VM for the context
@@ -503,12 +510,12 @@ func TestColimaVirt_Down(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// colimaConfigPath returns the path of the Colima config file for the fixture context.
+// colimaConfigPath returns where WriteConfig puts colima.yaml for the "local" context.
 func colimaConfigPath(f *fixture) string {
 	return filepath.Join(f.home, ".colima", "windsor-local", "colima.yaml")
 }
 
-// readColimaConfig reads and decodes the Colima config file of the fixture context.
+// readColimaConfig decodes the written colima.yaml, and fails the test if it's missing or invalid.
 func readColimaConfig(t *testing.T, f *fixture) colimaConfig.Config {
 	t.Helper()
 	data, err := os.ReadFile(colimaConfigPath(f))

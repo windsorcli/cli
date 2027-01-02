@@ -12,6 +12,7 @@ import (
 // Test Constructor
 // =============================================================================
 
+// TestNewBaseNetworkManager checks that a nil runtime, shell or config handler panics.
 func TestNewBaseNetworkManager(t *testing.T) {
 	f := newFixture(t)
 	cases := map[string]*runtime.Runtime{
@@ -39,6 +40,7 @@ func TestNewBaseNetworkManager(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestBaseNetworkManager_Guest checks that the base guest methods succeed without running anything.
 func TestBaseNetworkManager_Guest(t *testing.T) {
 	t.Run("ConfigureAndRevertDoNothing", func(t *testing.T) {
 		// Given a base manager
@@ -59,6 +61,7 @@ func TestBaseNetworkManager_Guest(t *testing.T) {
 	})
 }
 
+// TestBaseNetworkManager_Probes checks the cases where the privilege probes answer false from config alone.
 func TestBaseNetworkManager_Probes(t *testing.T) {
 	t.Run("ClusterNeedsNoPrivilegeOffColima", func(t *testing.T) {
 		// Given workstation runtime docker-desktop with a guest address
@@ -126,6 +129,8 @@ func TestBaseNetworkManager_Probes(t *testing.T) {
 	})
 }
 
+// TestBaseNetworkManager_ConfigureDNS checks the config errors every OS shares: missing domain or address,
+// and a domain that escapes its directory.
 func TestBaseNetworkManager_ConfigureDNS(t *testing.T) {
 	t.Run("ReturnsHintWhenDomainIsNotSet", func(t *testing.T) {
 		// Given no DNS domain

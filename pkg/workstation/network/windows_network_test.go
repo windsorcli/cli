@@ -14,6 +14,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestWindowsNetworkManager_ConfigureHostRoute covers the route check and add through mocked PowerShell.
 func TestWindowsNetworkManager_ConfigureHostRoute(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -129,6 +130,8 @@ func TestWindowsNetworkManager_ConfigureHostRoute(t *testing.T) {
 	})
 }
 
+// TestWindowsNetworkManager_ConfigureDNS covers the NRPT check, update and GPO warning, and that values
+// reach PowerShell through env vars, not script text.
 func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -248,8 +251,7 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 
-		// And capturing namespace and nameservers from the env map (R24: scripts are now
-		// fixed constants that read $env:WINDSOR_NRPT_*; the values flow via the env arg)
+		// And capturing namespace and nameservers from the env map
 		var capturedNamespace string
 		var capturedNameServers string
 		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
@@ -316,8 +318,6 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 		}
 
 		// Then no rewrite is issued — the first NameServer already matches our IP.
-		// The pre-fix comparison ($_.NameServers -join ',' -ne "1.2.3.4") would have
-		// returned $false here and triggered a redundant elevation.
 		if addOrUpdateCalled {
 			t.Errorf("expected no NRPT rewrite when first NameServer already matches; got privileged update")
 		}
@@ -403,7 +403,7 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 		mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
 			if command == "powershell" && args[0] == "-Command" {
 				if strings.Contains(args[1], "Get-DnsClientNrptRule") {
-					return "False", nil // Simulate that DNS rule is not set
+					return "False", nil
 				}
 			}
 			return "", nil
@@ -489,11 +489,8 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("CheckScriptHandlesNameServersAsArray", func(t *testing.T) {
-		// Regression guard for the original array-vs-scalar NRPT bug: a plain
-		// $r.NameServers -ne "<ip>" compares array-to-scalar and always reports mismatch.
-		// The current check joins NameServers and returns the comma-string for Go-side
-		// first-IP comparison (see needsPrivilegeForResolver), so the array case is handled
-		// regardless of where the compare lives.
+		// NameServers is an array, so comparing it to one IP in PowerShell always mismatches. The script
+		// has to join it and leave the comparison to Go.
 		manager, mocks := setup(t)
 		mocks.ConfigHandler.Set("dns.domain", "example.com")
 		mocks.ConfigHandler.Set("workstation.dns.address", "1.2.3.4")
@@ -524,10 +521,8 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("NrptValuesFlowThroughEnvVarsNotScriptInterpolation", func(t *testing.T) {
-		// R24 regression guard: namespace, DNS, and domain values must reach PowerShell via
-		// $env:WINDSOR_NRPT_* (defense-in-depth against script-interpolation injection if
-		// validateDomain / validateIPAddress ever regress). The PS script itself must NOT
-		// contain the literal namespace / IP strings.
+		// Values must reach PowerShell through $env:WINDSOR_NRPT_*, never as script text, so a gap in
+		// validation can't become script injection.
 		manager, mocks := setup(t)
 		mocks.ConfigHandler.Set("dns.domain", "example.com")
 		mocks.ConfigHandler.Set("workstation.dns.address", "1.2.3.4")
@@ -586,9 +581,6 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("GpoOverrideWarningFiresWhenEffectiveNameServerDiffers", func(t *testing.T) {
-		// R23: when a Group Policy NRPT rule resolves *.<domain> to a different name server
-		// than the one we just installed, the helper returns a non-fatal warning naming the
-		// GPO-served IP. Asserts on the helper's return value (no os.Stderr swap, parallel-safe).
 		manager, mocks := setup(t)
 		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
 			if command == "powershell" && len(args) >= 2 && strings.Contains(args[1], "Get-DnsClientNrptPolicy -Effective") {
@@ -630,8 +622,7 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 
 	t.Run("NoGpoWarningWhenEffectiveQueryFails", func(t *testing.T) {
-		// Some Windows editions / WSL2 hosts don't expose Get-DnsClientNrptPolicy; the probe
-		// must fail open (return "") rather than scaring the operator with a noise message.
+		// Some Windows editions don't have Get-DnsClientNrptPolicy, so a failed query must stay silent.
 		manager, mocks := setup(t)
 		mocks.Shell.ExecSilentWithEnvFunc = func(command string, env map[string]string, args ...string) (string, error) {
 			if command == "powershell" && len(args) >= 2 && strings.Contains(args[1], "Get-DnsClientNrptPolicy -Effective") {
@@ -647,6 +638,7 @@ func TestWindowsNetworkManager_ConfigureDNS(t *testing.T) {
 	})
 }
 
+// TestWindowsNetworkManager_RevertHostRoute checks the Remove-NetRoute script and the no-op without a CIDR.
 func TestWindowsNetworkManager_RevertHostRoute(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
@@ -708,6 +700,8 @@ func TestWindowsNetworkManager_RevertHostRoute(t *testing.T) {
 	})
 }
 
+// TestWindowsNetworkManager_RevertDNS checks the NRPT removal script and that a bad domain never reaches
+// PowerShell.
 func TestWindowsNetworkManager_RevertDNS(t *testing.T) {
 	setup := func(t *testing.T) (*BaseNetworkManager, *NetworkTestMocks) {
 		t.Helper()
