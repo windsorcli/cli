@@ -23,7 +23,8 @@ Flags and commands:
 
 Blueprint and config schema:
 
-- A field of an `api/v1alpha1` struct is not in the matching schema in `pkg/runtime/config/schemas/artifacts/`. The validator then rejects the field.
+- A field of an `api/v1alpha1` struct is not in the matching schema in `pkg/runtime/config/schemas/artifacts/`. The generated reference page then omits the field.
+- A new config key that the CLI reads is not in `api/config/v1alpha2/schema.yaml`. The config validator loads that schema.
 - A change removes or renames a field, or makes the schema reject a file that it accepted before.
 
 ## Report as a nit
@@ -33,7 +34,7 @@ Blueprint and config schema:
 
 ## Do not report
 
-- Style that `task lint` or `gofmt` checks.
+- Format that `task fmt:check` checks.
 - A guard that is missing from `claude-code-review.yaml`, such as a job condition or a credential scan. The shared workflow that it calls sets the job conditions, permissions, concurrency, and scan. This applies only when the PR keeps its `uses:` line, triggers, permissions, and secrets.
 - A generated page in `docs/reference/` that is out of date. CI checks it.
 - A retired YAML field that the CLI ignores with no warning. This is a decision.
