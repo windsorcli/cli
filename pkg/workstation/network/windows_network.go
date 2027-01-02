@@ -62,7 +62,7 @@ if ($rule) {
 // =============================================================================
 
 // ConfigureHostRoute adds a route to the cluster network via the VM, unless one already exists. There's no
-// sudo here, so it only works from an elevated shell, and the warning is all it does about that.
+// sudo here, so it needs an elevated shell. It warns about that but doesn't check.
 func (n *BaseNetworkManager) ConfigureHostRoute(ctx context.Context) error {
 	networkCIDR := n.configHandler.GetString("network.cidr_block")
 	if networkCIDR == "" {
