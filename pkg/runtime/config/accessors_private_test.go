@@ -10,6 +10,7 @@ import (
 // Test Accessors
 // =============================================================================
 
+// TestConfigHandler_Accessors checks Get, the typed getters and Set from inside the package.
 func TestConfigHandler_Accessors(t *testing.T) {
 	t.Run("GetReturnsNilForMissingOrEmptyPath", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -317,6 +318,8 @@ additionalProperties: false
 	})
 }
 
+// TestConfigHandler_AccessorTypeCoercionHelpers checks string conversion and GetInt at the integer
+// limits.
 func TestConfigHandler_AccessorTypeCoercionHelpers(t *testing.T) {
 	t.Run("ConvertStringToTypeCoversValidAndInvalidConversions", func(t *testing.T) {
 		handler, _ := setupPrivateTestHandler(t)

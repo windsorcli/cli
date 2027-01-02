@@ -8,6 +8,7 @@ import (
 // Constructor
 // =============================================================================
 
+// TestNewOnePasswordCLIProvider checks the constructor.
 func TestNewOnePasswordCLIProvider(t *testing.T) {
 	vault := OnePasswordVault{ID: "vault-id", Name: "My Vault", URL: "my.1p.com"}
 	p := NewOnePasswordCLIProvider(vault)

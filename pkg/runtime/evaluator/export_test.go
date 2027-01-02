@@ -1,5 +1,4 @@
-// The export_test file gives the black-box tests of package evaluator_test their test seams.
-// It exposes private fields for fault injection and state checks. It does not expose private methods.
+// Test seams that give package evaluator_test access to private fields, not private methods.
 
 package evaluator
 
@@ -11,22 +10,22 @@ import (
 // Test Seams
 // =============================================================================
 
-// ConfigHandler returns the configHandler field of the DefaultExpressionEvaluator.
+// ConfigHandler returns the config handler.
 func (e *DefaultExpressionEvaluator) ConfigHandler() config.ConfigHandler {
 	return e.configHandler
 }
 
-// ProjectRoot returns the projectRoot field of the DefaultExpressionEvaluator.
+// ProjectRoot returns the project root.
 func (e *DefaultExpressionEvaluator) ProjectRoot() string {
 	return e.projectRoot
 }
 
-// TemplateData returns the templateData field of the DefaultExpressionEvaluator.
+// TemplateData returns the in-memory template files.
 func (e *DefaultExpressionEvaluator) TemplateData() map[string][]byte {
 	return e.templateData
 }
 
-// TemplateRoot returns the templateRoot field of the DefaultExpressionEvaluator.
+// TemplateRoot returns the template root.
 func (e *DefaultExpressionEvaluator) TemplateRoot() string {
 	return e.templateRoot
 }

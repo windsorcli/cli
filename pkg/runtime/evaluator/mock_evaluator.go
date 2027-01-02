@@ -1,9 +1,7 @@
 package evaluator
 
-// MockExpressionEvaluator is a mock implementation of the ExpressionEvaluator interface for testing purposes.
-// It provides a way to simulate expression evaluation without executing actual evaluation logic.
-// It allows for controlled testing of evaluator-dependent functionality by providing mock implementations
-// of all ExpressionEvaluator interface methods.
+// MockExpressionEvaluator is a test double for ExpressionEvaluator. Each method calls its Func field, and
+// does nothing when that's nil.
 type MockExpressionEvaluator struct {
 	SetTemplateDataFunc func(templateData map[string][]byte)
 	SetEnvLookupFunc    func(lookup func(name string) (string, bool))
@@ -17,7 +15,7 @@ type MockExpressionEvaluator struct {
 // Constructor
 // =============================================================================
 
-// NewMockExpressionEvaluator creates a new instance of MockExpressionEvaluator.
+// NewMockExpressionEvaluator returns a mock with no funcs set.
 func NewMockExpressionEvaluator() *MockExpressionEvaluator {
 	return &MockExpressionEvaluator{}
 }
@@ -26,35 +24,35 @@ func NewMockExpressionEvaluator() *MockExpressionEvaluator {
 // Public Methods
 // =============================================================================
 
-// SetTemplateData calls the mock SetTemplateDataFunc if set, otherwise does nothing.
+// SetTemplateData calls SetTemplateDataFunc if set.
 func (m *MockExpressionEvaluator) SetTemplateData(templateData map[string][]byte) {
 	if m.SetTemplateDataFunc != nil {
 		m.SetTemplateDataFunc(templateData)
 	}
 }
 
-// SetEnvLookup calls the mock SetEnvLookupFunc if set, otherwise does nothing.
+// SetEnvLookup calls SetEnvLookupFunc if set.
 func (m *MockExpressionEvaluator) SetEnvLookup(lookup func(name string) (string, bool)) {
 	if m.SetEnvLookupFunc != nil {
 		m.SetEnvLookupFunc(lookup)
 	}
 }
 
-// SetConfigScope calls the mock SetConfigScopeFunc if set, otherwise does nothing.
+// SetConfigScope calls SetConfigScopeFunc if set.
 func (m *MockExpressionEvaluator) SetConfigScope(scope map[string]any) {
 	if m.SetConfigScopeFunc != nil {
 		m.SetConfigScopeFunc(scope)
 	}
 }
 
-// Register calls the mock RegisterFunc if set, otherwise does nothing.
+// Register calls RegisterFunc if set.
 func (m *MockExpressionEvaluator) Register(name string, helper func(params []any, deferred bool) (any, error), signatures ...any) {
 	if m.RegisterFunc != nil {
 		m.RegisterFunc(name, helper, signatures...)
 	}
 }
 
-// Evaluate calls the mock EvaluateFunc if set, otherwise returns nil, nil.
+// Evaluate calls EvaluateFunc, or returns nil, nil.
 func (m *MockExpressionEvaluator) Evaluate(expression string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
 	if m.EvaluateFunc != nil {
 		return m.EvaluateFunc(expression, facetPath, scope, evaluateDeferred)
@@ -62,7 +60,7 @@ func (m *MockExpressionEvaluator) Evaluate(expression string, facetPath string, 
 	return nil, nil
 }
 
-// EvaluateMap calls the mock EvaluateMapFunc if set, otherwise returns an empty map and nil error.
+// EvaluateMap calls EvaluateMapFunc, or returns an empty map, not the input.
 func (m *MockExpressionEvaluator) EvaluateMap(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error) {
 	if m.EvaluateMapFunc != nil {
 		return m.EvaluateMapFunc(values, facetPath, scope, evaluateDeferred)
@@ -74,5 +72,5 @@ func (m *MockExpressionEvaluator) EvaluateMap(values map[string]any, facetPath s
 // Interface Compliance
 // =============================================================================
 
-// Ensure MockExpressionEvaluator implements ExpressionEvaluator.
+// Compile-time interface check
 var _ ExpressionEvaluator = (*MockExpressionEvaluator)(nil)

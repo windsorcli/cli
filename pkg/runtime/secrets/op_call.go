@@ -1,6 +1,5 @@
-// The op_call file holds the shared 1Password call guard of the secrets package.
-// It runs one op CLI or SDK call under a timeout, an interrupt watch, and an approval hint.
-// It also turns the failure text of op into a message that names the fix.
+// The shared guard around every 1Password CLI or SDK call: a timeout, an interrupt watch and an approval
+// hint. It also turns op failures into messages that name a fix.
 
 package secrets
 
@@ -19,25 +18,24 @@ import (
 // Constants
 // =============================================================================
 
-// opTimeoutEnv is the environment variable that sets the timeout of one 1Password call, in
-// Go duration syntax such as "45s" or "2m".
+// opTimeoutEnv overrides the timeout of one 1Password call, as a Go duration such as 45s or 2m.
 const opTimeoutEnv = "WINDSOR_OP_TIMEOUT"
 
-// defaultOpTimeout is the timeout of one 1Password call when opTimeoutEnv is not set.
+// defaultOpTimeout is the timeout of one 1Password call.
 const defaultOpTimeout = 30 * time.Second
 
-// opApprovalHintDelay is a variable so tests can shorten it. It is the wait after which a 1Password call prints the approval hint.
+// opApprovalHintDelay is how long a call runs before the approval hint prints. Tests shorten it.
 var opApprovalHintDelay = 3 * time.Second
 
-// opStderrLimit is the most characters of op stderr that an error message includes.
+// opStderrLimit is the most bytes of op stderr quoted in an error.
 const opStderrLimit = 300
 
 // =============================================================================
 // Private Helpers
 // =============================================================================
 
-// opTimeout returns the timeout of one 1Password call. An unset, invalid, or non-positive
-// value of opTimeoutEnv gives defaultOpTimeout.
+// opTimeout returns the timeout from opTimeoutEnv. Unset, invalid or non-positive values silently use the
+// default.
 func opTimeout(getenv func(string) string) time.Duration {
 	if d, err := time.ParseDuration(strings.TrimSpace(getenv(opTimeoutEnv))); err == nil && d > 0 {
 		return d
@@ -45,13 +43,9 @@ func opTimeout(getenv func(string) string) time.Duration {
 	return defaultOpTimeout
 }
 
-// runOnePasswordCall runs fn with a context that ends at the timeout or at an interrupt.
-// After opApprovalHintDelay it prints a hint that 1Password may ask for approval. The hint
-// pauses the live region, so it stays on screen and the spinner lines stay in place.
-// A timeout returns an error with the account and the fix. An interrupt returns an error that
-// names what the call was resolving. what is a short phrase such as `secret "op://V/I/F"`.
-// Any other error from fn is returned unchanged. The call returns at the timeout or interrupt
-// even when fn does not honor its context.
+// runOnePasswordCall runs fn under a timeout and interrupt watch, printing an approval hint if it's slow. It
+// returns on timeout or interrupt even if fn ignores ctx, leaving fn running. Other errors from fn pass
+// through unchanged.
 func runOnePasswordCall(shims *Shims, account, what string, fn func(ctx context.Context) error) error {
 	timeout := opTimeout(shims.Getenv)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -99,10 +93,8 @@ func runOnePasswordCall(shims *Shims, account, what string, fn func(ctx context.
 	return err
 }
 
-// classifyOpError turns a failed op call into an error. The message holds the stderr of op and
-// the remediation names the fix for the common failures: no account, not signed in, desktop
-// app unreachable, item not found, and field not found. Other failures keep the stderr and the
-// cause. what is a short phrase such as `secret "op://V/I/F"`.
+// classifyOpError turns a failed op call into an error with a fix, guessed by matching the stderr text (or
+// the cause, if stderr is empty). Unrecognized failures have no fix, just the stderr and the cause.
 func classifyOpError(cause error, stderr []byte, account, what string) error {
 	text := strings.Join(strings.Fields(string(stderr)), " ")
 	if text == "" && cause != nil {

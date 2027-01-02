@@ -1,5 +1,4 @@
-// The export_test file gives the black-box tests of package secrets_test their test seams.
-// It exposes private fields for fault injection and state checks. It does not expose private methods.
+// Test seams that give package secrets_test access to private fields, not private methods.
 
 package secrets
 
@@ -7,32 +6,32 @@ package secrets
 // Test Seams
 // =============================================================================
 
-// Shims returns the shims field of the OnePasswordCLIProvider.
+// Shims returns the provider's shims.
 func (s *OnePasswordCLIProvider) Shims() *Shims {
 	return s.shims
 }
 
-// Unlocked returns the unlocked field of the OnePasswordCLIProvider.
+// Unlocked reports whether the provider is unlocked.
 func (s *OnePasswordCLIProvider) Unlocked() bool {
 	return s.unlocked
 }
 
-// SetUnlocked sets the unlocked field of the OnePasswordCLIProvider.
+// SetUnlocked sets the unlocked state.
 func (s *OnePasswordCLIProvider) SetUnlocked(v bool) {
 	s.unlocked = v
 }
 
-// Unlocked returns the unlocked field of the OnePasswordSDKProvider.
+// Unlocked reports whether the provider is unlocked.
 func (s *OnePasswordSDKProvider) Unlocked() bool {
 	return s.unlocked
 }
 
-// ConfigPath returns the configPath field of the SopsProvider.
+// ConfigPath returns the directory of the secrets files.
 func (s *SopsProvider) ConfigPath() string {
 	return s.configPath
 }
 
-// Unlocked returns the unlocked field of the SopsProvider.
+// Unlocked reports whether the secrets are loaded.
 func (s *SopsProvider) Unlocked() bool {
 	return s.unlocked
 }

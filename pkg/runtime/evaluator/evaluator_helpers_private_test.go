@@ -14,6 +14,7 @@ import (
 // Helper Function Tests
 // =============================================================================
 
+// TestYamlHelper checks yaml() with files, inline YAML, template data, input templating and list unwrapping.
 func TestYamlHelper(t *testing.T) {
 	t.Run("YamlFunctionWithFilePath", func(t *testing.T) {
 		tmpDir := t.TempDir()

@@ -11,16 +11,14 @@ import (
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 )
 
-// The KeyOrder is the order in which the CLI writes context value keys.
-// It provides the order of the v1alpha2 header fields at each level, read from their yaml tags.
-// Header keys come first, in field order. The other keys follow in alphabetical order.
-// Full values.yaml writes and the annotated values output use this order.
+// The order context values are written in: v1alpha2 header keys first, in struct field order, then
+// everything else alphabetically, at every level.
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// keyOrder holds the header key order at one level of the values tree.
+// keyOrder is the header's key order at one level of the values tree.
 type keyOrder struct {
 	keys     []string
 	children map[string]*keyOrder
@@ -36,8 +34,7 @@ var headerOrder = sync.OnceValue(func() *keyOrder {
 // Private Methods
 // =============================================================================
 
-// sort returns keys with the header keys first, in field order, and the other keys in
-// alphabetical order. A nil keyOrder sorts every key in alphabetical order.
+// sort orders keys with header keys first and the rest alphabetically. A nil keyOrder is fine.
 func (o *keyOrder) sort(keys []string) []string {
 	var header, rest []string
 	present := make(map[string]bool, len(keys))
@@ -59,7 +56,7 @@ func (o *keyOrder) sort(keys []string) []string {
 	return append(header, rest...)
 }
 
-// child returns the key order under key, or nil when the header does not type that key.
+// child returns the order under key, or nil if the header says nothing about it.
 func (o *keyOrder) child(key string) *keyOrder {
 	if o == nil {
 		return nil
@@ -74,8 +71,8 @@ func (o *keyOrder) child(key string) *keyOrder {
 // Helpers
 // =============================================================================
 
-// keyOrderOf builds the key order of typ. A struct gives its yaml tag names in field order. A map
-// with a struct element gives the element's order for every key. Other types give nil.
+// keyOrderOf builds the key order of typ from its yaml tags. A map of structs applies the element
+// order under every key. Anything else gives nil.
 func keyOrderOf(typ reflect.Type) *keyOrder {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
@@ -103,8 +100,8 @@ func keyOrderOf(typ reflect.Type) *keyOrder {
 	return nil
 }
 
-// orderedValues converts values into a yaml.MapSlice in header order, at every level of nested
-// maps. Values that are not maps keep their content.
+// orderedValues converts values to a yaml.MapSlice in header order. Maps nested inside slices are
+// left as they are.
 func orderedValues(values map[string]any, order *keyOrder) yaml.MapSlice {
 	keys := make([]string, 0, len(values))
 	for key := range values {
@@ -125,8 +122,7 @@ func orderedValues(values map[string]any, order *keyOrder) yaml.MapSlice {
 // Public Functions
 // =============================================================================
 
-// MarshalValues encodes context values as YAML with the keys in header order at every level.
-// The other keys follow the header keys in alphabetical order.
+// MarshalValues encodes context values as YAML, header keys first.
 func MarshalValues(values map[string]any) ([]byte, error) {
 	return yaml.Marshal(orderedValues(values, headerOrder()))
 }

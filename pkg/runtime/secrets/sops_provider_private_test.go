@@ -15,6 +15,7 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupSopsMocks returns a provider whose shims find the files and decrypt to fixed YAML.
 func setupSopsMocks(t *testing.T) *SopsProvider {
 	t.Helper()
 	p := NewSopsProvider("/valid/config/path")
@@ -35,6 +36,7 @@ func setupSopsMocks(t *testing.T) *SopsProvider {
 // LoadSecrets
 // =============================================================================
 
+// TestSopsProvider_LoadSecrets checks flattening, merge order and decrypt failures.
 func TestSopsProvider_LoadSecrets(t *testing.T) {
 	t.Run("LoadsAndFlattensNestedYAML", func(t *testing.T) {
 		p := setupSopsMocks(t)
@@ -223,6 +225,7 @@ func TestSopsProvider_LoadSecrets(t *testing.T) {
 // Resolve
 // =============================================================================
 
+// TestSopsProvider_Resolve checks key lookup, the locked mask and vault matching.
 func TestSopsProvider_Resolve(t *testing.T) {
 	t.Run("ReturnsUnhandledForNonSopsVault", func(t *testing.T) {
 		p := setupSopsMocks(t)
@@ -288,10 +291,12 @@ func TestSopsProvider_Resolve(t *testing.T) {
 	})
 }
 
+// containsStr reports whether s contains sub.
 func containsStr(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || len(s) > 0 && containsSubstr(s, sub))
 }
 
+// containsSubstr reports whether sub occurs in s, by scanning.
 func containsSubstr(s, sub string) bool {
 	for i := 0; i <= len(s)-len(sub); i++ {
 		if s[i:i+len(sub)] == sub {

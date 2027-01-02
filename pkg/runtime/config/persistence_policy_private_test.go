@@ -8,6 +8,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestPersistencePolicy_Partition checks which file each key is routed to.
 func TestPersistencePolicy_Partition(t *testing.T) {
 	t.Run("RoutesWorkstationKeyToWorkstationPartition", func(t *testing.T) {
 		policy := newPersistencePolicy()

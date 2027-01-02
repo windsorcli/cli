@@ -9,7 +9,7 @@ import (
 	"github.com/1password/onepassword-sdk-go"
 )
 
-// resetGlobalClient resets the SDK singleton for test isolation.
+// resetGlobalClient clears the shared SDK client between tests.
 func resetGlobalClient() {
 	clientLock.Lock()
 	defer clientLock.Unlock()
@@ -21,6 +21,7 @@ func resetGlobalClient() {
 // Constructor
 // =============================================================================
 
+// TestNewOnePasswordSDKProvider checks the constructor.
 func TestNewOnePasswordSDKProvider(t *testing.T) {
 	vault := OnePasswordVault{ID: "sdk-vault", Name: "SDK Vault"}
 	p := NewOnePasswordSDKProvider(vault)
@@ -39,6 +40,7 @@ func TestNewOnePasswordSDKProvider(t *testing.T) {
 // Resolve
 // =============================================================================
 
+// TestOnePasswordSDKProvider_Resolve checks resolution, errors and reuse of the shared client.
 func TestOnePasswordSDKProvider_Resolve(t *testing.T) {
 	vault := OnePasswordVault{ID: "sdk-vault", Name: "SDK Vault"}
 

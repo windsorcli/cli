@@ -1,7 +1,4 @@
-// The MockProvider is a test implementation of the Provider interface.
-// It provides replaceable functions for LoadSecrets and Resolve.
-// Tests set the functions to simulate provider results and errors.
-// With no functions set, LoadSecrets succeeds and Resolve handles no vault.
+// A test double for Provider. With no funcs set, LoadSecrets succeeds and Resolve handles nothing.
 
 package secrets
 
@@ -9,7 +6,7 @@ package secrets
 // Types
 // =============================================================================
 
-// MockProvider is a mock implementation of the Provider interface for testing.
+// MockProvider is a Provider with replaceable functions.
 type MockProvider struct {
 	LoadSecretsFunc func() error
 	ResolveFunc     func(ref SecretRef) (string, bool, error)
@@ -19,7 +16,7 @@ type MockProvider struct {
 // Constructor
 // =============================================================================
 
-// NewMockProvider creates a new MockProvider instance.
+// NewMockProvider returns a mock with no funcs set.
 func NewMockProvider() *MockProvider {
 	return &MockProvider{}
 }
@@ -28,7 +25,7 @@ func NewMockProvider() *MockProvider {
 // Provider Interface
 // =============================================================================
 
-// LoadSecrets calls the mock LoadSecretsFunc if set, otherwise returns nil.
+// LoadSecrets calls LoadSecretsFunc, or returns nil.
 func (m *MockProvider) LoadSecrets() error {
 	if m.LoadSecretsFunc != nil {
 		return m.LoadSecretsFunc()
@@ -36,7 +33,7 @@ func (m *MockProvider) LoadSecrets() error {
 	return nil
 }
 
-// Resolve calls the mock ResolveFunc if set, otherwise returns unhandled.
+// Resolve calls ResolveFunc, or reports the ref as unhandled.
 func (m *MockProvider) Resolve(ref SecretRef) (string, bool, error) {
 	if m.ResolveFunc != nil {
 		return m.ResolveFunc(ref)

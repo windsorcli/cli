@@ -12,6 +12,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestConfigHandler_LoadConfigForContext checks loading a context other than the current one.
 func TestConfigHandler_LoadConfigForContext(t *testing.T) {
 	t.Run("LoadsConfigForSpecifiedContext", func(t *testing.T) {
 		mocks := setupConfigMocks(t)

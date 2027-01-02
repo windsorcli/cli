@@ -10,6 +10,7 @@ import (
 // LoadSecrets
 // =============================================================================
 
+// TestOnePasswordSDKProvider_LoadSecrets checks that loading unlocks the provider.
 func TestOnePasswordSDKProvider_LoadSecrets(t *testing.T) {
 	p := secrets.NewOnePasswordSDKProvider(secrets.OnePasswordVault{ID: "v"})
 	if err := p.LoadSecrets(); err != nil {

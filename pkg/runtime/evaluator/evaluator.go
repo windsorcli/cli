@@ -1,7 +1,6 @@
-// The ExpressionEvaluator is the resolver for ${...} expressions in Windsor configuration.
-// It provides evaluation of single expressions, interpolated strings, and nested maps and lists.
-// It reads values from the context config, or from a scope that the caller supplies.
-// It keeps a deferred expression, such as a terraform_output() call, for a later evaluation.
+// Evaluation of ${...} expressions in Windsor config: whole expressions, interpolated strings, and nested
+// maps and lists. Values come from the context config, or from a scope the caller passes. Helpers that
+// aren't ready yet, such as terraform_output(), are kept as text for a later pass.
 
 package evaluator
 
@@ -25,20 +24,18 @@ import (
 // Constants
 // =============================================================================
 
-// maxResolutionDepth is the number of nested arguments and templates that one evaluation can resolve.
+// maxResolutionDepth caps how deep nested helper arguments and templates can recurse in one evaluation.
 const maxResolutionDepth = 100
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// optionalChainPatcher wraps member access chains in ChainNode and sets the Optional flag.
-// This ensures that expressions like "addons.database.enabled" behave as if written
-// "addons?.database?.enabled", returning nil instead of erroring when intermediate
-// properties are missing.
+// optionalChainPatcher makes every member access optional, so addons.database.enabled returns nil instead of
+// failing when a parent is missing.
 type optionalChainPatcher struct{}
 
-// Visit implements the ast.Visitor interface, wrapping MemberNode chains in ChainNode.
+// Visit wraps each member access node in an optional ChainNode. It implements ast.Visitor.
 func (p *optionalChainPatcher) Visit(node *ast.Node) {
 	if member, ok := (*node).(*ast.MemberNode); ok {
 		member.Optional = true
@@ -48,7 +45,7 @@ func (p *optionalChainPatcher) Visit(node *ast.Node) {
 	}
 }
 
-// setNestedOptional recursively sets Optional=true on all nested MemberNodes.
+// setNestedOptional marks every member access under node as optional.
 func (p *optionalChainPatcher) setNestedOptional(node ast.Node) {
 	if member, ok := node.(*ast.MemberNode); ok {
 		member.Optional = true
@@ -56,7 +53,7 @@ func (p *optionalChainPatcher) setNestedOptional(node ast.Node) {
 	}
 }
 
-// DefaultExpressionEvaluator is the concrete implementation of ExpressionEvaluator.
+// DefaultExpressionEvaluator is the ExpressionEvaluator that runs on expr-lang.
 type DefaultExpressionEvaluator struct {
 	configHandler config.ConfigHandler
 	projectRoot   string
@@ -72,18 +69,17 @@ type DefaultExpressionEvaluator struct {
 // Errors
 // =============================================================================
 
-// DeferredError signals that an expression is deferred and should be preserved for later evaluation.
-// This is not an error condition but a signal that the expression cannot be evaluated at this time.
+// DeferredError means an expression can't be evaluated yet and should be kept for a later pass. It is
+// control flow, not a failure.
 type DeferredError = secretsRuntime.DeferredError
 
-// DeferredValue represents a value that could not be fully resolved because one or more
-// deferred helpers (for example terraform_output) were unavailable at evaluation time.
-// Expression stores the raw expression text preserved for later resolution.
+// DeferredValue stands in for a result that couldn't be fully resolved, for example because terraform_output
+// wasn't available. Expression is the text to evaluate later.
 type DeferredValue struct {
 	Expression string
 }
 
-// IsDeferredValue reports whether value is a DeferredValue (value or pointer form).
+// IsDeferredValue reports whether value is a DeferredValue or a *DeferredValue. A nil pointer counts too.
 func IsDeferredValue(value any) bool {
 	switch value.(type) {
 	case DeferredValue, *DeferredValue:
@@ -93,7 +89,8 @@ func IsDeferredValue(value any) bool {
 	}
 }
 
-// DeferredExpression returns the preserved raw expression string when value is DeferredValue.
+// DeferredExpression returns the expression text held by a DeferredValue. It reports false for other types
+// and for a nil pointer.
 func DeferredExpression(value any) (string, bool) {
 	switch v := value.(type) {
 	case DeferredValue:
@@ -108,9 +105,8 @@ func DeferredExpression(value any) (string, bool) {
 	}
 }
 
-// ExpressionBody returns the inner expression for ${ ... } inputs.
-// Double-brace ${{ ... }} inputs are not matched; callers should normalize those first.
-// When value is not wrapped as a full expression, returns the original trimmed string and false.
+// ExpressionBody returns what's inside ${...}. Otherwise, and for ${{...}}, it returns the trimmed input and
+// false. Only the two ends are checked, so "${a}-${b}" passes too.
 func ExpressionBody(value string) (string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if strings.HasPrefix(trimmed, "${{") {
@@ -126,11 +122,8 @@ func ExpressionBody(value string) (string, bool) {
 // Interfaces
 // =============================================================================
 
-// ExpressionEvaluator provides unified expression evaluation for the Runtime system.
-// It uses the config handler for accessing configuration values and supports
-// dynamic value resolution through the provider system. The evaluator handles
-// expression compilation, evaluation, and string interpolation with support
-// for file loading functions.
+// ExpressionEvaluator evaluates ${...} expressions against the context config, with built-in and registered
+// helpers.
 type ExpressionEvaluator interface {
 	HelperRegistrar
 	SetTemplateData(templateData map[string][]byte)
@@ -140,9 +133,7 @@ type ExpressionEvaluator interface {
 	EvaluateMap(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error)
 }
 
-// HelperRegistrar defines the interface for registering custom helpers with the evaluator.
-// This allows providers to extend expression evaluation capabilities without the evaluator
-// needing to know about provider-specific functionality.
+// HelperRegistrar lets other packages add expression helpers without the evaluator knowing about them.
 type HelperRegistrar interface {
 	Register(name string, helper func(params []any, deferred bool) (any, error), signatures ...any)
 }
@@ -151,10 +142,8 @@ type HelperRegistrar interface {
 // Constructor
 // =============================================================================
 
-// NewExpressionEvaluator creates a new expression evaluator with the provided dependencies.
-// The configHandler is used for accessing configuration values and provider resolution.
-// The projectRoot and templateRoot paths are used for resolving relative file paths
-// in expressions. Returns a fully initialized evaluator ready for use.
+// NewExpressionEvaluator returns an evaluator. Relative paths in expressions resolve against projectRoot and
+// templateRoot. It panics if configHandler is nil.
 func NewExpressionEvaluator(configHandler config.ConfigHandler, projectRoot, templateRoot string) ExpressionEvaluator {
 	if configHandler == nil {
 		panic("config handler is required")
@@ -173,33 +162,26 @@ func NewExpressionEvaluator(configHandler config.ConfigHandler, projectRoot, tem
 // Public Methods
 // =============================================================================
 
-// SetTemplateData sets the template data map for in-memory file resolution.
-// This is used when loading blueprints from OCI artifacts where template files
-// are stored in memory rather than on disk. The map keys should use paths
-// relative to the template root, typically prefixed with "_template/".
+// SetTemplateData gives the file helpers in-memory template files, as from an OCI artifact. Keys are paths
+// relative to the template root, with or without a "_template/" prefix.
 func (e *DefaultExpressionEvaluator) SetTemplateData(templateData map[string][]byte) {
 	e.templateData = templateData
 }
 
-// SetEnvLookup replaces the source that env() expressions resolve against.
-// The test runner uses this to supply a hermetic environment so composition never reads the host env.
+// SetEnvLookup replaces where env() reads from. The test runner uses it so composition never reads the host
+// environment.
 func (e *DefaultExpressionEvaluator) SetEnvLookup(lookup func(name string) (string, bool)) {
 	e.Shims.LookupEnv = lookup
 }
 
-// SetConfigScope publishes the composed scope (facet config blocks merged over context config) that a
-// nil-scope evaluation should use as its base. The composer calls this after composition so apply-time
-// consumers — secret resolution in particular — dereference computed config values the same way
-// substitutions do. Passing nil clears it, reverting nil-scope evaluations to context config alone.
+// SetConfigScope sets the base for evaluations that pass a nil scope: the composed facet config over the
+// context config, so secret resolution sees computed values. nil clears it.
 func (e *DefaultExpressionEvaluator) SetConfigScope(scope map[string]any) {
 	e.configScope = scope
 }
 
-// Register adds a custom helper function to the evaluator for expression evaluation.
-// The provided helper function receives the deferred flag as a closure variable. The name parameter
-// specifies the function name used in expressions, helper is the custom function, and signatures define
-// the helper's input/output signatures. Pass one signature per accepted argument count. This allows providers and consumers to
-// extend evaluator capabilities with domain-specific helpers.
+// Register adds a helper to every later evaluation. The helper also gets the deferred flag of that
+// evaluation. Pass one signature per accepted argument count.
 func (e *DefaultExpressionEvaluator) Register(name string, helper func(params []any, deferred bool) (any, error), signatures ...any) {
 	e.helpers = append(e.helpers, func(deferred bool) expr.Option {
 		wrappedHelper := func(params ...any) (any, error) {
@@ -209,20 +191,16 @@ func (e *DefaultExpressionEvaluator) Register(name string, helper func(params []
 	})
 }
 
-// Evaluate resolves the Windsor expressions in s, both whole and interpolated ${...} expressions.
-// It loads files as necessary. It defers unresolved expressions when evaluateDeferred is false.
-// facetPath is the base for relative paths.
-// When scope is nil, the environment is the enriched config. Otherwise it is scope plus the runtime keys.
-// It returns the evaluated value, or an error when evaluation fails or the input is malformed.
+// Evaluate resolves the ${...} expressions in s, with file paths relative to facetPath. A lone expression
+// keeps its type. Helpers that need evaluateDeferred come back as a DeferredValue when it's false. A nil
+// scope uses the SetConfigScope scope or else the context config.
 func (e *DefaultExpressionEvaluator) Evaluate(s string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
 	return e.evaluate(s, facetPath, scope, evaluateDeferred)
 }
 
-// EvaluateMap evaluates a map of values using this expression evaluator. Each string value is evaluated as an
-// expression; maps and arrays are recursively evaluated. When evaluateDeferred is false and evaluation fails
-// with a DeferredError, the original value is preserved in the result. Environment is determined by scope the
-// same way as Evaluate (nil = enriched config, non-nil = that scope with runtime keys). Returns a new map
-// containing evaluated values, or an error if evaluation fails with a non-deferred error.
+// EvaluateMap evaluates every value into a new map, with the scope rules of Evaluate. When evaluateDeferred
+// is false, an unresolved top-level string comes back as a DeferredValue, but inside a nested map or list
+// the original value is kept.
 func (e *DefaultExpressionEvaluator) EvaluateMap(values map[string]any, facetPath string, scope map[string]any, evaluateDeferred bool) (map[string]any, error) {
 	result := make(map[string]any)
 	for key, value := range values {
@@ -246,11 +224,9 @@ func (e *DefaultExpressionEvaluator) EvaluateMap(values map[string]any, facetPat
 // Private Methods
 // =============================================================================
 
-// evaluate resolves each ${...} in s with evaluateExpression, for a maximum of 20 iterations.
-// A non-nil scope replaces the config context, for example for yaml(path, input).
-// A DeferredError keeps its ${...} in place, and the loop continues with the next expression.
-// A result that still contains a ${...} is never returned as resolved.
-// It becomes a DeferredValue when evaluateDeferred is false, and an error when it is true.
+// evaluate replaces each ${...} in s, in at most 20 rounds. A deferred one stays in place and the rest still
+// resolve. A leftover ${...} is never returned as resolved: it's a DeferredValue when evaluateDeferred is
+// false, and an error when true.
 func (e *DefaultExpressionEvaluator) evaluate(s string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
 	if !strings.Contains(s, "${") {
 		return s, nil
@@ -343,12 +319,9 @@ func (e *DefaultExpressionEvaluator) evaluate(s string, facetPath string, scope 
 	return result, nil
 }
 
-// evaluateExpression compiles and evaluates a single expression. The environment base is chosen by
-// precedence: an explicit non-nil scope wins; otherwise the composer-published configScope (which
-// includes facet config blocks, so nil-scope consumers like secret resolution see computed config);
-// otherwise enriched context config alone (pre-composition, or when no composed scope was published).
-// Runtime keys (context, project_root, etc.) are injected so helpers like file() and yaml() have
-// context and paths. The expression should not include ${} bookends. Returns the result or an error.
+// evaluateExpression runs one expression without its ${}. The base is scope, else the SetConfigScope scope,
+// else the context config, and the runtime keys override it. Secret notation such as secret.sops.key is
+// rewritten to secret() first.
 func (e *DefaultExpressionEvaluator) evaluateExpression(expression string, facetPath string, scope map[string]any, evaluateDeferred bool) (any, error) {
 	if rewritten, ok := secretsRuntime.NormalizeExpression(expression); ok {
 		expression = rewritten
@@ -383,10 +356,9 @@ func (e *DefaultExpressionEvaluator) evaluateExpression(expression string, facet
 	return result, nil
 }
 
-// enterResolution returns a copy of e that records key as a value under resolution. The caller
-// resolves the value with the copy, so that the record stays inside one evaluation. It returns cycle
-// when an outer level already resolves key, because that resolution would never end. It also returns
-// an error after maxResolutionDepth levels, which stops a recursion that changes its key each time.
+// enterResolution returns a copy of e that marks key as being resolved, so the record stays within one
+// evaluation. It returns cycle if key is already marked, and an error past maxResolutionDepth for recursion
+// whose key keeps changing.
 func (e *DefaultExpressionEvaluator) enterResolution(key string, cycle error) (*DefaultExpressionEvaluator, error) {
 	if slices.Contains(e.resolving, key) {
 		return nil, cycle
@@ -400,8 +372,8 @@ func (e *DefaultExpressionEvaluator) enterResolution(key string, cycle error) (*
 	return &child, nil
 }
 
-// getConfig retrieves the current configuration context as a map of string keys to values.
-// If GetContextValues returns nil, an empty map is returned. Never returns a nil map.
+// getConfig returns the context values, or an empty map if there are none. The error from the config handler
+// is ignored.
 func (e *DefaultExpressionEvaluator) getConfig() map[string]any {
 	config, _ := e.configHandler.GetContextValues()
 	if config == nil {
@@ -410,12 +382,7 @@ func (e *DefaultExpressionEvaluator) getConfig() map[string]any {
 	return config
 }
 
-// enrichConfig enriches the provided config map with Windsor runtime-specific values.
-// It adds "context" (current context name), "context_path" if the config handler can provide one,
-// "project_root" and "projectName" (basename of project root) when the evaluator has a project root set.
-// All paths are normalized to use forward slashes for cross-platform consistency. The enriched config
-// is used to make runtime context available in expression evaluation
-// without requiring explicit configuration.
+// enrichConfig returns a copy of config with the runtime keys added. The input map isn't modified.
 func (e *DefaultExpressionEvaluator) enrichConfig(config map[string]any) map[string]any {
 	enrichedConfig := make(map[string]any)
 	maps.Copy(enrichedConfig, config)
@@ -423,8 +390,8 @@ func (e *DefaultExpressionEvaluator) enrichConfig(config map[string]any) map[str
 	return enrichedConfig
 }
 
-// injectRuntimeKeys writes context, context_path, project_root, and projectName into the map so
-// helpers (file(), yaml()) and expressions have runtime context when scope is used as the environment.
+// injectRuntimeKeys sets context, context_path, project_root and projectName in m, overwriting config keys
+// of the same name. Paths use forward slashes. context_path and the project keys are skipped when unknown.
 func injectRuntimeKeys(m map[string]any, e *DefaultExpressionEvaluator) {
 	m["context"] = e.configHandler.GetContext()
 	if configRoot, err := e.configHandler.GetConfigRoot(); err == nil {
@@ -436,10 +403,9 @@ func injectRuntimeKeys(m map[string]any, e *DefaultExpressionEvaluator) {
 	}
 }
 
-// buildExprEnvironment returns the expr options for one evaluation: AsAny mode, optional member
-// chains, the built-in functions, and the helpers that Register added. The facetPath goes to
-// the functions that load files, so that relative paths resolve from the facet file.
-// The scope goes to jsonString, toJSON, and sha256, which resolve nested expressions with it.
+// buildExprEnvironment returns the expr options for one evaluation: built-in and registered helpers, plus
+// optional member access. facetPath anchors relative file paths, and scope is used by the helpers that
+// resolve nested expressions.
 func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, deferred bool, scope map[string]any) []expr.Option {
 	opts := []expr.Option{
 		expr.AsAny(),
@@ -466,11 +432,8 @@ func (e *DefaultExpressionEvaluator) buildExprEnvironment(facetPath string, defe
 	return opts
 }
 
-// evaluateValue recursively evaluates a value, handling strings, maps, and arrays.
-// When evaluateDeferred is false and evaluation fails with a DeferredError, the original value
-// is preserved. When scope is non-nil, it is merged into the expression environment. This
-// ensures that entire input values containing deferred expressions are preserved rather than
-// being partially evaluated or skipped.
+// evaluateValue evaluates strings, and walks maps and lists. When evaluateDeferred is false, a nested item
+// that can't resolve keeps its original value instead of being partly evaluated.
 func (e *DefaultExpressionEvaluator) evaluateValue(value any, facetPath string, evaluateDeferred bool, scope map[string]any) (any, error) {
 	switch v := value.(type) {
 	case string:
@@ -540,7 +503,7 @@ func (e *DefaultExpressionEvaluator) evaluateValue(value any, facetPath string, 
 // Interface Compliance
 // =============================================================================
 
-// Ensure DefaultExpressionEvaluator implements the ExpressionEvaluator and HelperRegistrar interfaces
+// Compile-time interface checks
 var _ ExpressionEvaluator = (*DefaultExpressionEvaluator)(nil)
 var _ HelperRegistrar = (*DefaultExpressionEvaluator)(nil)
 
@@ -548,9 +511,8 @@ var _ HelperRegistrar = (*DefaultExpressionEvaluator)(nil)
 // Helpers
 // =============================================================================
 
-// valueToInterpolationString converts an expression result to a string for embedding in
-// interpolated output. Maps and slices (any kind, including map[interface{}]interface{} from
-// expr/YAML) are serialized as YAML so yamlString() output and facet templates get valid YAML.
+// valueToInterpolationString formats a result for embedding in a larger string. Maps and slices become YAML,
+// so yamlString() output and facet templates stay valid, and nil becomes empty.
 func valueToInterpolationString(value any, yamlMarshal func(any) ([]byte, error)) (string, error) {
 	if value == nil {
 		return "", nil
@@ -568,9 +530,8 @@ func valueToInterpolationString(value any, yamlMarshal func(any) ([]byte, error)
 	}
 }
 
-// indentForEmbeddedYAML returns replacement with each line indented so that when placed after
-// "before" (the string up to the expression), the embedded YAML is valid and readable.
-// baseIndent is the number of spaces at the start of the current line (from before).
+// indentForEmbeddedYAML puts multi-line YAML on a new line, indented extraIndent past the leading spaces of
+// the line it's embedded in. On the first line of the string, that base indent counts as 0.
 func indentForEmbeddedYAML(before string, replacement string, extraIndent int) string {
 	if replacement == "" || !strings.Contains(replacement, "\n") {
 		return replacement
@@ -593,9 +554,8 @@ func indentForEmbeddedYAML(before string, replacement string, extraIndent int) s
 	return "\n" + strings.Join(lines, "\n")
 }
 
-// findExpressionEnd returns the index of the '}' that matches the '{' in "${" at start.
-// It tracks brace depth and skips string literals so that "}" and '}' inside strings are ignored.
-// start is the index of '$' in "${". Returns the index of the matching '}', or -1 if not found.
+// findExpressionEnd returns the index of the } that closes the ${ at start, or -1. It counts nested braces
+// and skips quoted strings.
 func findExpressionEnd(s string, start int) int {
 	if start < 0 || start+2 > len(s) || s[start] != '$' || s[start+1] != '{' {
 		return -1
@@ -649,10 +609,8 @@ func findExpressionEnd(s string, start int) int {
 	return -1
 }
 
-// isStructuredValue returns true when the value is a list or map ([]any, map[string]any,
-// or reflection-equivalent types like []interface{} from expr/YAML). Used so that when
-// evaluation produces a structured value (e.g. from yaml()), we keep it even if it contains
-// nested expressions, instead of reverting to the original string.
+// isStructuredValue reports whether value is any kind of map or slice. Such results are kept as values even
+// when they hold expressions, not turned back into the source string.
 func isStructuredValue(value any) bool {
 	if value == nil {
 		return false
@@ -668,10 +626,8 @@ func isStructuredValue(value any) bool {
 	return false
 }
 
-// ContainsExpression determines whether the provided value is a string that contains an unresolved expression.
-// An expression is identified by the pattern "${...}" anywhere in the string. This function returns true if
-// the value is a string containing at least one properly closed "${...}" expression pattern, and false otherwise.
-// Used to identify values containing unresolved expressions that should be skipped when evaluateDeferred is false.
+// ContainsExpression reports whether value holds a closed ${...}, looking into DeferredValue, map[string]any
+// and []any. In a string only the first ${ is checked, so an unclosed one hides any that follow.
 func ContainsExpression(value any) bool {
 	switch v := value.(type) {
 	case DeferredValue:

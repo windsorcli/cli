@@ -9,8 +9,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
-// loadArtifactValidator loads a production schema artifact from schemas/artifacts/ into a fresh
-// SchemaValidator, so tests exercise the exact JSON schema the CLI validates user config against.
+// loadArtifactValidator loads a shipped schema from schemas/artifacts into a new SchemaValidator.
 func loadArtifactValidator(t *testing.T, artifact string) *config.SchemaValidator {
 	t.Helper()
 	v := config.NewSchemaValidator(shell.NewMockShell())
@@ -24,8 +23,8 @@ func loadArtifactValidator(t *testing.T, artifact string) *config.SchemaValidato
 	return v
 }
 
-// TestSchemaArtifacts_ConfigurationFieldsPresent guards against a field of the v1alpha2 context
-// header that the configuration schema artifact does not document with the same type.
+// TestSchemaArtifacts_ConfigurationFieldsPresent checks that context header fields validate
+// against the configuration schema.
 func TestSchemaArtifacts_ConfigurationFieldsPresent(t *testing.T) {
 	t.Run("azure.region validates", func(t *testing.T) {
 		// Given the production configuration schema artifact
@@ -61,8 +60,8 @@ func TestSchemaArtifacts_ConfigurationFieldsPresent(t *testing.T) {
 	})
 }
 
-// TestSchemaArtifacts_BlueprintFieldsPresent guards against the same drift on the strict
-// blueprint schema artifact for fields on FluxSystem that are real on the Go struct.
+// TestSchemaArtifacts_BlueprintFieldsPresent checks that FluxSystem fields on the Go struct pass
+// the strict blueprint schema.
 func TestSchemaArtifacts_BlueprintFieldsPresent(t *testing.T) {
 	baseBlueprint := func(fluxEntry map[string]any) map[string]any {
 		return map[string]any{

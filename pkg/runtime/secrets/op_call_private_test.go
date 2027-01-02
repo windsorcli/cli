@@ -20,32 +20,34 @@ import (
 // Test Helpers
 // =============================================================================
 
-// syncBuffer is a writer that is safe for the timer goroutine of the approval hint.
+// syncBuffer is a writer that's safe for the approval hint's timer goroutine.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder
 }
 
+// Write appends p under the lock.
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.Write(p)
 }
 
+// String returns everything written so far.
 func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
 
-// screen is a writer that renders the cursor moves of the console, so a test can read what
-// stays visible. It is safe for the ticker and timer goroutines.
+// screen replays console cursor movements so a test can read what stays visible. Safe for concurrent writes.
 type screen struct {
 	mu    sync.Mutex
 	lines []string
 	row   int
 }
 
+// Write applies cursor-up, clear-line and newlines to the visible lines, dropping color codes.
 func (s *screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,8 +86,8 @@ func (s *screen) count(text string) int {
 // screenTokens splits console output into cursor moves, color codes, line breaks, and text.
 var screenTokens = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\r|\n|[^\x1b\r\n]+")
 
-// newTestCLIProvider returns an unlocked CLI provider whose shims never run a real command,
-// never watch a real signal, and report the given timeout.
+// newTestCLIProvider returns an unlocked CLI provider with the given timeout that never runs op or watches
+// real signals.
 func newTestCLIProvider(timeout string) *OnePasswordCLIProvider {
 	p := NewOnePasswordCLIProvider(OnePasswordVault{ID: "personal", Name: "Employee", URL: "acme.1password.com"})
 	p.unlocked = true
@@ -107,6 +109,7 @@ var testRef = SecretRef{Vault: "personal", Item: "ghcr", Field: "credential"}
 // opTimeout
 // =============================================================================
 
+// TestOpTimeout checks the default and the environment override.
 func TestOpTimeout(t *testing.T) {
 	cases := map[string]time.Duration{
 		"":    defaultOpTimeout,
@@ -128,6 +131,7 @@ func TestOpTimeout(t *testing.T) {
 // CLI provider
 // =============================================================================
 
+// TestOnePasswordCLIProvider_Failures checks that each known op failure names its fix.
 func TestOnePasswordCLIProvider_Failures(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -164,6 +168,7 @@ func TestOnePasswordCLIProvider_Failures(t *testing.T) {
 	}
 }
 
+// TestOnePasswordCLIProvider_TimesOutWhenOpHangs checks the timeout error when op hangs.
 func TestOnePasswordCLIProvider_TimesOutWhenOpHangs(t *testing.T) {
 	p := newTestCLIProvider("50ms")
 	p.shims.CmdOutput = func(ctx context.Context, _ *exec.Cmd) ([]byte, []byte, error) {
@@ -183,6 +188,8 @@ func TestOnePasswordCLIProvider_TimesOutWhenOpHangs(t *testing.T) {
 	}
 }
 
+// TestOnePasswordCLIProvider_ReturnsAtTimeoutEvenWhenOpIgnoresContext checks that a stuck call can't outlast
+// the timeout.
 func TestOnePasswordCLIProvider_ReturnsAtTimeoutEvenWhenOpIgnoresContext(t *testing.T) {
 	p := newTestCLIProvider("50ms")
 	release := make(chan struct{})
@@ -197,6 +204,7 @@ func TestOnePasswordCLIProvider_ReturnsAtTimeoutEvenWhenOpIgnoresContext(t *test
 	}
 }
 
+// TestOnePasswordCLIProvider_InterruptNamesTheSecret checks that the interrupt error names the secret.
 func TestOnePasswordCLIProvider_InterruptNamesTheSecret(t *testing.T) {
 	p := newTestCLIProvider("")
 	interrupted := make(chan struct{}, 1)
@@ -212,6 +220,7 @@ func TestOnePasswordCLIProvider_InterruptNamesTheSecret(t *testing.T) {
 	}
 }
 
+// TestOnePasswordCLIProvider_PrintsApprovalHintWhenSlow checks that a slow call prints the approval hint.
 func TestOnePasswordCLIProvider_PrintsApprovalHintWhenSlow(t *testing.T) {
 	old := opApprovalHintDelay
 	opApprovalHintDelay = 10 * time.Millisecond
@@ -233,6 +242,8 @@ func TestOnePasswordCLIProvider_PrintsApprovalHintWhenSlow(t *testing.T) {
 	}
 }
 
+// TestOnePasswordCLIProvider_ApprovalHintKeepsTheSpinnerLineClean checks that the hint doesn't corrupt the
+// live progress lines.
 func TestOnePasswordCLIProvider_ApprovalHintKeepsTheSpinnerLineClean(t *testing.T) {
 	old := opApprovalHintDelay
 	opApprovalHintDelay = 10 * time.Millisecond
@@ -264,6 +275,7 @@ func TestOnePasswordCLIProvider_ApprovalHintKeepsTheSpinnerLineClean(t *testing.
 	}
 }
 
+// TestOnePasswordCLIProvider_NoHintWhenFast checks that a fast call prints no hint.
 func TestOnePasswordCLIProvider_NoHintWhenFast(t *testing.T) {
 	p := newTestCLIProvider("")
 	out := &syncBuffer{}
@@ -279,6 +291,7 @@ func TestOnePasswordCLIProvider_NoHintWhenFast(t *testing.T) {
 	}
 }
 
+// TestOnePasswordCLIProvider_Check checks the access check and its not-signed-in error.
 func TestOnePasswordCLIProvider_Check(t *testing.T) {
 	t.Run("RunsVaultListForTheAccount", func(t *testing.T) {
 		p := newTestCLIProvider("")
@@ -315,6 +328,7 @@ func TestOnePasswordCLIProvider_Check(t *testing.T) {
 // SDK provider
 // =============================================================================
 
+// TestOnePasswordSDKProvider_Check checks the token check, and that hung SDK calls time out.
 func TestOnePasswordSDKProvider_Check(t *testing.T) {
 	setup := func(t *testing.T, timeout string) *OnePasswordSDKProvider {
 		t.Setenv("OP_SERVICE_ACCOUNT_TOKEN", "tok")
@@ -398,9 +412,13 @@ type fakeChecker struct {
 	calls   int
 }
 
+// Account returns the configured account.
 func (f *fakeChecker) Account() string { return f.account }
-func (f *fakeChecker) Check() error    { f.calls++; return f.err }
 
+// Check counts the call and returns err.
+func (f *fakeChecker) Check() error { f.calls++; return f.err }
+
+// TestResolver_CheckReachable checks that each account is checked once and every failure is reported.
 func TestResolver_CheckReachable(t *testing.T) {
 	t.Run("ChecksEachAccountOnce", func(t *testing.T) {
 		a := &fakeChecker{account: "a.1password.com"}

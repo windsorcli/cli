@@ -8,6 +8,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/secrets"
 )
 
+// TestNewShims checks that the shims are wired up.
 func TestNewShims(t *testing.T) {
 	t.Run("InitializesAllShims", func(t *testing.T) {
 		shims := secrets.NewShims()

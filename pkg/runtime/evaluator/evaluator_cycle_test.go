@@ -13,6 +13,8 @@ import (
 // Self-Reference Tests
 // =============================================================================
 
+// TestSelfReferencingExpressions checks that values and templates that refer to themselves fail instead of
+// recursing forever, and that legitimate reuse still resolves.
 func TestSelfReferencingExpressions(t *testing.T) {
 	newSubject := func(app map[string]any, files map[string][]byte) evaluator.ExpressionEvaluator {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -113,6 +115,8 @@ func TestSelfReferencingExpressions(t *testing.T) {
 	})
 }
 
+// TestNestedArgumentUnderSmallerInput checks that the same value can be resolved again under a different
+// template input.
 func TestNestedArgumentUnderSmallerInput(t *testing.T) {
 	t.Run("ResolvesSameValueWithOtherInput", func(t *testing.T) {
 		// Given a template that serializes a value which templates it again with a smaller input
@@ -138,7 +142,7 @@ func TestNestedArgumentUnderSmallerInput(t *testing.T) {
 // Helpers
 // =============================================================================
 
-// requireHelpers skips a case whose expressions call sha256() when the evaluator has no sha256().
+// requireHelpers skips a case that calls sha256() when the evaluator has no sha256().
 func requireHelpers(t *testing.T, subject evaluator.ExpressionEvaluator, expressions string) {
 	t.Helper()
 	if !strings.Contains(expressions, "sha256(") {

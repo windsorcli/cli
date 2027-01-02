@@ -1,7 +1,5 @@
-// The OnePasswordCLIProvider is the secrets provider for a 1Password vault through the op CLI.
-// It provides one field of one item for each secret() call.
-// It runs op item get with the vault, account, and field of the reference.
-// The runtime selects it when OP_SERVICE_ACCOUNT_TOKEN is not set.
+// 1Password secrets through the op CLI, one field per secret() call. The runtime uses this provider when
+// OP_SERVICE_ACCOUNT_TOKEN isn't set.
 
 package secrets
 
@@ -18,7 +16,7 @@ import (
 // Types
 // =============================================================================
 
-// OnePasswordCLIProvider implements the Provider interface using the 1Password CLI.
+// OnePasswordCLIProvider reads one 1Password vault with the op CLI.
 type OnePasswordCLIProvider struct {
 	vault    OnePasswordVault
 	unlocked bool
@@ -29,7 +27,7 @@ type OnePasswordCLIProvider struct {
 // Constructor
 // =============================================================================
 
-// NewOnePasswordCLIProvider creates a new OnePasswordCLIProvider instance.
+// NewOnePasswordCLIProvider returns a locked provider for vault.
 func NewOnePasswordCLIProvider(vault OnePasswordVault) *OnePasswordCLIProvider {
 	return &OnePasswordCLIProvider{
 		vault: vault,
@@ -41,18 +39,15 @@ func NewOnePasswordCLIProvider(vault OnePasswordVault) *OnePasswordCLIProvider {
 // Provider Interface
 // =============================================================================
 
-// LoadSecrets marks the provider as unlocked.
+// LoadSecrets unlocks the provider. It doesn't contact 1Password.
 func (s *OnePasswordCLIProvider) LoadSecrets() error {
 	s.unlocked = true
 	return nil
 }
 
-// Resolve fetches a secret from 1Password CLI. ref.Item is config-controlled and positional;
-// it's placed after "--" (end-of-options) in the op argv so an item name beginning with "-"
-// is parsed as the operand op expects, not as an op flag.
-// Resolve reads the field as JSON because op prints plain --fields output as CSV, which quotes
-// a value that contains a newline or a double quote.
-// Returns handled=true only if the vault ID matches.
+// Resolve reads one field as JSON (plain op output is CSV-quoted) and trims surrounding whitespace. It
+// returns a mask until unlocked. The item goes after "--", so a name starting with "-" isn't taken as a
+// flag.
 func (s *OnePasswordCLIProvider) Resolve(ref SecretRef) (string, bool, error) {
 	if ref.Vault != s.vault.ID {
 		return "", false, nil
@@ -78,14 +73,13 @@ func (s *OnePasswordCLIProvider) Resolve(ref SecretRef) (string, bool, error) {
 	return strings.TrimSpace(value), true, nil
 }
 
-// Account returns the 1Password account this provider reads.
+// Account returns the vault's 1Password account URL.
 func (s *OnePasswordCLIProvider) Account() string {
 	return s.vault.URL
 }
 
-// Check confirms that the account is reachable and signed in. It runs op vault list for the account.
-// Unlike op whoami, op vault list needs authorization, so with the 1Password desktop app
-// integration it raises the app approval prompt in any shell.
+// Check runs op vault list for the account. Unlike op whoami it needs authorization, so the desktop app
+// integration prompts for approval in any shell.
 func (s *OnePasswordCLIProvider) Check() error {
 	_, err := s.runOp("the account check", []string{"vault", "list", "--account", s.vault.URL, "--format", "json"})
 	return err
@@ -95,9 +89,8 @@ func (s *OnePasswordCLIProvider) Check() error {
 // Private Methods
 // =============================================================================
 
-// runOp runs op with args under the 1Password call guard and returns its stdout.
-// A failure returns the stderr of op and the fix for the common causes. what names the
-// lookup in the messages.
+// runOp runs op under the call guard and returns stdout. what names the lookup in error messages, and
+// failures include op's stderr.
 func (s *OnePasswordCLIProvider) runOp(what string, args []string) ([]byte, error) {
 	var stdout, stderr []byte
 	err := runOnePasswordCall(s.shims, s.vault.URL, what, func(ctx context.Context) error {
@@ -114,9 +107,8 @@ func (s *OnePasswordCLIProvider) runOp(what string, args []string) ([]byte, erro
 	return nil, classifyOpError(err, stderr, s.vault.URL, what)
 }
 
-// parseOpFieldValue returns the value of the field in the JSON output of op item get --fields.
-// op prints one field as a JSON object and more than one field as a JSON array.
-// An array must hold exactly one field.
+// parseOpFieldValue reads the value from op item get --fields JSON. op prints an object for one field and an
+// array for several, and an array must hold exactly one.
 func parseOpFieldValue(output []byte) (string, error) {
 	type opField struct {
 		Value string `json:"value"`

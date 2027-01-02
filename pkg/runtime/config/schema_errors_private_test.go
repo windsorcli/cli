@@ -15,6 +15,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestFlattenErrorList covers deduping, merging and hiding on hand-built result lists.
 func TestFlattenErrorList(t *testing.T) {
 	t.Run("DropsExactDuplicateLines", func(t *testing.T) {
 		// Given two branches that both fail with the identical (path, keyword, message) triple,

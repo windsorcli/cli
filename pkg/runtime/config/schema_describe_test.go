@@ -119,6 +119,7 @@ allOf:
   - required: [debug]
 `
 
+// describeFixture parses a YAML schema document.
 func describeFixture(t *testing.T, document string) map[string]any {
 	t.Helper()
 	var schema map[string]any
@@ -128,6 +129,7 @@ func describeFixture(t *testing.T, document string) map[string]any {
 	return schema
 }
 
+// describeJSON returns the node at path as JSON.
 func describeJSON(t *testing.T, schema map[string]any, path string) string {
 	t.Helper()
 	node, err := config.DescribeSchema(schema, path)
@@ -141,7 +143,8 @@ func describeJSON(t *testing.T, schema map[string]any, path string) string {
 	return string(data)
 }
 
-// declaredPaths walks a raw schema and returns, for each declared path, the keys declared under it.
+// declaredPaths maps each path a raw schema declares to the keys under it, stopping at depth 12.
+// Free keys show up as "anyname".
 func declaredPaths(root map[string]any) map[string][]string {
 	var children func(schema map[string]any, seen map[string]bool, out map[string][]map[string]any)
 	children = func(schema map[string]any, seen map[string]bool, out map[string][]map[string]any) {
@@ -197,6 +200,7 @@ func declaredPaths(root map[string]any) map[string][]string {
 	return paths
 }
 
+// nodeKeys lists the keys under a node, in the same form as declaredPaths.
 func nodeKeys(node *config.SchemaNode) []string {
 	keys := slices.Collect(maps.Keys(node.Properties))
 	if _, ok := node.AdditionalProperties.(*config.SchemaNode); ok {
@@ -212,6 +216,7 @@ func nodeKeys(node *config.SchemaNode) []string {
 // Test Public Methods
 // =============================================================================
 
+// TestDescribeSchema covers lookup by path, refs, branches and sensitive defaults.
 func TestDescribeSchema(t *testing.T) {
 	t.Run("ReturnsOneLevelWithoutPath", func(t *testing.T) {
 		// Given a schema with nested keys

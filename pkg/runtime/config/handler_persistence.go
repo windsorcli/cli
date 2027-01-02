@@ -1,7 +1,6 @@
-// The handler_persistence file holds the load and save steps of the ConfigHandler.
-// It provides the merge of the root, context, workstation, and values files into one map.
-// It writes values.yaml and workstation.yaml for the current context.
-// A load converts v1alpha1 values into the v1alpha2 header.
+// Loading and saving for the ConfigHandler. A load merges these into one map, later ones winning:
+// the root file's environment, its context entry (v1alpha1), the context's windsor.yaml,
+// workstation.yaml, then values.yaml. Saves write only values.yaml and workstation.yaml.
 
 package config
 
@@ -16,12 +15,9 @@ import (
 // Public Methods
 // =============================================================================
 
-// LoadConfigString loads YAML configuration directly into the internal data map for testing purposes.
-// It unmarshals the provided YAML string and, if a "contexts" key exists, extracts and merges only
-// the configuration for the current context. If no "contexts" structure is present, it merges the entire
-// map. It then converts v1alpha1 values into the v1alpha2 header. This method is primarily intended for
-// test helpers and not for production use; load configuration in production with LoadConfig instead.
-// Returns an error if YAML unmarshalling fails.
+// LoadConfigString merges YAML from a string into the data; if it has a contexts entry for the
+// current context, only that entry is merged. It's meant for tests. Empty content does nothing,
+// and no schema validation runs.
 func (c *configHandler) LoadConfigString(content string) error {
 	if content == "" {
 		return nil
@@ -75,13 +71,7 @@ func (c *configHandler) LoadConfigString(content string) error {
 	return nil
 }
 
-// LoadConfig loads and merges all configuration sources for the current context into the internal data map.
-// It performs the following actions, in order: loads schema defaults (if available); merges the v1alpha2 root
-// environment map; merges root windsor.yaml
-// context section (if it exists); merges any context-specific windsor.yaml/yml file; then merges values.yaml for
-// dynamic fields, validating values.yaml against the loaded schema (if one is present). All configuration is
-// accumulated into one map structure, and v1alpha1 values convert into the v1alpha2 header. If any file is loaded,
-// config state is marked as loaded. Returns an error for any I/O or validation failure. Must call Initialize() first.
+// LoadConfig loads the current context. See LoadConfigForContext.
 func (c *configHandler) LoadConfig() error {
 	if c.shell == nil {
 		return fmt.Errorf("shell not initialized")
@@ -89,11 +79,9 @@ func (c *configHandler) LoadConfig() error {
 	return c.LoadConfigForContext(c.GetContext())
 }
 
-// LoadConfigForContext loads and merges all configuration sources for the specified context into the internal data map
-// without modifying the current context state. This method performs the same actions as LoadConfig but uses the
-// provided contextName parameter directly instead of reading from the current context. It does not write to the
-// .windsor/context file or set the WINDSOR_CONTEXT environment variable, making it safe for read-only operations
-// like listing contexts. Returns an error for any I/O or validation failure.
+// LoadConfigForContext merges contextName's files over the data already held, without switching
+// context. Reuse a handler across contexts and values carry over. An invalid values.yaml only
+// prints a warning and is still loaded.
 func (c *configHandler) LoadConfigForContext(contextName string) error {
 	if c.shell == nil {
 		return fmt.Errorf("shell not initialized")
@@ -177,9 +165,8 @@ func (c *configHandler) LoadConfigForContext(contextName string) error {
 	return nil
 }
 
-// IsNewContext reports whether no config source holds the current context. The sources are the context
-// entry in the root windsor.yaml, the context windsor.yaml or windsor.yml, and contexts/<name>/values.yaml.
-// It reads the files and does not change the loaded config. Call it before SaveConfig.
+// IsNewContext reports whether the current context has no root file entry, context windsor.yaml,
+// or values.yaml. workstation.yaml doesn't count. Call it before SaveConfig.
 func (c *configHandler) IsNewContext() (bool, error) {
 	if c.shell == nil {
 		return false, fmt.Errorf("shell not initialized")
@@ -215,10 +202,9 @@ func (c *configHandler) IsNewContext() (bool, error) {
 	return !valuesLoaded, nil
 }
 
-// SaveConfig writes the current configuration to values.yaml for the context, creating the root
-// windsor.yaml first if missing. A missing values.yaml gets the full config; an existing one is
-// patched at Set-touched paths when overwrite is true, and left alone otherwise. A successful
-// write clears the pending Set paths, so a later SaveConfig only patches what changed since.
+// SaveConfig writes values.yaml: in full if missing, else patched with pending changes when
+// overwrite is true, else not at all. Outside global mode it also creates a missing root
+// windsor.yaml. Pending changes are cleared only once written.
 func (c *configHandler) SaveConfig(overwrite ...bool) error {
 	if c.shell == nil {
 		return fmt.Errorf("shell not initialized")
@@ -270,9 +256,8 @@ func (c *configHandler) SaveConfig(overwrite ...bool) error {
 	return nil
 }
 
-// dataWithoutRootEnvironment returns the config data minus the environment entries that come only
-// from the root file. An entry stays when its value differs from the root value, or when a Set call
-// wrote it. The method returns c.data itself when the root file has no environment.
+// dataWithoutRootEnvironment drops environment entries that just repeat the root file, unless Set
+// wrote them. Without a root environment it returns c.data itself, not a copy.
 func (c *configHandler) dataWithoutRootEnvironment() map[string]any {
 	if len(c.rootEnvironment) == 0 {
 		return c.data
@@ -303,9 +288,9 @@ func (c *configHandler) dataWithoutRootEnvironment() map[string]any {
 	return data
 }
 
-// SaveWorkstationState extracts workstation-managed keys from config data and writes them
-// to .windsor/contexts/<context>/workstation.yaml. This is the canonical persistence point for system-derived
-// workstation configuration (runtime, address, platform, DNS settings, network CIDR block).
+// SaveWorkstationState writes workstation.yaml: the workstation block, plus platform and
+// network.cidr_block in dev mode or with a workstation runtime. With none of those, it deletes the
+// file.
 func (c *configHandler) SaveWorkstationState() error {
 	if c.shell == nil {
 		return fmt.Errorf("shell not initialized")
@@ -326,7 +311,7 @@ func (c *configHandler) SaveWorkstationState() error {
 // Private Methods
 // =============================================================================
 
-// loadBasePath reads the root file, validates paths.base, and stores the result for later calls.
+// loadBasePath reads and validates paths.base from the root file, and caches the result.
 func (c *configHandler) loadBasePath(projectRoot string) (string, error) {
 	basePath, err := c.typed.LoadBasePath(projectRoot)
 	if err != nil {
@@ -340,7 +325,7 @@ func (c *configHandler) loadBasePath(projectRoot string) (string, error) {
 	return basePath, nil
 }
 
-// basePath returns the stored base directory of projectRoot, and loads it when none is stored.
+// basePath returns the cached base directory of projectRoot, loading it if needed.
 func (c *configHandler) basePath(projectRoot string) (string, error) {
 	if c.base != nil {
 		c.base.mu.Lock()
@@ -353,7 +338,7 @@ func (c *configHandler) basePath(projectRoot string) (string, error) {
 	return c.loadBasePath(projectRoot)
 }
 
-// getPersistencePolicyInput builds policy input for persistence ownership decisions.
+// getPersistencePolicyInput gathers what the persistence policy needs to know about the context.
 func (c *configHandler) getPersistencePolicyInput() persistencePolicyInput {
 	contextName := c.GetContext()
 	return persistencePolicyInput{

@@ -10,6 +10,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
+// TestRenderValuesWithDescriptions covers set, unset and nested keys in the rendered YAML.
 func TestRenderValuesWithDescriptions(t *testing.T) {
 	t.Run("ScalarWithDescription", func(t *testing.T) {
 		values := map[string]any{"provider": "docker"}
@@ -201,6 +202,7 @@ func TestRenderValuesWithDescriptions(t *testing.T) {
 	})
 }
 
+// TestRedactSensitiveValues covers in-place redaction by path.
 func TestRedactSensitiveValues(t *testing.T) {
 	t.Run("RedactsExactPathPreservesSibling", func(t *testing.T) {
 		// Given values with a sensitive leaf and a sibling
@@ -312,6 +314,7 @@ func TestRedactSensitiveValues(t *testing.T) {
 	})
 }
 
+// TestSensitiveValues covers collecting the values at sensitive paths.
 func TestSensitiveValues(t *testing.T) {
 	t.Run("ReturnsValueAtExactPathOnly", func(t *testing.T) {
 		// Given values with a sensitive leaf and a sibling

@@ -9,6 +9,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestGet checks path syntax, missing values and the schema default fallback.
 func TestGet(t *testing.T) {
 	t.Run("ReadsDottedAndBracketPaths", func(t *testing.T) {
 		// Given nested values
@@ -72,6 +73,7 @@ func TestGet(t *testing.T) {
 	})
 }
 
+// TestTypedGetters checks each typed getter's defaults and conversions.
 func TestTypedGetters(t *testing.T) {
 	t.Run("ReturnDefaultsForMissingKeys", func(t *testing.T) {
 		// Given an empty handler
@@ -157,6 +159,7 @@ func TestTypedGetters(t *testing.T) {
 	})
 }
 
+// TestSet checks path validation, string conversion and reconversion after a schema load.
 func TestSet(t *testing.T) {
 	t.Run("RejectsInvalidPaths", func(t *testing.T) {
 		// Given a handler
@@ -273,6 +276,7 @@ func TestSet(t *testing.T) {
 	})
 }
 
+// TestGetTerraformBackendType checks the explicit value, platform default and fallback order.
 func TestGetTerraformBackendType(t *testing.T) {
 	t.Run("ResolvesExplicitThenPlatformDefault", func(t *testing.T) {
 		// Given contexts with each combination of backend and platform

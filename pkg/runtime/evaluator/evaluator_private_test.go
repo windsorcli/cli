@@ -15,6 +15,8 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupEvaluatorTest returns an evaluator, its mock config handler, and temporary project and template
+// roots.
 func setupEvaluatorTest(t *testing.T) (ExpressionEvaluator, config.ConfigHandler, string, string) {
 	t.Helper()
 
@@ -31,6 +33,7 @@ func setupEvaluatorTest(t *testing.T) (ExpressionEvaluator, config.ConfigHandler
 // Test Private Methods
 // =============================================================================
 
+// TestExpressionEvaluator_evaluateFileFunction checks file loading from disk and from template data.
 func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	t.Run("LoadsFileContent", func(t *testing.T) {
 		// Given an evaluator and a file
@@ -196,6 +199,8 @@ func TestExpressionEvaluator_evaluateFileFunction(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_templateDataKey checks how paths turn into template data keys, and lookups by
+// them.
 func TestExpressionEvaluator_templateDataKey(t *testing.T) {
 	t.Run("LooksUpFileInTemplateData", func(t *testing.T) {
 		// Given an evaluator with template data
@@ -377,6 +382,7 @@ func TestExpressionEvaluator_templateDataKey(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_resolvePath checks which base a relative path resolves from.
 func TestExpressionEvaluator_resolvePath(t *testing.T) {
 	t.Run("ResolvesRelativePathWithFacetPath", func(t *testing.T) {
 		// Given an evaluator
@@ -475,6 +481,7 @@ func TestExpressionEvaluator_resolvePath(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_templateDataLookup checks lookup with and without the _template/ prefix.
 func TestExpressionEvaluator_templateDataLookup(t *testing.T) {
 	t.Run("ReturnsContentForKey", func(t *testing.T) {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -516,6 +523,7 @@ func TestExpressionEvaluator_templateDataLookup(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_getConfig checks that getConfig never returns nil, even on error.
 func TestExpressionEvaluator_getConfig(t *testing.T) {
 	t.Run("ReturnsEmptyMapWhenGetContextValuesReturnsNil", func(t *testing.T) {
 		// Given an evaluator with config handler that returns nil
@@ -585,6 +593,7 @@ func TestExpressionEvaluator_getConfig(t *testing.T) {
 // Test Helper Functions
 // =============================================================================
 
+// TestFindExpressionEnd checks brace matching, including braces inside quotes.
 func TestFindExpressionEnd(t *testing.T) {
 	t.Run("ReturnsMatchingBraceForSimpleExpression", func(t *testing.T) {
 		s := "prefix ${foo} suffix"
@@ -674,6 +683,7 @@ func TestFindExpressionEnd(t *testing.T) {
 	})
 }
 
+// TestValueToInterpolationString checks the text form of nil, maps, slices and scalars.
 func TestValueToInterpolationString(t *testing.T) {
 	t.Run("ReturnsEmptyForNil", func(t *testing.T) {
 		out, err := valueToInterpolationString(nil, func(any) ([]byte, error) { return nil, nil })
@@ -719,6 +729,7 @@ func TestValueToInterpolationString(t *testing.T) {
 	})
 }
 
+// TestIndentForEmbeddedYAML checks indentation of multi-line replacements.
 func TestIndentForEmbeddedYAML(t *testing.T) {
 	t.Run("ReturnsReplacementWhenEmptyOrSingleLine", func(t *testing.T) {
 		if out := indentForEmbeddedYAML("", "x", 2); out != "x" {
@@ -744,6 +755,7 @@ func TestIndentForEmbeddedYAML(t *testing.T) {
 	})
 }
 
+// TestIsStructuredValue checks which values count as maps or slices.
 func TestIsStructuredValue(t *testing.T) {
 	t.Run("ReturnsFalseForNil", func(t *testing.T) {
 		if isStructuredValue(nil) {
