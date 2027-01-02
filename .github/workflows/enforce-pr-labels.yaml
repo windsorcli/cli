@@ -9,7 +9,7 @@ permissions: {}
 jobs:
   labels:
     permissions: {}
-    uses: windsorcli/.github/.github/workflows/pr-labels.yaml@29c75fd41d22592fa66bfd2ec0c4c18d36f747e6 # v2.5.0
+    uses: windsorcli/.github/.github/workflows/pr-labels.yaml@90d6949208bed5499d1853004c9c1ea7f426bb0b # v2.6.1
 
   # Reports the result as check-labels. GitHub names the called job `labels / validate`.
   check-labels:
