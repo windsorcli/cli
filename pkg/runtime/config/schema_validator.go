@@ -1,7 +1,6 @@
-// The SchemaValidator is the JSON Schema (draft 2020-12) validator for context values.
-// It provides schema fragment loading, validation, default extraction, and sensitive paths.
-// Each fragment deep-merges into one schema map, which compiles once on the next Validate.
-// A new fragment clears the compiled schema and the sensitive path cache.
+// SchemaValidator checks context values against a JSON Schema (draft 2020-12), and reads defaults
+// and sensitive paths out of it. Fragments deep-merge into one map that's compiled lazily on the
+// next Validate. Loading another fragment drops the compiled schema and the sensitive path cache.
 
 package config
 
@@ -21,30 +20,25 @@ import (
 // Types
 // =============================================================================
 
-// SchemaValidator handles Windsor blueprint schema validation.
+// SchemaValidator holds the merged schema and what has been derived from it.
 type SchemaValidator struct {
 	shell    shell.Shell
 	Shims    *Shims
 	Schema   map[string]any
 	compiled *jsonschema.Schema
 
-	// sensitivePaths caches the result of walking Schema for `sensitive: true` markers; it is
-	// invalidated alongside compiled whenever a new schema fragment is loaded. sensitivePathsOK
-	// distinguishes a computed-empty result from an uncomputed cache.
+	// sensitivePaths caches the GetSensitivePaths walk. sensitivePathsOK tells an empty result
+	// apart from one that hasn't been computed.
 	sensitivePaths   []string
 	sensitivePathsOK bool
 
-	// lastReportedErrors caches the error list last surfaced to the operator (e.g. by
-	// valuesSource.Load's warning), joined into one comparable string. A later caller validating
-	// the same invalid data (e.g. ValidateContextValues, run after Load in the same invocation)
-	// checks ErrorsAlreadyReported before printing, so the identical wall of text isn't dumped
-	// twice for one root cause.
+	// lastReportedErrors fingerprints the last error set shown to the user, so a second validation
+	// of the same bad data doesn't print it again.
 	lastReportedErrors string
 }
 
-// SchemaValidationResult carries the outcome of a Validate call. Defaults is populated by
-// Validate for callers that want both validation and defaults in one pass; standalone
-// defaults extraction uses GetSchemaDefaults instead.
+// SchemaValidationResult is the outcome of Validate. Defaults are the schema defaults, whatever
+// the validated values were.
 type SchemaValidationResult struct {
 	Valid    bool           `json:"valid"`
 	Errors   []string       `json:"errors,omitempty"`
@@ -55,7 +49,7 @@ type SchemaValidationResult struct {
 // Constructor
 // =============================================================================
 
-// NewSchemaValidator creates a new schema validator instance.
+// NewSchemaValidator returns a validator with no schema loaded. It panics on a nil shell.
 func NewSchemaValidator(shell shell.Shell) *SchemaValidator {
 	if shell == nil {
 		panic("shell is required")
@@ -71,8 +65,7 @@ func NewSchemaValidator(shell shell.Shell) *SchemaValidator {
 // Public Methods
 // =============================================================================
 
-// LoadSchema loads a schema fragment from a file on disk and merges it into the current
-// in-memory schema. Subsequent Validate / GetSchemaDefaults calls operate on the union.
+// LoadSchema reads a schema fragment from disk and merges it like LoadSchemaFromBytes.
 func (sv *SchemaValidator) LoadSchema(schemaPath string) error {
 	schemaContent, err := sv.Shims.ReadFile(schemaPath)
 	if err != nil {
@@ -82,11 +75,9 @@ func (sv *SchemaValidator) LoadSchema(schemaPath string) error {
 	return sv.LoadSchemaFromBytes(schemaContent)
 }
 
-// LoadSchemaFromBytes parses a YAML schema fragment and merges it into the current
-// in-memory schema. The first fragment becomes the base; later fragments deep-merge over
-// it with overlay properties winning on conflict (see schema_merge.go). Loading any new
-// fragment invalidates the compiled schema cache; recompilation runs on the next Validate
-// or GetSchemaDefaults call.
+// LoadSchemaFromBytes merges a YAML schema fragment into the loaded schema, later fragments
+// generally winning. Each fragment needs the draft 2020-12 $schema URI. A schema that will not
+// compile only fails at the next Validate.
 func (sv *SchemaValidator) LoadSchemaFromBytes(schemaContent []byte) error {
 	var newSchema map[string]any
 	if err := yaml.Unmarshal(schemaContent, &newSchema); err != nil {
@@ -108,12 +99,9 @@ func (sv *SchemaValidator) LoadSchemaFromBytes(schemaContent []byte) error {
 	return nil
 }
 
-// Validate checks values against the loaded schema and returns the outcome plus extracted
-// defaults. Errors are flattened from kaptinlin's hierarchical EvaluationResult into one
-// deduplicated, prioritized "<instance-path>: <keyword>: <message>" line per leaf — see
-// collectErrors — pass them to FormatValidationErrors for display, or ErrorsAlreadyReported to
-// check whether a caller earlier in this invocation already surfaced the identical set.
-// The error lines hide the sensitive values, because the library quotes a value that it rejects.
+// Validate checks values and returns one "<path>: <keyword>: <message>" line per violation, plus
+// the schema defaults. Sensitive values are redacted from the lines, since the library quotes the
+// values it rejects.
 func (sv *SchemaValidator) Validate(values map[string]any) (*SchemaValidationResult, error) {
 	schema, err := sv.ensureCompiled()
 	if err != nil {
@@ -129,27 +117,19 @@ func (sv *SchemaValidator) Validate(values map[string]any) (*SchemaValidationRes
 	return result, nil
 }
 
-// MarkErrorsReported records errs (a Validate result's Errors) as already surfaced to the
-// operator, so a later ErrorsAlreadyReported call for the identical error set — e.g.
-// ValidateContextValues revalidating the same invalid data already warned about by
-// valuesSource.Load earlier in the same invocation — can recognize the duplicate and skip
-// re-printing it.
+// MarkErrorsReported records errs as already shown to the user, replacing any earlier set.
 func (sv *SchemaValidator) MarkErrorsReported(errs []string) {
 	sv.lastReportedErrors = errorSetFingerprint(errs)
 }
 
-// ErrorsAlreadyReported reports whether errs is the same set of errors last recorded by
-// MarkErrorsReported, regardless of order.
+// ErrorsAlreadyReported reports whether errs is the set last passed to MarkErrorsReported, in any
+// order.
 func (sv *SchemaValidator) ErrorsAlreadyReported(errs []string) bool {
 	return sv.lastReportedErrors != "" && sv.lastReportedErrors == errorSetFingerprint(errs)
 }
 
-// errorSetFingerprint builds an order-independent fingerprint for an error slice. Two separate
-// Validate calls against the identical invalid data can each produce their Errors in a different
-// order — kaptinlin's per-node Errors map (multiple keywords failing at the same instance
-// location) iterates in Go's randomized map order, and collectErrors' stable sort only
-// reorders by structural/specific priority, not by content — so comparing raw join order would
-// spuriously treat the same error set as different across calls.
+// errorSetFingerprint ignores order, because collectErrors follows map iteration and the same bad
+// data can list its errors differently each time.
 func errorSetFingerprint(errs []string) string {
 	sorted := make([]string, len(errs))
 	copy(sorted, errs)
@@ -157,9 +137,8 @@ func errorSetFingerprint(errs []string) string {
 	return strings.Join(sorted, "\x00")
 }
 
-// FormatValidationErrors renders a Validate result's Errors as an indented list, one violation
-// per line, instead of Go's flat space-joined %v slice format, so a multi-error result reads as
-// a scannable list rather than a run-on string.
+// FormatValidationErrors renders errors as an indented list, one per line, starting with a
+// newline.
 func FormatValidationErrors(errs []string) string {
 	var b strings.Builder
 	for _, e := range errs {
@@ -169,10 +148,8 @@ func FormatValidationErrors(errs []string) string {
 	return b.String()
 }
 
-// GetSchemaDefaults returns the default values declared in the loaded schema as a single
-// nested map. Callers (accessors.go, resolve.go) merge this under user values to fill in
-// fields the operator omitted. Defaults extraction walks the raw merged schema without
-// touching kaptinlin's compiled form — see extractDefaults for why.
+// GetSchemaDefaults returns the schema's declared defaults as a nested map. It reads the raw
+// merged schema, so it works without compiling. It errors if no schema is loaded.
 func (sv *SchemaValidator) GetSchemaDefaults() (map[string]any, error) {
 	if sv.Schema == nil {
 		return nil, fmt.Errorf("config schema has not been loaded")
@@ -180,12 +157,9 @@ func (sv *SchemaValidator) GetSchemaDefaults() (map[string]any, error) {
 	return extractDefaults(sv.Schema), nil
 }
 
-// GetSensitivePaths returns the dotted config paths of every property marked `sensitive: true`
-// in the loaded schema, sorted for stable output. A free-form map region (additionalProperties)
-// contributes a "*" wildcard segment for its dynamic key. Returns nil when no schema is loaded.
-// The result is computed once per loaded schema and cached (invalidated on LoadSchemaFromBytes),
-// so repeated calls — e.g. IsSensitivePath over every key of a config map — do not re-walk the
-// schema. The returned slice is shared; callers must not mutate it.
+// GetSensitivePaths returns the sorted dotted paths marked `sensitive: true`, with "*" for a
+// dynamic key or list item. It returns nil with no schema. The slice is cached and shared, so
+// don't modify it.
 func (sv *SchemaValidator) GetSensitivePaths() []string {
 	if sv.Schema == nil {
 		return nil
@@ -214,9 +188,8 @@ func (sv *SchemaValidator) GetSensitivePaths() []string {
 // Private Methods
 // =============================================================================
 
-// ensureCompiled lazily marshals the merged in-memory schema to JSON and compiles it with
-// kaptinlin. Subsequent calls return the cached compiled schema until LoadSchemaFromBytes
-// invalidates it.
+// ensureCompiled compiles the merged schema on first use and caches it until the next fragment
+// loads.
 func (sv *SchemaValidator) ensureCompiled() (*jsonschema.Schema, error) {
 	if sv.Schema == nil {
 		return nil, fmt.Errorf("config schema has not been loaded")
@@ -238,10 +211,8 @@ func (sv *SchemaValidator) ensureCompiled() (*jsonschema.Schema, error) {
 	return compiled, nil
 }
 
-// validateSchemaStructure verifies the loaded fragment carries the canonical draft 2020-12
-// $schema URI. The retired windsorcli dialect URI returns a migration hint pointing at
-// the canonical replacement so operators upgrading from v0.8 get an actionable error
-// instead of a stock "unsupported schema version".
+// validateSchemaStructure requires the draft 2020-12 $schema URI, and gives the retired windsorcli
+// dialect its own migration hint. A $schema that is not a string gets through.
 func (sv *SchemaValidator) validateSchemaStructure(schema map[string]any) error {
 	const (
 		canonicalSchemaURI = "https://json-schema.org/draft/2020-12/schema"
@@ -271,12 +242,8 @@ func (sv *SchemaValidator) validateSchemaStructure(schema map[string]any) error 
 // Helpers
 // =============================================================================
 
-// extractDefaults walks the merged in-memory schema and returns a nested map of every
-// "default:" value declared under "properties". Kaptinlin's Unmarshal also applies defaults
-// but only into keys the input already carries — it won't fabricate intermediate objects
-// for nested-only defaults. Our callers (accessors.go, resolve.go) and operators expect a
-// complete defaults shadow regardless of what the user has set, so we keep the walk on the
-// raw schema map rather than routing through the compiled schema.
+// extractDefaults follows only properties, and only into type: object. Nested defaults replace the
+// object's own default. The library's defaults won't create missing parents, hence this walk.
 func extractDefaults(schema map[string]any) map[string]any {
 	defaults := map[string]any{}
 
@@ -303,12 +270,9 @@ func extractDefaults(schema map[string]any) map[string]any {
 	return defaults
 }
 
-// collectSensitivePaths appends the dotted path of each property with a truthy sensitive keyword.
-// It recurses over properties as extractDefaults does. Map regions in additionalProperties
-// and patternProperties use the segment "*", because their keys are dynamic. Each pattern
-// subschema of patternProperties uses the same "*" segment, and so do the items of a list.
-// It follows allOf, anyOf, and oneOf at the same prefix. It does not resolve $ref.
-// The caller removes duplicate paths.
+// collectSensitivePaths appends each sensitive path under prefix, following properties,
+// additionalProperties, items, patternProperties, allOf, anyOf and oneOf. It does not resolve
+// $ref, and may append duplicates.
 func collectSensitivePaths(schema map[string]any, prefix string, out *[]string) {
 	joinPath := func(segment string) string {
 		if prefix == "" {

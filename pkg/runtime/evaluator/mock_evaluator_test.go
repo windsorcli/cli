@@ -11,7 +11,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// setupMockEvaluatorMocks creates a new set of mocks for testing MockExpressionEvaluator
+// setupMockEvaluatorMocks returns a fresh MockExpressionEvaluator.
 func setupMockEvaluatorMocks(t *testing.T) *evaluator.MockExpressionEvaluator {
 	t.Helper()
 
@@ -24,7 +24,7 @@ func setupMockEvaluatorMocks(t *testing.T) *evaluator.MockExpressionEvaluator {
 // Test Constructor
 // =============================================================================
 
-// TestMockExpressionEvaluator_NewMockExpressionEvaluator tests the constructor for MockExpressionEvaluator
+// TestMockExpressionEvaluator_NewMockExpressionEvaluator checks the constructor.
 func TestMockExpressionEvaluator_NewMockExpressionEvaluator(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given
@@ -37,7 +37,7 @@ func TestMockExpressionEvaluator_NewMockExpressionEvaluator(t *testing.T) {
 	})
 }
 
-// TestMockExpressionEvaluator tests that MockExpressionEvaluator implements ExpressionEvaluator interface
+// TestMockExpressionEvaluator checks that the mock satisfies ExpressionEvaluator.
 func TestMockExpressionEvaluator(t *testing.T) {
 	t.Run("ImplementsInterface", func(t *testing.T) {
 		// Given a mock evaluator
@@ -54,7 +54,7 @@ func TestMockExpressionEvaluator(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
-// TestMockExpressionEvaluator_SetTemplateData tests the SetTemplateData method of MockExpressionEvaluator
+// TestMockExpressionEvaluator_SetTemplateData checks SetTemplateData with and without a func.
 func TestMockExpressionEvaluator_SetTemplateData(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock evaluator with SetTemplateDataFunc set
@@ -95,7 +95,7 @@ func TestMockExpressionEvaluator_SetTemplateData(t *testing.T) {
 	})
 }
 
-// TestMockExpressionEvaluator_SetEnvLookup tests the SetEnvLookup method of MockExpressionEvaluator
+// TestMockExpressionEvaluator_SetEnvLookup checks SetEnvLookup with and without a func.
 func TestMockExpressionEvaluator_SetEnvLookup(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock evaluator with SetEnvLookupFunc set
@@ -133,7 +133,7 @@ func TestMockExpressionEvaluator_SetEnvLookup(t *testing.T) {
 	})
 }
 
-// TestMockExpressionEvaluator_Register tests the Register method of MockExpressionEvaluator
+// TestMockExpressionEvaluator_Register checks Register with and without a func.
 func TestMockExpressionEvaluator_Register(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock evaluator with RegisterFunc set
@@ -178,7 +178,7 @@ func TestMockExpressionEvaluator_Register(t *testing.T) {
 	})
 }
 
-// TestMockExpressionEvaluator_Evaluate tests the Evaluate method of MockExpressionEvaluator
+// TestMockExpressionEvaluator_Evaluate checks Evaluate results, errors and the default.
 func TestMockExpressionEvaluator_Evaluate(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock evaluator with EvaluateFunc set

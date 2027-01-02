@@ -7,7 +7,7 @@ package config
 // Test Seams
 // =============================================================================
 
-// SensitivePathsOK returns the sensitivePathsOK field of the SchemaValidator.
+// SensitivePathsOK exposes sensitivePathsOK to black-box tests.
 func (sv *SchemaValidator) SensitivePathsOK() bool {
 	return sv.sensitivePathsOK
 }

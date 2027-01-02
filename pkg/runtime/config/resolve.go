@@ -5,22 +5,16 @@ import (
 	"strings"
 )
 
-// The ConfigResolver is an effective-values materialization component for runtime config.
-// It provides schema/data merge and ordered derivation of workstation and cluster defaults,
-// The ConfigResolver keeps domain-specific default synthesis in one canonical mechanism,
-// and avoids indirection-heavy resolver object models while preserving deterministic behavior.
+// Builds the effective values that expressions and facets see: schema defaults, then loaded data,
+// then a few derived defaults.
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// GetContextValues returns the current config data merged over the schema defaults.
-// Without a schema, it returns only the loaded data.
-// The result is a deep copy, so a change to it does not change the stored config.
-// It sets workstation.arch from this machine only for a workstation, as applyWorkstationDefaults describes.
-// It sets cluster.controlplanes.nodes and cluster.workers.nodes to empty maps, so expressions can read them.
-// When the data sets only docker.registries, it also sets registries to a copy of that map.
-// A test context gets no schema defaults, unless SetApplySchemaDefaults(true) was called.
+// GetContextValues returns a deep copy of the data over the schema defaults, plus derived defaults
+// and empty cluster node maps. Test contexts skip schema defaults unless SetApplySchemaDefaults is
+// on, and an error reading the defaults is ignored.
 func (c *configHandler) GetContextValues() (map[string]any, error) {
 	result := make(map[string]any)
 
@@ -42,10 +36,8 @@ func (c *configHandler) GetContextValues() (map[string]any, error) {
 	return result, nil
 }
 
-// GetSetValues returns a deep copy of the values the operator has explicitly set (values.yaml,
-// context, workstation), without schema defaults or derived values. Composition pins these above
-// facet config so an operator's explicit value wins over a facet's — including a downstream facet's.
-// When the data sets only docker.registries, the copy also sets registries to that map.
+// GetSetValues returns a deep copy of the held data, without schema or derived defaults, so that
+// composition can pin it above facet config. Anything SetDefault merged counts as set.
 func (c *configHandler) GetSetValues() map[string]any {
 	values := deepCopyValue(c.data).(map[string]any)
 	mergeRegistries(values)
@@ -56,7 +48,7 @@ func (c *configHandler) GetSetValues() map[string]any {
 // Private Methods
 // =============================================================================
 
-// applyPlatformDerivedDefaults injects derived platform defaults into effective values without mutating stored config.
+// applyPlatformDerivedDefaults fills in cluster.driver from the platform, if it's unset.
 func (c *configHandler) applyPlatformDerivedDefaults(values map[string]any) {
 	platform := ""
 	if p, ok := getValueByPathFromMap(values, parsePath("platform")).(string); ok {
@@ -75,7 +67,7 @@ func (c *configHandler) applyPlatformDerivedDefaults(values map[string]any) {
 	}
 }
 
-// setDerivedValueIfMissing writes a derived value only when the path is not already present.
+// setDerivedValueIfMissing sets path only if it's absent. An explicit nil counts as present.
 func (c *configHandler) setDerivedValueIfMissing(values map[string]any, path string, value any) {
 	pathKeys := parsePath(path)
 	if hasValueAtPath(values, pathKeys) {
@@ -84,11 +76,9 @@ func (c *configHandler) setDerivedValueIfMissing(values map[string]any, path str
 	setValueInMap(values, pathKeys, value)
 }
 
-// applyWorkstationDefaults materializes workstation defaults required by runtime consumers.
-// It adds the workstation map when the values have none, so expressions can read it.
-// It sets workstation.arch to the CPU architecture of this machine only when workstation.runtime is set.
-// Without a workstation, the value stays unset, because the cluster runs on other machines.
-// An explicit value stays.
+// applyWorkstationDefaults ensures a workstation map exists and, when workstation.runtime is set,
+// defaults arch to this machine's. Without a runtime arch stays unset, since the cluster runs on
+// other machines.
 func (c *configHandler) applyWorkstationDefaults(values map[string]any) {
 	workstationMap, _ := values["workstation"].(map[string]any)
 	if workstationMap == nil {
@@ -109,7 +99,8 @@ func (c *configHandler) applyWorkstationDefaults(values map[string]any) {
 	workstationMap["arch"] = arch
 }
 
-// ensureClusterStructure initializes cluster/controlplanes/workers map shape for evaluators.
+// ensureClusterStructure makes sure cluster.controlplanes.nodes and cluster.workers.nodes exist for
+// expressions to read. A cluster value that isn't a map is left alone.
 func (c *configHandler) ensureClusterStructure(values map[string]any) {
 	clusterMap, ok := values["cluster"].(map[string]any)
 	if !ok {

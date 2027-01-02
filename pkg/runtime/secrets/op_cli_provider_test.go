@@ -14,6 +14,7 @@ import (
 // LoadSecrets
 // =============================================================================
 
+// TestOnePasswordCLIProvider_LoadSecrets checks that loading unlocks the provider.
 func TestOnePasswordCLIProvider_LoadSecrets(t *testing.T) {
 	p := secrets.NewOnePasswordCLIProvider(secrets.OnePasswordVault{ID: "v"})
 	if err := p.LoadSecrets(); err != nil {
@@ -28,6 +29,7 @@ func TestOnePasswordCLIProvider_LoadSecrets(t *testing.T) {
 // Resolve
 // =============================================================================
 
+// TestOnePasswordCLIProvider_Resolve checks the op arguments, the parsing of its output, and errors.
 func TestOnePasswordCLIProvider_Resolve(t *testing.T) {
 	vault := secrets.OnePasswordVault{ID: "my-vault", Name: "My Vault", URL: "my.1p.com"}
 

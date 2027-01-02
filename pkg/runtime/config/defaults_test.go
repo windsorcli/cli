@@ -6,6 +6,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/config"
 )
 
+// TestDefaultConfigurations checks the two default configs.
 func TestDefaultConfigurations(t *testing.T) {
 	t.Run("DefaultConfig_HasPlatformNone", func(t *testing.T) {
 		if config.DefaultConfig.Platform != "none" {
@@ -32,6 +33,7 @@ func TestDefaultConfigurations(t *testing.T) {
 	})
 }
 
+// TestDefaultTerraformBackendTypeForPlatform checks each platform's default backend.
 func TestDefaultTerraformBackendTypeForPlatform(t *testing.T) {
 	testCases := []struct {
 		platform string

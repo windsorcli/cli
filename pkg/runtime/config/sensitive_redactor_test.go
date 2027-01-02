@@ -15,9 +15,10 @@ import (
 // Test Setup
 // =============================================================================
 
-// resolverFunc is an expression resolver that calls a function with the text and the scope.
+// resolverFunc adapts a function to ExpressionResolver.
 type resolverFunc func(text string, scope map[string]any) (any, error)
 
+// Evaluate calls f with the text and scope, ignoring the other arguments.
 func (f resolverFunc) Evaluate(text string, _ string, scope map[string]any, _ bool) (any, error) {
 	return f(text, scope)
 }
@@ -36,6 +37,7 @@ func setupRedactor(t *testing.T, values map[string]any) *config.SensitiveRedacto
 // Test Constructor
 // =============================================================================
 
+// TestNewContextRedactor covers which context, scope and expression values get hidden.
 func TestNewContextRedactor(t *testing.T) {
 	t.Run("HidesValuesOfTheContextAndOfEachScope", func(t *testing.T) {
 		// Given a context value and a scope value at a sensitive path
@@ -131,6 +133,7 @@ func TestNewContextRedactor(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestSensitiveRedactor_RedactString covers the forms a value can take in text.
 func TestSensitiveRedactor_RedactString(t *testing.T) {
 	const secret = "s3cret>pass~word?"
 	const lines = "first-line\n  second\"line\n\nthird<line\n"
@@ -186,6 +189,7 @@ func TestSensitiveRedactor_RedactString(t *testing.T) {
 	}
 }
 
+// TestSensitiveRedactor_Redact checks that resources are redacted as copies.
 func TestSensitiveRedactor_Redact(t *testing.T) {
 	type item struct {
 		Name    string
@@ -241,6 +245,7 @@ func TestSensitiveRedactor_Redact(t *testing.T) {
 	})
 }
 
+// TestSensitiveRedactor_RedactError checks that a redacted error keeps its structure.
 func TestSensitiveRedactor_RedactError(t *testing.T) {
 	t.Run("HidesValuesAndKeepsTheErrorStructure", func(t *testing.T) {
 		// Given a WindsorError whose remediation and cause contain a sensitive value

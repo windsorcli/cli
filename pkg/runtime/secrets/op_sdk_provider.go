@@ -1,7 +1,5 @@
-// The OnePasswordSDKProvider is the secrets provider for a 1Password vault through the 1Password SDK.
-// It provides one field of one item for each secret() call.
-// It authenticates with OP_SERVICE_ACCOUNT_TOKEN and shares one client across providers.
-// The runtime selects it when OP_SERVICE_ACCOUNT_TOKEN is set.
+// 1Password secrets through the SDK, authenticated by OP_SERVICE_ACCOUNT_TOKEN. The runtime uses this
+// provider when that variable is set.
 
 package secrets
 
@@ -18,23 +16,22 @@ import (
 // Constants
 // =============================================================================
 
-// globalClient is cached per process (the SDK client is expensive to construct) and keyed on
-// globalClientToken, not just non-nil, so a changed OP_SERVICE_ACCOUNT_TOKEN between calls
-// produces a fresh client instead of silently keeping the first vault's token for the process.
+// One SDK client is shared by the whole process because it's expensive to build. It's keyed by token, so a
+// changed OP_SERVICE_ACCOUNT_TOKEN gets a new client.
 var (
 	globalClient      *onepassword.Client
 	globalClientToken string
 	clientLock        sync.Mutex
 )
 
-// sdkAccountLabel names the service account in messages, because the SDK reads one token for every vault.
+// sdkAccountLabel stands in for the account in messages, since one token covers every vault.
 const sdkAccountLabel = "service account"
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// OnePasswordSDKProvider implements the Provider interface using the 1Password SDK.
+// OnePasswordSDKProvider reads one 1Password vault with the SDK.
 type OnePasswordSDKProvider struct {
 	vault    OnePasswordVault
 	unlocked bool
@@ -45,7 +42,7 @@ type OnePasswordSDKProvider struct {
 // Constructor
 // =============================================================================
 
-// NewOnePasswordSDKProvider creates a new OnePasswordSDKProvider instance.
+// NewOnePasswordSDKProvider returns a locked provider for vault.
 func NewOnePasswordSDKProvider(vault OnePasswordVault) *OnePasswordSDKProvider {
 	return &OnePasswordSDKProvider{
 		vault: vault,
@@ -57,14 +54,14 @@ func NewOnePasswordSDKProvider(vault OnePasswordVault) *OnePasswordSDKProvider {
 // Provider Interface
 // =============================================================================
 
-// LoadSecrets marks the provider as unlocked.
+// LoadSecrets unlocks the provider. It doesn't contact 1Password.
 func (s *OnePasswordSDKProvider) LoadSecrets() error {
 	s.unlocked = true
 	return nil
 }
 
-// Resolve fetches a secret from 1Password SDK.
-// Returns handled=true only if the vault ID matches.
+// Resolve reads one field through the SDK under the call guard. It returns a mask until unlocked. Unlike the
+// CLI provider, it doesn't trim the value.
 func (s *OnePasswordSDKProvider) Resolve(ref SecretRef) (string, bool, error) {
 	if ref.Vault != s.vault.ID {
 		return "", false, nil
@@ -104,13 +101,12 @@ func (s *OnePasswordSDKProvider) Resolve(ref SecretRef) (string, bool, error) {
 	return value, true, nil
 }
 
-// Account returns the label of the service account that this provider authenticates with.
-// Every SDK provider shares one token, so they all report the same label.
+// Account returns the same label for every SDK provider, so the account is checked once.
 func (s *OnePasswordSDKProvider) Account() string {
 	return sdkAccountLabel
 }
 
-// Check confirms that the service account token authenticates. It lists the vaults the token can see.
+// Check lists the vaults the token can see, to confirm that it authenticates.
 func (s *OnePasswordSDKProvider) Check() error {
 	token := s.shims.Getenv("OP_SERVICE_ACCOUNT_TOKEN")
 	if token == "" {
@@ -135,7 +131,7 @@ func (s *OnePasswordSDKProvider) Check() error {
 // Private Methods
 // =============================================================================
 
-// client returns the shared SDK client, and builds it when the token has changed since the last call.
+// client returns the shared SDK client, building a new one if the token has changed.
 func (s *OnePasswordSDKProvider) client(ctx context.Context, token string) (*onepassword.Client, error) {
 	clientLock.Lock()
 	defer clientLock.Unlock()

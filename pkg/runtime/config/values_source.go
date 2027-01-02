@@ -11,15 +11,14 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 )
 
-// The ValuesSource is a configuration source for context values.yaml files.
-// It loads and saves dynamic context configuration values.
-// Save patches an existing file at changed paths only; other writes are full, in header order.
+// Loading and saving contexts/<context>/values.yaml. An existing file is patched at the changed
+// paths so that comments and key order survive; a new file is written in header order.
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// valuesSource handles values.yaml loading and persistence behavior.
+// valuesSource reads and writes values.yaml.
 type valuesSource struct {
 	shims           *Shims
 	schemaValidator *SchemaValidator
@@ -30,7 +29,7 @@ type valuesSource struct {
 // Constructor
 // =============================================================================
 
-// newValuesSource creates a valuesSource with schema validator dependency.
+// newValuesSource returns a valuesSource. A nil schemaValidator skips validation.
 func newValuesSource(shims *Shims, schemaValidator *SchemaValidator, policy *persistencePolicy) *valuesSource {
 	if shims == nil {
 		shims = NewShims()
@@ -50,7 +49,8 @@ func newValuesSource(shims *Shims, schemaValidator *SchemaValidator, policy *per
 // Public Methods
 // =============================================================================
 
-// Load loads values.yaml for a context and emits schema-validation warnings when invalid.
+// Load reads the context's values.yaml. Schema failures only print a warning and the values are
+// still returned. A file that can't be statted counts as missing.
 func (s *valuesSource) Load(basePath, contextName string) (map[string]any, bool, error) {
 	valuesPath := filepath.Join(basePath, "contexts", contextName, "values.yaml")
 	if _, err := s.shims.Stat(valuesPath); err != nil {
@@ -77,10 +77,9 @@ func (s *valuesSource) Load(basePath, contextName string) (map[string]any, bool,
 	return values, true, nil
 }
 
-// Save writes values.yaml for a context, patching an existing file at overrides/deletes only.
-// A full write puts keys in header order. A patch keeps the order of the existing file.
-// wrote reports whether a write actually happened, so a caller tracking pending writes knows
-// whether they were consumed or are still outstanding.
+// Save writes values.yaml in full if it's missing. An existing one is only touched when overwrite
+// is true, and then just at overrides and deletes. wrote is false when nothing was written, so the
+// caller knows its changes are still pending.
 func (s *valuesSource) Save(
 	basePath string,
 	contextName string,
@@ -131,8 +130,8 @@ func (s *valuesSource) Save(
 // Private Methods
 // =============================================================================
 
-// patchValues merges overrides and removes deletes at valuesPath, or writes fullValues whole
-// when the existing file can't be parsed.
+// patchValues applies overrides and deletes to the file. If the file can't be parsed it's
+// overwritten with fullValues, losing its comments and whatever couldn't be read.
 func (s *valuesSource) patchValues(valuesPath string, overrides map[string]any, deletes []string, fullValues map[string]any, input persistencePolicyInput) (bool, error) {
 	overridesPartition := s.policy.Partition(overrides, input)
 	if len(overridesPartition.Values) == 0 && len(deletes) == 0 {
@@ -158,8 +157,8 @@ func (s *valuesSource) patchValues(valuesPath string, overrides map[string]any, 
 	return true, nil
 }
 
-// mergedValuesYAML merges overrideValues and deletes into valuesPath's content, or false if
-// either side fails to parse as a YAML mapping.
+// mergedValuesYAML returns the file with overrides and deletes applied, or false if the file or the
+// overrides don't parse as a YAML mapping.
 func (s *valuesSource) mergedValuesYAML(valuesPath string, overrideValues map[string]any, deletes []string) ([]byte, bool) {
 	current, err := s.shims.ReadFile(valuesPath)
 	if err != nil {
@@ -192,7 +191,7 @@ func (s *valuesSource) mergedValuesYAML(valuesPath string, overrideValues map[st
 	return []byte(rendered), true
 }
 
-// parseRootMapping parses source and returns its root mapping node, or false on failure.
+// parseRootMapping returns the root mapping of the first YAML document, keeping comments.
 func parseRootMapping(source []byte) (*ast.MappingNode, bool) {
 	file, err := parser.ParseBytes(source, parser.ParseComments)
 	if err != nil || len(file.Docs) == 0 || file.Docs[0].Body == nil {
@@ -202,7 +201,8 @@ func parseRootMapping(source []byte) (*ast.MappingNode, bool) {
 	return m, ok
 }
 
-// mergeMappingNodes recursively merges src into dst, leaving dst-only keys untouched.
+// mergeMappingNodes merges src into dst in place, recursing where both sides are mappings. Keys
+// only in dst stay.
 func mergeMappingNodes(dst, src *ast.MappingNode) {
 	byKey := make(map[string]*ast.MappingValueNode, len(dst.Values))
 	for _, v := range dst.Values {
@@ -226,7 +226,7 @@ func mergeMappingNodes(dst, src *ast.MappingNode) {
 	}
 }
 
-// removeMappingKeys drops each named top-level key from m, in place.
+// removeMappingKeys drops the named top-level keys from m.
 func removeMappingKeys(m *ast.MappingNode, keys []string) {
 	if len(keys) == 0 {
 		return

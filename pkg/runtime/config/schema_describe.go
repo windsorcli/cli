@@ -1,5 +1,5 @@
-// SchemaNode describes the keys that a schema accepts at a dotted path.
-// It never returns the default of a sensitive key.
+// Describes the keys a schema accepts at a dotted path, as shown by `windsor show schema`. Defaults
+// of sensitive keys are never returned.
 
 package config
 
@@ -46,7 +46,7 @@ type patternNode struct {
 	node *SchemaNode
 }
 
-// schemaDescriber holds the state of one walk.
+// schemaDescriber holds the state of one walk: the root for refs, and the refs being expanded.
 type schemaDescriber struct {
 	root   map[string]any
 	active map[string]bool
@@ -56,8 +56,8 @@ type schemaDescriber struct {
 // Public Methods
 // =============================================================================
 
-// DescribeSchema returns the node at a dotted path. An empty path returns the top level only.
-// It fails for a path that the schema does not declare.
+// DescribeSchema returns the node at a dotted path. An empty path returns just the top-level keys,
+// without their children. It errors on a path the schema doesn't declare.
 func DescribeSchema(schema map[string]any, path string) (*SchemaNode, error) {
 	describer := &schemaDescriber{root: schema, active: map[string]bool{}}
 	node := describer.describe(schema)
@@ -86,7 +86,7 @@ func DescribeSchema(schema map[string]any, path string) (*SchemaNode, error) {
 // Private Methods
 // =============================================================================
 
-// describe builds the node for schema. Call finish on the result to remove sensitive defaults.
+// describe builds the node for schema. Sensitive defaults are still there until finish runs.
 func (d *schemaDescriber) describe(schema map[string]any) *SchemaNode {
 	node := &SchemaNode{
 		Type:       schema["type"],
@@ -115,7 +115,8 @@ func (d *schemaDescriber) describe(schema map[string]any) *SchemaNode {
 	return node
 }
 
-// addRef adds the target of a local $ref. The keys beside the $ref win.
+// addRef merges in the target of a local $ref, with keys beside the $ref winning. A cyclic or
+// unresolvable ref marks the node truncated.
 func (d *schemaDescriber) addRef(node *SchemaNode, schema map[string]any) {
 	ref, ok := schema["$ref"].(string)
 	if !ok {
@@ -131,7 +132,8 @@ func (d *schemaDescriber) addRef(node *SchemaNode, schema map[string]any) {
 	node.fill(d.describe(target))
 }
 
-// lookup returns the schema at a ref such as "#/$defs/name", or nil.
+// lookup returns the schema at a pointer such as "#/$defs/name". It returns nil for anything else,
+// including refs outside the document.
 func (d *schemaDescriber) lookup(ref string) map[string]any {
 	pointer, ok := strings.CutPrefix(ref, "#/")
 	if !ok {
@@ -147,7 +149,9 @@ func (d *schemaDescriber) lookup(ref string) map[string]any {
 	return node
 }
 
-// describeMapValues sets the node for the free keys of an object.
+// describeMapValues sets what free keys look like, from additionalProperties and
+// patternProperties. A plain "additionalProperties: true" only shows when there are no declared
+// properties.
 func (d *schemaDescriber) describeMapValues(node *SchemaNode, schema map[string]any) {
 	var values *SchemaNode
 	raw, open := schema["additionalProperties"].(map[string]any)
@@ -178,7 +182,8 @@ func (d *schemaDescriber) describeMapValues(node *SchemaNode, schema map[string]
 	}
 }
 
-// addBranches adds the keys of allOf, anyOf, oneOf, then and else. It skips if, which is a test.
+// addBranches adds keys from allOf, anyOf, oneOf, then and else, skipping the if test itself. Only
+// an unconditional allOf branch adds to this node's required list.
 func (d *schemaDescriber) addBranches(node *SchemaNode, schema map[string]any) {
 	var cases []*SchemaNode
 	for _, keyword := range []string{"then", "else"} {
@@ -216,7 +221,7 @@ func (d *schemaDescriber) addBranches(node *SchemaNode, schema map[string]any) {
 	}
 }
 
-// fill copies the fields that n does not have from target.
+// fill copies from target whatever n doesn't set, then merges target's keys.
 func (n *SchemaNode) fill(target *SchemaNode) {
 	if n.Type == nil {
 		n.Type = target.Type
@@ -243,7 +248,7 @@ func (n *SchemaNode) fill(target *SchemaNode) {
 	n.add(target, true)
 }
 
-// addProperty adds a key, or merges a second declaration of it.
+// addProperty adds a key, or merges it into an existing declaration of the same name.
 func (n *SchemaNode) addProperty(name string, child *SchemaNode, required bool) {
 	if existing, ok := n.Properties[name]; ok {
 		existing.add(child, required)
@@ -255,7 +260,8 @@ func (n *SchemaNode) addProperty(name string, child *SchemaNode, required bool) 
 	n.Properties[name] = child
 }
 
-// add merges the keys and markers of other into n. The constraints that n has stay.
+// add merges other's keys and markers into n. Constraints like type and enum are left as n has
+// them, and other's required list counts only if required is set.
 func (n *SchemaNode) add(other *SchemaNode, required bool) {
 	n.Sensitive = n.Sensitive || other.Sensitive
 	n.truncated = n.truncated || other.truncated
@@ -288,7 +294,8 @@ func (n *SchemaNode) add(other *SchemaNode, required bool) {
 	}
 }
 
-// addAlternatives records the anyOf or oneOf choices of a single value.
+// addAlternatives records anyOf or oneOf choices for a scalar value. It does nothing if n already
+// has an enum, const or pattern, or if any choice is an object, a list or unconstrained.
 func (n *SchemaNode) addAlternatives(alternatives []*SchemaNode) {
 	if len(alternatives) == 0 || n.Enum != nil || n.Pattern != "" || n.Const != nil {
 		return
@@ -317,7 +324,7 @@ func (n *SchemaNode) addAlternatives(alternatives []*SchemaNode) {
 	}
 }
 
-// require records a required list.
+// require records the names in a required list.
 func (n *SchemaNode) require(required any) {
 	names, _ := required.([]any)
 	for _, raw := range names {
@@ -327,8 +334,8 @@ func (n *SchemaNode) require(required any) {
 	}
 }
 
-// finish marks required keys and removes sensitive defaults. It returns true when a ref cycle cut
-// the walk. Then it cannot find all sensitive entries, so it drops object and list defaults.
+// finish marks required keys and strips sensitive defaults. It returns true if a ref couldn't be
+// expanded, in which case object and list defaults are dropped, as they may hide a secret.
 func (n *SchemaNode) finish(sensitive bool) bool {
 	sensitive = sensitive || n.Sensitive
 	for _, name := range n.required {
@@ -371,7 +378,7 @@ func (n *SchemaNode) finish(sensitive bool) bool {
 	return truncated
 }
 
-// child returns the node for one path segment, or nil.
+// child returns the node for one path segment, looking through list items, or nil.
 func (n *SchemaNode) child(key string) *SchemaNode {
 	if child, ok := n.Properties[key]; ok {
 		return child
@@ -385,14 +392,16 @@ func (n *SchemaNode) child(key string) *SchemaNode {
 	return nil
 }
 
-// matches reports whether key can be a free key of n.
+// matches reports whether key can be a free key of n. A closed object with patterns only accepts
+// keys that match one.
 func (n *SchemaNode) matches(key string) bool {
 	return n.open || len(n.patterns) == 0 || slices.ContainsFunc(n.patterns, func(pattern patternNode) bool {
 		return pattern.key.MatchString(key)
 	})
 }
 
-// withoutSensitive returns value without its sensitive entries.
+// withoutSensitive returns value minus the entries the schema marks sensitive. Entries the schema
+// doesn't declare are kept.
 func (n *SchemaNode) withoutSensitive(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:
@@ -445,8 +454,8 @@ func (n *SchemaNode) oneLevel() *SchemaNode {
 // Helpers
 // =============================================================================
 
-// either merges two cases of a schema, only one of which applies. A constraint stays only when it
-// is true for both cases. It does not change a or b.
+// either merges two cases where only one applies, without changing a or b. Type, pattern and anyOf
+// survive only if both agree, default unless they conflict, and enum values are unioned.
 func either(a, b *SchemaNode) *SchemaNode {
 	out := *a
 	if !reflect.DeepEqual(a.Type, b.Type) {
@@ -510,7 +519,7 @@ func either(a, b *SchemaNode) *SchemaNode {
 	return &out
 }
 
-// values returns the const or enum values of n, or nil when n has neither.
+// values returns the const or enum values of n, or nil when it has neither.
 func (n *SchemaNode) values() []any {
 	if n.Const != nil {
 		return []any{n.Const}
@@ -518,7 +527,8 @@ func (n *SchemaNode) values() []any {
 	return n.Enum
 }
 
-// unknownSchemaPathError lists the keys at the deepest node that path reached.
+// unknownSchemaPathError lists the keys at the deepest node the path reached, looking into list
+// items.
 func unknownSchemaPathError(path, parent string, node *SchemaNode) error {
 	for node.Properties == nil && node.Items != nil {
 		node = node.Items

@@ -15,6 +15,8 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupEvaluatorTest returns an evaluator, its mock config handler, and temporary project and template
+// roots.
 func setupEvaluatorTest(t *testing.T) (evaluator.ExpressionEvaluator, config.ConfigHandler, string, string) {
 	t.Helper()
 
@@ -27,7 +29,7 @@ func setupEvaluatorTest(t *testing.T) (evaluator.ExpressionEvaluator, config.Con
 	return subject, mockConfigHandler, projectRoot, templateRoot
 }
 
-// assertDeferredExpression fails the test unless result is a DeferredValue wrapping input, with no error.
+// assertDeferredExpression fails the test unless result is a DeferredValue for input and err is nil.
 func assertDeferredExpression(t *testing.T, result any, err error, input string) {
 	t.Helper()
 
@@ -50,6 +52,7 @@ func assertDeferredExpression(t *testing.T, result any, err error, input string)
 // Test Constructor
 // =============================================================================
 
+// TestNewExpressionEvaluator checks construction and the panic on a nil config handler.
 func TestNewExpressionEvaluator(t *testing.T) {
 	t.Run("CreatesEvaluatorWithDependencies", func(t *testing.T) {
 		// Given a config handler, project root, and template root
@@ -98,6 +101,7 @@ func TestNewExpressionEvaluator(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestExpressionEvaluator_SetTemplateData checks that template data is stored.
 func TestExpressionEvaluator_SetTemplateData(t *testing.T) {
 	t.Run("SetsTemplateData", func(t *testing.T) {
 		// Given an evaluator and template data
@@ -121,6 +125,7 @@ func TestExpressionEvaluator_SetTemplateData(t *testing.T) {
 	})
 }
 
+// TestDeferredError_Error checks the custom and default messages.
 func TestDeferredError_Error(t *testing.T) {
 	t.Run("ReturnsMessageWhenSet", func(t *testing.T) {
 		err := &evaluator.DeferredError{
@@ -150,6 +155,8 @@ func TestDeferredError_Error(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_Evaluate checks whole and interpolated expressions, runtime keys, deferral and
+// errors.
 func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	t.Run("EvaluatesSimpleExpression", func(t *testing.T) {
 		// Given an evaluator and config with a value
@@ -879,6 +886,7 @@ func TestExpressionEvaluator_Evaluate(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_EvaluateMap checks nested evaluation, and what deferred values turn into.
 func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 	t.Run("HandlesEmptyMap", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1871,6 +1879,7 @@ func TestExpressionEvaluator_EvaluateMap(t *testing.T) {
 
 }
 
+// TestExpressionEvaluator_Evaluate_Scope checks that a caller's scope supplies values.
 func TestExpressionEvaluator_Evaluate_Scope(t *testing.T) {
 	t.Run("ResolvesExpressionFromScope", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1905,6 +1914,7 @@ func TestExpressionEvaluator_Evaluate_Scope(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_EvaluateMap_Scope checks scope handling for maps.
 func TestExpressionEvaluator_EvaluateMap_Scope(t *testing.T) {
 	t.Run("ResolvesMapValuesFromScope", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -1940,6 +1950,7 @@ func TestExpressionEvaluator_EvaluateMap_Scope(t *testing.T) {
 	})
 }
 
+// TestContainsExpression checks expression detection in strings, maps and lists.
 func TestContainsExpression(t *testing.T) {
 	t.Run("ReturnsTrueForFullyWrappedExpression", func(t *testing.T) {
 		// Given a fully wrapped expression
@@ -2097,6 +2108,7 @@ func TestContainsExpression(t *testing.T) {
 	})
 }
 
+// TestExpressionBody checks unwrapping of ${...} but not ${{...}}.
 func TestExpressionBody(t *testing.T) {
 	t.Run("ReturnsTrueForSingleBraceExpression", func(t *testing.T) {
 		// Given a single-brace expression
@@ -2138,6 +2150,8 @@ func TestExpressionBody(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_SetConfigScope checks the precedence between a passed scope, the config scope and
+// the context config.
 func TestExpressionEvaluator_SetConfigScope(t *testing.T) {
 	t.Run("NilScopeEvaluationUsesPublishedConfigScope", func(t *testing.T) {
 		// Given an evaluator whose context config lacks a computed block, but the composer has

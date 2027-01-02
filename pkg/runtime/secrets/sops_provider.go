@@ -1,7 +1,5 @@
-// The SopsProvider is the secrets provider for the "sops" vault.
-// It provides values from the secrets files in the context directory, decrypted with sops.
-// It decrypts the files in parallel and merges them in a fixed order.
-// It refuses a conventionally plaintext file that fails to decrypt.
+// The "sops" vault: secrets files in the context directory, decrypted with sops in parallel and merged in a
+// fixed order.
 
 package secrets
 
@@ -31,7 +29,7 @@ const (
 // Types
 // =============================================================================
 
-// SopsProvider implements the Provider interface using SOPS for decryption.
+// SopsProvider reads SOPS-encrypted secrets files.
 type SopsProvider struct {
 	secrets    map[string]string
 	unlocked   bool
@@ -43,7 +41,7 @@ type SopsProvider struct {
 // Constructor
 // =============================================================================
 
-// NewSopsProvider creates a new SopsProvider instance.
+// NewSopsProvider returns a locked provider for the secrets files in configPath.
 func NewSopsProvider(configPath string) *SopsProvider {
 	return &SopsProvider{
 		secrets:    make(map[string]string),
@@ -56,13 +54,9 @@ func NewSopsProvider(configPath string) *SopsProvider {
 // Provider Interface
 // =============================================================================
 
-// LoadSecrets loads and decrypts secrets from all existing secrets files, including the
-// conventionally-unencrypted secrets.yaml/secrets.yml names: content decides whether a file is
-// SOPS-encrypted, not its name, since an operator's own SOPS file can be named either way. A
-// secrets.yaml/secrets.yml that fails to decrypt is refused with a clear error naming the path
-// rather than the raw sops failure, since the far more likely cause is a genuinely plaintext file
-// that was never encrypted. Windsor does not ignore these names in the context .gitignore, so an
-// unencrypted file stays visible to git until the operator encrypts it.
+// LoadSecrets decrypts secrets.yaml, .yml, .enc.yaml and .enc.yml, later files winning. Content decides
+// whether a file is encrypted, not its name, so any that fails to decrypt is an error. It only loads once,
+// and does nothing if there are no files.
 func (s *SopsProvider) LoadSecrets() error {
 	if s.unlocked {
 		return nil
@@ -73,6 +67,7 @@ func (s *SopsProvider) LoadSecrets() error {
 		return nil
 	}
 
+	// Nested keys are joined with dots. Anything else, lists included, is formatted with %v.
 	var flatten func(map[string]any, string, map[string]string)
 	flatten = func(data map[string]any, prefix string, result map[string]string) {
 		for key, value := range data {
@@ -103,6 +98,8 @@ func (s *SopsProvider) LoadSecrets() error {
 		go func(idx int, filePath string) {
 			defer wg.Done()
 
+			// A secrets.yaml that fails here is most likely plaintext that was never encrypted, so say that
+			// instead of showing the raw sops error. These names aren't gitignored, so git still shows them.
 			plaintextBytes, err := s.shims.DecryptFile(filePath, "yaml")
 			if err != nil {
 				if isConventionallyPlaintextName(filePath) {
@@ -156,8 +153,8 @@ func (s *SopsProvider) LoadSecrets() error {
 	return nil
 }
 
-// Resolve fetches a SOPS secret by reference. Returns handled=true only if
-// the vault is "sops" (case-insensitive).
+// Resolve looks up item, or item.field, for the "sops" vault in any letter case. It returns a mask until the
+// provider is unlocked.
 func (s *SopsProvider) Resolve(ref SecretRef) (string, bool, error) {
 	if !strings.EqualFold(ref.Vault, "sops") {
 		return "", false, nil
@@ -184,8 +181,8 @@ func (s *SopsProvider) Resolve(ref SecretRef) (string, bool, error) {
 // Private Methods
 // =============================================================================
 
-// findSecretsFilePaths returns existing secrets files of any name; LoadSecrets decides encrypted
-// vs. plaintext by attempting decryption, not by which of these candidate names matched.
+// findSecretsFilePaths returns the secrets files that exist, in merge order. A file that can't be stat'ed is
+// skipped.
 func (s *SopsProvider) findSecretsFilePaths() []string {
 	candidates := []string{
 		filepath.Join(s.configPath, secretsFileNameYaml),
@@ -203,8 +200,8 @@ func (s *SopsProvider) findSecretsFilePaths() []string {
 	return existingPaths
 }
 
-// isConventionallyPlaintextName reports whether path uses Windsor's unencrypted naming convention
-// (secrets.yaml/secrets.yml), used only to pick a decrypt-failure message, never to skip decryption.
+// isConventionallyPlaintextName reports whether path is secrets.yaml or secrets.yml. It only picks the error
+// message, never whether to decrypt.
 func isConventionallyPlaintextName(path string) bool {
 	base := filepath.Base(path)
 	return base == secretsFileNameYaml || base == secretsFileNameYml

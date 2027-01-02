@@ -7,7 +7,7 @@ import (
 	cliconfig "github.com/windsorcli/cli/api/config/v1alpha2"
 )
 
-// MockConfigHandler is a mock implementation of the ConfigHandler interface
+// MockConfigHandler is a ConfigHandler whose methods call the matching Func field when it's set.
 type MockConfigHandler struct {
 	contextOverride             string
 	LoadConfigFunc              func() error
@@ -51,7 +51,7 @@ type MockConfigHandler struct {
 // Constructor
 // =============================================================================
 
-// NewMockConfigHandler is a constructor for MockConfigHandler
+// NewMockConfigHandler returns a MockConfigHandler with no Func fields set.
 func NewMockConfigHandler() *MockConfigHandler {
 	return &MockConfigHandler{}
 }
@@ -60,7 +60,7 @@ func NewMockConfigHandler() *MockConfigHandler {
 // Public Methods
 // =============================================================================
 
-// LoadConfig calls the mock LoadConfigFunc if set, otherwise returns nil
+// LoadConfig calls LoadConfigFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) LoadConfig() error {
 	if m.LoadConfigFunc != nil {
 		return m.LoadConfigFunc()
@@ -68,7 +68,7 @@ func (m *MockConfigHandler) LoadConfig() error {
 	return nil
 }
 
-// LoadConfigForContext calls the mock LoadConfigForContextFunc if set, otherwise returns nil
+// LoadConfigForContext calls LoadConfigForContextFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) LoadConfigForContext(contextName string) error {
 	if m.LoadConfigForContextFunc != nil {
 		return m.LoadConfigForContextFunc(contextName)
@@ -76,7 +76,7 @@ func (m *MockConfigHandler) LoadConfigForContext(contextName string) error {
 	return nil
 }
 
-// LoadConfigString calls the mock LoadConfigStringFunc if set, otherwise returns nil
+// LoadConfigString calls LoadConfigStringFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) LoadConfigString(content string) error {
 	if m.LoadConfigStringFunc != nil {
 		return m.LoadConfigStringFunc(content)
@@ -84,7 +84,7 @@ func (m *MockConfigHandler) LoadConfigString(content string) error {
 	return nil
 }
 
-// IsLoaded calls the mock IsLoadedFunc if set, otherwise returns false
+// IsLoaded calls IsLoadedFunc, or returns false if it's unset.
 func (m *MockConfigHandler) IsLoaded() bool {
 	if m.IsLoadedFunc != nil {
 		return m.IsLoadedFunc()
@@ -92,7 +92,7 @@ func (m *MockConfigHandler) IsLoaded() bool {
 	return false
 }
 
-// GetString calls the mock GetStringFunc if set, otherwise returns a reasonable default string
+// GetString calls GetStringFunc, or returns the first default, or "mock-string" if it's unset.
 func (m *MockConfigHandler) GetString(key string, defaultValue ...string) string {
 	if m.GetStringFunc != nil {
 		return m.GetStringFunc(key, defaultValue...)
@@ -103,9 +103,8 @@ func (m *MockConfigHandler) GetString(key string, defaultValue ...string) string
 	return "mock-string"
 }
 
-// GetTerraformBackendType calls the mock GetTerraformBackendTypeFunc if set, otherwise falls back
-// to GetString("terraform.backend.type", "local") so a test that only stubs GetStringFunc keeps
-// working without also stubbing this method.
+// GetTerraformBackendType calls GetTerraformBackendTypeFunc, or else GetString, so that tests which
+// only stub GetStringFunc keep working.
 func (m *MockConfigHandler) GetTerraformBackendType() string {
 	if m.GetTerraformBackendTypeFunc != nil {
 		return m.GetTerraformBackendTypeFunc()
@@ -113,7 +112,7 @@ func (m *MockConfigHandler) GetTerraformBackendType() string {
 	return m.GetString("terraform.backend.type", "local")
 }
 
-// GetInt calls the mock GetIntFunc if set, otherwise returns a reasonable default int
+// GetInt calls GetIntFunc, or returns the first default, or 42 if it's unset.
 func (m *MockConfigHandler) GetInt(key string, defaultValue ...int) int {
 	if m.GetIntFunc != nil {
 		return m.GetIntFunc(key, defaultValue...)
@@ -124,7 +123,7 @@ func (m *MockConfigHandler) GetInt(key string, defaultValue ...int) int {
 	return 42
 }
 
-// GetBool calls the mock GetBoolFunc if set, otherwise returns a reasonable default bool
+// GetBool calls GetBoolFunc, or returns the first default, or true if it's unset.
 func (m *MockConfigHandler) GetBool(key string, defaultValue ...bool) bool {
 	if m.GetBoolFunc != nil {
 		return m.GetBoolFunc(key, defaultValue...)
@@ -135,7 +134,7 @@ func (m *MockConfigHandler) GetBool(key string, defaultValue ...bool) bool {
 	return true
 }
 
-// GetStringSlice calls the mock GetStringSliceFunc if set, otherwise returns a reasonable default slice of strings
+// GetStringSlice calls GetStringSliceFunc, or returns the first default, or an empty slice if it's unset.
 func (m *MockConfigHandler) GetStringSlice(key string, defaultValue ...[]string) []string {
 	if m.GetStringSliceFunc != nil {
 		return m.GetStringSliceFunc(key, defaultValue...)
@@ -146,7 +145,7 @@ func (m *MockConfigHandler) GetStringSlice(key string, defaultValue ...[]string)
 	return []string{}
 }
 
-// GetStringMap calls the mock GetStringMapFunc if set, otherwise returns a reasonable default map of strings
+// GetStringMap calls GetStringMapFunc, or returns the first default, or an empty map if it's unset.
 func (m *MockConfigHandler) GetStringMap(key string, defaultValue ...map[string]string) map[string]string {
 	if m.GetStringMapFunc != nil {
 		return m.GetStringMapFunc(key, defaultValue...)
@@ -157,7 +156,7 @@ func (m *MockConfigHandler) GetStringMap(key string, defaultValue ...map[string]
 	return map[string]string{}
 }
 
-// Set calls the mock SetFunc if set, otherwise returns nil
+// Set calls SetFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) Set(key string, value any) error {
 	if m.SetFunc != nil {
 		return m.SetFunc(key, value)
@@ -165,7 +164,7 @@ func (m *MockConfigHandler) Set(key string, value any) error {
 	return nil
 }
 
-// Get calls the mock GetFunc if set, otherwise returns a reasonable default value
+// Get calls GetFunc, or returns "mock-value" if it's unset.
 func (m *MockConfigHandler) Get(key string) any {
 	if m.GetFunc != nil {
 		return m.GetFunc(key)
@@ -173,7 +172,7 @@ func (m *MockConfigHandler) Get(key string) any {
 	return "mock-value"
 }
 
-// SaveConfig calls the SaveConfigFunc if set, otherwise returns nil
+// SaveConfig calls SaveConfigFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) SaveConfig(overwrite ...bool) error {
 	if m.SaveConfigFunc != nil {
 		return m.SaveConfigFunc(overwrite...)
@@ -181,7 +180,7 @@ func (m *MockConfigHandler) SaveConfig(overwrite ...bool) error {
 	return nil
 }
 
-// SaveWorkstationState calls the mock SaveWorkstationStateFunc if set, otherwise returns nil
+// SaveWorkstationState calls SaveWorkstationStateFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) SaveWorkstationState() error {
 	if m.SaveWorkstationStateFunc != nil {
 		return m.SaveWorkstationStateFunc()
@@ -189,7 +188,7 @@ func (m *MockConfigHandler) SaveWorkstationState() error {
 	return nil
 }
 
-// SetDefault calls the mock SetDefaultFunc if set, otherwise does nothing
+// SetDefault calls SetDefaultFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) SetDefault(context cliconfig.Context) error {
 	if m.SetDefaultFunc != nil {
 		return m.SetDefaultFunc(context)
@@ -197,7 +196,7 @@ func (m *MockConfigHandler) SetDefault(context cliconfig.Context) error {
 	return nil
 }
 
-// GetHeader calls the mock GetHeaderFunc if set, otherwise returns an empty header
+// GetHeader calls GetHeaderFunc, or returns an empty header if it's unset.
 func (m *MockConfigHandler) GetHeader() *cliconfig.Context {
 	if m.GetHeaderFunc != nil {
 		return m.GetHeaderFunc()
@@ -205,7 +204,7 @@ func (m *MockConfigHandler) GetHeader() *cliconfig.Context {
 	return &cliconfig.Context{}
 }
 
-// GetContext calls the mock GetContextFunc if set; WithContext override takes priority over both
+// GetContext returns the WithContext override, else calls GetContextFunc, else "mock-context".
 func (m *MockConfigHandler) GetContext() string {
 	if m.contextOverride != "" {
 		return m.contextOverride
@@ -216,7 +215,7 @@ func (m *MockConfigHandler) GetContext() string {
 	return "mock-context"
 }
 
-// IsDevMode calls the mock IsDevModeFunc if set, otherwise returns default dev mode logic
+// IsDevMode calls IsDevModeFunc, or matches "local" and "local-" names if it's unset.
 func (m *MockConfigHandler) IsDevMode(contextName string) bool {
 	if m.IsDevModeFunc != nil {
 		return m.IsDevModeFunc(contextName)
@@ -224,15 +223,14 @@ func (m *MockConfigHandler) IsDevMode(contextName string) bool {
 	return contextName == "local" || strings.HasPrefix(contextName, "local-")
 }
 
-// WithContext returns a new MockConfigHandler with the given context override applied.
-// The original mock is not modified, consistent with the immutable semantics of WithContext.
+// WithContext returns a copy of the mock that reports name as its context.
 func (m *MockConfigHandler) WithContext(name string) ConfigHandler {
 	cp := *m
 	cp.contextOverride = name
 	return &cp
 }
 
-// SetContext calls the mock SetContextFunc if set, otherwise returns nil
+// SetContext calls SetContextFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) SetContext(context string) error {
 	if m.SetContextFunc != nil {
 		return m.SetContextFunc(context)
@@ -240,7 +238,7 @@ func (m *MockConfigHandler) SetContext(context string) error {
 	return nil
 }
 
-// GetConfigRoot calls the mock GetConfigRootFunc if set, otherwise returns a reasonable default string
+// GetConfigRoot calls GetConfigRootFunc, or returns "mock-config-root" if it's unset.
 func (m *MockConfigHandler) GetConfigRoot() (string, error) {
 	if m.GetConfigRootFunc != nil {
 		return m.GetConfigRootFunc()
@@ -248,7 +246,7 @@ func (m *MockConfigHandler) GetConfigRoot() (string, error) {
 	return "mock-config-root", nil
 }
 
-// GetBasePath calls the mock GetBasePathFunc if set, otherwise returns an empty path
+// GetBasePath calls GetBasePathFunc, or returns an empty path if it's unset.
 func (m *MockConfigHandler) GetBasePath() (string, error) {
 	if m.GetBasePathFunc != nil {
 		return m.GetBasePathFunc()
@@ -256,7 +254,7 @@ func (m *MockConfigHandler) GetBasePath() (string, error) {
 	return "", nil
 }
 
-// GetWindsorScratchPath calls the mock GetWindsorScratchPathFunc if set, otherwise returns a reasonable default string
+// GetWindsorScratchPath calls GetWindsorScratchPathFunc, or returns "mock-windsor-scratch-path" if it's unset.
 func (m *MockConfigHandler) GetWindsorScratchPath() (string, error) {
 	if m.GetWindsorScratchPathFunc != nil {
 		return m.GetWindsorScratchPathFunc()
@@ -264,7 +262,7 @@ func (m *MockConfigHandler) GetWindsorScratchPath() (string, error) {
 	return "mock-windsor-scratch-path", nil
 }
 
-// Clean calls the mock CleanFunc if set, otherwise returns nil
+// Clean calls CleanFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) Clean() error {
 	if m.CleanFunc != nil {
 		return m.CleanFunc()
@@ -272,7 +270,7 @@ func (m *MockConfigHandler) Clean() error {
 	return nil
 }
 
-// GenerateContextID calls the mock GenerateContextIDFunc if set, otherwise returns nil
+// GenerateContextID calls GenerateContextIDFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) GenerateContextID() error {
 	if m.GenerateContextIDFunc != nil {
 		return m.GenerateContextIDFunc()
@@ -280,7 +278,7 @@ func (m *MockConfigHandler) GenerateContextID() error {
 	return nil
 }
 
-// IsNewContext calls the mock IsNewContextFunc if set, otherwise returns false
+// IsNewContext calls IsNewContextFunc, or returns false if it's unset.
 func (m *MockConfigHandler) IsNewContext() (bool, error) {
 	if m.IsNewContextFunc != nil {
 		return m.IsNewContextFunc()
@@ -288,7 +286,7 @@ func (m *MockConfigHandler) IsNewContext() (bool, error) {
 	return false, nil
 }
 
-// LoadSchema calls the mock LoadSchemaFunc if set, otherwise returns an error
+// LoadSchema calls LoadSchemaFunc, or returns an error if it's unset.
 func (m *MockConfigHandler) LoadSchema(schemaPath string) error {
 	if m.LoadSchemaFunc != nil {
 		return m.LoadSchemaFunc(schemaPath)
@@ -296,7 +294,7 @@ func (m *MockConfigHandler) LoadSchema(schemaPath string) error {
 	return fmt.Errorf("LoadSchemaFunc not set")
 }
 
-// LoadSchemaFromBytes calls the mock LoadSchemaFromBytesFunc if set, otherwise returns an error
+// LoadSchemaFromBytes calls LoadSchemaFromBytesFunc, or returns an error if it's unset.
 func (m *MockConfigHandler) LoadSchemaFromBytes(schemaContent []byte) error {
 	if m.LoadSchemaFromBytesFunc != nil {
 		return m.LoadSchemaFromBytesFunc(schemaContent)
@@ -304,7 +302,7 @@ func (m *MockConfigHandler) LoadSchemaFromBytes(schemaContent []byte) error {
 	return fmt.Errorf("LoadSchemaFromBytesFunc not set")
 }
 
-// GetSchema calls the mock GetSchemaFunc if set, otherwise returns nil
+// GetSchema calls GetSchemaFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) GetSchema() map[string]any {
 	if m.GetSchemaFunc != nil {
 		return m.GetSchemaFunc()
@@ -312,7 +310,7 @@ func (m *MockConfigHandler) GetSchema() map[string]any {
 	return nil
 }
 
-// GetContextValues calls the mock GetContextValuesFunc if set, otherwise returns an error
+// GetContextValues calls GetContextValuesFunc, or returns an error if it's unset.
 func (m *MockConfigHandler) GetContextValues() (map[string]any, error) {
 	if m.GetContextValuesFunc != nil {
 		return m.GetContextValuesFunc()
@@ -320,7 +318,7 @@ func (m *MockConfigHandler) GetContextValues() (map[string]any, error) {
 	return nil, fmt.Errorf("GetContextValuesFunc not set")
 }
 
-// GetSetValues calls the mock GetSetValuesFunc if set, otherwise returns nil.
+// GetSetValues calls GetSetValuesFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) GetSetValues() map[string]any {
 	if m.GetSetValuesFunc != nil {
 		return m.GetSetValuesFunc()
@@ -328,7 +326,7 @@ func (m *MockConfigHandler) GetSetValues() map[string]any {
 	return nil
 }
 
-// CheckRegistriesKeys calls the mock CheckRegistriesKeysFunc if set, otherwise returns false and no error.
+// CheckRegistriesKeys calls CheckRegistriesKeysFunc, or returns false if it's unset.
 func (m *MockConfigHandler) CheckRegistriesKeys() (bool, error) {
 	if m.CheckRegistriesKeysFunc != nil {
 		return m.CheckRegistriesKeysFunc()
@@ -336,14 +334,14 @@ func (m *MockConfigHandler) CheckRegistriesKeys() (bool, error) {
 	return false, nil
 }
 
-// SetApplySchemaDefaults calls the mock SetApplySchemaDefaultsFunc if set, otherwise is a no-op
+// SetApplySchemaDefaults calls SetApplySchemaDefaultsFunc if it's set.
 func (m *MockConfigHandler) SetApplySchemaDefaults(enabled bool) {
 	if m.SetApplySchemaDefaultsFunc != nil {
 		m.SetApplySchemaDefaultsFunc(enabled)
 	}
 }
 
-// GetSensitivePaths calls the mock GetSensitivePathsFunc if set, otherwise returns nil
+// GetSensitivePaths calls GetSensitivePathsFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) GetSensitivePaths() []string {
 	if m.GetSensitivePathsFunc != nil {
 		return m.GetSensitivePathsFunc()
@@ -351,7 +349,7 @@ func (m *MockConfigHandler) GetSensitivePaths() []string {
 	return nil
 }
 
-// IsSensitivePath calls the mock IsSensitivePathFunc if set, otherwise returns false
+// IsSensitivePath calls IsSensitivePathFunc, or returns false if it's unset.
 func (m *MockConfigHandler) IsSensitivePath(path string) bool {
 	if m.IsSensitivePathFunc != nil {
 		return m.IsSensitivePathFunc(path)
@@ -359,7 +357,7 @@ func (m *MockConfigHandler) IsSensitivePath(path string) bool {
 	return false
 }
 
-// ValidateContextValues calls the mock ValidateContextValuesFunc if set, otherwise returns nil
+// ValidateContextValues calls ValidateContextValuesFunc, or returns nil if it's unset.
 func (m *MockConfigHandler) ValidateContextValues() error {
 	if m.ValidateContextValuesFunc != nil {
 		return m.ValidateContextValuesFunc()

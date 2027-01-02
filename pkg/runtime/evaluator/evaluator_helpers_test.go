@@ -15,6 +15,7 @@ import (
 // Helper Function Tests
 // =============================================================================
 
+// TestFileHelper checks file() and its argument errors.
 func TestFileHelper(t *testing.T) {
 	t.Run("FileFunctionWithValidPath", func(t *testing.T) {
 		tmpDir := t.TempDir()
@@ -56,6 +57,7 @@ func TestFileHelper(t *testing.T) {
 	})
 }
 
+// TestYamlStringHelper checks the one-argument form of yamlString().
 func TestYamlStringHelper(t *testing.T) {
 	t.Run("YamlStringWithOneArgMarshalsToYAMLString", func(t *testing.T) {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -92,6 +94,7 @@ func TestYamlStringHelper(t *testing.T) {
 	})
 }
 
+// TestJsonStringHelper checks jsonString() on values and lists.
 func TestJsonStringHelper(t *testing.T) {
 	t.Run("JsonStringWithOneArgMarshalsToJSONString", func(t *testing.T) {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -149,6 +152,7 @@ func TestJsonStringHelper(t *testing.T) {
 	})
 }
 
+// TestJsonStringWithMapExpr checks jsonString() on a map literal inside a map expression.
 func TestJsonStringWithMapExpr(t *testing.T) {
 	t.Run("JsonStringWithMapLiteralInMapExpr", func(t *testing.T) {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -173,6 +177,7 @@ func TestJsonStringWithMapExpr(t *testing.T) {
 	})
 }
 
+// TestStringHelper checks string() on maps and scalars.
 func TestStringHelper(t *testing.T) {
 	t.Run("StringWithMapReturnsYAMLString", func(t *testing.T) {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -216,6 +221,7 @@ func TestStringHelper(t *testing.T) {
 	})
 }
 
+// TestSplitHelper checks split() and its argument errors.
 func TestSplitHelper(t *testing.T) {
 	t.Run("SplitFunction", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -261,6 +267,7 @@ func TestSplitHelper(t *testing.T) {
 	})
 }
 
+// TestEnvHelper checks that env() tells an unset variable from an empty one.
 func TestEnvHelper(t *testing.T) {
 	t.Run("ReturnsValueWhenSet", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -312,6 +319,7 @@ func TestEnvHelper(t *testing.T) {
 	})
 }
 
+// TestCidrHostHelper checks cidrhost() for IPv4 and IPv6, including range errors.
 func TestCidrHostHelper(t *testing.T) {
 	t.Run("CidrHostWithValidInput", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -456,6 +464,7 @@ func TestCidrHostHelper(t *testing.T) {
 	})
 }
 
+// TestCidrSubnetHelper checks cidrsubnet() for IPv4 and IPv6, including range errors.
 func TestCidrSubnetHelper(t *testing.T) {
 	t.Run("CidrSubnetWithValidInput", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -633,6 +642,7 @@ func TestCidrSubnetHelper(t *testing.T) {
 	})
 }
 
+// TestCidrSubnetsHelper checks cidrsubnets() with equal and mixed sizes, and its errors.
 func TestCidrSubnetsHelper(t *testing.T) {
 	t.Run("CidrSubnetsWithValidInput", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -818,6 +828,7 @@ func TestCidrSubnetsHelper(t *testing.T) {
 	})
 }
 
+// TestCidrNetmaskHelper checks cidrnetmask(), including that IPv6 is rejected.
 func TestCidrNetmaskHelper(t *testing.T) {
 	t.Run("CidrNetmaskWithValidInput", func(t *testing.T) {
 		subject, _, _, _ := setupEvaluatorTest(t)
@@ -905,6 +916,7 @@ func TestCidrNetmaskHelper(t *testing.T) {
 	})
 }
 
+// TestJsonStringNestedExpressions checks that jsonString() resolves nested expressions first, or defers.
 func TestJsonStringNestedExpressions(t *testing.T) {
 	newSubject := func() evaluator.ExpressionEvaluator {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -954,6 +966,8 @@ func TestJsonStringNestedExpressions(t *testing.T) {
 	})
 }
 
+// TestToJSONNestedExpressions checks that toJSON() resolves nested expressions first and keeps indented
+// output.
 func TestToJSONNestedExpressions(t *testing.T) {
 	newSubject := func() evaluator.ExpressionEvaluator {
 		mockConfigHandler := config.NewMockConfigHandler()
@@ -1056,6 +1070,7 @@ func TestToJSONNestedExpressions(t *testing.T) {
 	})
 }
 
+// TestSha256Helper checks that sha256() hashes the resolved text, or defers.
 func TestSha256Helper(t *testing.T) {
 	const helloDigest = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 

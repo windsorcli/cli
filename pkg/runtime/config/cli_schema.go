@@ -12,10 +12,8 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 )
 
-// The CLISchema is the schema fragment the CLI owns, applied to every merged context schema.
-// It provides the merge of the CLI fragment after every other fragment, and a type check
-// that runs on each incoming fragment before it merges. A fragment may define a path the CLI
-// owns only with the same type, so the CLI can always interpret the values it reads.
+// The CLI's own schema fragment, merged over every context schema. Another fragment may declare a
+// CLI-owned path only with the same type, so the CLI can always interpret what it reads.
 
 // cliSchemaTree caches the decoded CLI fragment for checkCLIOwnedTypes.
 var cliSchemaTree = sync.OnceValues(func() (map[string]any, error) {
@@ -30,8 +28,7 @@ var cliSchemaTree = sync.OnceValues(func() (map[string]any, error) {
 // Private Methods
 // =============================================================================
 
-// applyCLISchema merges the CLI fragment over the loaded schema, so the CLI's types win on every
-// path it owns. It does nothing when no schema is loaded.
+// applyCLISchema merges the CLI fragment over the loaded schema, if there is one.
 func (c *configHandler) applyCLISchema() error {
 	if c.schemaValidator == nil || c.schemaValidator.Schema == nil {
 		return nil
@@ -46,10 +43,8 @@ func (c *configHandler) applyCLISchema() error {
 // Helpers
 // =============================================================================
 
-// checkCLIOwnedTypes returns an error that names every path where schemaContent declares a type
-// that the CLI fragment does not allow. A path with no declared type, such as a $ref, passes. A
-// type list passes when it includes the CLI's type. Content that does not decode is left to the
-// schema validator to report.
+// checkCLIOwnedTypes names every path where schemaContent declares a type the CLI doesn't allow.
+// Content that won't decode passes here and is left for the schema validator to report.
 func checkCLIOwnedTypes(schemaContent []byte) error {
 	var incoming map[string]any
 	if err := yaml.Unmarshal(schemaContent, &incoming); err != nil || incoming == nil {
@@ -69,9 +64,8 @@ func checkCLIOwnedTypes(schemaContent []byte) error {
 		"Give each listed setting the type that the Windsor CLI defines, or remove it from the schema.", nil)
 }
 
-// collectTypeConflicts walks the CLI node and the incoming node together and appends one line per
-// path whose incoming type the CLI type does not match. It follows properties and the
-// additionalProperties schema of free-form maps.
+// collectTypeConflicts appends a line per mismatched type, following properties and
+// additionalProperties only. It stops below a mismatch.
 func collectTypeConflicts(cli, incoming map[string]any, path string, conflicts *[]string) {
 	if want, ok := cli["type"].(string); ok {
 		if declared, ok := incoming["type"]; ok && !typeAllows(declared, want) {
@@ -95,7 +89,7 @@ func collectTypeConflicts(cli, incoming map[string]any, path string, conflicts *
 	}
 }
 
-// typeAllows reports whether a declared schema type, a name or a list of names, includes want.
+// typeAllows reports whether a declared type, a name or a list of names, includes want.
 func typeAllows(declared any, want string) bool {
 	switch t := declared.(type) {
 	case string:
@@ -110,7 +104,7 @@ func typeAllows(declared any, want string) bool {
 	return false
 }
 
-// describeType renders a declared schema type for an error message.
+// describeType formats a declared type for an error message.
 func describeType(declared any) string {
 	if list, ok := declared.([]any); ok {
 		names := make([]string, 0, len(list))

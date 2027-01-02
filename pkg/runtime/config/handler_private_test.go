@@ -14,12 +14,14 @@ import (
 // Test Setup
 // =============================================================================
 
+// ConfigTestMocks holds the mocks the handler tests share.
 type ConfigTestMocks struct {
 	Shell *shell.MockShell
 	Shims *Shims
 }
 
-// setupConfigMocks creates a new set of mocks for testing
+// setupConfigMocks makes a temporary project root and a mock shell pointing at it. It sets env vars
+// with os.Setenv, so tests using it can't run in parallel.
 func setupConfigMocks(t *testing.T) *ConfigTestMocks {
 	t.Helper()
 
@@ -46,6 +48,7 @@ func setupConfigMocks(t *testing.T) *ConfigTestMocks {
 	return mocks
 }
 
+// setupPrivateTestHandler returns a handler rooted in a temporary directory, and that directory.
 func setupPrivateTestHandler(t *testing.T) (*configHandler, string) {
 	t.Helper()
 
@@ -64,6 +67,7 @@ func setupPrivateTestHandler(t *testing.T) (*configHandler, string) {
 // Test Public Methods
 // =============================================================================
 
+// TestConfigHandler_SetDefault checks that defaults never overwrite values already set.
 func TestConfigHandler_SetDefault(t *testing.T) {
 	t.Run("MergesDefaultContextIntoData", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -144,6 +148,7 @@ func TestConfigHandler_SetDefault(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_GetHeader checks that a header that won't decode comes back empty.
 func TestConfigHandler_GetHeader(t *testing.T) {
 	t.Run("HandlesMarshalError", func(t *testing.T) {
 		// Given a config handler with failing marshal
@@ -182,6 +187,7 @@ func TestConfigHandler_GetHeader(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_Clean checks that caches go and credentials stay.
 func TestConfigHandler_Clean(t *testing.T) {
 	t.Run("RemovesTerraformScratchCaches", func(t *testing.T) {
 		// Given a context with .terraform and .tfstate caches in the scratch path
@@ -264,6 +270,7 @@ func TestConfigHandler_Clean(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_GenerateContextID checks that an existing id is kept.
 func TestConfigHandler_GenerateContextID(t *testing.T) {
 	t.Run("GeneratesIDWhenNotSet", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -320,6 +327,7 @@ func TestConfigHandler_GenerateContextID(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_GetContext checks context precedence, caching and concurrent reads.
 func TestConfigHandler_GetContext(t *testing.T) {
 	t.Run("ReturnsContextFromEnvironment", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -504,6 +512,7 @@ func TestConfigHandler_GetContext(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_WithContext checks the override and that pending writes aren't copied.
 func TestConfigHandler_WithContext(t *testing.T) {
 	t.Run("OverridesFileAndEnvVar", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -541,6 +550,8 @@ func TestConfigHandler_WithContext(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_SetContext checks the context file write, its errors, and races with
+// GetContext.
 func TestConfigHandler_SetContext(t *testing.T) {
 	t.Run("WritesContextToFile", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -667,6 +678,7 @@ func TestConfigHandler_SetContext(t *testing.T) {
 // Test Private Methods
 // =============================================================================
 
+// TestConfigHandler_HelperConversions checks that nested maps convert and non-string keys drop.
 func TestConfigHandler_HelperConversions(t *testing.T) {
 	t.Run("ConvertInterfaceMapRecursivelyConvertsNestedMaps", func(t *testing.T) {
 		handler, _ := setupPrivateTestHandler(t)
@@ -695,10 +707,12 @@ func TestConfigHandler_HelperConversions(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
+// contains reports whether substr occurs in s.
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && findSubstring(s, substr)
 }
 
+// findSubstring scans s for substr. It backs contains.
 func findSubstring(s, substr string) bool {
 	for i := 0; i <= len(s)-len(substr); i++ {
 		if s[i:i+len(substr)] == substr {

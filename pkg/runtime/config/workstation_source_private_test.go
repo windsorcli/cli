@@ -10,6 +10,7 @@ import (
 // Test Workstation Source
 // =============================================================================
 
+// TestWorkstationSource_Load checks loading with and without workstation.yaml.
 func TestWorkstationSource_Load(t *testing.T) {
 	t.Run("ReturnsNotFoundWhenWorkstationYamlMissing", func(t *testing.T) {
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())
@@ -56,6 +57,7 @@ func TestWorkstationSource_Load(t *testing.T) {
 	})
 }
 
+// TestWorkstationSource_Save checks the written partition and deletion of an empty one.
 func TestWorkstationSource_Save(t *testing.T) {
 	t.Run("WritesWorkstationPartitionForDevInput", func(t *testing.T) {
 		source := newWorkstationSource(NewShims(), newPersistencePolicy())

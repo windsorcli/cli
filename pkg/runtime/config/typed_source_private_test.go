@@ -14,6 +14,7 @@ import (
 // Test Typed Source
 // =============================================================================
 
+// TestTypedSource_EnsureRoot checks that a missing root file is created.
 func TestTypedSource_EnsureRoot(t *testing.T) {
 	t.Run("CreatesRootWindsorYamlWhenMissing", func(t *testing.T) {
 		source := newTypedSource(NewShims())
@@ -34,6 +35,7 @@ func TestTypedSource_EnsureRoot(t *testing.T) {
 	})
 }
 
+// TestTypedSource_LoadRoot checks that the context's root entry is returned.
 func TestTypedSource_LoadRoot(t *testing.T) {
 	t.Run("ReturnsContextMapFromRootContextsBlock", func(t *testing.T) {
 		source := newTypedSource(NewShims())
@@ -63,6 +65,7 @@ contexts:
 	})
 }
 
+// TestTypedSource_LoadRootVersions checks each root file version and what v1alpha2 rejects.
 func TestTypedSource_LoadRootVersions(t *testing.T) {
 	load := func(t *testing.T, files map[string]string) (map[string]any, bool, error) {
 		t.Helper()
@@ -184,6 +187,7 @@ func TestTypedSource_LoadRootVersions(t *testing.T) {
 	}
 }
 
+// TestTypedSource_LoadContext checks context windsor.yaml and .yml loading.
 func TestTypedSource_LoadContext(t *testing.T) {
 	t.Run("LoadsLegacyContextWindsorYaml", func(t *testing.T) {
 		source := newTypedSource(NewShims())
@@ -234,6 +238,7 @@ func TestTypedSource_LoadContext(t *testing.T) {
 	})
 }
 
+// TestTypedSource_LoadRootEnvironment checks a missing and an unreadable root file.
 func TestTypedSource_LoadRootEnvironment(t *testing.T) {
 	t.Run("ReturnsNilWhenTheRootFileIsMissing", func(t *testing.T) {
 		source := newTypedSource(NewShims())

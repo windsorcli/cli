@@ -1,7 +1,5 @@
-// The Shims are the system call abstractions of the secrets package.
-// It provides the shared shims of internal/shims and the sops, 1Password, and command shims.
-// Tests replace the shims to simulate decryption, 1Password lookups, and command output.
-// NewShims returns the shims with the real implementations.
+// System call shims for the secrets package, covering sops, the 1Password SDK and running op, so tests can
+// fake them.
 
 package secrets
 
@@ -24,7 +22,7 @@ import (
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the secrets-specific provider shims.
+// Shims is the shared system call primitives plus the ones the providers need.
 type Shims struct {
 	shims.Shims
 	DecryptFile          func(string, string) ([]byte, error)
@@ -41,10 +39,9 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its real implementation. DecryptFile runs
-// sops and returns its stderr as the error text when sops exits with a failure.
-// CmdOutput runs a command under a context and returns its stdout and stderr separately.
-// WatchInterrupt reports an interrupt signal on its channel until its stop function runs.
+// NewShims returns real implementations. DecryptFile puts sops stderr in its error. CmdOutput kills the
+// process when ctx ends and then returns no stdout. WatchInterrupt reports only the first interrupt until
+// it's stopped.
 func NewShims() *Shims {
 	return &Shims{
 		Shims: *shims.NewShims(),

@@ -1,7 +1,5 @@
-// The CIDR functions are the expression helpers for IP address and network calculations.
-// It provides cidrhost(), cidrsubnet(), cidrsubnets(), and cidrnetmask().
-// The functions follow the Terraform functions of the same name.
-// Each function accepts an int or a float64 for its number arguments.
+// The cidrhost, cidrsubnet, cidrsubnets and cidrnetmask helpers, named after the Terraform functions. Number
+// arguments can be int or float64, and floats are truncated.
 
 package evaluator
 
@@ -18,7 +16,7 @@ import (
 // Private Methods
 // =============================================================================
 
-// cidrHostFunction returns the cidrhost(prefix, hostnum) helper.
+// cidrHostFunction returns cidrhost(prefix, hostnum).
 func (e *DefaultExpressionEvaluator) cidrHostFunction() expr.Option {
 	return expr.Function(
 		"cidrhost",
@@ -40,7 +38,7 @@ func (e *DefaultExpressionEvaluator) cidrHostFunction() expr.Option {
 	)
 }
 
-// cidrSubnetFunction returns the cidrsubnet(prefix, newbits, netnum) helper.
+// cidrSubnetFunction returns cidrsubnet(prefix, newbits, netnum).
 func (e *DefaultExpressionEvaluator) cidrSubnetFunction() expr.Option {
 	return expr.Function(
 		"cidrsubnet",
@@ -66,7 +64,7 @@ func (e *DefaultExpressionEvaluator) cidrSubnetFunction() expr.Option {
 	)
 }
 
-// cidrSubnetsFunction returns the cidrsubnets(prefix, newbits...) helper.
+// cidrSubnetsFunction returns cidrsubnets(prefix, newbits...).
 func (e *DefaultExpressionEvaluator) cidrSubnetsFunction() expr.Option {
 	return expr.Function(
 		"cidrsubnets",
@@ -92,7 +90,7 @@ func (e *DefaultExpressionEvaluator) cidrSubnetsFunction() expr.Option {
 	)
 }
 
-// cidrNetmaskFunction returns the cidrnetmask(prefix) helper.
+// cidrNetmaskFunction returns cidrnetmask(prefix).
 func (e *DefaultExpressionEvaluator) cidrNetmaskFunction() expr.Option {
 	return expr.Function(
 		"cidrnetmask",
@@ -110,10 +108,8 @@ func (e *DefaultExpressionEvaluator) cidrNetmaskFunction() expr.Option {
 	)
 }
 
-// evaluateCidrHostFunction calculates the IP address for a specific host number within a given CIDR block.
-// The prefix parameter must be a valid CIDR notation (e.g., "10.5.0.0/16"), and hostnum specifies the
-// host number within that network. Returns the IP address as a string (e.g., "10.5.0.10" for hostnum 10
-// in "10.5.0.0/16"), or an error if the prefix is invalid or the host number is out of range.
+// evaluateCidrHostFunction returns address number hostnum in prefix, counting from the network address. It
+// fails if hostnum is negative or lands outside the block. Works for IPv4 and IPv6.
 func (e *DefaultExpressionEvaluator) evaluateCidrHostFunction(prefix string, hostnum int) (string, error) {
 	_, ipnet, err := net.ParseCIDR(prefix)
 	if err != nil {
@@ -176,11 +172,8 @@ func (e *DefaultExpressionEvaluator) evaluateCidrHostFunction(prefix string, hos
 	return ip.String(), nil
 }
 
-// evaluateCidrSubnetFunction calculates a subnet address within a given CIDR block by adding new bits
-// to the prefix and specifying the subnet number. The prefix parameter must be a valid CIDR notation,
-// newbits specifies how many additional bits to add for subnetting, and netnum is the subnet number.
-// Returns the new subnet CIDR as a string (e.g., "10.5.1.0/24" for cidrsubnet("10.5.0.0/16", 8, 1)),
-// or an error if the prefix is invalid or the subnet parameters are out of range.
+// evaluateCidrSubnetFunction returns subnet netnum of prefix, newbits longer. netnum is range-checked for
+// IPv4 only, and IPv6 subnets with 64 or more host bits all come out as subnet 0.
 func (e *DefaultExpressionEvaluator) evaluateCidrSubnetFunction(prefix string, newbits int, netnum int) (string, error) {
 	_, ipnet, err := net.ParseCIDR(prefix)
 	if err != nil {
@@ -248,11 +241,8 @@ func (e *DefaultExpressionEvaluator) evaluateCidrSubnetFunction(prefix string, n
 	return fmt.Sprintf("%s/%d", subnetIP.String(), newPrefixLen), nil
 }
 
-// evaluateCidrSubnetsFunction generates multiple subnets from a single CIDR block by specifying
-// multiple newbits values. The prefix parameter must be a valid CIDR notation, and newbits is
-// a slice of integers specifying how many additional bits to add for each subnet. Returns a
-// slice of subnet CIDR strings (e.g., ["10.5.0.0/24", "10.5.1.0/24"] for cidrsubnets("10.5.0.0/16", 8, 8)),
-// or an error if the prefix is invalid or any subnet parameters are out of range.
+// evaluateCidrSubnetsFunction carves consecutive subnets out of prefix. Unlike Terraform it doesn't align or
+// bounds-check the offset, so a large block after a small one can overlap it.
 func (e *DefaultExpressionEvaluator) evaluateCidrSubnetsFunction(prefix string, newbits []int) ([]any, error) {
 	_, ipnet, err := net.ParseCIDR(prefix)
 	if err != nil {
@@ -321,9 +311,7 @@ func (e *DefaultExpressionEvaluator) evaluateCidrSubnetsFunction(prefix string, 
 	return results, nil
 }
 
-// evaluateCidrNetmaskFunction converts a CIDR prefix to a subnet mask in dotted-decimal notation.
-// The prefix parameter must be a valid CIDR notation (e.g., "10.5.0.0/16"). Returns the subnet
-// mask as a string (e.g., "255.255.0.0" for "/16"), or an error if the prefix is invalid.
+// evaluateCidrNetmaskFunction returns the dotted netmask of prefix, e.g. 255.255.0.0 for a /16. IPv4 only.
 func (e *DefaultExpressionEvaluator) evaluateCidrNetmaskFunction(prefix string) (string, error) {
 	_, ipnet, err := net.ParseCIDR(prefix)
 	if err != nil {
@@ -342,7 +330,7 @@ func (e *DefaultExpressionEvaluator) evaluateCidrNetmaskFunction(prefix string) 
 // Helpers
 // =============================================================================
 
-// numberArg converts an int or float64 expression argument to an int. It reports false for any other type.
+// numberArg converts an int or float64 argument to int, truncating. It reports false for other types.
 func numberArg(v any) (int, bool) {
 	switch n := v.(type) {
 	case int:

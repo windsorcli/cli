@@ -14,6 +14,7 @@ import (
 // Test Values Source
 // =============================================================================
 
+// TestValuesSource_Load checks loading, and that invalid values only warn.
 func TestValuesSource_Load(t *testing.T) {
 	t.Run("ReturnsNotFoundWhenValuesYamlMissing", func(t *testing.T) {
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
@@ -115,6 +116,7 @@ func TestValuesSource_Load(t *testing.T) {
 	})
 }
 
+// TestValuesSource_Save checks full writes and in-place patches.
 func TestValuesSource_Save(t *testing.T) {
 	t.Run("WritesOnlyValuesPartitionForDevInput", func(t *testing.T) {
 		source := newValuesSource(NewShims(), nil, newPersistencePolicy())
@@ -396,8 +398,8 @@ func TestValuesSource_Save(t *testing.T) {
 	})
 }
 
-// getPathValue walks a decoded YAML map through keys, failing the test if any step is missing
-// or not itself a map.
+// getPathValue walks a decoded YAML map through keys, failing the test if a step is missing or
+// isn't a map.
 func getPathValue(t *testing.T, values map[string]any, keys ...string) any {
 	t.Helper()
 	var current any = values

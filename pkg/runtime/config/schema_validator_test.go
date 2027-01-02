@@ -14,6 +14,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestSchemaValidator_LoadSchema covers file loading and its errors.
 func TestSchemaValidator_LoadSchema(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a schema validator
@@ -397,6 +398,7 @@ additionalProperties: false
 	})
 }
 
+// TestSchemaValidator_ExtractDefaults covers how declared defaults are collected.
 func TestSchemaValidator_ExtractDefaults(t *testing.T) {
 	t.Run("SuccessSimpleDefaults", func(t *testing.T) {
 		// Given a schema validator with loaded schema
@@ -485,6 +487,7 @@ func TestSchemaValidator_ExtractDefaults(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_Validate covers results, error lines and redaction.
 func TestSchemaValidator_Validate(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a schema validator with loaded schema
@@ -760,6 +763,7 @@ func TestSchemaValidator_Validate(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_ErrorReportingDedup covers remembering which errors were shown.
 func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {
 	t.Run("NotReportedInitially", func(t *testing.T) {
 		// Given a fresh validator
@@ -796,6 +800,7 @@ func TestSchemaValidator_ErrorReportingDedup(t *testing.T) {
 	})
 }
 
+// TestFormatValidationErrors checks the indented list format.
 func TestFormatValidationErrors(t *testing.T) {
 	t.Run("FormatsEachErrorOnItsOwnIndentedLine", func(t *testing.T) {
 		got := config.FormatValidationErrors([]string{"/a: required: a is missing", "/b: const: bad value"})
@@ -812,6 +817,7 @@ func TestFormatValidationErrors(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_GetSchemaDefaults covers the nested defaults map.
 func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	t.Run("ErrorNoSchemaLoaded", func(t *testing.T) {
 		// Given a schema validator with no schema loaded
@@ -988,6 +994,7 @@ func TestSchemaValidator_GetSchemaDefaults(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_ValidateString covers string constraints.
 func TestSchemaValidator_ValidateString(t *testing.T) {
 	t.Run("SuccessPatternMatch", func(t *testing.T) {
 		// Given a schema validator
@@ -1062,9 +1069,7 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidRegexPattern", func(t *testing.T) {
-		// Given a schema with an unparseable regex in pattern. The legacy hand-rolled validator
-		// surfaced this as a per-value validation error; kaptinlin rejects the pattern at schema
-		// compile time, which fails fast and stops the bad schema from ever being used.
+		// Given a schema with an unparseable regex in pattern, which fails when the schema compiles
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -1124,6 +1129,7 @@ func TestSchemaValidator_ValidateString(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_ValidateObject_AdditionalProperties covers open and closed objects.
 func TestSchemaValidator_ValidateObject_AdditionalProperties(t *testing.T) {
 	t.Run("ErrorAdditionalPropertiesNotAllowed", func(t *testing.T) {
 		// Given a schema validator with additionalProperties: false
@@ -1234,6 +1240,7 @@ func TestSchemaValidator_ValidateObject_AdditionalProperties(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_ValidateValue_EdgeCases covers odd types and malformed specs.
 func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
 	t.Run("SuccessArrayType", func(t *testing.T) {
 		// Given a schema validator with array type
@@ -1302,10 +1309,7 @@ func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidTypeFormat", func(t *testing.T) {
-		// Given a schema whose property "type" is a number rather than a string. The legacy
-		// hand-rolled validator silently ignored malformed type specs and let validation pass;
-		// kaptinlin rejects the schema at compile and fails fast so a buggy schema can't quietly
-		// permit invalid data.
+		// Given a schema whose property "type" is a number, which fails when the schema compiles
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -1329,6 +1333,7 @@ func TestSchemaValidator_ValidateValue_EdgeCases(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_NestedValidation covers error paths in nested values.
 func TestSchemaValidator_NestedValidation(t *testing.T) {
 	t.Run("ErrorNestedObjectValidation", func(t *testing.T) {
 		// Given a schema validator with nested object validation
@@ -1385,9 +1390,7 @@ func TestSchemaValidator_NestedValidation(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidRequiredType", func(t *testing.T) {
-		// Given a schema whose "required" is a string rather than an array of strings. The
-		// legacy validator silently ignored this and continued; kaptinlin rejects the schema
-		// at compile so malformed required specs surface immediately.
+		// Given a schema whose "required" is a string, which fails when the schema compiles
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -1410,9 +1413,7 @@ func TestSchemaValidator_NestedValidation(t *testing.T) {
 	})
 
 	t.Run("ErrorInvalidRequiredFieldType", func(t *testing.T) {
-		// Given a "required" array whose entries are numbers, not strings. Same rationale as
-		// ErrorInvalidRequiredType — the legacy validator tolerated it; kaptinlin's compile
-		// step now catches it.
+		// Given a "required" array of numbers, which fails when the schema compiles
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -1435,6 +1436,7 @@ func TestSchemaValidator_NestedValidation(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_ComplexSchemaInterpretation covers a larger, mixed schema.
 func TestSchemaValidator_ComplexSchemaInterpretation(t *testing.T) {
 	t.Run("SuccessComplexWindsorSchema", func(t *testing.T) {
 		// Given a schema validator with complex Windsor schema
@@ -1698,6 +1700,7 @@ additionalProperties: false
 	})
 }
 
+// TestSchemaValidator_AdditionalProperties_Detailed covers each form of additionalProperties.
 func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	t.Run("ExplicitFalse_RejectsAdditionalProperties", func(t *testing.T) {
 		// Given a schema with additionalProperties: false
@@ -1819,10 +1822,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("InvalidTypeRejectedAtCompile", func(t *testing.T) {
-		// Given a schema with additionalProperties: "invalid" — a bare string where the spec
-		// requires a boolean or schema object. The legacy validator silently ignored this and
-		// defaulted to "allow"; kaptinlin's compile step catches it so a typo doesn't quietly
-		// disable additional-property enforcement.
+		// Given additionalProperties: "invalid", which must fail to compile rather than allow every key
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -1954,9 +1954,7 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 
 	t.Run("SchemaObjectAdditionalProperties_ValidatesAgainstSchema", func(t *testing.T) {
-		// Given additionalProperties as a schema object (the JSON Schema spec form), each
-		// undefined key is validated against that schema. The legacy hand-rolled validator
-		// could not handle this form; kaptinlin handles it natively.
+		// Given additionalProperties as a schema object, each undeclared key is validated against it
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -1995,9 +1993,11 @@ func TestSchemaValidator_AdditionalProperties_Detailed(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_AdditionalProperties_SchemaObjects covers additionalProperties given as a
+// schema.
 func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	t.Run("DebugRootLevelAdditionalProperties", func(t *testing.T) {
-		// Test root-level additionalProperties (like the working limitation test)
+		// Test root-level additionalProperties
 		mockShell := shell.NewMockShell()
 		validator := config.NewSchemaValidator(mockShell)
 
@@ -2250,8 +2250,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
 
-		// Note: This test demonstrates that nested additionalProperties validation
-		// is a complex feature that may need further implementation
+		// Nested additionalProperties validation
 		t.Logf("Nested additionalProperties validation - Valid=%v, Errors=%v", result.Valid, result.Errors)
 	})
 
@@ -2350,7 +2349,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 			t.Fatalf("Expected no error, got: %v", err)
 		}
 
-		// Note: This test demonstrates pattern validation on arbitrary keys
+		// Pattern validation on arbitrary keys
 		t.Logf("Pattern validation on arbitrary keys - Valid=%v, Errors=%v", result.Valid, result.Errors)
 	})
 
@@ -2401,6 +2400,7 @@ func TestSchemaValidator_AdditionalProperties_SchemaObjects(t *testing.T) {
 	})
 }
 
+// TestSchemaValidator_ArrayAndIntegerValidation covers array, integer and boolean checks.
 func TestSchemaValidator_ArrayAndIntegerValidation(t *testing.T) {
 	mockShell := shell.NewMockShell()
 	validator := config.NewSchemaValidator(mockShell)
@@ -2519,7 +2519,7 @@ properties:
 	})
 
 	t.Run("AdditionalPropertiesWithRequired", func(t *testing.T) {
-		// Test root-level additionalProperties (which we know works)
+		// Test root-level additionalProperties
 		err := validator.LoadSchemaFromBytes([]byte(`$schema: https://json-schema.org/draft/2020-12/schema
 type: object
 properties:
@@ -2577,6 +2577,7 @@ additionalProperties:
 	})
 }
 
+// TestSchemaValidator_GetSensitivePaths covers path collection and its cache.
 func TestSchemaValidator_GetSensitivePaths(t *testing.T) {
 	t.Run("NilWhenNoSchemaLoaded", func(t *testing.T) {
 		// Given a schema validator with no schema loaded
@@ -2866,10 +2867,8 @@ properties:
 // Test Helpers
 // =============================================================================
 
-// hasErrorMatching reports whether any of the validator errors contains every substring
-// in substrs. Used to assert kaptinlin's structured "<path>: <keyword>: <message>" errors
-// carry the right instance location and keyword without pinning to the exact message text
-// kaptinlin happens to emit for a given version.
+// hasErrorMatching reports whether one error contains every substring, so tests don't depend on
+// the library's exact wording.
 func hasErrorMatching(errors []string, substrs ...string) bool {
 	for _, errMsg := range errors {
 		match := true

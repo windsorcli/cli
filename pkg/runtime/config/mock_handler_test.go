@@ -12,12 +12,12 @@ import (
 // Test Setup
 // =============================================================================
 
-// stringPtr returns a pointer to the given string value
+// stringPtr returns a pointer to s.
 func stringPtr(s string) *string {
 	return &s
 }
 
-// setupMockConfigHandlerMocks creates a new set of mocks for testing MockConfigHandler
+// setupMockConfigHandlerMocks returns a fresh mock config handler.
 func setupMockConfigHandlerMocks(t *testing.T) *config.MockConfigHandler {
 	t.Helper()
 
@@ -31,7 +31,7 @@ func setupMockConfigHandlerMocks(t *testing.T) *config.MockConfigHandler {
 // Test Public Methods
 // =============================================================================
 
-// TestMockConfigHandler_NewMockConfigHandler tests the constructor for MockConfigHandler
+// TestMockConfigHandler_NewMockConfigHandler checks the constructor.
 func TestMockConfigHandler_NewMockConfigHandler(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given
@@ -44,7 +44,7 @@ func TestMockConfigHandler_NewMockConfigHandler(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler tests that MockConfigHandler implements ConfigHandler interface
+// TestMockConfigHandler checks that the mock implements ConfigHandler.
 func TestMockConfigHandler(t *testing.T) {
 	t.Run("ImplementsInterface", func(t *testing.T) {
 		// Given a mock config handler
@@ -57,7 +57,7 @@ func TestMockConfigHandler(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_LoadConfig tests the LoadConfig method of MockConfigHandler
+// TestMockConfigHandler_LoadConfig checks LoadConfig with and without its Func set.
 func TestMockConfigHandler_LoadConfig(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with LoadConfigFunc set
@@ -109,7 +109,7 @@ func TestMockConfigHandler_LoadConfig(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_LoadConfigString tests the LoadConfigString method of MockConfigHandler
+// TestMockConfigHandler_LoadConfigString checks LoadConfigString with and without its Func set.
 func TestMockConfigHandler_LoadConfigString(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with LoadConfigStringFunc set
@@ -161,7 +161,7 @@ func TestMockConfigHandler_LoadConfigString(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_IsLoaded tests the IsLoaded method of MockConfigHandler
+// TestMockConfigHandler_IsLoaded checks IsLoaded with and without its Func set.
 func TestMockConfigHandler_IsLoaded(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with IsLoadedFunc set
@@ -194,7 +194,7 @@ func TestMockConfigHandler_IsLoaded(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetString tests the GetString method of MockConfigHandler
+// TestMockConfigHandler_GetString checks GetString with and without its Func set.
 func TestMockConfigHandler_GetString(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetStringFunc set
@@ -259,7 +259,7 @@ func TestMockConfigHandler_GetString(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetInt tests the GetInt method of MockConfigHandler
+// TestMockConfigHandler_GetInt checks GetInt with and without its Func set.
 func TestMockConfigHandler_GetInt(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetIntFunc set
@@ -324,7 +324,7 @@ func TestMockConfigHandler_GetInt(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetBool tests the GetBool method of MockConfigHandler
+// TestMockConfigHandler_GetBool checks GetBool with and without its Func set.
 func TestMockConfigHandler_GetBool(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetBoolFunc set
@@ -389,7 +389,7 @@ func TestMockConfigHandler_GetBool(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetStringSlice tests the GetStringSlice method of MockConfigHandler
+// TestMockConfigHandler_GetStringSlice checks GetStringSlice with and without its Func set.
 func TestMockConfigHandler_GetStringSlice(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetStringSliceFunc set
@@ -462,7 +462,7 @@ func TestMockConfigHandler_GetStringSlice(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetStringMap tests the GetStringMap method of MockConfigHandler
+// TestMockConfigHandler_GetStringMap checks GetStringMap with and without its Func set.
 func TestMockConfigHandler_GetStringMap(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetStringMapFunc set
@@ -535,7 +535,7 @@ func TestMockConfigHandler_GetStringMap(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_Set tests the Set method of MockConfigHandler
+// TestMockConfigHandler_Set checks Set with and without its Func set.
 func TestMockConfigHandler_Set(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with SetFunc set
@@ -587,7 +587,7 @@ func TestMockConfigHandler_Set(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_Get tests the Get method of MockConfigHandler
+// TestMockConfigHandler_Get checks Get with and without its Func set.
 func TestMockConfigHandler_Get(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetFunc set
@@ -621,7 +621,7 @@ func TestMockConfigHandler_Get(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_SaveConfig tests the SaveConfig method of MockConfigHandler
+// TestMockConfigHandler_SaveConfig checks SaveConfig with and without its Func set.
 func TestMockConfigHandler_SaveConfig(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with SaveConfigFunc set
@@ -689,7 +689,7 @@ func TestMockConfigHandler_SaveConfig(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_SetDefault tests the SetDefault method of MockConfigHandler
+// TestMockConfigHandler_SetDefault checks SetDefault with and without its Func set.
 func TestMockConfigHandler_SetDefault(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with SetDefaultFunc set
@@ -741,7 +741,7 @@ func TestMockConfigHandler_SetDefault(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetHeader tests the GetHeader method of MockConfigHandler
+// TestMockConfigHandler_GetHeader checks GetHeader with and without its Func set.
 func TestMockConfigHandler_GetHeader(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetHeaderFunc set
@@ -777,7 +777,7 @@ func TestMockConfigHandler_GetHeader(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetContext tests the GetContext method of MockConfigHandler
+// TestMockConfigHandler_GetContext checks GetContext with and without its Func set.
 func TestMockConfigHandler_GetContext(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetContextFunc set
@@ -811,7 +811,7 @@ func TestMockConfigHandler_GetContext(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_SetContext tests the SetContext method of MockConfigHandler
+// TestMockConfigHandler_SetContext checks SetContext with and without its Func set.
 func TestMockConfigHandler_SetContext(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with SetContextFunc set
@@ -863,7 +863,7 @@ func TestMockConfigHandler_SetContext(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetConfigRoot tests the GetConfigRoot method of MockConfigHandler
+// TestMockConfigHandler_GetConfigRoot checks GetConfigRoot with and without its Func set.
 func TestMockConfigHandler_GetConfigRoot(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetConfigRootFunc set
@@ -926,7 +926,7 @@ func TestMockConfigHandler_GetConfigRoot(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetWindsorScratchPath tests the GetWindsorScratchPath method of MockConfigHandler
+// TestMockConfigHandler_GetWindsorScratchPath checks GetWindsorScratchPath with and without its Func set.
 func TestMockConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		mockConfigHandler := setupMockConfigHandlerMocks(t)
@@ -980,7 +980,7 @@ func TestMockConfigHandler_GetWindsorScratchPath(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_Clean tests the Clean method of MockConfigHandler
+// TestMockConfigHandler_Clean checks Clean with and without its Func set.
 func TestMockConfigHandler_Clean(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with CleanFunc set
@@ -1032,7 +1032,7 @@ func TestMockConfigHandler_Clean(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GenerateContextID tests the GenerateContextID method of MockConfigHandler
+// TestMockConfigHandler_GenerateContextID checks GenerateContextID with and without its Func set.
 func TestMockConfigHandler_GenerateContextID(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GenerateContextIDFunc set
@@ -1084,7 +1084,7 @@ func TestMockConfigHandler_GenerateContextID(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_LoadSchema tests the LoadSchema method of MockConfigHandler
+// TestMockConfigHandler_LoadSchema checks LoadSchema with and without its Func set.
 func TestMockConfigHandler_LoadSchema(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with LoadSchemaFunc set
@@ -1140,7 +1140,7 @@ func TestMockConfigHandler_LoadSchema(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_LoadSchemaFromBytes tests the LoadSchemaFromBytes method of MockConfigHandler
+// TestMockConfigHandler_LoadSchemaFromBytes checks LoadSchemaFromBytes with and without its Func set.
 func TestMockConfigHandler_LoadSchemaFromBytes(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with LoadSchemaFromBytesFunc set
@@ -1196,7 +1196,7 @@ func TestMockConfigHandler_LoadSchemaFromBytes(t *testing.T) {
 	})
 }
 
-// TestMockConfigHandler_GetContextValues tests the GetContextValues method of MockConfigHandler
+// TestMockConfigHandler_CheckRegistriesKeys checks CheckRegistriesKeys with and without its Func set.
 func TestMockConfigHandler_CheckRegistriesKeys(t *testing.T) {
 	t.Run("CallsTheFunc", func(t *testing.T) {
 		// Given a mock with CheckRegistriesKeysFunc set
@@ -1226,6 +1226,7 @@ func TestMockConfigHandler_CheckRegistriesKeys(t *testing.T) {
 	})
 }
 
+// TestMockConfigHandler_GetContextValues checks GetContextValues with and without its Func set.
 func TestMockConfigHandler_GetContextValues(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a mock config handler with GetContextValuesFunc set

@@ -11,6 +11,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestConfigHandler_LoadSchema checks loading a schema file and its errors.
 func TestConfigHandler_LoadSchema(t *testing.T) {
 	t.Run("LoadsSchemaSuccessfully", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -108,6 +109,7 @@ properties:
 	})
 }
 
+// TestConfigHandler_LoadSchemaFromBytes checks loading a schema from bytes.
 func TestConfigHandler_LoadSchemaFromBytes(t *testing.T) {
 	t.Run("LoadsSchemaFromBytes", func(t *testing.T) {
 		mocks := setupConfigMocks(t)
@@ -184,6 +186,7 @@ properties:
 	})
 }
 
+// TestConfigHandler_ValidateContextValues checks schema and context id validation.
 func TestConfigHandler_ValidateContextValues(t *testing.T) {
 	t.Run("ReturnsNilWhenSchemaNotLoaded", func(t *testing.T) {
 		handler, _ := setupPrivateTestHandler(t)
@@ -283,7 +286,7 @@ properties:
 
 	t.Run("RejectsExplicitIDNotMatchingRequiredShapeEvenWithNoSchemaLoaded", func(t *testing.T) {
 		// Given a handler with no schema loaded (e.g. a fresh `windsor init` before any
-		// blueprint schema exists) and an id set outside GenerateContextID's own safe-shape path
+		// blueprint schema exists) and an id that GenerateContextID didn't make
 		handler, _ := setupPrivateTestHandler(t)
 		handler.data = map[string]any{"id": "566b0c12a370"}
 
@@ -444,8 +447,7 @@ properties:
 	t.Run("FiresCrossFieldRuleSpanningStaticAndDynamic", func(t *testing.T) {
 		handler, tmpDir := setupPrivateTestHandler(t)
 		schemaPath := filepath.Join(tmpDir, "schema.yaml")
-		// gateway (dynamic) requires dns (static) when access is private — exercises a rule that
-		// the prior dynamicFields-only validation path filtered out and silently passed.
+		// gateway requires dns when access is private. The rule spans a header key and a blueprint key.
 		schemaContent := `$schema: https://json-schema.org/draft/2020-12/schema
 type: object
 properties:
@@ -512,6 +514,7 @@ allOf:
 	})
 }
 
+// TestConfigHandler_SensitivePaths checks the sensitive path list and wildcard matching.
 func TestConfigHandler_SensitivePaths(t *testing.T) {
 	setup := func(t *testing.T) *configHandler {
 		t.Helper()

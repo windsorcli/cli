@@ -12,16 +12,14 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 )
 
-// The TypedSource is a configuration source for the root windsor.yaml and the v1alpha1 context files.
-// It provides root file validation, loading for the root contexts map and context windsor.yaml files,
-// root file initialization, and the conversion of v1alpha1 values into the v1alpha2 header.
-// The CLI reads the v1alpha1 forms only to convert a v1alpha1 project, and never writes them.
+// Reads the root windsor.yaml and the context windsor.yaml files, and converts v1alpha1 values to
+// the v1alpha2 header. v1alpha1 forms are only ever read, never written.
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// typedSource handles typed root/context windsor.yaml loading and root file creation.
+// typedSource reads the windsor.yaml files and creates the root one.
 type typedSource struct {
 	shims *Shims
 }
@@ -30,7 +28,7 @@ type typedSource struct {
 // Constructor
 // =============================================================================
 
-// newTypedSource creates a typedSource that reads files through shims.
+// newTypedSource returns a typedSource that reads files through shims.
 func newTypedSource(shims *Shims) *typedSource {
 	if shims == nil {
 		shims = NewShims()
@@ -45,10 +43,9 @@ func newTypedSource(shims *Shims) *typedSource {
 // Public Methods
 // =============================================================================
 
-// LoadRoot loads root windsor.yaml and returns the selected context map when present. It keeps
-// every key of the context map. A v1alpha1 root file, or a root file with no version, loads as
-// before. A v1alpha2 root file MUST hold only version, environment, and paths, and MUST NOT sit
-// beside a contexts/<name>/windsor.yaml or windsor.yml. Any other version value fails the load.
+// LoadRoot returns the context's entry in a v1alpha1 or unversioned root file. A v1alpha2 file
+// returns nil values and is validated; it can't sit beside context windsor.yaml files. Any other
+// version fails, and a file that can't be statted counts as missing.
 func (s *typedSource) LoadRoot(projectRoot, basePath, contextName string) (map[string]any, bool, error) {
 	rootConfigPath := filepath.Join(projectRoot, "windsor.yaml")
 	if _, err := s.shims.Stat(rootConfigPath); err != nil {
@@ -92,9 +89,8 @@ func (s *typedSource) LoadRoot(projectRoot, basePath, contextName string) (map[s
 	return rootConfig.Contexts[contextName], true, nil
 }
 
-// LoadRootEnvironment returns the environment map of a v1alpha2 root file as a config layer, in the
-// form {"environment": {...}}. It returns nil when the file is missing, is not v1alpha2, or has no
-// environment key. A read error fails the call. LoadRoot validates the file first, so this method does not validate it again.
+// LoadRootEnvironment returns a v1alpha2 root file's environment as a {"environment": ...} layer,
+// or nil. It doesn't validate the file; that's LoadRoot's job.
 func (s *typedSource) LoadRootEnvironment(projectRoot string) (map[string]any, error) {
 	rootConfigPath := filepath.Join(projectRoot, "windsor.yaml")
 	if _, err := s.shims.Stat(rootConfigPath); err != nil {
@@ -118,9 +114,9 @@ func (s *typedSource) LoadRootEnvironment(projectRoot string) (map[string]any, e
 	return map[string]any{"environment": environment}, nil
 }
 
-// LoadBasePath returns the absolute base directory of the project. It is projectRoot unless a v1alpha2
-// root file sets paths.base. It fails when paths.base is absolute, has a .. element, is inside .windsor,
-// is the project root, or resolves through a symbolic link to a place outside the project root.
+// LoadBasePath returns the project root, or the v1alpha2 root file's paths.base under it. The base
+// must be a relative subdirectory outside .windsor that doesn't escape the root through "..", or a
+// symlink.
 func (s *typedSource) LoadBasePath(projectRoot string) (string, error) {
 	rootPath := filepath.Join(projectRoot, "windsor.yaml")
 	data, err := s.shims.ReadFile(rootPath)
@@ -147,7 +143,8 @@ func (s *typedSource) LoadBasePath(projectRoot string) (string, error) {
 	return base, nil
 }
 
-// LoadContext loads legacy context-level windsor.yaml or windsor.yml for a context.
+// LoadContext reads the context's windsor.yaml, or windsor.yml if there's no .yaml. The bool
+// reports whether a file was found, and is true even if reading it failed.
 func (s *typedSource) LoadContext(basePath, contextName string) (map[string]any, bool, error) {
 	contextConfigDir := filepath.Join(basePath, "contexts", contextName)
 	yamlPath := filepath.Join(contextConfigDir, "windsor.yaml")
@@ -177,7 +174,7 @@ func (s *typedSource) LoadContext(basePath, contextName string) (map[string]any,
 	return contextMap, true, nil
 }
 
-// EnsureRoot creates a minimal root windsor.yaml when missing.
+// EnsureRoot writes a root windsor.yaml holding only the version, if none exists.
 func (s *typedSource) EnsureRoot(projectRoot string) error {
 	rootConfigPath := filepath.Join(projectRoot, "windsor.yaml")
 	if _, err := s.shims.Stat(rootConfigPath); err == nil {
@@ -202,8 +199,8 @@ func (s *typedSource) EnsureRoot(projectRoot string) error {
 // Private Methods
 // =============================================================================
 
-// validateRoot decodes a v1alpha2 root file into the Root type. It fails on a contexts key, on any
-// key outside the root schema, and on a wrong type in environment or paths.
+// validateRoot strictly decodes a v1alpha2 root file, rejecting a contexts key, unknown keys,
+// wrong types, and an empty paths.base.
 func (s *typedSource) validateRoot(rootPath string, fileData []byte, rootKeys map[string]any) error {
 	if _, ok := rootKeys["contexts"]; ok {
 		return werror.New(
@@ -226,8 +223,8 @@ func (s *typedSource) validateRoot(rootPath string, fileData []byte, rootKeys ma
 	return nil
 }
 
-// rejectContextFiles fails when a contexts/<name>/windsor.yaml or windsor.yml exists. A v1alpha2
-// root file does not read these files, so their settings would stop applying without notice.
+// rejectContextFiles fails if any context has a windsor.yaml or .yml. A v1alpha2 project never
+// reads them, so their settings would silently stop applying.
 func (s *typedSource) rejectContextFiles(rootPath, basePath string) error {
 	contextsDir := filepath.Join(basePath, "contexts")
 	entries, err := s.shims.ReadDir(contextsDir)
@@ -253,8 +250,8 @@ func (s *typedSource) rejectContextFiles(rootPath, basePath string) error {
 	return nil
 }
 
-// checkBaseSymlinks fails when base resolves through a symbolic link to a place outside the resolved
-// project root. A base that does not exist is checked through its nearest existing parent.
+// checkBaseSymlinks fails if base resolves outside the project root, checking the nearest existing
+// parent if base doesn't exist yet. It passes if the root itself can't be resolved.
 func (s *typedSource) checkBaseSymlinks(projectRoot, base string) error {
 	root, err := s.shims.EvalSymlinks(projectRoot)
 	if err != nil {
@@ -283,8 +280,8 @@ func (s *typedSource) checkBaseSymlinks(projectRoot, base string) error {
 // Helpers
 // =============================================================================
 
-// validateBase rejects an absolute base, a base with a .. element, a base inside .windsor, and a
-// base that resolves to the project root.
+// validateBase rejects a base that is absolute, has a ".." element, is inside .windsor, or is the
+// project root.
 func validateBase(base string) error {
 	slashed := strings.ReplaceAll(base, "\\", "/")
 	if filepath.IsAbs(base) || strings.HasPrefix(slashed, "/") || (len(slashed) > 1 && slashed[1] == ':') {
@@ -305,8 +302,7 @@ func validateBase(base string) error {
 	return nil
 }
 
-// convertV1alpha1 converts merged v1alpha1 values into the v1alpha2 header in place. It moves
-// provider to platform when platform is empty, and removes provider.
+// convertV1alpha1 renames provider to platform in place. An existing non-empty platform wins.
 func convertV1alpha1(values map[string]any) {
 	provider, ok := values["provider"]
 	if !ok {

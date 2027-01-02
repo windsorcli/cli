@@ -14,6 +14,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestExpressionEvaluator_enrichConfig checks the runtime keys added to the config.
 func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	t.Run("EnrichesConfigWithProjectRoot", func(t *testing.T) {
 		// Given an evaluator with project root
@@ -143,6 +144,8 @@ func TestExpressionEvaluator_enrichConfig(t *testing.T) {
 	})
 }
 
+// TestExpressionEvaluator_buildExprEnvironment checks that registered helpers are wired in with their
+// signatures and deferred flag.
 func TestExpressionEvaluator_buildExprEnvironment(t *testing.T) {
 	t.Run("IncludesRegisteredHelpers", func(t *testing.T) {
 		// Given an evaluator with a registered helper

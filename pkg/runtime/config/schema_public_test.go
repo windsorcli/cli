@@ -17,6 +17,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestLoadSchemaFromBytes covers parsing and the $schema checks.
 func TestLoadSchemaFromBytes(t *testing.T) {
 	t.Run("RejectsInvalidSchemas", func(t *testing.T) {
 		// Given schemas with a missing, removed, or unknown dialect, or bad YAML
@@ -163,6 +164,7 @@ func TestLoadSchemaFromBytes(t *testing.T) {
 	})
 }
 
+// TestSchemaFragmentMerge covers loading several fragments into one schema.
 func TestSchemaFragmentMerge(t *testing.T) {
 	t.Run("KeepsTheMostRestrictiveConstraints", func(t *testing.T) {
 		// Given two fragments with overlapping bounds, enums, required lists, and closure
@@ -243,6 +245,7 @@ func TestSchemaFragmentMerge(t *testing.T) {
 	})
 }
 
+// TestLoadSchema covers loading from a file.
 func TestLoadSchema(t *testing.T) {
 	t.Run("LoadsAFile", func(t *testing.T) {
 		// Given a schema file
@@ -286,6 +289,7 @@ func TestLoadSchema(t *testing.T) {
 	})
 }
 
+// TestGetSchema covers reading the loaded schema back.
 func TestGetSchema(t *testing.T) {
 	t.Run("ReturnsNilWithoutASchema", func(t *testing.T) {
 		// Given a handler with no schema
@@ -315,6 +319,7 @@ func TestGetSchema(t *testing.T) {
 	})
 }
 
+// TestSensitivePaths covers sensitive markers through the handler.
 func TestSensitivePaths(t *testing.T) {
 	t.Run("ListsNestedAndWildcardPaths", func(t *testing.T) {
 		// Given a schema with a sensitive nested field and a sensitive free-form map
@@ -350,6 +355,7 @@ func TestSensitivePaths(t *testing.T) {
 	})
 }
 
+// TestValidateContextValues covers validation of the context values.
 func TestValidateContextValues(t *testing.T) {
 	t.Run("ChecksTheIDWithoutASchema", func(t *testing.T) {
 		// Given ids that break and follow DNS label rules
@@ -453,6 +459,7 @@ func TestValidateContextValues(t *testing.T) {
 	})
 }
 
+// TestGenerateContextID covers creation and reuse of the context ID.
 func TestGenerateContextID(t *testing.T) {
 	t.Run("GeneratesAValidIDAndMarksItForSaving", func(t *testing.T) {
 		// Given an existing values.yaml without an id
@@ -491,6 +498,7 @@ func TestGenerateContextID(t *testing.T) {
 	})
 }
 
+// TestGetContextValues covers the layering of the effective values.
 func TestGetContextValues(t *testing.T) {
 	t.Run("MergesSchemaDefaultsUnderSetValues", func(t *testing.T) {
 		// Given schema defaults and one overriding value
@@ -627,6 +635,7 @@ func TestGetContextValues(t *testing.T) {
 	})
 }
 
+// TestGetSetValues covers reading and writing single keys.
 func TestGetSetValues(t *testing.T) {
 	t.Run("ReturnsAnIndependentDeepCopy", func(t *testing.T) {
 		// Given nested map and list values
@@ -671,6 +680,7 @@ func TestGetSetValues(t *testing.T) {
 // Test Package Functions
 // =============================================================================
 
+// TestRenderValuesWithDescriptionsOutput covers the rendered YAML.
 func TestRenderValuesWithDescriptionsOutput(t *testing.T) {
 	t.Run("AnnotatesSetKeysAndListsUnsetOnes", func(t *testing.T) {
 		// Given values and a schema with descriptions and an unset key
@@ -725,6 +735,7 @@ func TestRenderValuesWithDescriptionsOutput(t *testing.T) {
 	})
 }
 
+// TestRedactSensitiveValuesInPlace checks redaction at sensitive paths.
 func TestRedactSensitiveValuesInPlace(t *testing.T) {
 	t.Run("RedactsExistingPathsOnly", func(t *testing.T) {
 		// Given values with a nested secret and a map of tokens
@@ -747,6 +758,7 @@ func TestRedactSensitiveValuesInPlace(t *testing.T) {
 	})
 }
 
+// TestDefaultTerraformBackendTypeByPlatform covers the backend type each platform defaults to.
 func TestDefaultTerraformBackendTypeByPlatform(t *testing.T) {
 	t.Run("MapsEachPlatform", func(t *testing.T) {
 		// Given each platform

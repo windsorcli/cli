@@ -1,7 +1,5 @@
-// The handler_schema file holds the schema and validation steps of the ConfigHandler.
-// It provides schema loading, sensitive path lookup, and validation of context values.
-// It merges the CLI fragment over every loaded schema fragment.
-// It checks the context id against DNS label rules and length, with or without a schema.
+// Schema loading, sensitive path lookup, and context validation for the ConfigHandler. The CLI's
+// own schema fragment is merged over every fragment that gets loaded.
 
 package config
 
@@ -15,18 +13,18 @@ import (
 // Constants
 // =============================================================================
 
-// contextIDRemediation is the hint for a context id that is not a valid DNS label.
+// contextIDRemediation is the hint shown for an invalid context id.
 const contextIDRemediation = "Change id in values.yaml or in the --set flag, or remove it so that windsor generates one."
 
-// maxContextIDLength is the longest context id, in characters. It is the DNS label limit.
+// maxContextIDLength is the DNS label limit.
 const maxContextIDLength = 63
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// GetSchema returns a shallow copy of the loaded schema map, or nil if no schema is loaded.
-// A copy is returned so callers cannot mutate the validator's internal schema state.
+// GetSchema returns a copy of the loaded schema, or nil. Only the top level is copied, so don't
+// modify anything nested.
 func (c *configHandler) GetSchema() map[string]any {
 	if c.schemaValidator == nil {
 		return nil
@@ -42,9 +40,8 @@ func (c *configHandler) GetSchema() map[string]any {
 	return out
 }
 
-// GetSensitivePaths returns the dotted config paths marked `sensitive: true` in the loaded
-// schema, or nil if no schema is loaded. Consumers scrub these values from plaintext output
-// and gate which properties may back a cluster Secret.
+// GetSensitivePaths returns the dotted paths the schema marks `sensitive: true`. Callers scrub
+// these from plaintext output. With no schema it returns nil, so nothing counts as sensitive.
 func (c *configHandler) GetSensitivePaths() []string {
 	if c.schemaValidator == nil {
 		return nil
@@ -52,9 +49,8 @@ func (c *configHandler) GetSensitivePaths() []string {
 	return c.schemaValidator.GetSensitivePaths()
 }
 
-// IsSensitivePath reports whether the given dotted config path is marked sensitive in the loaded
-// schema. A "*" segment in a schema path (from a free-form map region) matches any single
-// segment of the queried path.
+// IsSensitivePath reports whether path is marked sensitive. A "*" in a schema path matches any one
+// segment. Only exact depth matches, so a child of a sensitive path doesn't.
 func (c *configHandler) IsSensitivePath(path string) bool {
 	for _, sensitive := range c.GetSensitivePaths() {
 		if sensitivePathMatches(sensitive, path) {
@@ -64,8 +60,7 @@ func (c *configHandler) IsSensitivePath(path string) bool {
 	return false
 }
 
-// LoadSchema reads the schema file at schemaPath and loads it as LoadSchemaFromBytes does.
-// Returns an error if the file cannot be read or the schema is invalid.
+// LoadSchema reads the file at schemaPath and passes it to LoadSchemaFromBytes.
 func (c *configHandler) LoadSchema(schemaPath string) error {
 	if c.schemaValidator == nil {
 		return fmt.Errorf("runtime not fully initialized: schema validator missing")
@@ -77,10 +72,9 @@ func (c *configHandler) LoadSchema(schemaPath string) error {
 	return c.LoadSchemaFromBytes(schemaContent)
 }
 
-// LoadSchemaFromBytes merges a schema fragment into the loaded schema, then merges the CLI
-// fragment over the result. It first rejects a fragment that gives a CLI-owned path a different
-// type, and leaves the loaded schema unchanged in that case. After the merge, values that Set
-// converted from strings convert again against the new schema.
+// LoadSchemaFromBytes merges a fragment into the schema, with the CLI's fragment on top, and
+// reconverts strings Set earlier. A fragment that retypes a CLI-owned path is rejected before
+// anything changes.
 func (c *configHandler) LoadSchemaFromBytes(schemaContent []byte) error {
 	if c.schemaValidator == nil {
 		return fmt.Errorf("runtime not fully initialized: schema validator missing")
@@ -98,14 +92,9 @@ func (c *configHandler) LoadSchemaFromBytes(schemaContent []byte) error {
 	return nil
 }
 
-// ValidateContextValues runs schema validation on the full context configuration map. Cross-field
-// rules spanning header and dynamic fields are evaluated against the unified map,
-// matching the file-load validation path. Use before impactful operations (e.g. windsor up) and after
-// compositional Set sequences. Returns nil if no schema is loaded or if validation passes; returns an
-// error if validation fails. When the same invalid data was already warned about by valuesSource.Load
-// earlier in this invocation, the error refers back to that warning instead of re-printing the
-// identical error list a second time. It also checks the id field. This check runs even with no
-// schema loaded, so an explicit --set id=... or a checked-in values.yaml fails immediately.
+// ValidateContextValues checks the context id, then the data against the schema if one is loaded.
+// If values.yaml loading already warned about the same errors, the error points back to that
+// warning instead of listing them again.
 func (c *configHandler) ValidateContextValues() error {
 	if err := validateContextID(c.GetString("id")); err != nil {
 		return err
@@ -131,10 +120,8 @@ func (c *configHandler) ValidateContextValues() error {
 // Helpers
 // =============================================================================
 
-// validateContextID checks id against DNS label rules (RFC 1123): a lowercase letter, then any
-// mix of lowercase letters, digits, and hyphens, with no leading, trailing, or repeated hyphen.
-// The id has at most 63 characters. This keeps a user-supplied id safe to embed in a domain
-// name (e.g. id.local). An empty id is valid; GenerateContextID fills it in later.
+// validateContextID allows an empty id, or up to 63 lowercase letters, digits and single hyphens,
+// starting with a letter and not ending in a hyphen. That keeps it safe inside a domain name.
 func validateContextID(id string) error {
 	if id == "" {
 		return nil

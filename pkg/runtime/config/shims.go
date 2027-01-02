@@ -1,7 +1,4 @@
-// The Shims are the system call abstractions of the config package.
-// It provides the shared shims of internal/shims and the random byte source.
-// Tests replace the shims to simulate file system, environment, and random results.
-// NewShims returns the shims with the real implementations.
+// System calls the config package makes, held in a struct so tests can replace them.
 
 package config
 
@@ -18,7 +15,7 @@ import (
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives, the strict YAML decoder, and the random byte source.
+// Shims is the shared shims plus a strict YAML decoder, symlink resolution and a random source.
 type Shims struct {
 	shims.Shims
 	YamlUnmarshalStrict func(data []byte, v any) error
@@ -30,7 +27,7 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its standard library implementation.
+// NewShims returns Shims backed by the real implementations.
 func NewShims() *Shims {
 	return &Shims{
 		Shims: *shims.NewShims(),

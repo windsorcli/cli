@@ -1,7 +1,5 @@
-// The schema_errors file holds the error list steps of the SchemaValidator.
-// It provides the flattening of a kaptinlin evaluation result into one line per violation.
-// It drops duplicate lines, merges required errors, and hides errors that restate another.
-// A note at the end of the list counts the hidden errors.
+// Turns a kaptinlin evaluation result into one line per violation. Duplicates are dropped, required
+// errors merged and restatements hidden. A closing note counts the hidden errors that --debug shows.
 
 package config
 
@@ -18,10 +16,8 @@ import (
 // Constants
 // =============================================================================
 
-// structuralValidationKeywords are keywords whose failure only restates a nested failure.
-// "properties" says that property X does not match its schema, but not why. "allOf", "anyOf",
-// "oneOf", "if", and "then" do the same one level up. hideStructuralRestatements drops these
-// when a specific violation is present.
+// structuralValidationKeywords only say that something nested failed, not why, so they're hidden
+// when a more specific violation is present.
 var structuralValidationKeywords = map[string]bool{
 	"properties": true,
 	"allOf":      true,
@@ -35,7 +31,7 @@ var structuralValidationKeywords = map[string]bool{
 // Types
 // =============================================================================
 
-// validationError pairs a formatted error line with its instance location, keyword, and message.
+// validationError is one formatted error line and the parts it was built from.
 type validationError struct {
 	location string
 	keyword  string
@@ -47,12 +43,8 @@ type validationError struct {
 // Helpers
 // =============================================================================
 
-// collectErrors flattens a kaptinlin EvaluationResult into a deduplicated, prioritized list of
-// error strings, one per distinct leaf, formatted as "<instance-path>: <keyword>: <message>".
-// A schema with several allOf/if branches referencing the same property routinely reports the
-// identical (path, keyword, message) triple from each branch — e.g. a cluster-driver coherence
-// check and an identity-driver coherence check both restating "/: properties: Property
-// 'cluster' does not match the schema" — so exact-duplicate lines are dropped.
+// collectErrors returns the error lines for a failed result, or nil for a valid one. Branches of
+// allOf or if often report the same line, which is listed once.
 func collectErrors(result *jsonschema.EvaluationResult, redactor *SensitiveRedactor) []string {
 	if result.IsValid() {
 		return nil
@@ -62,7 +54,7 @@ func collectErrors(result *jsonschema.EvaluationResult, redactor *SensitiveRedac
 	return flattenErrorList(list)
 }
 
-// redactList hides the sensitive values in each message of the list and its nested lists.
+// redactList redacts each message in the list and its nested lists, in place.
 func redactList(list *jsonschema.List, redactor *SensitiveRedactor) {
 	for keyword, message := range list.Errors {
 		list.Errors[keyword] = redactor.RedactString(message)
@@ -72,10 +64,8 @@ func redactList(list *jsonschema.List, redactor *SensitiveRedactor) {
 	}
 }
 
-// flattenErrorList walks list via walkList, then dedups and prioritizes the result — split out
-// from collectErrors so the dedup/prioritization logic is testable directly against a
-// hand-constructed *jsonschema.List, without needing a real schema evaluation to reproduce a
-// specific duplicate/cascading shape.
+// flattenErrorList dedupes and filters the walked errors. It always returns at least one line,
+// "validation failed" if the list carries none.
 func flattenErrorList(list *jsonschema.List) []string {
 	var raw []validationError
 	walkList(list, "", &raw)
@@ -109,11 +99,8 @@ func flattenErrorList(list *jsonschema.List) []string {
 	return errs
 }
 
-// walkList descends a flattened List and emits one validationError per location and keyword.
-// A location is a JSON Pointer from "/", for example "/network/cidr_block".
-// kaptinlin gives each leaf a location local to its evaluator, such as "/driver" for "/storage/driver".
-// walkList carries the parent location down and joins it to each child location.
-// It skips valid subtrees and "if" condition subtrees, because those errors are expected results.
+// walkList emits an error per location and keyword, joining each child's local location onto its
+// parent's to get a full JSON Pointer. Valid subtrees and "if" conditions are skipped.
 func walkList(list *jsonschema.List, parent string, errs *[]validationError) {
 	if list.Valid || list.EvaluationPath == "/if" {
 		return
@@ -136,8 +123,7 @@ func walkList(list *jsonschema.List, parent string, errs *[]validationError) {
 	}
 }
 
-// quotedToken extracts the first single-quoted token from a message, e.g. "Required property
-// 'identity' is missing" -> "identity". Returns "" when the message quotes nothing.
+// quotedToken returns the first single-quoted token in a message, or "" if there isn't one.
 func quotedToken(message string) string {
 	tokens := quotedTokens(message)
 	if len(tokens) == 0 {
@@ -146,9 +132,7 @@ func quotedToken(message string) string {
 	return tokens[0]
 }
 
-// quotedTokens extracts every single-quoted token from a message, in order, e.g. "Required
-// properties 'storage', 'driver' are missing" -> ["storage", "driver"]. Returns nil when the
-// message quotes nothing.
+// quotedTokens returns every single-quoted token in a message, in order, or nil.
 func quotedTokens(message string) []string {
 	var tokens []string
 	rest := message
@@ -167,9 +151,9 @@ func quotedTokens(message string) []string {
 	}
 }
 
-// cascadePairedNames finds property names with both a root "required" failure and a matching
-// "type: null but should be object" failure. Only object-typed fields get this pairing;
-// composition fills those in later. A missing scalar, like platform, never pairs.
+// cascadePairedNames finds top-level names that are both missing at the root and "null, should be
+// object" at their own path. Composition fills those objects in later, so the pair is usually
+// noise.
 func cascadePairedNames(errs []validationError) map[string]bool {
 	nullAt := map[string]bool{}
 	for _, e := range errs {
@@ -189,8 +173,8 @@ func cascadePairedNames(errs []validationError) map[string]bool {
 	return paired
 }
 
-// isCascadeProne reports whether e is part of a pair from cascadePairedNames. A nested
-// required error, an unpaired required error, or a non-null type error stays visible.
+// isCascadeProne reports whether e is the root required error or a type error for a paired name. A
+// required error is judged by its first name only.
 func isCascadeProne(e validationError, paired map[string]bool) bool {
 	switch e.keyword {
 	case "required":
@@ -201,10 +185,8 @@ func isCascadeProne(e validationError, paired map[string]bool) bool {
 	return false
 }
 
-// focusOnSpecificViolations hides cascade-prone errors when a specific violation is also
-// present, and returns the visible errors and the hidden count. A structural error is not a
-// specific violation. It returns errs unchanged when either side is empty. It logs every hidden
-// line via debug.Log.
+// focusOnSpecificViolations hides cascade-prone errors, but only if a specific violation remains
+// to show. It returns what is left and the hidden count, and debug-logs the hidden lines.
 func focusOnSpecificViolations(errs []validationError) ([]validationError, int) {
 	paired := cascadePairedNames(errs)
 	var visible, cascade []validationError
@@ -229,10 +211,8 @@ func focusOnSpecificViolations(errs []validationError) ([]validationError, int) 
 	return visible, len(cascade)
 }
 
-// hideStructuralRestatements drops structural errors when a specific violation is present. A
-// structural error only says that a property does not match its schema, which the specific
-// violation already states. The hidden count excludes these errors, because --debug would show
-// nothing new. It logs every dropped line via debug.Log.
+// hideStructuralRestatements drops structural errors if anything more specific exists. They're
+// debug-logged but not counted as hidden.
 func hideStructuralRestatements(errs []validationError) []validationError {
 	var specific, structural []validationError
 	for _, e := range errs {
@@ -251,10 +231,8 @@ func hideStructuralRestatements(errs []validationError) []validationError {
 	return specific
 }
 
-// mergeRequiredDuplicates merges the "required" errors at one location into one error.
-// Several allOf or if branches can each declare a required list for the same object,
-// and kaptinlin then reports overlapping lines.
-// It keeps the position of the first error, lists the sorted union of names, and drops the others.
+// mergeRequiredDuplicates folds the "required" errors at each location into one, at the first
+// one's position, with the names sorted.
 func mergeRequiredDuplicates(errs []validationError) []validationError {
 	type group struct {
 		idx   int
@@ -294,8 +272,7 @@ func mergeRequiredDuplicates(errs []validationError) []validationError {
 	return merged
 }
 
-// formatRequiredMessage renders a sorted list of missing property names in kaptinlin's own
-// "required" phrasing, so a merged line reads exactly as it would have for the same names.
+// formatRequiredMessage words a list of missing names the way kaptinlin does.
 func formatRequiredMessage(names []string) string {
 	quoted := make([]string, len(names))
 	for i, n := range names {
@@ -307,11 +284,8 @@ func formatRequiredMessage(names []string) string {
 	return fmt.Sprintf("Required properties %s are missing", strings.Join(quoted, ", "))
 }
 
-// dropRedundantRequiredCompanions removes a null "type" error or a "const" error on a field
-// that a "required" error on its parent already names. A null value fails each type and const check,
-// so the required error alone tells the user what to fix.
-// Unlike focusOnSpecificViolations, it drops the companion even when no other violation exists.
-// It returns the remaining errors and the number of dropped errors.
+// dropRedundantRequiredCompanions removes const and null type errors on fields a required error
+// already names, even if that's all there is. It returns the rest and the dropped count.
 func dropRedundantRequiredCompanions(errs []validationError) ([]validationError, int) {
 	requiredNames := make(map[string]map[string]bool)
 	for _, e := range errs {
@@ -348,9 +322,8 @@ func dropRedundantRequiredCompanions(errs []validationError) ([]validationError,
 	return out, dropped
 }
 
-// splitInstanceLocation splits a JSON Pointer into its parent and final segment, e.g.
-// "/cluster/driver" -> ("/cluster", "driver"). A single-segment path like "/identity" splits
-// to ("/", "identity").
+// splitInstanceLocation splits "/cluster/driver" into "/cluster" and "driver". A top-level name
+// gets "/" as its parent.
 func splitInstanceLocation(loc string) (parent, name string) {
 	trimmed := strings.TrimPrefix(loc, "/")
 	idx := strings.LastIndexByte(trimmed, '/')
@@ -360,9 +333,8 @@ func splitInstanceLocation(loc string) (parent, name string) {
 	return "/" + trimmed[:idx], trimmed[idx+1:]
 }
 
-// joinInstanceLocation concatenates two JSON Pointer fragments, treating "" and "/" as the
-// document root and guarding against double-prepending when a child evaluator already
-// reports its absolute path.
+// joinInstanceLocation appends child to parent, where "" and "/" mean the root. A child that
+// already starts with the parent isn't prefixed again.
 func joinInstanceLocation(parent, child string) string {
 	switch {
 	case child == "" || child == "/":

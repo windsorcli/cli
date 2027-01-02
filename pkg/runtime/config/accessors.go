@@ -8,19 +8,15 @@ import (
 	"strings"
 )
 
-// The ConfigAccessors are focused methods for path-based config retrieval and assignment.
-// They provide typed getters, schema-default fallback, and validated writes,
-// The ConfigAccessors isolate key-path access logic from source loading and persistence orchestration,
-// and keep type coercion behavior centralized for consistent command/runtime interactions.
+// Typed reads and writes of config values by dotted path, with schema defaults filling gaps on
+// read and string conversion on write.
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// Get retrieves the value at the specified configuration path from the internal data map.
-// A missing value falls back to the schema default at that path.
-// A map value has the schema defaults at that path merged under it, so a partial block keeps its defaults.
-// Returns nil if the path is empty or no value is found.
+// Get returns the value at path, or its schema default, or nil. A partial map has the schema's
+// defaults merged under it. Other maps come back as the stored map itself, so don't modify them.
 func (c *configHandler) Get(path string) any {
 	if path == "" {
 		return nil
@@ -43,8 +39,8 @@ func (c *configHandler) Get(path string) any {
 	return value
 }
 
-// GetString retrieves a string value for the specified key from the configuration, with an optional default value.
-// If the key is not found, it returns the provided default value or an empty string if no default is provided.
+// GetString returns the value at key formatted with %v. A missing value gives the first default,
+// or "".
 func (c *configHandler) GetString(key string, defaultValue ...string) string {
 	value := c.Get(key)
 	if value == nil {
@@ -56,9 +52,9 @@ func (c *configHandler) GetString(key string, defaultValue ...string) string {
 	return fmt.Sprintf("%v", value)
 }
 
-// GetTerraformBackendType returns the explicit terraform.backend.type when set, else the cloud
-// default for platform (aws/azure/gcp), else "local". It skips the kubernetes default, since that needs a live cluster that only
-// init/up/bootstrap sets up explicitly.
+// GetTerraformBackendType returns terraform.backend.type, else the platform's default, else
+// "local". It never defaults to "kubernetes", which needs a live cluster that only init, up or
+// bootstrap sets up.
 func (c *configHandler) GetTerraformBackendType() string {
 	if explicit := c.GetString("terraform.backend.type"); explicit != "" {
 		return explicit
@@ -70,11 +66,8 @@ func (c *configHandler) GetTerraformBackendType() string {
 	return "local"
 }
 
-// GetInt retrieves an integer value for the specified key from the configuration.
-// It accepts an optional default value. The function safely converts supported types (int, int64, uint64, uint)
-// to int with appropriate overflow protection, and parses string values if they represent valid integer literals.
-// Types that cannot be converted (such as float64 or invalid strings) are ignored and the default is used.
-// If the key is not found or if conversion fails, the provided default value or 0 is returned.
+// GetInt returns the value at key as an int, parsing numeric strings. A missing value, an
+// overflow, or another type (float64 included) gives the first default, or 0.
 func (c *configHandler) GetInt(key string, defaultValue ...int) int {
 	value := c.Get(key)
 	if value == nil {
@@ -126,7 +119,8 @@ func (c *configHandler) GetInt(key string, defaultValue ...int) int {
 	return 0
 }
 
-// GetBool retrieves a boolean value for the specified key from the configuration, with an optional default value.
+// GetBool returns the bool at key. The default applies only to a missing value: a non-bool, even
+// the string "true", gives false.
 func (c *configHandler) GetBool(key string, defaultValue ...bool) bool {
 	value := c.Get(key)
 	if value == nil {
@@ -141,9 +135,8 @@ func (c *configHandler) GetBool(key string, defaultValue ...bool) bool {
 	return false
 }
 
-// GetStringSlice retrieves a slice of strings for the specified key from the configuration.
-// It supports both []string and []any (such as from YAML unmarshaling).
-// If the key is not found, the function returns the provided default value or an empty slice if no default is supplied.
+// GetStringSlice returns the list at key, formatting non-string items with %v. The default applies
+// only to a missing value: a value that isn't a list gives an empty slice.
 func (c *configHandler) GetStringSlice(key string, defaultValue ...[]string) []string {
 	value := c.Get(key)
 	if value == nil {
@@ -169,10 +162,8 @@ func (c *configHandler) GetStringSlice(key string, defaultValue ...[]string) []s
 	return []string{}
 }
 
-// GetStringMap retrieves a map of string key-value pairs for the specified key from the configuration.
-// If the key is not found, it returns the provided default value or an empty map if no default is provided.
-// The method handles values that are map[string]string, map[string]any, or map[any]any,
-// converting all map values to strings as needed to produce a map[string]string result.
+// GetStringMap returns the map at key with its values formatted as strings. The default applies
+// only to a missing value: a value that isn't a map gives an empty map.
 func (c *configHandler) GetStringMap(key string, defaultValue ...map[string]string) map[string]string {
 	value := c.Get(key)
 	if value == nil {
@@ -211,11 +202,9 @@ func (c *configHandler) GetStringMap(key string, defaultValue ...map[string]stri
 	return map[string]string{}
 }
 
-// Set stores value at path in the in-memory config data.
-// It converts a string to the schema type of the path, or by pattern when the schema has no type.
-// It keeps the original string, so a schema that loads later can convert the value again.
-// It does not validate, because a sequence of Set calls can pass through states that break cross-field rules.
-// Run ValidateContextValues after composition. SaveConfig persists the change and records the path.
+// Set stores value at path in memory, converting strings to the schema's type or by pattern.
+// SaveConfig persists it, and a nil on a top-level key deletes that key. It doesn't validate,
+// since a run of Sets can pass through invalid states, so call ValidateContextValues afterwards.
 func (c *configHandler) Set(path string, value any) error {
 	if path == "" {
 		return fmt.Errorf("path cannot be empty")
@@ -250,7 +239,8 @@ func (c *configHandler) Set(path string, value any) error {
 // Private Methods
 // =============================================================================
 
-// schemaDefaultAt returns the schema default at pathKeys, or nil when no schema is loaded or no default exists.
+// schemaDefaultAt returns the schema default at pathKeys, or nil. Errors reading the defaults are
+// ignored.
 func (c *configHandler) schemaDefaultAt(pathKeys []string) any {
 	if c.schemaValidator == nil || c.schemaValidator.Schema == nil {
 		return nil
@@ -275,9 +265,8 @@ func (c *configHandler) schemaDefaultAt(pathKeys []string) any {
 	return nil
 }
 
-// convertForPath converts a string value to the type the loaded schema gives pathKeys. It
-// converts by pattern when the schema has no type for the path, or when the string does not parse
-// as that type. Non-string values are returned unchanged.
+// convertForPath converts a string to the schema type at pathKeys, falling back to a guess by
+// pattern if there's no type or the string doesn't parse. Non-strings pass through.
 func (c *configHandler) convertForPath(pathKeys []string, value any) any {
 	str, ok := value.(string)
 	if !ok {
@@ -291,9 +280,8 @@ func (c *configHandler) convertForPath(pathKeys []string, value any) any {
 	return c.convertStringByPattern(str)
 }
 
-// schemaTypeAt returns the schema type declared for pathKeys, or "" when none is known. It walks
-// nested properties, and uses additionalProperties for a key the properties do not name. A type
-// list counts only when it names exactly one type besides "null".
+// schemaTypeAt returns the schema type at pathKeys, or "". Unnamed keys use additionalProperties,
+// and a type list counts only if it has exactly one type besides "null".
 func (c *configHandler) schemaTypeAt(pathKeys []string) string {
 	if c.schemaValidator == nil || c.schemaValidator.Schema == nil || len(pathKeys) == 0 {
 		return ""
@@ -331,8 +319,8 @@ func (c *configHandler) schemaTypeAt(pathKeys []string) string {
 	return ""
 }
 
-// recordStringSet keeps the original string that Set converted at pathKeys, and drops any record
-// at or below pathKeys that this Set replaces. reconvertStringSets uses the records.
+// recordStringSet remembers the string that Set converted, and forgets records at or below
+// pathKeys, which this Set overwrites.
 func (c *configHandler) recordStringSet(pathKeys []string, raw any, applied any) {
 	for key, record := range c.stringSets {
 		if hasPathPrefix(record.keys, pathKeys) {
@@ -349,9 +337,8 @@ func (c *configHandler) recordStringSet(pathKeys []string, raw any, applied any)
 	c.stringSets[strings.Join(pathKeys, "\x00")] = stringSet{keys: slices.Clone(pathKeys), raw: str, applied: applied}
 }
 
-// reconvertStringSets converts each recorded string again after a schema load. A value whose type
-// changes is written back and marked for the next SaveConfig. A record is dropped when something
-// other than Set has replaced its value since.
+// reconvertStringSets converts the recorded strings again after a schema load, and marks changed
+// values for the next SaveConfig. Records whose value has since changed by other means are dropped.
 func (c *configHandler) reconvertStringSets() {
 	for key, record := range c.stringSets {
 		if !reflect.DeepEqual(getValueByPathFromMap(c.data, record.keys), record.applied) {
@@ -373,10 +360,8 @@ func (c *configHandler) reconvertStringSets() {
 	}
 }
 
-// convertStringToType converts a string value to the corresponding Go type based on the provided JSON schema type.
-// It supports boolean, integer, number, and string schema types. Returns the converted value, or nil if conversion fails.
-// The conversion follows JSON schema type expectations: booleans are case-insensitive, integers use strconv.Atoi,
-// numbers use strconv.ParseFloat (64-bit), and unrecognized types or conversion failures return nil.
+// convertStringToType parses str as the JSON schema type, returning nil if it can't or if the type
+// isn't boolean, integer, number or string.
 func (c *configHandler) convertStringToType(str, expectedType string) any {
 	switch expectedType {
 	case "boolean":
@@ -400,9 +385,8 @@ func (c *configHandler) convertStringToType(str, expectedType string) any {
 	return nil
 }
 
-// convertStringByPattern attempts to infer and convert a string value to its most likely Go type.
-// It recognizes "true"/"false" as booleans, parses numeric strings as integer or float as appropriate,
-// and returns the original string if no conversion pattern matches.
+// convertStringByPattern guesses a bool, int or float from str, else returns it unchanged. Watch
+// out for strings that only look numeric, such as "007" or "1.10".
 func (c *configHandler) convertStringByPattern(str string) any {
 	switch strings.ToLower(str) {
 	case "true":

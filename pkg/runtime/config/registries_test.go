@@ -22,6 +22,7 @@ func endpoint(value string) cliconfig.Registry {
 // Test Constructor
 // =============================================================================
 
+// TestNewMirrors checks how entries become mirrors, and conflicts.
 func TestNewMirrors(t *testing.T) {
 	t.Run("RemovesTheSchemeAndTheTrailingSlash", func(t *testing.T) {
 		for _, value := range []string{"harbor.example.com:8443/windsor", "https://harbor.example.com:8443/windsor/"} {
@@ -96,6 +97,7 @@ func TestNewMirrors(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestMirrors_For checks the catch-all and the cases with no mirror.
 func TestMirrors_For(t *testing.T) {
 	t.Run("UsesTheCatchAllForAHostWithNoEntry", func(t *testing.T) {
 		// Given a catch-all mirror
@@ -141,6 +143,7 @@ func TestMirrors_For(t *testing.T) {
 	})
 }
 
+// TestMirrors_OCIURL checks oci:// URL rewriting.
 func TestMirrors_OCIURL(t *testing.T) {
 	t.Run("RewritesTheHostAndKeepsThePathAndTag", func(t *testing.T) {
 		// Given a mirror for ghcr.io
@@ -184,6 +187,7 @@ func TestMirrors_OCIURL(t *testing.T) {
 	})
 }
 
+// TestConfigHandler_CheckRegistriesKeys checks which registries keys are accepted.
 func TestConfigHandler_CheckRegistriesKeys(t *testing.T) {
 	t.Run("AcceptsOnlyRegistries", func(t *testing.T) {
 		// Given a context that sets registries
@@ -243,6 +247,7 @@ func TestConfigHandler_CheckRegistriesKeys(t *testing.T) {
 	})
 }
 
+// TestRegistriesMerge checks that docker.registries shows up as registries.
 func TestRegistriesMerge(t *testing.T) {
 	legacy := "docker:\n  registries:\n    ghcr.io:\n      endpoint: harbor.example.com\n"
 	want := map[string]any{"ghcr.io": map[string]any{"endpoint": "harbor.example.com"}}
@@ -310,6 +315,7 @@ func TestRegistriesMerge(t *testing.T) {
 	})
 }
 
+// TestMirrors_Any checks whether any host has a mirror.
 func TestMirrors_Any(t *testing.T) {
 	for title, tc := range map[string]struct {
 		registries map[string]cliconfig.Registry
@@ -340,6 +346,8 @@ func TestMirrors_Any(t *testing.T) {
 	}
 }
 
+// TestNewRegistrySettings checks mirrors and CAs from a handler, including a concurrent schema
+// load.
 func TestNewRegistrySettings(t *testing.T) {
 	t.Run("ReadsTheMirrorsAndTheCAsOfTheHandler", func(t *testing.T) {
 		// Given a loaded context with a mirror and a private CA
@@ -391,6 +399,7 @@ func TestNewRegistrySettings(t *testing.T) {
 	})
 }
 
+// TestLoadRegistrySettings checks reading a context the handler never loaded.
 func TestLoadRegistrySettings(t *testing.T) {
 	t.Run("ReadsAContextThatTheHandlerDidNotLoad", func(t *testing.T) {
 		// Given a context on disk, and a handler that did not load it

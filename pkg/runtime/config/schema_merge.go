@@ -5,22 +5,16 @@ import (
 	"reflect"
 )
 
-// Schema composition for the multi-file schema layout: SchemaValidator accumulates a merged
-// schema by deep-merging each loaded fragment over the previous one. The merge is pure
-// (no validator state), so it lives apart from validation to keep both surfaces obvious. The
-// invariants the merge preserves are operator-visible: properties union with overlay winning
-// on conflict, required arrays union and de-duplicate, items merge recursively when both sides
-// are object-typed, and validation keywords merge conservatively (most restrictive wins) so
-// the result does not depend on the order fragments happen to load in.
+// Merging of schema fragments. Properties and required lists are unioned, item schemas merge
+// recursively, and bounds, enums and closed objects resolve to the stricter side in any load order.
+// Everything else, default and pattern included, comes from whichever fragment loaded last.
 
 // =============================================================================
 // Private Methods
 // =============================================================================
 
-// mergeSchema merges two schemas, with the overlay schema's properties overriding the base
-// schema's properties. The merge is deep for nested objects, and later schemas take precedence
-// for conflicting properties. Required fields are merged by combining arrays and removing
-// duplicates.
+// mergeSchema returns base with overlay merged over it. Keywords it has no rule for, allOf and
+// patternProperties among them, are replaced whole.
 func (sv *SchemaValidator) mergeSchema(base, overlay map[string]any) map[string]any {
 	merged := make(map[string]any)
 
@@ -46,10 +40,8 @@ func (sv *SchemaValidator) mergeSchema(base, overlay map[string]any) map[string]
 	return merged
 }
 
-// mergeProperties merges two property maps. Each property is itself a schema, so a property
-// present in both fragments is merged with mergeSchema — unioning nested properties and
-// applying conservative validation-keyword merging to scalar leaves. A property is replaced
-// wholesale only when the two fragments give it conflicting types (a genuine redefinition).
+// mergeProperties unions two property maps, merging a property both declare. If the two declare
+// different types, the overlay's definition replaces the base's.
 func (sv *SchemaValidator) mergeProperties(base, overlay any) map[string]any {
 	merged := make(map[string]any)
 
@@ -87,9 +79,8 @@ func (sv *SchemaValidator) mergeProperties(base, overlay any) map[string]any {
 	return merged
 }
 
-// mergeItemsSchema merges two array item schemas. An item schema is a schema, so matching
-// items are merged with mergeSchema; the overlay replaces the base wholesale only when the
-// item types conflict.
+// mergeItemsSchema merges two item schemas, with the overlay replacing base if their types differ.
+// An overlay that isn't an object, such as items: false, is ignored.
 func (sv *SchemaValidator) mergeItemsSchema(base, overlay any) map[string]any {
 	overlayItems, ok := overlay.(map[string]any)
 	if !ok {
@@ -111,7 +102,8 @@ func (sv *SchemaValidator) mergeItemsSchema(base, overlay any) map[string]any {
 	return sv.mergeSchema(baseItems, overlayItems)
 }
 
-// mergeRequired merges two required field arrays, combining them and removing duplicates.
+// mergeRequired unions two required lists, keeping first-seen order. Non-string entries are
+// dropped.
 func (sv *SchemaValidator) mergeRequired(base, overlay any) []any {
 	requiredMap := make(map[string]bool)
 	var merged []any
@@ -141,11 +133,8 @@ func (sv *SchemaValidator) mergeRequired(base, overlay any) []any {
 	return merged
 }
 
-// mergeKeyword merges one validation keyword so that the most restrictive constraint wins.
-// This makes the merged schema independent of the load order of the fragments.
-// additionalProperties becomes false when a fragment closes the object, else the schema object wins over true.
-// A minimum-style bound keeps the larger value, and a maximum-style bound keeps the smaller value.
-// Other keywords take the overlay. mergeEnum merges enum, because it needs the containing schema.
+// mergeKeyword resolves one keyword: additionalProperties false beats everything and a schema
+// beats true, and the tighter min or max bound wins. Anything else takes the overlay.
 func (sv *SchemaValidator) mergeKeyword(key string, base map[string]any, overlayVal any) any {
 	baseVal, ok := base[key]
 	if !ok {
@@ -178,10 +167,8 @@ func (sv *SchemaValidator) mergeKeyword(key string, base map[string]any, overlay
 	}
 }
 
-// mergeEnum writes the intersection of two enum constraints into merged. When the fragments
-// share no members the node cannot be satisfied, so the enum key is dropped and merged is
-// marked with "not: {}" (which matches nothing): the validator ignores an empty enum but
-// honors "not", so without this a disjoint intersection would silently permit any value.
+// mergeEnum writes the intersection of two enums into merged. If nothing is common it sets "not:
+// {}" instead, since the validator ignores an empty enum and would allow any value.
 func (sv *SchemaValidator) mergeEnum(merged map[string]any, base, overlay any) {
 	intersection := intersectEnum(base, overlay)
 	if slice, ok := intersection.([]any); ok && len(slice) == 0 {
@@ -196,19 +183,15 @@ func (sv *SchemaValidator) mergeEnum(merged map[string]any, base, overlay any) {
 // Helpers
 // =============================================================================
 
-// typesConflict reports whether two schema fragments assign the same node incompatible
-// declared types. A missing type on either side is not a conflict, so a fragment that adds
-// constraints without restating the type still merges.
+// typesConflict reports whether both sides declare a string type and the two differ.
 func typesConflict(base, overlay map[string]any) bool {
 	baseType, baseOk := base["type"].(string)
 	overlayType, overlayOk := overlay["type"].(string)
 	return baseOk && overlayOk && baseType != overlayType
 }
 
-// tighterBound returns the more restrictive of two numeric schema bounds: the larger when
-// keepLarger is set (minimum-style keywords), the smaller otherwise (maximum-style). The
-// original value is returned so its numeric type is preserved; a non-numeric operand falls
-// back to the overlay.
+// tighterBound returns the larger bound if keepLarger is set, else the smaller, with its original
+// numeric type. It returns overlay if either side isn't a number.
 func tighterBound(base, overlay any, keepLarger bool) any {
 	bv, bok := numericValue(base)
 	ov, ook := numericValue(overlay)
@@ -227,10 +210,8 @@ func tighterBound(base, overlay any, keepLarger bool) any {
 	return overlay
 }
 
-// intersectEnum returns the enum members common to both fragments, preserving base order, as
-// a non-nil slice. A non-array operand falls back to the overlay. Disjoint enums yield an
-// empty slice; mergeEnum turns that into an unsatisfiable node, since the validator ignores
-// an empty enum on its own.
+// intersectEnum returns the members both enums share, in base order and never nil. If either side
+// isn't a list it returns overlay.
 func intersectEnum(base, overlay any) any {
 	baseSlice, bok := base.([]any)
 	overlaySlice, ook := overlay.([]any)
@@ -249,8 +230,7 @@ func intersectEnum(base, overlay any) any {
 	return merged
 }
 
-// enumEqual compares two enum members, treating numeric values equal across integer and
-// float encodings and falling back to a deep comparison otherwise.
+// enumEqual compares enum members, treating 1 and 1.0 as equal.
 func enumEqual(a, b any) bool {
 	if av, aok := numericValue(a); aok {
 		if bv, bok := numericValue(b); bok {
@@ -260,8 +240,8 @@ func enumEqual(a, b any) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// numericValue reports the float64 value of any Go numeric type, so schema bounds compare
-// regardless of the integer or float kind the YAML decoder produced.
+// numericValue converts any Go integer or float to float64, since the YAML decoder varies the
+// kind.
 func numericValue(v any) (float64, bool) {
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {

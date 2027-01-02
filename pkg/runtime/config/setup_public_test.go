@@ -15,12 +15,14 @@ import (
 // Test Setup
 // =============================================================================
 
+// fixture is a temporary project with a handler over it.
 type fixture struct {
 	root    string
 	shell   *shell.MockShell
 	handler config.ConfigHandler
 }
 
+// testSchemaHeader starts the schemas that tests build.
 const testSchemaHeader = "$schema: https://json-schema.org/draft/2020-12/schema\n"
 
 // newFixture returns a handler whose project root is a fresh temporary directory. It clears

@@ -14,7 +14,7 @@ import (
 // Test Setup
 // =============================================================================
 
-// fileScope is a project on disk with a facet in its template root and a directory outside it.
+// fileScope is a project on disk with a facet in its template root, plus a directory outside it.
 type fileScope struct {
 	subject      evaluator.ExpressionEvaluator
 	projectRoot  string
@@ -23,7 +23,7 @@ type fileScope struct {
 	facet        string
 }
 
-// setupFileScope writes one file in each of the template root, the project root, and the outside directory.
+// setupFileScope writes one file in each of the template root, the project root and an outside directory.
 func setupFileScope(t *testing.T) *fileScope {
 	t.Helper()
 
@@ -44,7 +44,7 @@ func setupFileScope(t *testing.T) *fileScope {
 	}
 }
 
-// writeScopeFile writes content to path and creates the parent directories.
+// writeScopeFile writes content to path, creating parent directories.
 func writeScopeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -55,7 +55,7 @@ func writeScopeFile(t *testing.T, path, content string) {
 	}
 }
 
-// symlinkOrSkip creates a symlink, and skips the test on a host that does not permit symlinks.
+// symlinkOrSkip creates a symlink, or skips the test where symlinks aren't allowed.
 func symlinkOrSkip(t *testing.T, target, link string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
@@ -70,6 +70,8 @@ func symlinkOrSkip(t *testing.T, target, link string) {
 // Test Public Methods
 // =============================================================================
 
+// TestExpressionEvaluator_Evaluate_FileScope checks that the file helpers refuse paths outside the roots and
+// credential or secret files, however they're spelled.
 func TestExpressionEvaluator_Evaluate_FileScope(t *testing.T) {
 	helperNames := []string{"file", "yaml", "yamlString"}
 

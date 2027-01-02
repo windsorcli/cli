@@ -9,6 +9,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestConfigHandler_GetContextValues_Resolve checks schema and derived defaults in effective
+// values.
 func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	t.Run("AppliesWorkstationArchDefaultWhenMissing", func(t *testing.T) {
 		handler, _ := setupPrivateTestHandler(t)
@@ -144,8 +146,8 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DoesNotDeriveCountFromNodes", func(t *testing.T) {
-		// The generic resolver no longer synthesizes cluster topology; count is left to explicit
-		// config or facet `?? N` defaulting (#3062).
+		// The resolver doesn't synthesize cluster topology; the count comes from explicit config or a
+		// facet's `?? N` default.
 		handler, _ := setupPrivateTestHandler(t)
 
 		if err := handler.Set("cluster.controlplanes.nodes.cp1.endpoint", "127.0.0.1:50001"); err != nil {
@@ -310,8 +312,7 @@ func TestConfigHandler_GetContextValues_Resolve(t *testing.T) {
 	})
 
 	t.Run("DoesNotDeriveSchedulable", func(t *testing.T) {
-		// schedulable is no longer synthesized by the generic resolver; the consuming facets derive
-		// it from count values via `?? ` fallbacks (#3062).
+		// The resolver doesn't synthesize schedulable; facets derive it from the counts with `??`.
 		handler, _ := setupPrivateTestHandler(t)
 
 		if err := handler.Set("cluster.controlplanes.count", 1); err != nil {
