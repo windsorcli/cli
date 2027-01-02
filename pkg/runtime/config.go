@@ -121,9 +121,9 @@ func (rt *Runtime) SaveConfig(overwrite ...bool) error {
 // Private Methods
 // =============================================================================
 
-// setConfigDefaults sets dev, workstation.runtime, platform and the default config. It only defaults
-// platform in dev mode, and workstation.runtime in dev mode or on a docker platform override. A
-// platform that only comes from config doesn't get a runtime outside dev mode.
+// setConfigDefaults sets dev, workstation.runtime, platform and the default config. An unset platform
+// becomes the override, docker or incus in dev mode, and "none" from the default config otherwise.
+// Outside dev mode, workstation.runtime is only defaulted on a docker platform override.
 func (rt *Runtime) setConfigDefaults(flagOverrides ...map[string]any) error {
 	existingPlatform := rt.canonicalPlatform()
 	isDevMode := rt.ConfigHandler.IsDevMode(rt.ContextName)

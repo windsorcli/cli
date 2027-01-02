@@ -1,6 +1,6 @@
 // GCP preflight for BaseToolsManager: gcloud version, an application-default credential probe and the
-// login hint. In project mode the probe uses the context's .gcp/gcloud dir. gcloud is required even
-// when GOOGLE_APPLICATION_CREDENTIALS is set.
+// login hint. In project mode the probe uses the context's .gcp/gcloud dir, unless
+// GOOGLE_APPLICATION_CREDENTIALS is set, when it inherits the env. gcloud is required either way.
 
 package tools
 
