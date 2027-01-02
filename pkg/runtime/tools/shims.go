@@ -1,7 +1,5 @@
-// The Shims are the system call abstractions of the tools package.
-// It provides the shared shims of internal/shims and the LookPath shim for the tool binary lookups.
-// Tests replace the shims to simulate a missing tool or the content of an AWS config file.
-// NewShims returns the shims with the real implementations.
+// System call shims for the tools package: the shared ones from internal/shims plus LookPath. Tests
+// swap fields to fake a missing tool or a config file.
 
 package tools
 
@@ -15,7 +13,7 @@ import (
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the tools-specific shims.
+// Shims is the shared shims plus LookPath.
 type Shims struct {
 	shims.Shims
 	LookPath func(file string) (string, error)
@@ -25,7 +23,7 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its real implementation.
+// NewShims returns Shims backed by the real implementations.
 func NewShims() *Shims {
 	return &Shims{
 		Shims:    *shims.NewShims(),

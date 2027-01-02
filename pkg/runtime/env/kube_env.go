@@ -1,7 +1,5 @@
-// The KubeEnvPrinter is a specialized component that manages Kubernetes environment configuration.
-// It provides Kubernetes-specific environment variable management and configuration,
-// The KubeEnvPrinter handles kubeconfig, context, and persistent volume configuration settings,
-// ensuring proper kubectl integration and environment setup for Kubernetes operations.
+// Kubernetes environment for the context: the kubeconfig paths, plus PV_<namespace>_<claim> vars
+// that point at local volume directories under .volumes in the project.
 
 package env
 
@@ -27,7 +25,7 @@ import (
 // Types
 // =============================================================================
 
-// KubeEnvPrinter is a struct that implements Kubernetes environment configuration
+// KubeEnvPrinter prints the Kubernetes environment variables of the context.
 type KubeEnvPrinter struct {
 	BaseEnvPrinter
 }
@@ -36,7 +34,7 @@ type KubeEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewKubeEnvPrinter creates a new KubeEnvPrinter instance
+// NewKubeEnvPrinter returns a KubeEnvPrinter. It panics if shell or configHandler is nil.
 func NewKubeEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *KubeEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -54,9 +52,9 @@ func NewKubeEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler) *K
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns KUBECONFIG, KUBE_CONFIG_PATH, and the PV_ variables of the pvc-* volume directories.
-// When a volume directory has no variable, it queries the Kubernetes API for the matching PVCs.
-// When the API is not available, it returns the basic variables and no error.
+// GetEnvVars returns the kubeconfig vars and the PV_ vars. The cluster is only queried if a pvc-*
+// dir has no PV_ var yet, and a failed query is ignored. Volumes need WINDSOR_PROJECT_ROOT already
+// in the environment. With a .volumes dir, every existing PV_* var is passed through as managed.
 func (e *KubeEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 	configRoot, err := e.configHandler.GetConfigRoot()
@@ -163,7 +161,8 @@ func (e *KubeEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Private Methods
 // =============================================================================
 
-// sanitizeEnvVar converts a string to uppercase, trims whitespace, and replaces invalid characters with underscores.
+// sanitizeEnvVar makes input usable in a variable name: upper case, anything outside A-Z, 0-9 and _
+// replaced with _, then leading and trailing underscores trimmed.
 func sanitizeEnvVar(input string) string {
 	trimmed := strings.TrimSpace(input)
 	upper := strings.ToUpper(trimmed)
@@ -172,8 +171,8 @@ func sanitizeEnvVar(input string) string {
 	return strings.Trim(sanitized, "_")
 }
 
-// queryPersistentVolumeClaims retrieves a list of PersistentVolumeClaims (PVCs) from the Kubernetes cluster.
-// It returns a list of PVCs and an error if there is any issue in building the Kubernetes configuration
+// queryPersistentVolumeClaims lists the PVCs in all namespaces, with a short timeout. It's a var so
+// tests can replace it.
 var queryPersistentVolumeClaims = func(kubeConfigPath string) (*corev1.PersistentVolumeClaimList, error) {
 	config, err := clientcmd.BuildConfigFromFlags("", kubeConfigPath)
 	if err != nil {
@@ -202,5 +201,4 @@ var queryPersistentVolumeClaims = func(kubeConfigPath string) (*corev1.Persisten
 // Interface Compliance
 // =============================================================================
 
-// Ensure KubeEnvPrinter implements the EnvPrinter interface
 var _ EnvPrinter = (*KubeEnvPrinter)(nil)

@@ -18,7 +18,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
-// TestDefaultShell_renderEnvVarsWithExport tests the renderEnvVarsWithExport method on Unix systems
+// TestDefaultShell_renderEnvVarsWithExport covers renderEnvVarsWithExport.
 func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -110,9 +110,8 @@ func TestDefaultShell_renderEnvVarsWithExport(t *testing.T) {
 	})
 }
 
-// TestSetProcessGroup_InterruptProcessGroup verifies the real syscalls behind the
-// interrupt guard. A command in its own process group sits outside the test
-// process's signal delivery. interruptProcessGroup can still reach and terminate it.
+// TestSetProcessGroup_InterruptProcessGroup runs the real syscalls: interruptProcessGroup must
+// still reach a command that setProcessGroup moved out of the test's process group.
 func TestSetProcessGroup_InterruptProcessGroup(t *testing.T) {
 	t.Run("PlacesTheChildInADifferentProcessGroupFromTheTestProcess", func(t *testing.T) {
 		cmd := exec.Command("sleep", "5")
@@ -171,6 +170,7 @@ func TestSetProcessGroup_InterruptProcessGroup(t *testing.T) {
 	})
 }
 
+// TestKillProcessGroup checks that a grandchild in the group dies with cmd.
 func TestKillProcessGroup(t *testing.T) {
 	t.Run("KillsAGrandchildTheChildSpawnedIntoTheSameGroup", func(t *testing.T) {
 		// A single-process kill only reaches cmd's own pid. That leaves a subprocess it forked

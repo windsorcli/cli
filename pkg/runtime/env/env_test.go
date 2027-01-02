@@ -23,7 +23,8 @@ type EnvTestMocks struct {
 	ToolsManager  tools.ToolsManager
 }
 
-// setupDefaultShims creates a new Shims instance with default implementations
+// setupDefaultShims returns Shims with an empty environment and no-op file writes, and tmpDir as
+// the home and working directory.
 func setupDefaultShims(tmpDir string) *env.Shims {
 	shims := env.NewShims()
 
@@ -39,10 +40,11 @@ func setupDefaultShims(tmpDir string) *env.Shims {
 	return shims
 }
 
+// setupEnvMocks chdirs into a temp project and returns the default mocks, with any non-nil fields of
+// overrides swapped in. It sets env vars with os.Setenv, so tests using it can't run in parallel.
 func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 
-	// Store original directory and create temp dir
 	origDir, _ := os.Getwd()
 
 	tmpDir := t.TempDir()
@@ -50,28 +52,22 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		t.Fatalf("Failed to change to temp directory: %v", err)
 	}
 
-	// Set project root environment variable
 	os.Setenv("WINDSOR_PROJECT_ROOT", tmpDir)
 
-	// Set context default to local
 	os.Setenv("WINDSOR_CONTEXT", "local")
 
-	// Create shell with project root matching temp dir
 	mockShell := shell.NewMockShell()
 	mockShell.GetProjectRootFunc = func() (string, error) {
 		return tmpDir, nil
 	}
 
-	// Setup shims
 	shims := setupDefaultShims(tmpDir)
 
-	// Create mock tools manager
 	mockToolsManager := tools.NewMockToolsManager()
 	mockToolsManager.GetTerraformCommandFunc = func() string {
 		return "terraform"
 	}
 
-	// Create initial mocks with defaults
 	mocks := &EnvTestMocks{
 		Shell:         mockShell,
 		ConfigHandler: config.NewConfigHandler(mockShell),
@@ -79,7 +75,6 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		ToolsManager:  mockToolsManager,
 	}
 
-	// Apply any selective overrides
 	if len(overrides) > 0 && overrides[0] != nil {
 		override := overrides[0]
 		if override.Shell != nil {
@@ -96,7 +91,6 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		}
 	}
 
-	// Register cleanup to restore original state
 	t.Cleanup(func() {
 		os.Unsetenv("WINDSOR_PROJECT_ROOT")
 		os.Unsetenv("WINDSOR_CONTEXT")
@@ -112,7 +106,7 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 // Test Public Methods
 // =============================================================================
 
-// TestEnv_NewBaseEnvPrinter tests the NewBaseEnvPrinter constructor
+// TestEnv_NewBaseEnvPrinter covers the NewBaseEnvPrinter constructor.
 func TestEnv_NewBaseEnvPrinter(t *testing.T) {
 	setup := func(t *testing.T) (*env.BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -143,7 +137,7 @@ func TestEnv_NewBaseEnvPrinter(t *testing.T) {
 	})
 }
 
-// TestBaseEnvPrinter_GetEnvVars tests the GetEnvVars method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_GetEnvVars checks the base printer returns no env vars.
 func TestBaseEnvPrinter_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T) (*env.BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -167,7 +161,7 @@ func TestBaseEnvPrinter_GetEnvVars(t *testing.T) {
 	})
 }
 
-// TestBaseEnvPrinter_GetAlias tests the GetAlias method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_GetAlias checks the base printer returns no aliases.
 func TestBaseEnvPrinter_GetAlias(t *testing.T) {
 	setup := func(t *testing.T) (*env.BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -194,7 +188,7 @@ func TestBaseEnvPrinter_GetAlias(t *testing.T) {
 	})
 }
 
-// TestBaseEnvPrinter_ShouldSetManagedValue tests the ShouldSetManagedValue method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_ShouldSetManagedValue covers unset, Windsor-managed and operator-owned keys.
 func TestBaseEnvPrinter_ShouldSetManagedValue(t *testing.T) {
 	setup := func(t *testing.T) (*env.BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -248,7 +242,7 @@ func TestBaseEnvPrinter_ShouldSetManagedValue(t *testing.T) {
 	})
 }
 
-// TestBaseEnvPrinter_Reset tests the Reset method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_Reset checks that Reset calls shell.Reset and clears the managed lists.
 func TestBaseEnvPrinter_Reset(t *testing.T) {
 	setup := func(t *testing.T) (*env.BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()

@@ -1,7 +1,5 @@
-// The Runtime is the shared execution state of a Windsor command.
-// It provides the context paths, the config handler, the shell, and the expression evaluator.
-// It creates the tools manager, the secrets resolver, and the Terraform provider when a command needs them.
-// NewRuntime sets each value that the caller does not supply.
+// Runtime is the state one Windsor command shares: context paths, config handler, shell and evaluator.
+// The tools manager, secrets resolver and Terraform provider stay nil until a method needs them.
 
 package runtime
 
@@ -24,31 +22,28 @@ import (
 // Types
 // =============================================================================
 
-// Runtime holds common execution values and core dependencies used across the Windsor CLI.
-// These fields are set during various initialization steps rather than computed on-demand.
-// Includes secret providers for Sops and 1Password, enabling access to secrets across all contexts.
-// Also includes environment printers, tools manager, and environment variable/alias storage.
+// Runtime holds the paths, dependencies and collected environment of one command. Build it with
+// NewRuntime, which fills in the paths and core dependencies.
 type Runtime struct {
 	// ContextName is the current context name
 	ContextName string
 
-	// ProjectRoot is the project root directory path
+	// ProjectRoot is the project root directory
 	ProjectRoot string
 
-	// BasePath is the directory that holds the terraform, kustomize, and contexts directories
+	// BasePath holds the terraform, kustomize and contexts directories. Read it through Base().
 	BasePath string
 
-	// ConfigRoot is the config root directory (<base>/contexts/<contextName>)
+	// ConfigRoot is <base>/contexts/<contextName>
 	ConfigRoot string
 
-	// TemplateRoot is the template directory (<base>/contexts/_template)
+	// TemplateRoot is <base>/contexts/_template
 	TemplateRoot string
 
-	// WindsorScratchPath is the windsor scratch directory (<projectRoot>/.windsor/contexts/<contextName>)
+	// WindsorScratchPath is <projectRoot>/.windsor/contexts/<contextName>
 	WindsorScratchPath string
 
-	// Global indicates the runtime is operating in global mode, where no windsor.yaml
-	// project was found and $HOME/.config/windsor is used as the effective project root.
+	// Global means no project was found and $HOME/.config/windsor is the project root
 	Global bool
 
 	// Core dependencies
@@ -56,10 +51,10 @@ type Runtime struct {
 	Shell         shell.Shell
 	Evaluator     evaluator.ExpressionEvaluator
 
-	// Resolver dispatches secret references across configured providers
+	// Resolver dispatches secret references to the configured providers
 	Resolver *secretsRuntime.Resolver
 
-	// EnvPrinters contains environment printers for various providers and tools
+	// EnvPrinters holds one environment printer per platform or tool
 	EnvPrinters struct {
 		DotEnvEnv    env.EnvPrinter
 		AwsEnv       env.EnvPrinter
@@ -74,22 +69,22 @@ type Runtime struct {
 		WindsorEnv   env.EnvPrinter
 	}
 
-	// ToolsManager manages tool installation and configuration
+	// ToolsManager checks and installs tools
 	ToolsManager tools.ToolsManager
 
-	// TerraformProvider provides Terraform-specific operations
+	// TerraformProvider provides Terraform operations
 	TerraformProvider terraform.TerraformProvider
 
 	// Shims holds the system calls that tests replace
 	Shims *Shims
 
-	// envVars stores collected environment variables
+	// envVars holds the collected environment variables
 	envVars map[string]string
 
-	// aliases stores collected shell aliases
+	// aliases holds the collected shell aliases
 	aliases map[string]string
 
-	// secretHelperRegistered tracks whether the evaluator secret helper was registered.
+	// secretHelperRegistered keeps secret() from being registered twice
 	secretHelperRegistered bool
 }
 
@@ -97,10 +92,9 @@ type Runtime struct {
 // Constructor
 // =============================================================================
 
-// NewRuntime creates a Runtime and applies the non-nil values of opts as overrides.
-// It creates a DefaultShell and a config handler when opts does not supply them.
-// It sets the context name and the project, config, and template roots from the project state.
-// It panics when it cannot create the shell or the config handler.
+// NewRuntime builds a Runtime, taking the set fields of opts[0] as overrides and defaulting the rest.
+// TerraformProvider isn't copied, and Global is only read from the shell when ProjectRoot is empty.
+// A base path lookup error is ignored. It panics if the project root can't be found.
 func NewRuntime(opts ...*Runtime) *Runtime {
 	rt := &Runtime{}
 
@@ -252,8 +246,8 @@ func NewRuntime(opts ...*Runtime) *Runtime {
 // Public Methods
 // =============================================================================
 
-// Base returns the base directory of the project. It is ProjectRoot when the runtime has no
-// BasePath, or when BasePath is outside ProjectRoot.
+// Base returns BasePath, falling back to ProjectRoot when BasePath is empty or lies outside
+// ProjectRoot.
 func (rt *Runtime) Base() string {
 	if rel, err := filepath.Rel(rt.ProjectRoot, rt.BasePath); rt.BasePath == "" || err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return rt.ProjectRoot
@@ -261,8 +255,8 @@ func (rt *Runtime) Base() string {
 	return rt.BasePath
 }
 
-// BaseRel returns the base directory relative to ProjectRoot, with forward slashes. It is empty when
-// the base is ProjectRoot.
+// BaseRel returns Base relative to ProjectRoot with forward slashes. It's empty when the two are the
+// same directory.
 func (rt *Runtime) BaseRel() string {
 	rel, err := filepath.Rel(rt.ProjectRoot, rt.Base())
 	if err != nil || rel == "." {
@@ -271,8 +265,8 @@ func (rt *Runtime) BaseRel() string {
 	return filepath.ToSlash(rel)
 }
 
-// InitializeComponents initializes all environment-related components required after setup.
-// Initializes TerraformProvider if terraform is enabled. Returns an error if initialization fails.
+// InitializeComponents sets up the secrets resolver and, unless terraform.enabled is false, the
+// Terraform provider. Existing ones are kept. It currently always returns nil.
 func (rt *Runtime) InitializeComponents() error {
 	rt.initializeSecretsProviders()
 
@@ -285,17 +279,14 @@ func (rt *Runtime) InitializeComponents() error {
 	return nil
 }
 
-// CheckTools performs tool version checking using the tools manager against the full
-// AllRequirements set. Equivalent to CheckToolsFor(tools.AllRequirements()) and exists for
-// backward compatibility plus the explicit "verify everything" command (`windsor check`).
-// New callers should declare per-command requirements via CheckToolsFor.
+// CheckTools runs CheckToolsFor on every tool family, as 'windsor check' does. Commands that need
+// only some tools should call CheckToolsFor.
 func (rt *Runtime) CheckTools() error {
 	return rt.CheckToolsFor(tools.AllRequirements())
 }
 
-// CheckToolsFor checks the versions of the tool families in reqs.
-// Each check skips a tool that the config does not use, such as Docker in a context without docker.
-// It creates the tools manager if necessary, and returns an error if it cannot.
+// CheckToolsFor checks the tool families in reqs. A family the config doesn't use is skipped, e.g.
+// Docker in a context without docker.
 func (rt *Runtime) CheckToolsFor(reqs tools.Requirements) error {
 	if rt.ToolsManager == nil {
 		rt.initializeToolsManager()
@@ -311,17 +302,14 @@ func (rt *Runtime) CheckToolsFor(reqs tools.Requirements) error {
 	return nil
 }
 
-// PrepareTools checks and installs every tool family. Equivalent to PrepareToolsFor with
-// AllRequirements; preserved for backward compatibility. New callers should narrow their
-// requirements via PrepareToolsFor so commands like `windsor init` don't trip checks they
-// won't actually exercise.
+// PrepareTools runs PrepareToolsFor on every tool family. Commands that need only some tools should
+// call PrepareToolsFor.
 func (rt *Runtime) PrepareTools() error {
 	return rt.PrepareToolsFor(tools.AllRequirements())
 }
 
-// PrepareToolsFor checks the tool families in reqs, then installs the tools that are missing or out of date.
-// Each check skips a tool that the config does not use.
-// It creates the tools manager if necessary, and returns an error if it cannot.
+// PrepareToolsFor checks the tool families in reqs, then calls Install on the tools manager. Note that
+// Install does nothing in BaseToolsManager, so a missing tool fails the check and isn't installed.
 func (rt *Runtime) PrepareToolsFor(reqs tools.Requirements) error {
 	if rt.ToolsManager == nil {
 		rt.initializeToolsManager()
@@ -344,8 +332,8 @@ func (rt *Runtime) PrepareToolsFor(reqs tools.Requirements) error {
 // Private Methods
 // =============================================================================
 
-// initializeToolsManager initializes the tools manager if not already set.
-// It creates a new ToolsManager instance if ConfigHandler and Shell are available.
+// initializeToolsManager creates the tools manager if there isn't one. It's a silent no-op without a
+// config handler and shell.
 func (rt *Runtime) initializeToolsManager() {
 	if rt.ToolsManager == nil {
 		if rt.ConfigHandler != nil && rt.Shell != nil {
@@ -354,8 +342,9 @@ func (rt *Runtime) initializeToolsManager() {
 	}
 }
 
-// initializeSecretsProviders initializes secrets providers based on current configuration settings.
-// Creates a Resolver with SOPS and 1Password providers, and registers the secret() helper on the evaluator.
+// initializeSecretsProviders builds the Resolver from the SOPS and 1Password config and registers
+// secret(). An existing Resolver is kept as is. 1Password goes through the SDK when
+// OP_SERVICE_ACCOUNT_TOKEN is set, and through the op CLI otherwise.
 func (rt *Runtime) initializeSecretsProviders() {
 	if rt.Resolver != nil {
 		rt.registerSecretHelper()
@@ -402,8 +391,8 @@ func (rt *Runtime) initializeSecretsProviders() {
 	rt.registerSecretHelper()
 }
 
-// registerSecretHelper registers the secret() helper on the evaluator once.
-// The field argument is optional, so both two- and three-argument calls compile.
+// registerSecretHelper registers secret() on the evaluator, once. Two signatures are declared because
+// the field argument is optional.
 func (rt *Runtime) registerSecretHelper() {
 	if rt.secretHelperRegistered || rt.Evaluator == nil || rt.Resolver == nil {
 		return
@@ -415,7 +404,8 @@ func (rt *Runtime) registerSecretHelper() {
 	rt.secretHelperRegistered = true
 }
 
-// loadSecrets loads secrets from configured secrets providers via the Resolver.
+// loadSecrets loads every provider of the Resolver and stops at the first error. It's a no-op without
+// a Resolver.
 func (rt *Runtime) loadSecrets() error {
 	if rt.Resolver == nil {
 		return nil

@@ -1,5 +1,5 @@
-// The NutanixEnvPrinter exports the Prism Central connection settings of the context.
-// The Nutanix Terraform provider reads them from the NUTANIX_* environment variables.
+// Nutanix environment for the context. The Nutanix Terraform provider reads the Prism Central
+// connection settings from the NUTANIX_* variables.
 
 package env
 
@@ -27,7 +27,8 @@ type NutanixEnvPrinter struct {
 // Constructor
 // =============================================================================
 
-// NewNutanixEnvPrinter creates a NutanixEnvPrinter. The evaluator resolves nutanix.password.
+// NewNutanixEnvPrinter returns a NutanixEnvPrinter. It panics if shell or configHandler is nil. eval
+// resolves nutanix.password.
 func NewNutanixEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler, eval evaluator.ExpressionEvaluator) *NutanixEnvPrinter {
 	if shell == nil {
 		panic("shell is required")
@@ -46,11 +47,8 @@ func NewNutanixEnvPrinter(shell shell.Shell, configHandler config.ConfigHandler,
 // Public Methods
 // =============================================================================
 
-// GetEnvVars returns the Nutanix environment variables of the current context.
-// It sets NUTANIX_ENDPOINT, NUTANIX_PORT, NUTANIX_USERNAME, and NUTANIX_INSECURE from the nutanix block.
-// nutanix.password MUST be a ${...} expression. A literal value returns an error, so a plain-text
-// password never sits in values.yaml. The resolved password becomes NUTANIX_PASSWORD, and the shell
-// registers it as a secret so command output hides it. Each key is registered as managed.
+// GetEnvVars returns the NUTANIX_* vars from the nutanix block and marks them managed. A
+// nutanix.password with no ${...} expression, or one that fails to resolve, fails the whole call.
 func (e *NutanixEnvPrinter) GetEnvVars() (map[string]string, error) {
 	envVars := make(map[string]string)
 
@@ -91,8 +89,8 @@ func (e *NutanixEnvPrinter) GetEnvVars() (map[string]string, error) {
 // Private Methods
 // =============================================================================
 
-// resolvePassword evaluates the nutanix.password expression and registers the result as a secret.
-// It returns an error when the value is a literal, when no evaluator is available, or when evaluation fails.
+// resolvePassword evaluates value and registers the result with the shell as a secret. It errors if
+// value has no expression, there's no evaluator, or evaluation fails. A nil result is "".
 func (e *NutanixEnvPrinter) resolvePassword(value string) (string, error) {
 	if !evaluator.ContainsExpression(value) {
 		return "", fmt.Errorf("nutanix.password must be a ${...} expression such as ${secret(\"sops.nutanix_password\")} or ${env(\"NUTANIX_PASSWORD\")}, not a literal value")

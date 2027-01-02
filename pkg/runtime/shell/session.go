@@ -1,7 +1,5 @@
-// The session methods are the DefaultShell methods for the session token and the env reset.
-// It provides the session token, the reset token files in .windsor, and the reset check.
-// Reset removes the env variables and aliases that WINDSOR_MANAGED_ENV and WINDSOR_MANAGED_ALIAS name.
-// The reset token file for a session tells the next hook run to reset the environment.
+// The session methods manage the session token and the env reset. A .windsor/.session.<token> file
+// tells that session's next hook run to reset the environment.
 
 package shell
 
@@ -17,16 +15,15 @@ import (
 // Constants
 // =============================================================================
 
-// SessionTokenPrefix is the prefix used for session token files
+// SessionTokenPrefix starts the name of a reset token file.
 const SessionTokenPrefix = ".session."
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// WriteResetToken writes a reset token file based on the WINDSOR_SESSION_TOKEN
-// environment variable. If the environment variable doesn't exist, no file is written.
-// Returns the path to the written file or an empty string if no file was written.
+// WriteResetToken writes the reset file for WINDSOR_SESSION_TOKEN under .windsor and returns its
+// path. With no token in the environment it writes nothing and returns "".
 func (s *DefaultShell) WriteResetToken() (string, error) {
 	sessionToken := s.shims.Getenv("WINDSOR_SESSION_TOKEN")
 	if sessionToken == "" {
@@ -52,8 +49,8 @@ func (s *DefaultShell) WriteResetToken() (string, error) {
 	return sessionFilePath, nil
 }
 
-// GetSessionToken retrieves or generates a session token. It first checks if a token is already stored in memory.
-// If not, it looks for a token in the environment variable. If no token is found in the environment, it generates a new token.
+// GetSessionToken returns the cached token, else WINDSOR_SESSION_TOKEN, else a new random one. It
+// caches the result but doesn't export it.
 func (s *DefaultShell) GetSessionToken() (string, error) {
 	if s.sessionToken != "" {
 		return s.sessionToken, nil
@@ -74,8 +71,8 @@ func (s *DefaultShell) GetSessionToken() (string, error) {
 	return token, nil
 }
 
-// CheckResetFlags checks if a reset signal file exists for the current session token.
-// It returns true if the specific session token file exists and always removes all .session.* files.
+// CheckResetFlags reports whether this session has a reset file, then removes every .session.* file,
+// other sessions' included. With no WINDSOR_SESSION_TOKEN it returns false and removes nothing.
 func (s *DefaultShell) CheckResetFlags() (bool, error) {
 	envToken := s.shims.Getenv("WINDSOR_SESSION_TOKEN")
 	if envToken == "" {
@@ -109,11 +106,9 @@ func (s *DefaultShell) CheckResetFlags() (bool, error) {
 	return tokenFileExists, nil
 }
 
-// Reset removes all managed environment variables and aliases.
-// It uses the environment variables "WINDSOR_MANAGED_ENV" and "WINDSOR_MANAGED_ALIAS"
-// to retrieve the previous set of managed environment variables and aliases, respectively.
-// These environment variables represent the previous set of managed values that need to be reset.
-// The optional quiet parameter controls whether shell commands are printed during reset.
+// Reset unsets in this process the env vars listed in WINDSOR_MANAGED_ENV, and prints commands that
+// unset them and the WINDSOR_MANAGED_ALIAS aliases in the parent shell. quiet suppresses the
+// printing.
 func (s *DefaultShell) Reset(quiet ...bool) {
 	isQuiet := len(quiet) > 0 && quiet[0]
 	var managedEnvs []string
@@ -147,7 +142,7 @@ func (s *DefaultShell) Reset(quiet ...bool) {
 	}
 }
 
-// ResetSessionToken resets the session token - used primarily for testing
+// ResetSessionToken drops the cached token, for tests. WINDSOR_SESSION_TOKEN still applies after.
 func (s *DefaultShell) ResetSessionToken() {
 	s.sessionToken = ""
 }
@@ -156,7 +151,7 @@ func (s *DefaultShell) ResetSessionToken() {
 // Private Methods
 // =============================================================================
 
-// generateRandomString creates a secure random string of the given length using a predefined charset.
+// generateRandomString returns length random alphanumerics drawn through the RandRead shim.
 func (s *DefaultShell) generateRandomString(length int) (string, error) {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	b := make([]byte, length)

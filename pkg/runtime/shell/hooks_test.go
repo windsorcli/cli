@@ -16,6 +16,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_InstallHook covers InstallHook.
 func TestShell_InstallHook(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -146,7 +147,6 @@ func TestShell_InstallHook(t *testing.T) {
 			return err
 		}
 
-		// Capture stdout
 		oldStdout := os.Stdout
 		r, w, _ := os.Pipe()
 		os.Stdout = w
@@ -154,11 +154,9 @@ func TestShell_InstallHook(t *testing.T) {
 		// When installing a hook
 		err := subject.InstallHook("zsh")
 
-		// Close writer and restore stdout
 		w.Close()
 		os.Stdout = oldStdout
 
-		// Read captured output
 		output, _ := io.ReadAll(r)
 
 		// Then it should succeed and output the hook script
@@ -264,7 +262,6 @@ func TestShell_InstallHook(t *testing.T) {
 			return err
 		}
 
-		// Capture stdout
 		oldStdout := os.Stdout
 		r, w, _ := os.Pipe()
 		os.Stdout = w
@@ -272,11 +269,9 @@ func TestShell_InstallHook(t *testing.T) {
 		// When installing a hook for PowerShell
 		err := subject.InstallHook("powershell")
 
-		// Close writer and restore stdout
 		w.Close()
 		os.Stdout = oldStdout
 
-		// Read captured output
 		output, _ := io.ReadAll(r)
 
 		// Then it should succeed and output the hook script without empty lines
@@ -292,6 +287,7 @@ func TestShell_InstallHook(t *testing.T) {
 	})
 }
 
+// TestShell_InstallHook_PowerShellText checks the text of the PowerShell hook.
 func TestShell_InstallHook_PowerShellText(t *testing.T) {
 	t.Run("JoinsLinesWithLineFeed", func(t *testing.T) {
 		// Given a shell that renders the real PowerShell hook template

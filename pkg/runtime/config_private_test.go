@@ -13,6 +13,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestRuntime_ApplyConfigDefaults covers the defaults and when they're skipped before the config load.
 func TestRuntime_ApplyConfigDefaults(t *testing.T) {
 	t.Run("AppliesDevDefaultsAfterConfigIsLoaded", func(t *testing.T) {
 		// Given a runtime whose config is already loaded and dev mode is now known

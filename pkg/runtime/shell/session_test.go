@@ -14,6 +14,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_GetSessionToken covers GetSessionToken.
 func TestShell_GetSessionToken(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -34,12 +35,10 @@ func TestShell_GetSessionToken(t *testing.T) {
 			return ""
 		}
 
-		// Mock Stat to return file not found (no reset flag exists)
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock Glob to return empty slice (no session files)
 		mocks.Shims.Glob = func(pattern string) ([]string, error) {
 			return []string{}, nil
 		}
@@ -60,12 +59,10 @@ func TestShell_GetSessionToken(t *testing.T) {
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 
-		// Mock environment to return no token
 		mocks.Shims.Getenv = func(key string) string {
 			return ""
 		}
 
-		// Mock random generation
 		mocks.Shims.RandRead = func(b []byte) (n int, err error) {
 			for i := range b {
 				b[i] = byte('a')
@@ -104,6 +101,7 @@ func TestShell_GetSessionToken(t *testing.T) {
 	})
 }
 
+// TestShell_CheckResetFlags covers CheckResetFlags.
 func TestShell_CheckResetFlags(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -237,6 +235,7 @@ func TestShell_CheckResetFlags(t *testing.T) {
 	})
 }
 
+// TestShell_WriteResetToken covers WriteResetToken.
 func TestShell_WriteResetToken(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -253,7 +252,6 @@ func TestShell_WriteResetToken(t *testing.T) {
 		sessionToken := "test-token"
 		sessionFilePath := filepath.Join(projectRoot, ".windsor", ".session."+sessionToken)
 
-		// Mock GetProjectRoot
 		mocks.Shims.Getwd = func() (string, error) {
 			return projectRoot, nil
 		}
@@ -264,7 +262,6 @@ func TestShell_WriteResetToken(t *testing.T) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock environment
 		mocks.Shims.Getenv = func(key string) string {
 			if key == "WINDSOR_SESSION_TOKEN" {
 				return sessionToken
@@ -272,7 +269,6 @@ func TestShell_WriteResetToken(t *testing.T) {
 			return ""
 		}
 
-		// Mock file operations
 		mocks.Shims.MkdirAll = func(path string, perm os.FileMode) error {
 			expectedPath := filepath.Join(projectRoot, ".windsor")
 			if path != expectedPath {
@@ -434,6 +430,7 @@ func TestShell_WriteResetToken(t *testing.T) {
 	})
 }
 
+// TestShell_Reset covers Reset.
 func TestShell_Reset(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -452,7 +449,6 @@ func TestShell_Reset(t *testing.T) {
 			filepath.Join(projectRoot, ".windsor", ".session.2"),
 		}
 
-		// Mock GetProjectRoot
 		mocks.Shims.Getwd = func() (string, error) {
 			return projectRoot, nil
 		}
@@ -463,7 +459,6 @@ func TestShell_Reset(t *testing.T) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock file operations
 		mocks.Shims.Glob = func(pattern string) ([]string, error) {
 			expectedPattern := filepath.Join(projectRoot, ".windsor", ".session.*")
 			if pattern != expectedPattern {
@@ -492,7 +487,6 @@ func TestShell_Reset(t *testing.T) {
 
 		// When resetting
 		subject.Reset()
-		// No error expected since Reset() doesn't return error
 	})
 
 	t.Run("ErrorOnGlob", func(t *testing.T) {
@@ -513,7 +507,6 @@ func TestShell_Reset(t *testing.T) {
 
 		// When resetting
 		subject.Reset()
-		// No error expected since Reset() doesn't return error
 	})
 
 	t.Run("ErrorOnRemoveAll", func(t *testing.T) {
@@ -537,7 +530,6 @@ func TestShell_Reset(t *testing.T) {
 
 		// When resetting
 		subject.Reset()
-		// No error expected since Reset() doesn't return error
 	})
 
 	t.Run("NoSessionFiles", func(t *testing.T) {
@@ -558,14 +550,12 @@ func TestShell_Reset(t *testing.T) {
 
 		// When resetting
 		subject.Reset()
-		// No error expected since Reset() doesn't return error
 	})
 
 	t.Run("EnvironmentAndAliasReset", func(t *testing.T) {
 		// Given a shell with managed environment variables and aliases
 		subject, mocks := setup(t)
 
-		// Mock environment variables
 		mocks.Shims.Getenv = func(key string) string {
 			switch key {
 			case "WINDSOR_MANAGED_ENV":
@@ -581,15 +571,13 @@ func TestShell_Reset(t *testing.T) {
 		subject.Reset()
 
 		// Then environment variables and aliases should be unset
-		// Note: We can't directly verify the unset operations since they're system calls
-		// The test coverage will show that these code paths were executed
+		// The unsets aren't observable here, so this only runs the code path.
 	})
 
 	t.Run("EmptyEnvironmentAndAlias", func(t *testing.T) {
 		// Given a shell with empty managed environment variables and aliases
 		subject, mocks := setup(t)
 
-		// Mock empty environment variables
 		mocks.Shims.Getenv = func(key string) string {
 			return ""
 		}
@@ -598,15 +586,13 @@ func TestShell_Reset(t *testing.T) {
 		subject.Reset()
 
 		// Then no environment variables or aliases should be unset
-		// Note: We can't directly verify the unset operations since they're system calls
-		// The test coverage will show that these code paths were executed
+		// The unsets aren't observable here, so this only runs the code path.
 	})
 
 	t.Run("QuietModeDoesNotPrintCommands", func(t *testing.T) {
 		// Given a shell with managed environment variables and aliases
 		subject, mocks := setup(t)
 
-		// Mock environment variables
 		mocks.Shims.Getenv = func(key string) string {
 			switch key {
 			case "WINDSOR_MANAGED_ENV":
@@ -633,7 +619,6 @@ func TestShell_Reset(t *testing.T) {
 		// Given a shell with managed environment variables and aliases
 		subject, mocks := setup(t)
 
-		// Mock environment variables
 		mocks.Shims.Getenv = func(key string) string {
 			switch key {
 			case "WINDSOR_MANAGED_ENV":
@@ -662,6 +647,7 @@ func TestShell_Reset(t *testing.T) {
 	})
 }
 
+// TestShell_ResetSessionToken covers ResetSessionToken.
 func TestShell_ResetSessionToken(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -676,7 +662,6 @@ func TestShell_ResetSessionToken(t *testing.T) {
 		subject, mocks := setup(t)
 		expectedToken := "test-token"
 
-		// Mock environment variable
 		mocks.Shims.Getenv = func(key string) string {
 			if key == "WINDSOR_SESSION_TOKEN" {
 				return expectedToken
@@ -684,21 +669,17 @@ func TestShell_ResetSessionToken(t *testing.T) {
 			return ""
 		}
 
-		// Mock random generation to return predictable bytes
 		mocks.Shims.RandRead = func(b []byte) (n int, err error) {
-			// Fill with bytes that will map to "new-test-token"
 			for i := range b {
 				b[i] = byte(i % 62)
 			}
 			return len(b), nil
 		}
 
-		// Mock Stat to return file not found (no reset flag exists)
 		mocks.Shims.Stat = func(name string) (os.FileInfo, error) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock Glob to return empty slice (no session files)
 		mocks.Shims.Glob = func(pattern string) ([]string, error) {
 			return []string{}, nil
 		}

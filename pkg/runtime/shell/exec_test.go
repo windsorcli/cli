@@ -18,6 +18,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_Exec covers Exec.
 func TestShell_Exec(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -46,7 +47,6 @@ func TestShell_Exec(t *testing.T) {
 			return nil
 		}
 
-		// Capture stdout during test
 		oldStdout := os.Stdout
 		r, w, _ := os.Pipe()
 		os.Stdout = w
@@ -54,7 +54,6 @@ func TestShell_Exec(t *testing.T) {
 		// When executing a command
 		out, err := subject.Exec("test", "arg")
 
-		// Restore stdout
 		w.Close()
 		os.Stdout = oldStdout
 		io.ReadAll(r)
@@ -124,6 +123,7 @@ func TestShell_Exec(t *testing.T) {
 	})
 }
 
+// TestShell_ExecSudo covers ExecSudo.
 func TestShell_ExecSudo(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("ExecSudo Unix implementation tested here; Windows path covered in windows_shell_test.go")
@@ -139,13 +139,11 @@ func TestShell_ExecSudo(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		subject, mocks := setup(t)
 
-		// Mock command to return test output
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			cmd := exec.Command("echo", "test")
 			return cmd
 		}
 
-		// Mock successful command execution
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
 				if _, err := cmd.Stdout.Write([]byte("test output")); err != nil {
@@ -175,7 +173,6 @@ func TestShell_ExecSudo(t *testing.T) {
 		subject, mocks := setup(t)
 		subject.SetVerbosity(true)
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			cmd := &exec.Cmd{
 				Path:   name,
@@ -186,7 +183,6 @@ func TestShell_ExecSudo(t *testing.T) {
 			return cmd
 		}
 
-		// Mock successful command execution
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
 				if _, err := cmd.Stdout.Write([]byte("test\n")); err != nil {
@@ -199,7 +195,6 @@ func TestShell_ExecSudo(t *testing.T) {
 			return nil
 		}
 
-		// Mock TTY handling
 		mocks.Shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 			if name == "/dev/tty" {
 				return os.NewFile(0, "/dev/tty"), nil
@@ -333,7 +328,6 @@ func TestShell_ExecSudo(t *testing.T) {
 		// Given a shell with verbose mode disabled
 		subject, mocks := setup(t)
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			cmd := &exec.Cmd{
 				Path:   name,
@@ -432,6 +426,7 @@ func TestShell_ExecSudo(t *testing.T) {
 	})
 }
 
+// TestShell_ExecSilent covers ExecSilent.
 func TestShell_ExecSilent(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -611,6 +606,7 @@ func TestShell_ExecSilent(t *testing.T) {
 	})
 }
 
+// TestShell_ExecSilentWithEnv covers ExecSilentWithEnv.
 func TestShell_ExecSilentWithEnv(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -710,7 +706,6 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 		subject, mocks := setup(t)
 		subject.SetVerbosity(true)
 
-		// Mock CmdRun to write output to cmd.Stdout
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
 				if _, err := cmd.Stdout.Write([]byte("test\n")); err != nil {
@@ -720,7 +715,6 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 			return nil
 		}
 
-		// Capture os.Stdout to avoid test noise
 		oldStdout := os.Stdout
 		r, w, _ := os.Pipe()
 		os.Stdout = w
@@ -747,7 +741,6 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 		subject.SetVerbosity(true)
 		subject.RegisterSecret("s3cr3t123")
 
-		// Mock CmdRun to write a line containing the secret
 		mocks.Shims.CmdRun = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
 				if _, err := cmd.Stdout.Write([]byte("output with s3cr3t123 inside\n")); err != nil {
@@ -757,7 +750,6 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 			return nil
 		}
 
-		// Capture what gets written to os.Stdout
 		oldStdout := os.Stdout
 		r, w, _ := os.Pipe()
 		os.Stdout = w
@@ -784,6 +776,7 @@ func TestShell_ExecSilentWithEnv(t *testing.T) {
 	})
 }
 
+// TestShell_ExecCaptureWithEnv covers ExecCaptureWithEnv.
 func TestShell_ExecCaptureWithEnv(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -822,7 +815,6 @@ func TestShell_ExecCaptureWithEnv(t *testing.T) {
 			return nil
 		}
 
-		// Capture what reaches os.Stdout
 		oldStdout := os.Stdout
 		r, w, err := os.Pipe()
 		if err != nil {
@@ -888,6 +880,7 @@ func TestShell_ExecCaptureWithEnv(t *testing.T) {
 	})
 }
 
+// TestShell_ExecProgress covers ExecProgress.
 func TestShell_ExecProgress(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -901,16 +894,13 @@ func TestShell_ExecProgress(t *testing.T) {
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 
-		// Set expected output
 		expectedOutput := "test output\n"
 		message := "Test Progress"
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return exec.Command("test")
 		}
 
-		// Mock stdout pipe to write expected output
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			r, w := io.Pipe()
 			go func() {
@@ -920,14 +910,12 @@ func TestShell_ExecProgress(t *testing.T) {
 			return r, nil
 		}
 
-		// Mock stderr pipe
 		mocks.Shims.StderrPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			r, w := io.Pipe()
 			w.Close()
 			return r, nil
 		}
 
-		// Mock command start and wait
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return nil
 		}
@@ -952,11 +940,9 @@ func TestShell_ExecProgress(t *testing.T) {
 		subject, mocks := setup(t)
 		subject.SetVerbosity(true)
 
-		// Set expected output and message
 		expectedOutput := "test output\n"
 		message := "Test Progress"
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			cmd := exec.Command("test")
 			cmd.Stdout = new(bytes.Buffer)
@@ -964,7 +950,6 @@ func TestShell_ExecProgress(t *testing.T) {
 			return cmd
 		}
 
-		// Mock command start to write output
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
 				cmd.Stdout.Write([]byte(expectedOutput))
@@ -972,7 +957,6 @@ func TestShell_ExecProgress(t *testing.T) {
 			return nil
 		}
 
-		// Mock command wait
 		mocks.Shims.CmdWait = func(cmd *exec.Cmd) error {
 			return nil
 		}
@@ -1000,7 +984,6 @@ func TestShell_ExecProgress(t *testing.T) {
 		// Given a shell with failing command creation
 		subject, mocks := setup(t)
 
-		// Mock command execution to fail
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return nil
 		}
@@ -1024,12 +1007,10 @@ func TestShell_ExecProgress(t *testing.T) {
 		// Given a shell with failing stdout pipe
 		subject, mocks := setup(t)
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return exec.Command("test")
 		}
 
-		// Mock stdout pipe to fail
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			return nil, fmt.Errorf("stdout pipe error")
 		}
@@ -1053,12 +1034,10 @@ func TestShell_ExecProgress(t *testing.T) {
 		// Given a shell with failing stderr pipe
 		subject, mocks := setup(t)
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return exec.Command("test")
 		}
 
-		// Mock stdout pipe to succeed
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			r, w := io.Pipe()
 			go func() {
@@ -1068,7 +1047,6 @@ func TestShell_ExecProgress(t *testing.T) {
 			return r, nil
 		}
 
-		// Mock stderr pipe to fail
 		mocks.Shims.StderrPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			return nil, fmt.Errorf("stderr pipe error")
 		}
@@ -1092,12 +1070,10 @@ func TestShell_ExecProgress(t *testing.T) {
 		// Given a shell with failing command start
 		subject, mocks := setup(t)
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return exec.Command("test")
 		}
 
-		// Mock stdout pipe
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			r, w := io.Pipe()
 			go func() {
@@ -1107,14 +1083,12 @@ func TestShell_ExecProgress(t *testing.T) {
 			return r, nil
 		}
 
-		// Mock stderr pipe
 		mocks.Shims.StderrPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			r, w := io.Pipe()
 			w.Close()
 			return r, nil
 		}
 
-		// Mock command start to fail
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return fmt.Errorf("command start error")
 		}
@@ -1368,7 +1342,6 @@ func TestShell_ExecProgress(t *testing.T) {
 		message := "Test Progress"
 		expectedOutput := "test output\n"
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			cmd := exec.Command("test")
 			cmd.Stdout = new(bytes.Buffer)
@@ -1376,7 +1349,6 @@ func TestShell_ExecProgress(t *testing.T) {
 			return cmd
 		}
 
-		// Mock command start to write output
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			if cmd.Stdout != nil {
 				cmd.Stdout.Write([]byte(expectedOutput))
@@ -1384,7 +1356,6 @@ func TestShell_ExecProgress(t *testing.T) {
 			return nil
 		}
 
-		// Mock command wait
 		mocks.Shims.CmdWait = func(cmd *exec.Cmd) error {
 			return nil
 		}
@@ -1405,22 +1376,18 @@ func TestShell_ExecProgress(t *testing.T) {
 		// Given a shell with mocked operations
 		subject, mocks := setup(t)
 
-		// Mock command execution
 		mocks.Shims.Command = func(name string, args ...string) *exec.Cmd {
 			return exec.Command("test-command", "arg1", "arg2")
 		}
 
-		// Mock stdout pipe to return test output
 		mocks.Shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			return io.NopCloser(strings.NewReader("test output\n")), nil
 		}
 
-		// Mock stderr pipe to return empty string
 		mocks.Shims.StderrPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 			return io.NopCloser(strings.NewReader("")), nil
 		}
 
-		// Mock command start and wait
 		mocks.Shims.CmdStart = func(cmd *exec.Cmd) error {
 			return nil
 		}
@@ -1477,6 +1444,7 @@ func TestShell_ExecProgress(t *testing.T) {
 	})
 }
 
+// TestShell_ExecProgressWithEnv_InterruptGuard covers which commands get the interrupt guard.
 func TestShell_ExecProgressWithEnv_InterruptGuard(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()

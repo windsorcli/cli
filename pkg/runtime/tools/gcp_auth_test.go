@@ -16,11 +16,12 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestToolsManager_CheckAuthGCP covers CheckAuth for GCP contexts.
 func TestToolsManager_CheckAuthGCP(t *testing.T) {
 	setup := func(t *testing.T, configStr string) (*Mocks, *tools.BaseToolsManager) {
 		t.Helper()
-		// Clear every env var the ambient-credentials guard consults so CheckAuth behaves
-		// identically across dev laptops, GKE Workload Identity pods, and CI runners.
+		// Clear the ambient credential and config dir variables so laptops, GKE pods and CI behave the
+		// same.
 		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 		t.Setenv("CLOUDSDK_CONFIG", "")
 		mocks := setupMocks(t, &SetupOptions{ConfigStr: configStr})

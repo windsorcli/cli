@@ -15,6 +15,8 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupVsphereEnvMocks is setupEnvMocks plus a vsphere block for test-context. Passing a
+// ConfigHandler in overrides skips the block.
 func setupVsphereEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 
@@ -95,6 +97,7 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
+// TestVsphereEnv_GetEnvVars covers the VSPHERE_* vars in project and global mode.
 func TestVsphereEnv_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T, overrides ...*EnvTestMocks) (*env.VsphereEnvPrinter, *EnvTestMocks) {
 		t.Helper()

@@ -12,12 +12,13 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupWindsorEnvMocks is setupEnvMocks plus an environment map, a fixed session token and a real
+// LookupEnv. Passing a ConfigHandler in overrides skips the map.
 func setupWindsorEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 	mocks := setupEnvMocks(t, overrides...)
 
-	// Only load default config if ConfigHandler wasn't overridden
-	// If ConfigHandler was injected via overrides, assume test wants to control it
+	// An injected ConfigHandler keeps whatever config the test gave it.
 	if len(overrides) == 0 || overrides[0] == nil || overrides[0].ConfigHandler == nil {
 		configStr := `
 version: v1alpha1
@@ -33,20 +34,16 @@ contexts:
 		mocks.ConfigHandler.SetContext("mock-context")
 	}
 
-	// Get the temp dir that was set up in setupMocks
 	projectRoot, err := mocks.Shell.GetProjectRoot()
 	if err != nil {
 		t.Fatalf("Failed to get project root: %v", err)
 	}
 
-	// Set up shims for Windsor operations
 	mocks.Shims.LookupEnv = func(key string) (string, bool) {
-		// Use os.LookupEnv to get the real environment variables
 		val, ok := os.LookupEnv(key)
 		return val, ok
 	}
 
-	// Mock GetSessionToken
 	mocks.Shell.GetSessionTokenFunc = func() (string, error) {
 		return "mock-token", nil
 	}
@@ -57,7 +54,6 @@ contexts:
 		mocks.Shell.ResetSessionToken()
 	})
 
-	// Set environment variables using the temp dir
 	t.Setenv("WINDSOR_CONTEXT", "mock-context")
 	t.Setenv("WINDSOR_PROJECT_ROOT", projectRoot)
 
@@ -68,7 +64,7 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
-// TestWindsorEnv_PostEnvHook tests the PostEnvHook method of the WindsorEnvPrinter
+// TestWindsorEnv_PostEnvHook checks that the hook does nothing and returns no error.
 func TestWindsorEnv_PostEnvHook(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a WindsorEnvPrinter
@@ -85,7 +81,7 @@ func TestWindsorEnv_PostEnvHook(t *testing.T) {
 	})
 }
 
-// TestWindsorEnv_Initialize tests the Initialize method of the WindsorEnvPrinter
+// TestWindsorEnv_Initialize covers the constructor.
 func TestWindsorEnv_Initialize(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a WindsorEnvPrinter

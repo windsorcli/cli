@@ -25,11 +25,10 @@ type ShellTestMocks struct {
 	TmpDir string
 }
 
-// setupDefaultShims creates a new Shims instance with default implementations
+// setupDefaultShims returns shims that fake commands, pipes, files, and a TTY, rooted at tmpDir.
 func setupDefaultShims(tmpDir string) *shell.Shims {
 	shims := shell.NewShims()
 
-	// Mock command execution with proper cleanup
 	shims.Command = func(name string, args ...string) *exec.Cmd {
 		cmd := exec.Command("echo", "test")
 		cmd.Stdout = new(bytes.Buffer)
@@ -37,7 +36,6 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		return cmd
 	}
 
-	// Mock command execution methods with proper cleanup
 	shims.CmdStart = func(cmd *exec.Cmd) error {
 		if cmd.Stdout != nil {
 			if _, err := cmd.Stdout.Write([]byte("test\n")); err != nil {
@@ -60,12 +58,10 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		return nil
 	}
 
-	// Mock pipes with proper cleanup
 	shims.StdoutPipe = func(cmd *exec.Cmd) (io.ReadCloser, error) {
 		r, w := io.Pipe()
 		go func() {
 			if _, err := w.Write([]byte("test output\n")); err != nil {
-				// Ignore error in goroutine
 			}
 			w.Close()
 		}()
@@ -76,14 +72,12 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		r, w := io.Pipe()
 		go func() {
 			if _, err := w.Write([]byte("error\n")); err != nil {
-				// Ignore error in goroutine
 			}
 			w.Close()
 		}()
 		return r, nil
 	}
 
-	// Mock file operations
 	shims.Getwd = func() (string, error) {
 		return tmpDir, nil
 	}
@@ -95,7 +89,6 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		return nil, nil
 	}
 
-	// Mock file operations with proper cleanup
 	shims.OpenFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 		return os.NewFile(0, "test"), nil
 	}
@@ -132,7 +125,6 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		return tmpDir, nil
 	}
 
-	// Mock random operations with proper cleanup
 	shims.RandRead = func(b []byte) (n int, err error) {
 		for i := range b {
 			b[i] = byte(i % 62)
@@ -140,7 +132,6 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		return len(b), nil
 	}
 
-	// Mock template operations with proper cleanup
 	shims.NewTemplate = func(name string) *template.Template {
 		return template.New(name)
 	}
@@ -153,12 +144,10 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 		return nil
 	}
 
-	// Mock bufio operations with proper cleanup
 	shims.ScannerErr = func(scanner *bufio.Scanner) error {
 		return nil
 	}
 
-	// Mock filepath operations
 	shims.Glob = func(pattern string) ([]string, error) {
 		return []string{filepath.Join(tmpDir, "test")}, nil
 	}
@@ -174,14 +163,12 @@ func setupDefaultShims(tmpDir string) *shell.Shims {
 	return shims
 }
 
-// setupShellMocks creates a new set of mocks for testing
+// setupShellMocks returns the default shims with a fresh temp dir.
 func setupShellMocks(t *testing.T) *ShellTestMocks {
 	t.Helper()
 
-	// Create temp dir
 	tmpDir := t.TempDir()
 
-	// Create initial mocks with defaults
 	mocks := &ShellTestMocks{
 		Shims:  setupDefaultShims(tmpDir),
 		TmpDir: tmpDir,
@@ -194,6 +181,7 @@ func setupShellMocks(t *testing.T) *ShellTestMocks {
 // Test Constructor
 // =============================================================================
 
+// TestShell_NewDefaultShell covers the constructor.
 func TestShell_NewDefaultShell(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a shell
@@ -210,6 +198,7 @@ func TestShell_NewDefaultShell(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestShell_SetVerbosity covers SetVerbosity.
 func TestShell_SetVerbosity(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a shell
@@ -238,6 +227,7 @@ func TestShell_SetVerbosity(t *testing.T) {
 	})
 }
 
+// TestShell_GetProjectRoot covers GetProjectRoot.
 func TestShell_GetProjectRoot(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -569,7 +559,7 @@ func TestShell_GetProjectRoot(t *testing.T) {
 	})
 }
 
-// TestSkippedEnvNames tests that SkippedEnvNames returns the names that the shells cannot assign
+// TestSkippedEnvNames checks that it returns the names the shells cannot assign.
 func TestSkippedEnvNames(t *testing.T) {
 	t.Run("ReturnsInvalidNamesInOrder", func(t *testing.T) {
 		// Given valid and invalid names
@@ -602,12 +592,13 @@ func TestSkippedEnvNames(t *testing.T) {
 // Test Helpers
 // =============================================================================
 
-// mockReadCloser implements io.ReadCloser for testing
+// mockReadCloser is an io.ReadCloser with a stubbable Close.
 type mockReadCloser struct {
 	io.Reader
 	closeFunc func() error
 }
 
+// Close calls closeFunc, or returns nil.
 func (m *mockReadCloser) Close() error {
 	if m.closeFunc != nil {
 		return m.closeFunc()
@@ -638,7 +629,7 @@ func captureStderr(t *testing.T, f func()) string {
 	return output.String()
 }
 
-// Helper function to capture stdout
+// captureStdout returns what f writes to os.Stdout.
 func captureStdout(t *testing.T, f func()) string {
 	var output bytes.Buffer
 	originalStdout := os.Stdout

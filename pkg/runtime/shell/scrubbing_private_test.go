@@ -11,8 +11,8 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_RegisterSecret covers RegisterSecret.
 func TestShell_RegisterSecret(t *testing.T) {
-	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -148,8 +148,8 @@ func TestShell_RegisterSecret(t *testing.T) {
 // Test Private Methods
 // =============================================================================
 
+// TestShell_scrubString covers scrubString.
 func TestShell_scrubString(t *testing.T) {
-	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) (*DefaultShell, *ShellTestMocks) {
 		t.Helper()
 		mocks := setupShellMocks(t)
@@ -401,8 +401,8 @@ func TestShell_scrubString(t *testing.T) {
 	})
 }
 
+// TestShell_scrubStringWithMaxLen covers scrubStringWithMaxLen.
 func TestShell_scrubStringWithMaxLen(t *testing.T) {
-	// setup creates a new shell with mocked dependencies for testing
 	setup := func(t *testing.T) *DefaultShell {
 		t.Helper()
 		setupShellMocks(t)
@@ -445,6 +445,7 @@ func TestShell_scrubStringWithMaxLen(t *testing.T) {
 	})
 }
 
+// TestDefaultShell_ScrubSecrets covers ScrubSecrets.
 func TestDefaultShell_ScrubSecrets(t *testing.T) {
 	t.Run("ReplacesARegisteredSecret", func(t *testing.T) {
 		// Given a shell with a registered secret

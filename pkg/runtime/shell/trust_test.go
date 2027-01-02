@@ -14,6 +14,7 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestShell_AddCurrentDirToTrustedFile covers AddCurrentDirToTrustedFile.
 func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -30,7 +31,6 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 		homeDir := "/home/test"
 		trustedFilePath := "/home/test/.config/windsor/.trusted"
 
-		// Mock GetProjectRoot
 		mocks.Shims.Getwd = func() (string, error) {
 			return projectRoot, nil
 		}
@@ -41,12 +41,10 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock UserHomeDir
 		mocks.Shims.UserHomeDir = func() (string, error) {
 			return homeDir, nil
 		}
 
-		// Mock file operations
 		mocks.Shims.MkdirAll = func(path string, perm os.FileMode) error {
 			if path != "/home/test/.config/windsor" {
 				t.Errorf("Expected path /home/test/.config/windsor, got %s", path)
@@ -299,6 +297,7 @@ func TestShell_AddCurrentDirToTrustedFile(t *testing.T) {
 	})
 }
 
+// TestShell_CheckTrustedDirectory covers CheckTrustedDirectory.
 func TestShell_CheckTrustedDirectory(t *testing.T) {
 	setup := func(t *testing.T) (*shell.DefaultShell, *ShellTestMocks) {
 		t.Helper()
@@ -315,7 +314,6 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 		homeDir := "/home/test"
 		trustedFilePath := "/home/test/.config/windsor/.trusted"
 
-		// Mock GetProjectRoot
 		mocks.Shims.Getwd = func() (string, error) {
 			return projectRoot, nil
 		}
@@ -326,12 +324,10 @@ func TestShell_CheckTrustedDirectory(t *testing.T) {
 			return nil, os.ErrNotExist
 		}
 
-		// Mock UserHomeDir
 		mocks.Shims.UserHomeDir = func() (string, error) {
 			return homeDir, nil
 		}
 
-		// Mock ReadFile
 		mocks.Shims.ReadFile = func(name string) ([]byte, error) {
 			if name != trustedFilePath {
 				t.Errorf("Expected path %s, got %s", trustedFilePath, name)

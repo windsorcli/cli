@@ -1,7 +1,5 @@
-// The timeout execution methods are the DefaultShell methods that run a command with a deadline.
-// It provides a flat timeout that kills the command, and an idle timeout that resets on output.
-// The idle timeout interrupts the process group and waits a grace period before it kills the group.
-// Each method returns ErrCommandTimedOut in its error when a deadline stops the command.
+// The timeout execution methods run a command under a flat deadline or an idle deadline. A deadline
+// that fires returns ErrCommandTimedOut. Not every path has one: see ExecSilentWithTimeout.
 
 package shell
 
@@ -21,16 +19,15 @@ import (
 // Constants
 // =============================================================================
 
-// ErrCommandTimedOut marks a command killed for exceeding its timeout.
+// ErrCommandTimedOut marks a command stopped by a timeout.
 var ErrCommandTimedOut = errors.New("command timed out")
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
-// ExecSilentWithTimeout executes a command with a timeout and returns the output.
-// If the command takes longer than the timeout, it kills the process and returns an error.
-// Uses ExecSilent internally but wraps it with a timeout mechanism.
+// ExecSilentWithTimeout runs command quietly and kills it after timeout. In verbose mode it goes
+// through Exec instead, and the timeout is ignored.
 func (s *DefaultShell) ExecSilentWithTimeout(command string, args []string, timeout time.Duration) (string, error) {
 	if s.verbose {
 		return s.Exec(command, args...)
@@ -51,12 +48,8 @@ func (s *DefaultShell) ExecSilentWithTimeout(command string, args []string, time
 	return s.runWithTimeout(cmd, &stdoutBuf, &stderrBuf, timeout)
 }
 
-// ExecSilentWithEnvAndTimeout combines ExecSilentWithEnv and ExecSilentWithTimeout: it merges
-// command-scoped env overrides into the inherited environment AND enforces a timeout, killing
-// the child process if it exceeds the deadline. Used by callers that need both behaviors at
-// once — e.g. CheckAuth() running `aws sts get-caller-identity` with the context-scoped
-// AWS_CONFIG_FILE/AWS_PROFILE set, where the env is required for credential resolution and
-// the timeout guards against a hung network call.
+// ExecSilentWithEnvAndTimeout is ExecSilentWithTimeout with env merged over the inherited
+// environment. It never streams, so the timeout applies in verbose mode too.
 func (s *DefaultShell) ExecSilentWithEnvAndTimeout(command string, env map[string]string, args []string, timeout time.Duration) (string, error) {
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd := s.shims.Command(command, args...)
@@ -71,12 +64,9 @@ func (s *DefaultShell) ExecSilentWithEnvAndTimeout(command string, env map[strin
 	return s.runWithTimeout(cmd, &stdoutBuf, &stderrBuf, timeout)
 }
 
-// ExecSilentWithEnvAndIdleTimeout runs command and streams its output to find a stall.
-// Each output line resets idleTimeout. absoluteTimeout stops a command that never finishes.
-// On either timeout, it interrupts the process group, waits up to gracePeriod, and then kills it.
-// Use it for a long command that a hard kill can damage, such as terraform destroy,
-// which must write a state checkpoint and release its backend lock.
-// Use ExecSilentWithEnvAndTimeout for other commands.
+// ExecSilentWithEnvAndIdleTimeout is for long commands a hard kill can damage, like terraform
+// destroy. Each output line resets idleTimeout, and absoluteTimeout caps the run. Either one
+// interrupts the process group and kills it after gracePeriod. It never streams, even in verbose.
 func (s *DefaultShell) ExecSilentWithEnvAndIdleTimeout(command string, env map[string]string, args []string, idleTimeout, absoluteTimeout, gracePeriod time.Duration) (string, error) {
 	cmd := s.shims.Command(command, args...)
 	if cmd == nil {
@@ -210,8 +200,8 @@ func (s *DefaultShell) ExecSilentWithEnvAndIdleTimeout(command string, env map[s
 // Private Methods
 // =============================================================================
 
-// runWithTimeout starts cmd and waits for it until timeout. It kills the process when the
-// timeout passes. It returns the scrubbed stdout, and on failure it adds the scrubbed stderr.
+// runWithTimeout starts cmd and returns its scrubbed stdout, or empty output on timeout. Only the
+// direct child is killed, so a grandchild holding its output pipes open can delay the return.
 func (s *DefaultShell) runWithTimeout(cmd *exec.Cmd, stdoutBuf, stderrBuf *bytes.Buffer, timeout time.Duration) (string, error) {
 	if err := s.shims.CmdStart(cmd); err != nil {
 		return "", werror.Wrap(err, "command start failed")
@@ -245,9 +235,8 @@ func (s *DefaultShell) runWithTimeout(cmd *exec.Cmd, stdoutBuf, stderrBuf *bytes
 // Helpers
 // =============================================================================
 
-// executeWithTimeout executes a function with a timeout and ensures cleanup happens exactly once.
-// It takes an execution function that returns output and error, a cleanup function to call on timeout,
-// and a timeout duration. Returns the output and error from execution, or a timeout error if the timeout is exceeded.
+// executeWithTimeout runs execFn and gives up after timeout with ErrCommandTimedOut. cleanupFn runs
+// exactly once, after a normal finish as well as on timeout.
 func executeWithTimeout(execFn func() (string, error), cleanupFn func(), timeout time.Duration) (string, error) {
 	type result struct {
 		out string

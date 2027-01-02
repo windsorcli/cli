@@ -1,7 +1,5 @@
-// The Shims are the system call abstractions of the env package.
-// It provides the shared shims of internal/shims and the env-specific process shims.
-// Tests replace the shims to simulate file system, environment, and lookup results.
-// NewShims returns the shims with the real implementations.
+// Shims for the system calls of the env package: the shared ones from internal/shims plus process
+// lookups. Tests replace fields to fake the file system and environment.
 
 package env
 
@@ -16,7 +14,7 @@ import (
 // Types
 // =============================================================================
 
-// Shims holds the shared system call primitives and the env-specific process shims.
+// Shims is the shared system call shims plus LookPath and Environ.
 type Shims struct {
 	shims.Shims
 	LookPath func(string) (string, error)
@@ -27,7 +25,7 @@ type Shims struct {
 // Constructor
 // =============================================================================
 
-// NewShims returns a Shims with every field set to its standard library implementation.
+// NewShims returns Shims backed by the real implementations.
 func NewShims() *Shims {
 	return &Shims{
 		Shims:    *shims.NewShims(),

@@ -1,5 +1,4 @@
-// The export_test file gives the black-box tests of package tools_test their test seams.
-// It exposes private fields for fault injection and state checks. It does not expose private methods.
+// Test seams for the tools_test package, which can't reach private fields.
 
 package tools
 
@@ -7,7 +6,7 @@ package tools
 // Test Seams
 // =============================================================================
 
-// SetShims sets the shims field of the BaseToolsManager.
+// SetShims replaces the manager's shims.
 func (t *BaseToolsManager) SetShims(v *Shims) {
 	t.shims = v
 }

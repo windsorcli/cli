@@ -10,10 +10,10 @@ import (
 // Test Public Methods
 // =============================================================================
 
+// TestScrubbingWriter_Write covers scrubbingWriter.Write.
 func TestScrubbingWriter_Write(t *testing.T) {
-	// setup builds a scrubbingWriter over a buffer with the given registered secrets, holding
-	// back a window sized to the longest secret — mirroring how DefaultShell.newScrubbingWriter
-	// wires scrubWithMaxLen to scrubStringWithMaxLen in production.
+	// setup builds a scrubbingWriter over a buffer whose hold-back is the longest of secrets, as
+	// scrubStringWithMaxLen does in production.
 	setup := func(secrets ...string) (*scrubbingWriter, *bytes.Buffer) {
 		var sink bytes.Buffer
 		scrubWithMaxLen := func(in string) (string, int) {
@@ -143,6 +143,7 @@ func TestScrubbingWriter_Write(t *testing.T) {
 	})
 }
 
+// TestScrubbingWriter covers scrubbingWriter.
 func TestScrubbingWriter(t *testing.T) {
 	setup := func(t *testing.T) (*DefaultShell, *bytes.Buffer) {
 		t.Helper()
@@ -150,10 +151,8 @@ func TestScrubbingWriter(t *testing.T) {
 		shell := NewDefaultShell()
 		shell.shims = mocks.Shims
 
-		// Register a test secret
 		shell.RegisterSecret("secret123")
 
-		// Create a buffer to capture output
 		var buf bytes.Buffer
 		return shell, &buf
 	}

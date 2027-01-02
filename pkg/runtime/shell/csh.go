@@ -1,6 +1,5 @@
-// The csh rendering prints environment variables and aliases in tcsh syntax.
-// It provides the output that the tcsh hook evaluates on each prompt.
-// Each command ends in a semicolon, because tcsh joins the lines of a command substitution into one line.
+// The csh rendering prints env vars and aliases in tcsh syntax for the tcsh hook to evaluate. Every
+// command ends in a semicolon, because tcsh joins a command substitution into one line.
 
 package shell
 
@@ -15,10 +14,9 @@ import (
 // Public Methods
 // =============================================================================
 
-// RenderCsh returns envVars as setenv commands and aliases as alias commands in tcsh syntax.
-// An empty value gives unsetenv or unalias. Keys are in sorted order, env vars first.
-// A newline in a value becomes a space, because a tcsh command substitution cannot keep it.
-// It skips an env var name that isEnvName rejects and an alias name that isAliasName rejects.
+// RenderCsh returns tcsh setenv and alias commands, env vars first, in key order. An empty value
+// gives unsetenv or unalias, and a newline in a value becomes a space. Names that isEnvName or
+// isAliasName reject are skipped silently.
 func RenderCsh(envVars, aliases map[string]string) string {
 	var result strings.Builder
 	for _, k := range sortedKeys(envVars) {
@@ -44,8 +42,8 @@ func RenderCsh(envVars, aliases map[string]string) string {
 	return result.String()
 }
 
-// WithRemoved returns a copy of values with an empty value for each name in names that values does not have.
-// RenderCsh then prints unsetenv or unalias for these names.
+// WithRemoved returns a copy of values with an empty entry for each of names that values lacks, so
+// RenderCsh unsets them. A name that values already has keeps its value.
 func WithRemoved(values map[string]string, names []string) map[string]string {
 	result := make(map[string]string, len(values)+len(names))
 	maps.Copy(result, values)
@@ -71,9 +69,9 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// quoteCsh puts value in single quotes for tcsh. It escapes single quotes and the history character.
-// It writes each backslash outside the quotes, because the tcsh option backslash_quote changes
-// how tcsh reads a backslash inside them.
+// quoteCsh single-quotes value for tcsh, escaping quotes and "!" and turning newlines into spaces.
+// Backslashes go outside the quotes, since the backslash_quote option changes how tcsh reads them
+// inside.
 func quoteCsh(value string) string {
 	value = strings.ReplaceAll(value, "\n", " ")
 	value = strings.NewReplacer("'", `'\''`, `\`, `'\\'`, "!", `\!`).Replace(value)

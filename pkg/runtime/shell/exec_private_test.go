@@ -18,6 +18,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestInterruptGuard_Watch covers forwarding the first interrupt and warning on later ones.
 func TestInterruptGuard_Watch(t *testing.T) {
 	setup := func() (*interruptGuard, *syncWriter, func() int) {
 		warn := newSyncWriter()
@@ -185,6 +186,7 @@ func TestInterruptGuard_Watch(t *testing.T) {
 	})
 }
 
+// Test_execError covers wrapping a command error with and without stderr.
 func Test_execError(t *testing.T) {
 	cause := errors.New("exit status 1")
 
@@ -227,8 +229,11 @@ type handoffRecorder struct {
 	record func(string)
 }
 
+// Emit drops the event.
 func (h *handoffRecorder) Emit(context.Context, presenter.Event) {}
 
+// Pause records "pause".
 func (h *handoffRecorder) Pause() { h.record("pause") }
 
+// Resume records "resume".
 func (h *handoffRecorder) Resume() { h.record("resume") }

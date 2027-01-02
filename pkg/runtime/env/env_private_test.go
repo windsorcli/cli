@@ -21,7 +21,8 @@ type EnvTestMocks struct {
 	ToolsManager  tools.ToolsManager
 }
 
-// setupDefaultShims creates a new Shims instance with default implementations
+// setupDefaultShims returns Shims with an empty environment and no-op file writes, and tmpDir as
+// the home and working directory.
 func setupDefaultShims(tmpDir string) *Shims {
 	shims := NewShims()
 
@@ -37,10 +38,11 @@ func setupDefaultShims(tmpDir string) *Shims {
 	return shims
 }
 
+// setupEnvMocks chdirs into a temp project and returns the default mocks, with any non-nil fields of
+// overrides swapped in. It sets env vars with os.Setenv, so tests using it can't run in parallel.
 func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 
-	// Store original directory and create temp dir
 	origDir, _ := os.Getwd()
 
 	tmpDir := t.TempDir()
@@ -48,28 +50,22 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		t.Fatalf("Failed to change to temp directory: %v", err)
 	}
 
-	// Set project root environment variable
 	os.Setenv("WINDSOR_PROJECT_ROOT", tmpDir)
 
-	// Set context default to local
 	os.Setenv("WINDSOR_CONTEXT", "local")
 
-	// Create shell with project root matching temp dir
 	mockShell := shell.NewMockShell()
 	mockShell.GetProjectRootFunc = func() (string, error) {
 		return tmpDir, nil
 	}
 
-	// Setup shims
 	shims := setupDefaultShims(tmpDir)
 
-	// Create mock tools manager
 	mockToolsManager := tools.NewMockToolsManager()
 	mockToolsManager.GetTerraformCommandFunc = func() string {
 		return "terraform"
 	}
 
-	// Create initial mocks with defaults
 	mocks := &EnvTestMocks{
 		Shell:         mockShell,
 		ConfigHandler: config.NewConfigHandler(mockShell),
@@ -77,7 +73,6 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		ToolsManager:  mockToolsManager,
 	}
 
-	// Apply any selective overrides
 	if len(overrides) > 0 && overrides[0] != nil {
 		override := overrides[0]
 		if override.Shell != nil {
@@ -94,7 +89,6 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 		}
 	}
 
-	// Register cleanup to restore original state
 	t.Cleanup(func() {
 		os.Unsetenv("WINDSOR_PROJECT_ROOT")
 		os.Unsetenv("WINDSOR_CONTEXT")
@@ -110,7 +104,7 @@ func setupEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 // Test Public Methods
 // =============================================================================
 
-// TestBaseEnvPrinter_GetManagedEnv tests the GetManagedEnv method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_GetManagedEnv covers reading the managed env list.
 func TestBaseEnvPrinter_GetManagedEnv(t *testing.T) {
 	setup := func(t *testing.T) (*BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -124,14 +118,12 @@ func TestBaseEnvPrinter_GetManagedEnv(t *testing.T) {
 		printer, _ := setup(t)
 
 		// And test environment variables
-		// Store original managed environment variables
 		originalManagedEnv := make([]string, len(printer.managedEnv))
 		copy(originalManagedEnv, printer.managedEnv)
 		defer func() {
 			printer.managedEnv = originalManagedEnv
 		}()
 
-		// Set test environment variables
 		printer.managedEnv = []string{"TEST_VAR1", "TEST_VAR2"}
 
 		// When calling GetManagedEnv
@@ -147,7 +139,7 @@ func TestBaseEnvPrinter_GetManagedEnv(t *testing.T) {
 	})
 }
 
-// TestBaseEnvPrinter_GetManagedAlias tests the GetManagedAlias method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_GetManagedAlias covers reading the managed alias list.
 func TestBaseEnvPrinter_GetManagedAlias(t *testing.T) {
 	setup := func(t *testing.T) (*BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -161,14 +153,12 @@ func TestBaseEnvPrinter_GetManagedAlias(t *testing.T) {
 		printer, _ := setup(t)
 
 		// And test aliases
-		// Store original managed aliases
 		originalManagedAlias := make([]string, len(printer.managedAlias))
 		copy(originalManagedAlias, printer.managedAlias)
 		defer func() {
 			printer.managedAlias = originalManagedAlias
 		}()
 
-		// Set test aliases
 		printer.managedAlias = []string{"alias1", "alias2"}
 
 		// When calling GetManagedAlias
@@ -184,7 +174,7 @@ func TestBaseEnvPrinter_GetManagedAlias(t *testing.T) {
 	})
 }
 
-// TestBaseEnvPrinter_SetManagedEnv tests the SetManagedEnv method of the BaseEnvPrinter struct
+// TestBaseEnvPrinter_SetManagedEnv covers adding names, including duplicates.
 func TestBaseEnvPrinter_SetManagedEnv(t *testing.T) {
 	setup := func(t *testing.T) (*BaseEnvPrinter, *EnvTestMocks) {
 		t.Helper()
@@ -198,14 +188,12 @@ func TestBaseEnvPrinter_SetManagedEnv(t *testing.T) {
 		printer, _ := setup(t)
 
 		// And empty managed environment variables
-		// Store original managed environment variables
 		originalManagedEnv := make([]string, len(printer.managedEnv))
 		copy(originalManagedEnv, printer.managedEnv)
 		defer func() {
 			printer.managedEnv = originalManagedEnv
 		}()
 
-		// Set empty managed environment variables
 		printer.managedEnv = []string{}
 
 		// When setting a managed environment variable
@@ -226,14 +214,12 @@ func TestBaseEnvPrinter_SetManagedEnv(t *testing.T) {
 		printer, _ := setup(t)
 
 		// And empty managed environment variables
-		// Store original managed environment variables
 		originalManagedEnv := make([]string, len(printer.managedEnv))
 		copy(originalManagedEnv, printer.managedEnv)
 		defer func() {
 			printer.managedEnv = originalManagedEnv
 		}()
 
-		// Set empty managed environment variables
 		printer.managedEnv = []string{}
 
 		// When setting duplicate managed environment variables

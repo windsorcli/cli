@@ -15,6 +15,7 @@ import (
 // Test Private Methods
 // =============================================================================
 
+// TestToolsManager_checkAzureBinary covers the az CLI presence and version check.
 func TestToolsManager_checkAzureBinary(t *testing.T) {
 	setup := func(t *testing.T) (*Mocks, *BaseToolsManager) {
 		t.Helper()
@@ -102,6 +103,7 @@ func TestToolsManager_checkAzureBinary(t *testing.T) {
 	})
 }
 
+// Test_armTenantEndpoint covers the ARM host for each azure.environment value.
 func Test_armTenantEndpoint(t *testing.T) {
 	cases := []struct {
 		env  string
@@ -121,6 +123,7 @@ func Test_armTenantEndpoint(t *testing.T) {
 	}
 }
 
+// Test_azureAuthHint covers the prefix and tenant flag of the az login hint.
 func Test_azureAuthHint(t *testing.T) {
 	t.Run("ProjectModeWithoutTenantPrefixesContextScopedConfigDir", func(t *testing.T) {
 		// Given a toolsManager in project mode with no tenant_id configured, and the parent
@@ -218,6 +221,7 @@ contexts:
 	})
 }
 
+// Test_azureContextEnv covers when az is pointed at the context directory.
 func Test_azureContextEnv(t *testing.T) {
 	clearAmbientAzure := func(t *testing.T) {
 		t.Helper()

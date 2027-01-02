@@ -1,7 +1,6 @@
-// The Azure auth check is the BaseToolsManager check for the Azure CLI and the Azure credentials.
-// It provides the az binary check, the credential check, and the login hint.
-// It runs the az CLI with the context AZURE_CONFIG_DIR when the env does not already point at it.
-// With ambient service principal or workload identity credentials, it does not need the az CLI.
+// Azure preflight for BaseToolsManager: az CLI version, an ARM credential probe and the login hint.
+// In project mode the probe uses the context's .azure/ dir. Ambient SDK credentials change that: az
+// isn't required, and if it is installed it runs with the inherited env.
 
 package tools
 
@@ -18,7 +17,7 @@ import (
 // Private Methods
 // =============================================================================
 
-// azureEnabled reports whether the current context exercises Azure.
+// azureEnabled reports whether the context uses Azure: platform is "azure" or there's an azure block.
 func (t *BaseToolsManager) azureEnabled() bool {
 	platform := t.configHandler.GetString("platform")
 	if platform == "azure" {
@@ -28,10 +27,9 @@ func (t *BaseToolsManager) azureEnabled() bool {
 	return cfg != nil && cfg.Azure != nil
 }
 
-// checkAzureAuth verifies the az CLI is present and its cached credentials can reach ARM.
-// Probes `az rest .../tenants` (a real ARM call) rather than `az account get-access-token`
-// (a cache-only read that passes on revoked/expired refresh tokens). When ambient SDK
-// credentials are set and az is absent, skips — terraform's own SDK will handle auth.
+// checkAzureAuth lists tenants with `az rest`, a real ARM call, because a cached token read can pass
+// on a revoked refresh token. With ambient credentials and no az it returns nil, leaving auth to
+// terraform. Any probe failure becomes the az login hint and the output is dropped.
 func (t *BaseToolsManager) checkAzureAuth() error {
 	if t.hasAmbientAzureCredentials() {
 		if _, err := t.shims.LookPath("az"); err != nil {
@@ -58,9 +56,8 @@ func (t *BaseToolsManager) checkAzureAuth() error {
 	return nil
 }
 
-// azureContextEnv returns env vars scoping the az CLI to the context's .azure/ dir.
-// Returns nil when ambient SDK credentials are present (don't mask the native chain) or
-// in global mode (defer to ~/.azure/).
+// azureContextEnv returns the env that points az at the context's .azure/ dir. Returns nil in global
+// mode, and with ambient credentials so the native chain isn't masked.
 func (t *BaseToolsManager) azureContextEnv() (map[string]string, error) {
 	if t.hasAmbientAzureCredentials() {
 		return nil, nil
@@ -79,7 +76,7 @@ func (t *BaseToolsManager) azureContextEnv() (map[string]string, error) {
 	}, nil
 }
 
-// checkAzureBinary verifies the Azure CLI is available in PATH and meets the minimum version.
+// checkAzureBinary checks that the az CLI is on PATH and meets the minimum version.
 func (t *BaseToolsManager) checkAzureBinary() error {
 	if _, err := t.shims.LookPath("az"); err != nil {
 		return missingToolError("az")
@@ -100,9 +97,9 @@ func (t *BaseToolsManager) checkAzureBinary() error {
 	return nil
 }
 
-// azureAuthError returns the error for an Azure credential failure, with `az login` as the hint.
-// The command pins azure.tenant_id when it is set. In project mode, it gets an AZURE_CONFIG_DIR
-// prefix when the env does not already point at the context directory.
+// azureAuthError builds the credential failure error with an az login hint, pinned to azure.tenant_id
+// if set. In project mode it adds an AZURE_CONFIG_DIR prefix unless the env already points at the
+// context's dir.
 func (t *BaseToolsManager) azureAuthError() error {
 	tenantID := ""
 	cfg := t.configHandler.GetHeader()
@@ -132,9 +129,8 @@ func (t *BaseToolsManager) azureAuthError() error {
 		fmt.Sprintf("Run '%saz login%s'.", prefix, tenantArg), nil)
 }
 
-// hasAmbientAzureCredentials reports whether the parent env already carries Azure
-// credentials (Workload Identity / SPN secret / SPN cert). MI has no env signal and
-// is intentionally not detected here — those runners fall through to the az CLI check.
+// hasAmbientAzureCredentials reports whether the env has a federated token file, client secret or
+// client certificate path. Managed identity sets none of these, so it isn't detected.
 func (t *BaseToolsManager) hasAmbientAzureCredentials() bool {
 	if t.shims.Getenv("AZURE_FEDERATED_TOKEN_FILE") != "" {
 		return true
@@ -148,7 +144,7 @@ func (t *BaseToolsManager) hasAmbientAzureCredentials() bool {
 	return false
 }
 
-// azureEnvPointsAtContext reports whether AZURE_CONFIG_DIR already resolves to configDir.
+// azureEnvPointsAtContext reports whether AZURE_CONFIG_DIR is configDir.
 func (t *BaseToolsManager) azureEnvPointsAtContext(configDir string) bool {
 	cd := t.shims.Getenv("AZURE_CONFIG_DIR")
 	if cd == "" {
@@ -161,9 +157,8 @@ func (t *BaseToolsManager) azureEnvPointsAtContext(configDir string) bool {
 // Helpers
 // =============================================================================
 
-// armTenantEndpoint maps an azure.environment value to its ARM host. Sovereign clouds
-// (usgovernment, china, german) have separate endpoints; az CLI does not rewrite explicit
-// --uri values, so the host must be selected up-front. Unknown/empty values default to public.
+// armTenantEndpoint maps azure.environment to its ARM host, since az doesn't rewrite an explicit
+// --uri for sovereign clouds. Unknown or empty values get the public cloud.
 func armTenantEndpoint(env string) string {
 	switch env {
 	case "usgovernment":

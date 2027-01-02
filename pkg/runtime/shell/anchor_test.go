@@ -10,6 +10,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime/shell"
 )
 
+// TestEnsureProjectAnchor covers EnsureProjectAnchor.
 func TestEnsureProjectAnchor(t *testing.T) {
 	setup := func(t *testing.T) string {
 		t.Helper()
@@ -114,6 +115,7 @@ func TestEnsureProjectAnchor(t *testing.T) {
 	})
 }
 
+// TestEnsureGitRepository covers EnsureGitRepository.
 func TestEnsureGitRepository(t *testing.T) {
 	setup := func(t *testing.T) string {
 		t.Helper()

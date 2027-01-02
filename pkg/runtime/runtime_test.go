@@ -20,14 +20,15 @@ import (
 // Test Setup
 // =============================================================================
 
-// RuntimeTestMocks contains all the mock dependencies for testing the Runtime
+// RuntimeTestMocks holds a Runtime and the mocks behind it
 type RuntimeTestMocks struct {
 	ConfigHandler config.ConfigHandler
 	Shell         shell.Shell
 	Runtime       *runtime.Runtime
 }
 
-// setupRuntimeMocks creates mock components for testing the Runtime with optional overrides
+// setupRuntimeMocks builds a Runtime on a mock shell and config handler, with project root
+// /test/project and context test-context. docker.enabled and terraform.enabled are true.
 func setupRuntimeMocks(t *testing.T) *RuntimeTestMocks {
 	t.Helper()
 
@@ -104,6 +105,7 @@ func setupRuntimeMocks(t *testing.T) *RuntimeTestMocks {
 	return mocks
 }
 
+// MockToolsManager is a tools manager whose methods run the matching Func field, if set
 type MockToolsManager struct {
 	InstallFunc             func() error
 	CheckFunc               func() error
@@ -113,6 +115,7 @@ type MockToolsManager struct {
 	GetTerraformCommandFunc func() string
 }
 
+// Install calls InstallFunc, or returns nil.
 func (m *MockToolsManager) Install() error {
 	if m.InstallFunc != nil {
 		return m.InstallFunc()
@@ -120,6 +123,7 @@ func (m *MockToolsManager) Install() error {
 	return nil
 }
 
+// Check calls CheckFunc, or returns nil.
 func (m *MockToolsManager) Check() error {
 	if m.CheckFunc != nil {
 		return m.CheckFunc()
@@ -127,6 +131,7 @@ func (m *MockToolsManager) Check() error {
 	return nil
 }
 
+// CheckRequirements calls CheckRequirementsFunc, falling back to CheckFunc and then nil.
 func (m *MockToolsManager) CheckRequirements(reqs tools.Requirements) error {
 	if m.CheckRequirementsFunc != nil {
 		return m.CheckRequirementsFunc(reqs)
@@ -137,6 +142,7 @@ func (m *MockToolsManager) CheckRequirements(reqs tools.Requirements) error {
 	return nil
 }
 
+// CheckAuth calls CheckAuthFunc, or returns nil.
 func (m *MockToolsManager) CheckAuth() error {
 	if m.CheckAuthFunc != nil {
 		return m.CheckAuthFunc()
@@ -144,6 +150,7 @@ func (m *MockToolsManager) CheckAuth() error {
 	return nil
 }
 
+// CheckTerraform calls CheckTerraformFunc, or returns nil.
 func (m *MockToolsManager) CheckTerraform() error {
 	if m.CheckTerraformFunc != nil {
 		return m.CheckTerraformFunc()
@@ -151,6 +158,7 @@ func (m *MockToolsManager) CheckTerraform() error {
 	return nil
 }
 
+// GetTerraformCommand calls GetTerraformCommandFunc, or returns "terraform".
 func (m *MockToolsManager) GetTerraformCommand() string {
 	if m.GetTerraformCommandFunc != nil {
 		return m.GetTerraformCommandFunc()
@@ -162,6 +170,7 @@ func (m *MockToolsManager) GetTerraformCommand() string {
 // Test Constructor
 // =============================================================================
 
+// TestRuntime_NewRuntime covers overrides, defaults and panics of the constructor.
 func TestRuntime_NewRuntime(t *testing.T) {
 	t.Run("TakesTheBasePathFromTheConfigHandler", func(t *testing.T) {
 		// Given a project whose root file sets paths.base
@@ -367,7 +376,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 
 	t.Run("ErrorWhenGetProjectRootFailsOnSecondCall", func(t *testing.T) {
 		// Given a shell that fails to get project root
-		// Note: With the optimization, GetProjectRoot is only called once when ProjectRoot is empty
+		// NewRuntime calls GetProjectRoot itself only once, so the first call is the one that fails
 		mockShell := shell.NewMockShell()
 		mockShell.GetProjectRootFunc = func() (string, error) {
 			return "", fmt.Errorf("failed to get project root")
@@ -598,6 +607,7 @@ func TestRuntime_NewRuntime(t *testing.T) {
 // Test Public Methods
 // =============================================================================
 
+// TestRuntime_CheckTools covers tool checks and their errors.
 func TestRuntime_CheckTools(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a runtime with a tools manager
@@ -701,6 +711,7 @@ func TestRuntime_CheckTools(t *testing.T) {
 	})
 }
 
+// TestRuntime_PrepareTools covers the check-then-install sequence and its errors.
 func TestRuntime_PrepareTools(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		// Given a runtime with a tools manager
@@ -806,6 +817,7 @@ func TestRuntime_PrepareTools(t *testing.T) {
 // Test Private Methods
 // =============================================================================
 
+// TestRuntime_initializeComponents_EdgeCases covers InitializeComponents on a default mock runtime.
 func TestRuntime_initializeComponents_EdgeCases(t *testing.T) {
 	t.Run("ReturnsNil", func(t *testing.T) {
 		// Given a runtime with mocks

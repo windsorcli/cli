@@ -17,6 +17,8 @@ import (
 // Test Setup
 // =============================================================================
 
+// setupGcpEnvMocks is setupEnvMocks plus a gcp block for test-context. Passing a ConfigHandler
+// in overrides skips the block.
 func setupGcpEnvMocks(t *testing.T, overrides ...*EnvTestMocks) *EnvTestMocks {
 	t.Helper()
 
@@ -104,6 +106,8 @@ contexts:
 // Test Public Methods
 // =============================================================================
 
+// TestGcpEnv_GetEnvVars covers the GCP env vars, mostly how GOOGLE_APPLICATION_CREDENTIALS is
+// chosen.
 func TestGcpEnv_GetEnvVars(t *testing.T) {
 	setup := func(t *testing.T, overrides ...*EnvTestMocks) (*env.GcpEnvPrinter, *EnvTestMocks) {
 		t.Helper()

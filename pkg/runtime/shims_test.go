@@ -10,6 +10,7 @@ import (
 // Test Constructor
 // =============================================================================
 
+// TestNewShims checks that the real shims are wired up.
 func TestNewShims(t *testing.T) {
 	t.Run("SetsSharedAndRuntimeShims", func(t *testing.T) {
 		// Given the default shims
@@ -25,6 +26,7 @@ func TestNewShims(t *testing.T) {
 	})
 }
 
+// TestNewRuntime_Shims checks that NewRuntime takes a Shims override.
 func TestNewRuntime_Shims(t *testing.T) {
 	t.Run("UsesShimsOverride", func(t *testing.T) {
 		// Given a Shims override

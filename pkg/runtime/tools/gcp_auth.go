@@ -1,7 +1,6 @@
-// The GCP auth check is the BaseToolsManager check for the gcloud CLI and the GCP credentials.
-// It provides the gcloud binary check, the credential check, and the login hint.
-// It runs gcloud with the context CLOUDSDK_CONFIG when the env does not already point at it.
-// With GOOGLE_APPLICATION_CREDENTIALS set, it does not need the gcloud CLI.
+// GCP preflight for BaseToolsManager: gcloud version, an application-default credential probe and the
+// login hint. In project mode the probe uses the context's .gcp/gcloud dir. gcloud is required even
+// when GOOGLE_APPLICATION_CREDENTIALS is set.
 
 package tools
 
@@ -18,7 +17,7 @@ import (
 // Private Methods
 // =============================================================================
 
-// gcpEnabled reports whether the current context exercises GCP.
+// gcpEnabled reports whether the context uses GCP: platform is "gcp" or there's a gcp config block.
 func (t *BaseToolsManager) gcpEnabled() bool {
 	platform := t.configHandler.GetString("platform")
 	if platform == "gcp" {
@@ -28,12 +27,9 @@ func (t *BaseToolsManager) gcpEnabled() bool {
 	return cfg != nil && cfg.GCP != nil
 }
 
-// checkGCPAuth verifies the gcloud CLI is present at the minimum version and that
-// Application Default Credentials resolve. Probes `gcloud auth application-default
-// print-access-token` — a live token mint, not a cached-account listing — so a revoked
-// or expired credential is caught here rather than at terraform apply time. gcloud is
-// required regardless of ambient credentials: GKE auth (via gke-gcloud-auth-plugin) and
-// terraform teardown cleanup both shell out to it directly.
+// checkGCPAuth mints an application-default token, so revoked credentials fail here and not at apply.
+// gcloud is required even with ambient credentials, as GKE auth and terraform teardown shell out to
+// it. Any probe failure becomes the login hint and the output is dropped.
 func (t *BaseToolsManager) checkGCPAuth() error {
 	if err := t.checkGCPBinary(); err != nil {
 		return err
@@ -48,10 +44,8 @@ func (t *BaseToolsManager) checkGCPAuth() error {
 	return nil
 }
 
-// gcpContextEnv returns env vars pointing the gcloud CLI at the context's config dir.
-// In project mode CLOUDSDK_CONFIG points at the context's .gcp/gcloud/ so credentials stay
-// scoped to the context; returns nil in global mode (defer to ~/.config/gcloud) or when
-// ambient credentials are present (don't mask the native chain).
+// gcpContextEnv returns CLOUDSDK_CONFIG pointing at the context's .gcp/gcloud dir. Returns nil in
+// global mode, and with ambient credentials so the native chain isn't masked.
 func (t *BaseToolsManager) gcpContextEnv() (map[string]string, error) {
 	if t.hasAmbientGCPCredentials() {
 		return nil, nil
@@ -69,7 +63,7 @@ func (t *BaseToolsManager) gcpContextEnv() (map[string]string, error) {
 	}, nil
 }
 
-// checkGCPBinary verifies the gcloud CLI is available in PATH and meets the minimum version.
+// checkGCPBinary checks that gcloud is on PATH and meets the minimum version.
 func (t *BaseToolsManager) checkGCPBinary() error {
 	if _, err := t.shims.LookPath("gcloud"); err != nil {
 		return missingToolError("gcloud")
@@ -90,9 +84,8 @@ func (t *BaseToolsManager) checkGCPBinary() error {
 	return nil
 }
 
-// gcpAuthError returns the error for a GCP credential failure, with the gcloud login as the hint.
-// In project mode, the command gets a CLOUDSDK_CONFIG prefix when the env does not already point
-// at the context directory.
+// gcpAuthError builds the credential failure error with the application-default login hint. In project
+// mode it adds a CLOUDSDK_CONFIG prefix unless the env already points at the context's dir.
 func (t *BaseToolsManager) gcpAuthError() error {
 	if t.shell.IsGlobal() {
 		return werror.New("The GCP application-default credentials have likely expired or are not set up.", "Run 'gcloud auth application-default login'.", nil)
@@ -110,15 +103,13 @@ func (t *BaseToolsManager) gcpAuthError() error {
 		fmt.Sprintf("Run '%sgcloud auth application-default login'.", prefix), nil)
 }
 
-// hasAmbientGCPCredentials reports whether the parent env already carries GCP Application
-// Default Credentials (a service account key or Workload Identity Federation config file).
-// Workload Identity via the metadata server has no env signal and is intentionally not
-// detected here — those runners fall through to the gcloud CLI check.
+// hasAmbientGCPCredentials reports whether GOOGLE_APPLICATION_CREDENTIALS is set. Metadata server
+// identity has no env signal, so it isn't detected.
 func (t *BaseToolsManager) hasAmbientGCPCredentials() bool {
 	return t.shims.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != ""
 }
 
-// gcpEnvPointsAtContext reports whether CLOUDSDK_CONFIG already resolves to configDir.
+// gcpEnvPointsAtContext reports whether CLOUDSDK_CONFIG is configDir.
 func (t *BaseToolsManager) gcpEnvPointsAtContext(configDir string) bool {
 	cd := t.shims.Getenv("CLOUDSDK_CONFIG")
 	if cd == "" {
