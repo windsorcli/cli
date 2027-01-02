@@ -26,6 +26,8 @@ var (
 	BootstrapSetFlags         = &bootstrapSetFlags
 	BootstrapYes              = &bootstrapYes
 	BuildIdCmd                = buildIdCmd
+	BundleAirGap              = &bundleAirGap
+	BundleArch                = &bundleArch
 	BundleCmd                 = bundleCmd
 	ConfigureCmd              = configureCmd
 	ConfigureNetworkCmd       = configureNetworkCmd

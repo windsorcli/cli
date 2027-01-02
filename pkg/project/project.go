@@ -16,6 +16,7 @@ import (
 	"github.com/windsorcli/cli/internal/werror"
 	"github.com/windsorcli/cli/pkg/composer"
 	"github.com/windsorcli/cli/pkg/composer/blueprint"
+	"github.com/windsorcli/cli/pkg/composer/inventory"
 	"github.com/windsorcli/cli/pkg/provisioner"
 	"github.com/windsorcli/cli/pkg/runtime"
 	"github.com/windsorcli/cli/pkg/runtime/config"
@@ -158,6 +159,33 @@ func (p *Project) ComposeBlueprint(blueprintURL ...string) error {
 		return err
 	}
 	return nil
+}
+
+// ListArtifacts composes the blueprint and returns its artifact inventory. It adds the facet trace to opts, except
+// for whole sources, because the trace must collect during composition. Its errors hide sensitive values.
+func (p *Project) ListArtifacts(opts inventory.Options) (*inventory.Result, error) {
+	handler := p.Composer.BlueprintHandler
+	if base, ok := handler.(*blueprint.BaseBlueprintHandler); ok && !opts.All {
+		collector := blueprint.NewTraceCollector()
+		base.SetTraceCollector(collector)
+		opts.Trace = collector
+	}
+	if err := p.ComposeBlueprint(); err != nil {
+		return nil, p.Redactor().RedactError(err)
+	}
+	composed := handler.Generate()
+	if composed == nil {
+		return nil, fmt.Errorf("failed to generate blueprint")
+	}
+	display, _ := blueprint.RenderForDisplay(composed, false, handler.GetDeferredPaths()).(*blueprintv1alpha1.Blueprint)
+	return inventory.NewLister(p.Runtime, p.Composer.ArtifactBuilder).List(display, opts)
+}
+
+// Redactor returns a redactor for the sensitive values of the context and of the composed config scope.
+// Call it after composition, because a facet can set a sensitive value.
+func (p *Project) Redactor() *config.SensitiveRedactor {
+	return config.NewContextRedactor(
+		p.Runtime.ConfigHandler, p.Runtime.Evaluator, p.Composer.BlueprintHandler.GetConfigScope())
 }
 
 // Initialize prepares the workstation, loads the blueprint, saves the config and generates the infrastructure files.

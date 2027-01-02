@@ -59,6 +59,7 @@ type clientRegistry struct {
 	caPEM    string
 	requests atomic.Int32
 	rejected atomic.Int32
+	hold     atomic.Pointer[func(r *http.Request)] // runs before the registry answers a request
 }
 
 // startClientRegistry starts a clientRegistry with the access rule. With useTLS, only a client that trusts caPEM can use it.
@@ -70,6 +71,9 @@ func startClientRegistry(t *testing.T, access registryAccess, useTLS bool) *clie
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ready.Load() {
 			reg.requests.Add(1)
+			if hold := reg.hold.Load(); hold != nil {
+				(*hold)(r)
+			}
 			user, password, _ := r.BasicAuth()
 			loggedIn := user == testRegistryUser && password == testRegistryPassword
 			if (access == loginAccess && !loggedIn) || (access == anonymousAccess && r.Header.Get("Authorization") != "") {

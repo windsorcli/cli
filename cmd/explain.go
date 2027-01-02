@@ -89,19 +89,19 @@ func runExplain(cmd *cobra.Command, args []string) error {
 		return werror.New("not in a trusted directory", trustDirectoryHint, err)
 	}
 	if err := proj.Configure(nil); err != nil {
-		return sensitiveRedactor(proj).RedactError(err)
+		return proj.Redactor().RedactError(err)
 	}
 	if bh, ok := proj.Composer.BlueprintHandler.(*blueprint.BaseBlueprintHandler); ok {
 		bh.SetTraceCollector(blueprint.NewTraceCollector())
 	}
 	var validationErr error
 	if err := proj.ComposeBlueprint(); err != nil {
-		validationErr = sensitiveRedactor(proj).RedactError(err)
+		validationErr = proj.Redactor().RedactError(err)
 	}
 
 	trace, err := proj.Composer.BlueprintHandler.Explain(pathStr)
 	if err != nil {
-		err = sensitiveRedactor(proj).RedactError(err)
+		err = proj.Redactor().RedactError(err)
 		if validationErr != nil {
 			return fmt.Errorf("%w: %v", validationErr, err)
 		}

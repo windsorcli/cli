@@ -70,14 +70,7 @@ func CycloneDX(tree SourceTree, name, version string) ([]byte, error) {
 		bom.Dependencies = &dependencies
 	}
 
-	var buf bytes.Buffer
-	encoder := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON)
-	encoder.SetPretty(true)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.EncodeVersion(bom, cdx.SpecVersion1_6); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return encodeBOM(bom)
 }
 
 // BundleBOMWriter returns the BOM writer of windsor bundle. The writer lists the artifact tags of the
@@ -344,6 +337,18 @@ func decodeBOM(data []byte) (cdx.BOM, error) {
 	var bom cdx.BOM
 	err := cdx.NewBOMDecoder(bytes.NewReader(data), cdx.BOMFileFormatJSON).Decode(&bom)
 	return bom, err
+}
+
+// encodeBOM returns bom as CycloneDX 1.6 JSON.
+func encodeBOM(bom *cdx.BOM) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON)
+	encoder.SetPretty(true)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.EncodeVersion(bom, cdx.SpecVersion1_6); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // flatComponents returns components and each component nested in them, at every depth.

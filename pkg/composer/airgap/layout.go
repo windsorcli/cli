@@ -66,7 +66,8 @@ type LayoutWriter struct {
 	registry Registry
 }
 
-// LayoutRequest names the artifacts to save, the directory of the layout, and the CPU type, such as amd64.
+// LayoutRequest names the artifacts to save, the directory of the layout, and the CPU type.
+// The CPU type is a name such as amd64, or ArchitectureAll to keep each image as its registry has it.
 // ProjectPaths are the files and the directories of the project that can name an artifact by digest.
 // The writer cannot change a digest in those files.
 type LayoutRequest struct {
@@ -267,16 +268,20 @@ func (s *save) resolveImages(ctx context.Context, items []item) error {
 }
 
 // image returns the image of entry for the CPU type of s. For an index, that is one image of the index.
-// It keeps the index when a project file names its digest, or when a chart pins it. A blueprint that names the
-// image by digest overrides one chart, so with two charts the index stays.
+// It keeps the index when a project file names its digest, when a chart pins it, and for ArchitectureAll. A blueprint
+// that names the image by digest overrides one chart, so with two charts the index stays. ArchitectureAll accepts an
+// image for only some CPU types, because its publisher can have no other.
 func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	descriptor, err := s.get(ctx, entry)
 	if err != nil {
 		return item{}, err
 	}
+	all := s.architecture == ArchitectureAll
 	if !descriptor.MediaType.IsIndex() {
-		if err := s.checkArchitecture(ctx, descriptor); err != nil {
-			return item{}, err
+		if !all {
+			if err := s.checkArchitecture(ctx, descriptor); err != nil {
+				return item{}, err
+			}
 		}
 		return newItem(
 			entry,
@@ -289,15 +294,23 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	if err != nil {
 		return item{}, err
 	}
-	child, err := s.selectImage(index)
-	if err != nil {
-		return item{}, err
-	}
 	manifest, err := index.IndexManifest()
 	if err != nil {
 		return item{}, err
 	}
+	var listed []string
+	for _, child := range manifest.Manifests {
+		listed = append(listed, child.Digest.String())
+	}
 	whole := newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil })
+	whole.listed = listed
+	if all {
+		return whole, nil
+	}
+	child, err := s.selectImage(index)
+	if err != nil {
+		return item{}, err
+	}
 	if s.inProject(descriptor.Digest.Hex) {
 		return whole, nil
 	}
@@ -310,9 +323,7 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 		return whole, nil
 	}
 	one := newItem(entry, descriptor.Digest, child, func() (any, error) { return index.Image(child.Digest) })
-	for _, other := range manifest.Manifests {
-		one.listed = append(one.listed, other.Digest.String())
-	}
+	one.listed = listed
 	return one, nil
 }
 
@@ -519,9 +530,14 @@ func (h *hexRuns) end() {
 // =============================================================================
 
 // checkEmpty returns an error when directory exists and is not an empty directory.
+// It also refuses a symlink to a missing directory, because nothing can create a directory through it.
 func checkEmpty(directory string) error {
 	files, err := os.ReadDir(directory)
 	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(directory); err == nil {
+			return werror.New(
+				directory+" is a link to a directory that does not exist.", "Create that directory, or remove the link.", nil)
+		}
 		return nil
 	}
 	if err != nil {
@@ -536,7 +552,7 @@ func checkEmpty(directory string) error {
 // readProject returns the digests in each project file and each digest that an artifact tag of the project has.
 // It skips a path that does not exist, and each directory whose name starts with a dot, which holds state.
 // It follows each symlink and reads each directory one time, so a loop of directories stops.
-// It skips a symlink that resolves to nothing, such as a link to itself.
+// It skips a symlink that resolves to nothing, and an earlier bundle, which lists digests that are not pins.
 func readProject(request LayoutRequest) (*hexRuns, error) {
 	digests := &hexRuns{found: make(map[string]bool)}
 	for _, entry := range request.Inventory.Tree.Artifacts {
@@ -561,7 +577,7 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 			if err != nil {
 				return err
 			}
-			if file.IsDir() && path != root && strings.HasPrefix(file.Name(), ".") {
+			if file.IsDir() && skipsDirectory(path, root, i < len(request.ProjectPaths)) {
 				return fs.SkipDir
 			}
 			info, err := os.Stat(path)
@@ -584,6 +600,25 @@ func readProject(request LayoutRequest) (*hexRuns, error) {
 		}
 	}
 	return digests, nil
+}
+
+// skipsDirectory reports whether readProject leaves out the directory at path, in a walk that starts at root.
+// It always reads a root that the request names, even one that holds a copy of a contents file.
+func skipsDirectory(path, root string, named bool) bool {
+	if path == root {
+		return !named && isBundle(path)
+	}
+	return strings.HasPrefix(filepath.Base(path), ".") || isBundle(path)
+}
+
+// isBundle reports whether directory holds a bundle, or an OCI layout that a stopped build left.
+func isBundle(directory string) bool {
+	for _, name := range []string{contentsFile, "oci-layout"} {
+		if _, err := os.Stat(filepath.Join(directory, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvesToNothing reports whether err says that a path leads to no file. The path does not exist, its

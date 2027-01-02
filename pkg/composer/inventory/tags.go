@@ -38,36 +38,37 @@ type sourceRoot struct {
 // blueprint. By default it reads the files that blueprint uses. When all is true, it reads whole
 // sources. A source with no cache directory, or that is not oci://, gives a note. With a trace, it
 // leaves out each facet tag on a value that blueprint does not use. It also returns the roots that it read,
-// and the digest of each tag, which includes the digest of a chart tag.
-func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Options) ([]Entry, []sourceRoot, map[string]bool, []string, error) {
+// and the digest of each tag, which includes the digest of a chart tag. It adds its notes and warnings to result.
+func (l *BaseLister) tagEntries(blueprint *blueprintv1alpha1.Blueprint, opts Options, result *Result) ([]Entry, []sourceRoot, map[string]bool, error) {
 	roots, notes, err := l.sourceRoots(blueprint)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, err
 	}
+	result.Notes = append(result.Notes, notes...)
 	if !opts.All {
-		notes = append(notes, addScopes(blueprint, roots)...)
+		result.Notes = append(result.Notes, addScopes(blueprint, roots)...)
 	}
 	var entries []Entry
 	digests := make(map[string]bool)
 	for _, root := range roots {
 		tags, rootNotes, err := scanRoot(root, opts.All)
 		if err != nil {
-			return nil, nil, nil, nil, werror.Wrap(err, "failed to read the artifact tags of source %q", root.name)
+			return nil, nil, nil, werror.Wrap(err, "failed to read the artifact tags of source %q", root.name)
 		}
 		for _, note := range rootNotes {
-			notes = append(notes, fmt.Sprintf("Source %q: %s", root.name, note))
+			result.Notes = append(result.Notes, fmt.Sprintf("Source %q: %s", root.name, note))
 		}
 		if !opts.All && opts.Trace != nil {
-			var traceNotes []string
-			tags, traceNotes = usedFacetTags(root.dir, tags, opts.Trace)
-			notes = appendNewNotes(notes, traceNotes)
+			var warnings []string
+			tags, warnings = usedFacetTags(root.dir, tags, opts.Trace)
+			result.Warnings = appendNewNotes(result.Warnings, warnings)
 		}
 		for _, tag := range tags {
 			entries = append(entries, tagEntry(root.name, tag))
 			digests[strings.ToLower(tag.Digest)] = true
 		}
 	}
-	return entries, roots, digests, notes, nil
+	return entries, roots, digests, nil
 }
 
 // sourceRoots returns the project root, named for the blueprint, and the cache directory of each
