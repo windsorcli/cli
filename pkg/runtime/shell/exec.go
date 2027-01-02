@@ -60,7 +60,7 @@ func (s *DefaultShell) Exec(command string, args ...string) (string, error) {
 		cmd.Env = s.shims.Environ()
 	}
 	if err := s.shims.CmdStart(cmd); err != nil {
-		return stdoutBuf.String(), werror.Wrap(err, "command start failed")
+		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command start failed")
 	}
 	if err := s.shims.CmdWait(cmd); err != nil {
 		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command execution failed")
@@ -245,7 +245,7 @@ func (s *DefaultShell) execProgressVerbose(message string, command string, env m
 	}
 	defer s.startInterruptGuard(cmd, command, message)()
 	if err := s.shims.CmdStart(cmd); err != nil {
-		return stdoutBuf.String(), werror.Wrap(err, "command start failed")
+		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command start failed")
 	}
 	if err := s.shims.CmdWait(cmd); err != nil {
 		return s.scrubString(stdoutBuf.String()), werror.Wrap(err, "command execution failed")
@@ -253,18 +253,21 @@ func (s *DefaultShell) execProgressVerbose(message string, command string, env m
 	return s.scrubString(stdoutBuf.String()), nil
 }
 
+<<<<<<< HEAD
 // scanProgressStream reads the lines of one progress command stream into buf and skips empty lines.
 // stream names the stream in the error text. A closed pipe at the end of the command is not an error.
+=======
+// scanProgressStream copies the lines of pipe into buf, and stream names it in errors. It keeps
+// empty lines, so multi-line values stay intact. A closed pipe isn't an error. It keeps the
+// scanner's default line limit.
+>>>>>>> 99d1b96a (fix(shell): Handle command output the same way on every path (#4234))
 func (s *DefaultShell) scanProgressStream(pipe io.Reader, buf *bytes.Buffer, stream string) error {
 	scanner := s.shims.NewScanner(pipe)
 	if scanner == nil {
 		return fmt.Errorf("failed to create %s scanner", stream)
 	}
 	for s.shims.ScannerScan(scanner) {
-		line := s.shims.ScannerText(scanner)
-		if line != "" {
-			buf.WriteString(line + "\n")
-		}
+		buf.WriteString(s.shims.ScannerText(scanner) + "\n")
 	}
 	if err := s.shims.ScannerErr(scanner); err != nil && err != io.EOF && !isClosedPipe(err) {
 		return werror.Wrap(err, "error reading %s", stream)

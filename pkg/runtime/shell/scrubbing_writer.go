@@ -13,6 +13,7 @@ import (
 // Types
 // =============================================================================
 
+<<<<<<< HEAD
 // scrubbingWriter wraps an io.Writer and masks values registered via RegisterSecret before
 // writing streamed output to the terminal. Rather than buffering by line (which would let a
 // secret containing a literal newline, e.g. a PEM key, be split across separate emitted lines
@@ -23,36 +24,42 @@ import (
 // can't have a partial prefix released early. scrubWithMaxLen returns both the scrubbed text and
 // that length from a single locked snapshot, so the two can never observe different secret sets.
 // Flush must be called once the source command completes to emit the final withheld bytes.
+=======
+// scrubbingWriter masks registered secrets on the way to writer. It doesn't buffer by line, since a
+// multi-line secret such as a PEM key would never match whole. pending holds the unscrubbed tail, at
+// least as long as the longest secret, so a secret still arriving isn't released in part. It isn't
+// safe for concurrent Writes.
+>>>>>>> 99d1b96a (fix(shell): Handle command output the same way on every path (#4234))
 type scrubbingWriter struct {
-	writer          io.Writer
-	scrubWithMaxLen func(string) (string, int)
-	pending         []byte
+	writer       io.Writer
+	scrub        func(string) string
+	scrubSettled func(string) (string, int)
+	pending      []byte
 }
 
 // =============================================================================
 // Public Methods
 // =============================================================================
 
+<<<<<<< HEAD
 // Write appends incoming bytes to the pending buffer, scrubs the buffer as a whole, and emits
 // everything except the trailing hold-back bytes of the scrubbed result — keeping those held-back
 // bytes (mostly raw, since only already-complete matches were replaced) as the new pending, so a
 // secret split across Write calls still gets matched once fully arrived. The full length of p is
 // always reported consumed so the writer composes cleanly under io.MultiWriter.
+=======
+// Write adds p to the pending buffer and emits the scrubbed part that later writes can't change. It
+// reports len(p) consumed so it composes under io.MultiWriter, or 0 if the underlying write fails.
+>>>>>>> 99d1b96a (fix(shell): Handle command output the same way on every path (#4234))
 func (sw *scrubbingWriter) Write(p []byte) (n int, err error) {
 	sw.pending = append(sw.pending, p...)
 
-	scrubbed, hold := sw.scrubWithMaxLen(string(sw.pending))
-	if hold < 0 {
-		hold = 0
-	}
-
-	if emitLen := len(scrubbed) - hold; emitLen > 0 {
-		if _, err := sw.writer.Write([]byte(scrubbed[:emitLen])); err != nil {
+	out, settled := sw.scrubSettled(string(sw.pending))
+	if settled > 0 {
+		if _, err := sw.writer.Write([]byte(out)); err != nil {
 			return 0, err
 		}
-		sw.pending = []byte(scrubbed[emitLen:])
-	} else {
-		sw.pending = []byte(scrubbed)
+		sw.pending = sw.pending[settled:]
 	}
 
 	return len(p), nil
@@ -65,7 +72,7 @@ func (sw *scrubbingWriter) Flush() error {
 	if len(sw.pending) == 0 {
 		return nil
 	}
-	out, _ := sw.scrubWithMaxLen(string(sw.pending))
+	out := sw.scrub(string(sw.pending))
 	sw.pending = nil
 	_, err := sw.writer.Write([]byte(out))
 	return err
