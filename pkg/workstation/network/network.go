@@ -236,7 +236,7 @@ func validateBridgeInterface(iface string) (string, error) {
 }
 
 // writeFileWithSudo stages content in a private temp dir, then moves it to destPath with sudo and sets mode
-// 0644. Note that mv keeps the file's owner, so it stays owned by the calling user, not root.
+// 0644. The temp dir is removed on every return path.
 func (n *BaseNetworkManager) writeFileWithSudo(destPath string, content []byte) error {
 	tempDir, err := n.shims.MkdirTemp("", "windsor-net-")
 	if err != nil {
