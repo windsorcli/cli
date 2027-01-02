@@ -131,8 +131,8 @@ func FormatDuration(d time.Duration) string {
 	}
 }
 
-// Emit renders event. In interactive mode a parent's header only prints once it has a child step or a
-// child's message, and events for unknown operation IDs are dropped or shown at the top level.
+// Emit renders event. In interactive mode a parent's header only prints once its first child step starts,
+// and events for unknown operation IDs are dropped or shown at the top level.
 func (c *Console) Emit(ctx context.Context, event Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

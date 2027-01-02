@@ -257,7 +257,7 @@ func (n *ColimaNetworkManager) setupForwardingRule(networkCIDR, outputInterface 
 }
 
 // getHostIP returns the host's address on the interface whose subnet contains workstation.address. It
-// errors if no interface does, or if any interface's addresses can't be read.
+// errors if no interface does, or if an interface checked before the match can't be read.
 func (n *ColimaNetworkManager) getHostIP() (string, error) {
 	guestAddress := n.configHandler.GetString("workstation.address")
 	if guestAddress == "" {

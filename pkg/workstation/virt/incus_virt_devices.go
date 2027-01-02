@@ -1,5 +1,5 @@
-// Device management for Incus instances. Most changes need the instance stopped, so these stop it,
-// make the change, and start it again. An error in between can leave it stopped.
+// Device management for Incus instances. The eth0 methods stop a running instance, make the change, and
+// start it again, so an error in between can leave it stopped. addDevice changes the instance as it is.
 
 package virt
 
