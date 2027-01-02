@@ -318,6 +318,23 @@ func TestLayoutWriter_Save_Charts(t *testing.T) {
 		}
 	})
 
+	t.Run("SkipsTheManifestOfAnotherCPUTypeOfTheSameTag", func(t *testing.T) {
+		// Given a chart that pins the arm64 manifest of app:1.0
+		r := setupRegistry(t)
+		_, children := r.pushIndex("app", "1.0", "arm64", "amd64")
+		chart, _ := r.pushChart("parent", "1.0.0", chartArchive(t, "parent", "1.0.0",
+			map[string]string{"templates/a.yaml": "image: " + r.host + "/app:1.0@" + children["arm64"]}))
+
+		// When the layout is saved for amd64
+		artifacts, err := save(requestFor(t, []inventory.Entry{chart, r.image("app", "1.0", "")}))
+
+		// Then the save passes with the amd64 image
+		must(t, err)
+		if len(artifacts) != 2 || artifacts[0].Digest != children["amd64"] {
+			t.Errorf("expected the amd64 image and the chart, got %+v", artifacts)
+		}
+	})
+
 	t.Run("FailsWhenTheRegistryDoesNotHaveAPinnedDigest", func(t *testing.T) {
 		// Given a chart that pins a digest that the registry does not have
 		r := setupRegistry(t)

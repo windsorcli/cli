@@ -184,7 +184,7 @@ func (s *save) charts(ctx context.Context, entries []inventory.Entry) ([]item, e
 }
 
 // otherPins returns an image for each digest that a chart names for the tag of an image in items, when that
-// digest is not the one the tag names now. A blueprint that names the image by digest overrides the chart.
+// digest is not in the image of the tag now. A blueprint that names the image by digest overrides the chart.
 func (s *save) otherPins(items []item) []item {
 	var pinned []item
 	seen := make(map[string]bool)
@@ -195,7 +195,7 @@ func (s *save) otherPins(items []item) []item {
 		}
 		for _, ref := range s.refs {
 			if ref.repository != entry.Reference || ref.tag != entry.Version ||
-				ref.digest == image.Digest || ref.digest == image.OriginalDigest {
+				ref.digest == image.Digest || ref.digest == image.OriginalDigest || slices.Contains(image.listed, ref.digest) {
 				continue
 			}
 			entry.Digest = ref.digest

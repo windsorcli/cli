@@ -101,8 +101,10 @@ func (a Artifact) Note() string {
 
 // item is an artifact with the descriptor of its saved manifest. open returns its content, which is a v1.Image
 // or a v1.ImageIndex. Each download needs a new content, because an image keeps a config that is not complete.
+// listed has each manifest that the index of an image lists.
 type item struct {
 	Artifact
+	listed     []string
 	descriptor v1.Descriptor
 	open       func() (any, error)
 }
@@ -291,6 +293,10 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 	if err != nil {
 		return item{}, err
 	}
+	manifest, err := index.IndexManifest()
+	if err != nil {
+		return item{}, err
+	}
 	whole := newItem(entry, descriptor.Digest, descriptor.Descriptor, func() (any, error) { return index, nil })
 	if s.inProject(descriptor.Digest.Hex) {
 		return whole, nil
@@ -303,7 +309,11 @@ func (s *save) image(ctx context.Context, entry inventory.Entry) (item, error) {
 		}
 		return whole, nil
 	}
-	return newItem(entry, descriptor.Digest, child, func() (any, error) { return index.Image(child.Digest) }), nil
+	one := newItem(entry, descriptor.Digest, child, func() (any, error) { return index.Image(child.Digest) })
+	for _, other := range manifest.Manifests {
+		one.listed = append(one.listed, other.Digest.String())
+	}
+	return one, nil
 }
 
 // get reads the manifest of entry, by digest when the entry has one and by tag when it does not.
