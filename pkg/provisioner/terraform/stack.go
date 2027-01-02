@@ -25,6 +25,7 @@ import (
 	"github.com/windsorcli/cli/pkg/runtime"
 	envvars "github.com/windsorcli/cli/pkg/runtime/env"
 	"github.com/windsorcli/cli/pkg/runtime/shell"
+	terraformRuntime "github.com/windsorcli/cli/pkg/runtime/terraform"
 	"github.com/windsorcli/cli/pkg/tui"
 )
 
@@ -642,13 +643,10 @@ func (s *TerraformStack) runTerraformInitReadOnly(component *blueprintv1alpha1.T
 	return s.initComponent(presenter.Background(), component, terraformVars, scopedKeys, terraformArgs, true, extraFlags...)
 }
 
-// initComponent runs terraform init for a component, with extraFlags after "init".
-// It caches a successful init per component, backend, namespace, and migrate-state value for the process.
-// It does not cache a failed init. The cache expects callers to run one at a time. Before an init
-// without -migrate-state, it removes a stale backend pointer. When the pointer differs from the
-// backend args only in a field that is not part of the state location, such as config_path, it adds
-// -reconfigure, which moves no state. A stale provider lock error returns
-// an error with the remediation from staleProviderLockHint.
+// initComponent runs terraform init for a component, with extraFlags after "init", and caches a
+// successful init for the process. The cache expects callers to run one at a time. It adds
+// -reconfigure only when the pointer and the args agree on the state location. Otherwise terraform
+// refuses the init, because -reconfigure would leave the state behind.
 func (s *TerraformStack) initComponent(ctx context.Context, component *blueprintv1alpha1.TerraformComponent, terraformVars map[string]string, scopedKeys []string, terraformArgs *envvars.TerraformArgs, readOnly bool, extraFlags ...string) error {
 	backendArgs := terraformArgs.InitArgs
 	namespace := terraformArgs.KubernetesNamespace
@@ -658,7 +656,6 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 	legacyKeyValue, keyChanged := s.autoPrefixKeyChange(terraformVars, terraformArgs)
 	movingKey := false
 	if keyChanged && readOnly {
-		extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
 		backendArgs = withBackendArg(backendArgs, terraformArgs.LegacyKeyField, legacyKeyValue)
 	} else if keyChanged && !migrateState {
 		extraFlags = append(slices.Clone(extraFlags), "-migrate-state", "-force-copy")
@@ -666,9 +663,6 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 		movingKey = true
 	}
 	if namespaceChanged && readOnly {
-		if !keyChanged {
-			extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
-		}
 		backendArgs = withBackendNamespace(backendArgs, previous)
 		namespace = previous
 	} else if namespaceChanged && !migrateState {
@@ -679,15 +673,17 @@ func (s *TerraformStack) initComponent(ctx context.Context, component *blueprint
 		movingState = true
 	}
 
-	reconfigure := false
-	if !migrateState && !slices.Contains(extraFlags, "-reconfigure") && s.backendConfigDrift(terraformVars, terraformArgs, component.FullPath) {
+	backendType := s.runtime.ConfigHandler.GetTerraformBackendType()
+	reconfigure := !migrateState &&
+		(readOnly && (keyChanged || namespaceChanged) || s.backendConfigDrift(terraformVars, terraformArgs, component.FullPath)) &&
+		!terraformRuntime.BackendLocationChanged(s.shims.ReadFile, terraformVars["TF_DATA_DIR"], backendType, backendArgs)
+	if reconfigure {
 		extraFlags = append(slices.Clone(extraFlags), "-reconfigure")
-		reconfigure = true
 	}
 
 	key := initCacheKey{
 		componentID:  component.GetID(),
-		backendType:  s.runtime.ConfigHandler.GetTerraformBackendType(),
+		backendType:  backendType,
 		namespace:    namespace,
 		migrateState: migrateState,
 		legacyKey:    keyChanged && readOnly,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,6 +55,57 @@ terraform:
 			t.Errorf("Expected region to be us-west-2, got: %v", outputs["region"])
 		}
 	})
+
+	for _, tc := range []struct {
+		name        string
+		pointer     string
+		reconfigure bool
+	}{
+		{"RetriesWithReconfigureWithoutAPointer", "", true},
+		{"RetriesWithReconfigureWhenTheLocationMatches", `{"backend":{"type":"s3","config":{"key":"cluster/terraform.tfstate","profile":"old"}}}`, true},
+		{"RetriesWithReconfigureForAnotherBackendType", `{"backend":{"type":"local","config":{"path":"/old"}}}`, true},
+		{"RetriesWithAPlainInitWhenTheLocationDiffers", `{"backend":{"type":"s3","config":{"key":"old/terraform.tfstate"}}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a component on the s3 backend whose output command fails
+			mocks := setupMocks(t, &SetupOptions{BlueprintYAML: `apiVersion: blueprints.windsorcli.dev/v1alpha1
+kind: Blueprint
+metadata:
+  name: test
+terraform:
+  - path: cluster
+    name: cluster`, BackendType: "s3"})
+			mocks.ConfigHandler.GetTerraformBackendTypeFunc = func() string { return "s3" }
+			readBlueprint := mocks.Provider.Shims.ReadFile
+			mocks.Provider.Shims.ReadFile = func(path string) ([]byte, error) {
+				if tc.pointer != "" && filepath.Base(path) == "terraform.tfstate" {
+					return []byte(tc.pointer), nil
+				}
+				return readBlueprint(path)
+			}
+			var inits [][]string
+			mocks.Shell.ExecSilentFunc = func(command string, args ...string) (string, error) {
+				if len(args) > 1 && args[1] == "init" {
+					inits = append(inits, args)
+					return "", nil
+				}
+				return "", errors.New("no output")
+			}
+
+			// When the outputs are read
+			if _, err := mocks.Provider.GetTerraformOutputs("cluster"); err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+
+			// Then the init has -reconfigure only when the state location is the same
+			if len(inits) != 1 {
+				t.Fatalf("Expected one init, got %v", inits)
+			}
+			if got := slices.Contains(inits[0], "-reconfigure"); got != tc.reconfigure {
+				t.Errorf("Expected -reconfigure %v, got %v", tc.reconfigure, inits[0])
+			}
+		})
+	}
 
 	t.Run("ReturnsErrorWhenComponentNotFound", func(t *testing.T) {
 		// Given a provider with nonexistent component

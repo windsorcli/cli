@@ -43,12 +43,10 @@ type terraformContext struct {
 // Public Methods
 // =============================================================================
 
-// GetTerraformOutputs returns the output values of a component from 'terraform output -json'.
-// It prepares TF_DATA_DIR and the backend override, and it runs init and retries once when output fails.
-// Before that init, it copies the module lock file of a blueprint component into the wrapper.
-// It returns an empty map and no error when the component has no outputs, so the ?? operator can fall back.
-// It returns an error when the JSON does not parse, or when a blueprint module has no lock file.
-// It runs the command on the capture path, so --verbose never prints sensitive outputs.
+// GetTerraformOutputs returns the output values of a component, and an empty map when it has none or
+// they can't be read, so the ?? operator can fall back. A failed read runs init and tries again. That
+// init has no -reconfigure when the state location changed, because it would leave the state behind.
+// It captures the command, so --verbose never prints sensitive outputs.
 func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[string]any, error) {
 	return p.withTerraformContext(componentID, func(ctx *terraformContext) (map[string]any, error) {
 		terraformCommand := ctx.provider.toolsManager.GetTerraformCommand()
@@ -67,7 +65,10 @@ func (p *DefaultTerraformProvider) GetTerraformOutputs(componentID string) (map[
 					return make(map[string]any), nil
 				}
 			}
-			chdirInitArgs := []string{fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "init", "-reconfigure"}
+			chdirInitArgs := []string{fmt.Sprintf("-chdir=%s", ctx.AbsModulePath), "init"}
+			if !BackendLocationChanged(ctx.provider.Shims.ReadFile, ctx.TerraformArgs.TFDataDir, ctx.provider.configHandler.GetTerraformBackendType(), ctx.TerraformArgs.InitArgs) {
+				chdirInitArgs = append(chdirInitArgs, "-reconfigure")
+			}
 			chdirInitArgs = append(chdirInitArgs, ctx.TerraformArgs.InitArgs...)
 			_, initErr := ctx.provider.shell.ExecSilent(terraformCommand, chdirInitArgs...)
 			if initErr != nil {
